@@ -21,8 +21,8 @@ and reads its data on first run.
 Requirements: Windows, BFME2 installed, Python 3.11+ (3.13 is what we use), Git.
 
 ```powershell
-git clone https://github.com/<owner>/bfme2-companion.git
-cd bfme2-companion
+git clone https://github.com/tylerb96/bfme2-map-forge.git
+cd bfme2-map-forge
 # Fetch the toolkit, but not its own (very large) nested submodules - we don't use them.
 git submodule update --init vendor/bfme2-map-studio
 ```
