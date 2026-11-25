@@ -81,7 +81,8 @@ def masks(t, farms, objectives):
 
 def forest_field(t, eco, hard, seed):
     """Canopy density 0..1 per cell (see the module docstring)."""
-    sx, sy = t.sx, t.sy
+    # Varied fair map: the woods' pattern is the land's own, not mirrored.
+    sx, sy = (t.x, t.y) if getattr(t, 'varied', False) else (t.sx, t.sy)
     wx = sx + 300 * fbm(sx, sy, scale=1400, seed=seed + 201, octaves=2)
     wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
     s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)

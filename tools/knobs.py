@@ -61,6 +61,7 @@ def _make(job):
         unreachable=r.checks.get('farm_sites_unreachable', 0), camera=_camera(r.map),
         mirror=_rotation_score(t, players if not teams else len(teams)),
         starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0), **water_facts,
+        walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -90,6 +91,21 @@ def _water_facts(r, t):
                 road_deep += bool(t.deep[t.cell(px, py)])
     return dict(lake_list=lakes, lake_deep=min(deep_shares) if deep_shares else None,
                 marsh=bool(getattr(t, 'marsh', False)), road_deep=road_deep)
+
+
+def _walk_spread(r):
+    """Spread of the walkable share of each base's land (its nearest-base
+    cells), on the game's own walk grid: 0 when every base has as much."""
+    import numpy as np
+    from mapworkshop.mapkit import pathing
+    if len(r.starts) < 2:
+        return None
+    g = pathing.terrain_grid(r.map)
+    walk = (g == 0) | (g == 1)
+    yy, xx = np.indices(g.shape)
+    owner = np.stack([np.hypot(xx * 10 + 5 - x, yy * 10 + 5 - y) for x, y in r.starts]).argmin(0)
+    shares = [float(walk[owner == i].mean()) for i in range(len(r.starts))]
+    return max(shares) - min(shares)
 
 
 def _camera(m):
@@ -232,6 +248,10 @@ CHECKS = [
      lambda m: None if (m['st-0']['mirror'] < m['st-50']['mirror'] < m['st-100']['mirror'] and m['st-100']['mirror'] > .85
                         and m['st-teams-100']['mirror'] > .85 and m['st-teams-0']['mirror'] < .6)
      else 'mirror scores ' + str({k: round(v['mirror'], 2) for k, v in m.items()})),
+    ('look: varied fair maps look different yet stay balanced',
+     [job(f'look-{lk}-{n}', players=n, landform=lf, symmetry=dict(terrain=85, bases=100, lairs=100, sites=100), look=lk)
+      for n, lf in ((3, 'auto'), (4, 'ridges'), (6, 'auto'), (8, 'open')) for lk in ('mirrored', 'varied')],
+     lambda m: _varied(m)),
     ('symmetry: fortress dial scatters the bases',
      [job(f'sb-{v}', symmetry=dict(bases=v)) for v in (0, 50, 100)],
      lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
@@ -250,6 +270,22 @@ CHECKS = [
      or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 8), None)
      or next((f'{k}: {v["lairs"]}/{v["lairs_wanted"]} lairs' for k, v in m.items() if v['lairs'] < .8 * v['lairs_wanted']), None)),
 ]
+
+
+def _varied(m):
+    for n in (3, 4, 6, 8):
+        a, b = m[f'look-mirrored-{n}'], m[f'look-varied-{n}']
+        if not b['varied'] or a['varied']:
+            return f'{n}p: varied flag mirrored={a["varied"]} varied={b["varied"]}'
+        if b['spread'] is None or b['spread'] > .1:
+            return f'{n}p varied: territory spread {b["spread"]}'
+        if min(b['farms']) < 8:
+            return f'{n}p varied: farms {b["farms"]}'
+        if b['walk_spread'] > max(.04, a['walk_spread'] + .03):
+            return f'{n}p varied: walkable land per base differs by {b["walk_spread"]:.3f} (mirrored {a["walk_spread"]:.3f})'
+        if not b['mirror'] < a['mirror']:
+            return f'{n}p varied is no less alike than mirrored ({b["mirror"]:.3f} vs {a["mirror"]:.3f})'
+    return None
 
 
 def _copies(m):

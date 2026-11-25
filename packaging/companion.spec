@@ -1,4 +1,4 @@
-# PyInstaller spec: builds dist/BFME2MapCompanion/BFME2MapCompanion.exe.
+# PyInstaller spec: builds dist/BFME2MapForge/BFME2MapForge.exe.
 #
 # Run on Windows from the repo root:  packaging\build_exe.bat
 # (or: local\winvenv\Scripts\pyinstaller packaging\companion.spec --noconfirm)
@@ -50,8 +50,8 @@ pyz = PYZ(a.pure, a.zipped_data)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name='BFME2MapCompanion',
+    name='BFME2MapForge',
     console=False,  # the app is its own window (run.py); errors go to %LOCALAPPDATA%\BFME2MapCompanion\companion.log
-    icon=None,
+    icon=str(ROOT / 'packaging' / 'icon.ico'),
 )
-coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, name='BFME2MapCompanion')
+coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, name='BFME2MapForge')

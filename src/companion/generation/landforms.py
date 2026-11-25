@@ -299,10 +299,28 @@ def _canyon(x, y, sx, sy, starts, center, ex, rough, seed, rng):
     return depth * floor * reach
 
 
-def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, start_blend, extra=None):
+# Set pieces that look different but play alike: in a varied fair map each
+# share takes its own member of the piece's group, at the same place and size.
+LOOKALIKES = {
+    'butte': ('butte', 'crags', 'outcrop'),     # rock that blocks a patch of ground
+    'outcrop': ('outcrop', 'gully'),            # a long barrier to walk round
+    'gully': ('gully', 'outcrop'),
+    'spire': ('spire', 'crags'),
+    'mesa': ('mesa',),
+    'knolls': ('knolls', 'dell', 'hollow'),     # gentle ground, walkable
+    'dell': ('dell', 'knolls', 'hollow'),
+    'hollow': ('hollow', 'knolls', 'dell'),
+}
+
+
+def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, start_blend, extra=None,
+               varied=False):
     """Scatter buttes, outcrops and hollows through the open ground. In a
     mirrored layout each piece is repeated in every player's wedge (so it
-    stays fair); otherwise each is placed freely. Returns (z, pieces)."""
+    stays fair); otherwise each is placed freely. varied: on a fair map each
+    wedge's copy is drawn from the piece's look-alike group (LOOKALIKES) and
+    turned its own way - the same footprint for play, a different look.
+    Returns (z, pieces)."""
     rng = random.Random(seed + 1600)
     ex, ey = extent
     cx, cy = center
@@ -350,30 +368,50 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
                 a = 2 * math.pi * i / n
                 spots.append((cx + (px - cx) * math.cos(a) - (py - cy) * math.sin(a),
                               cy + (px - cx) * math.sin(a) + (py - cy) * math.cos(a), a))
+        looks = [kind] * len(spots)
+        turns = [turn] * len(spots)
+        if varied and not free:
+            share_rng = random.Random(seed + 1650 + 31 * k)
+            group = LOOKALIKES.get(kind, (kind,))
+            looks = [group[(i + share_rng.randrange(len(group))) % len(group)] for i in range(len(spots))]
+            turns = [share_rng.uniform(0, math.pi) for _ in spots]
         for (qx0, qy0, a), (ox, oy) in [(sp, o) for sp in spots for o in offsets]:
-            rot = turn + a
+            share = next(i for i, sp in enumerate(spots) if sp[2] == a)
+            look = looks[share]
+            rot = turns[share] + a
             qx = qx0 + ox * math.cos(a) - oy * math.sin(a)
             qy = qy0 + ox * math.sin(a) + oy * math.cos(a)
             dx, dy = x - qx, y - qy
             u = (dx * math.cos(rot) + dy * math.sin(rot)) / (size * stretch)
             w = (-dx * math.sin(rot) + dy * math.cos(rot)) / size
-            rr = np.hypot(u, w) * (1 + .18 * fbm(sx, sy, scale=180, seed=seed + 1610 + k, octaves=2))
-            if kind in ('butte', 'mesa'):
-                shape = 1 - smoothstep(.8 if kind == 'butte' else .88, 1.0, rr)   # cliff-sided, flat-topped
-            elif kind == 'spire':
+            rr = np.hypot(u, w) * (1 + .18 * fbm(sx if look == kind else x, sy if look == kind else y,
+                                                   scale=180, seed=seed + 1610 + k, octaves=2))
+            h_ = height
+            if look != kind:
+                # A look-alike keeps the piece's footprint; its height suits its own kind.
+                h_ = abs(height) * (-1 if look in ('gully', 'dell', 'hollow') else 1)
+            if look in ('butte', 'mesa'):
+                shape = 1 - smoothstep(.8 if look == 'butte' else .88, 1.0, rr)   # cliff-sided, flat-topped
+            elif look == 'spire':
                 shape = (1 - smoothstep(.0, 1.0, rr)) ** .6           # a steep rock needle
-            elif kind == 'gully':
+            elif look == 'crags':
+                # A cluster of rock needles filling the same footprint.
+                c = rr * (1 + .55 * np.clip(fbm(x, y, scale=max(40.0, size * .45), seed=seed + 1620 + k, octaves=2), -1, 1))
+                shape = (1 - smoothstep(.0, 1.0, c)) ** .7
+                h_ = abs(height) * 1.3
+            elif look == 'gully':
                 shape = (1 - smoothstep(.2, 1.0, rr)) ** 1.2         # a narrow ravine (height is negative)
-            elif kind == 'knolls':
+            elif look == 'knolls':
                 shape = (1 - smoothstep(.0, 1.0, rr)) ** 1.6
-            elif kind == 'dell':
+            elif look == 'dell':
                 shape = (1 - smoothstep(.3, 1.0, rr)) ** 1.5         # a sheltered hollow (negative)
-            elif kind == 'outcrop':
+            elif look == 'outcrop':
                 shape = (1 - smoothstep(.3, 1.0, rr)) ** 1.5          # a rocky spine
             else:
                 shape = -(1 - smoothstep(.2, 1.0, rr)) ** 2 * .6      # a soft hollow
-            z = z + height * shape
-            pieces.append((kind, qx, qy, size * stretch))
+                h_ = abs(h_)
+            z = z + h_ * shape
+            pieces.append((look, qx, qy, size * stretch))
     return z, pieces
 
 

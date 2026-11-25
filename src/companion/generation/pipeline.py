@@ -41,6 +41,8 @@ class Options:
     cave: str = 'auto'              # underground variant: auto | abyss | lake | halls
     atmosphere: str = 'auto'        # auto | clear | haze | rain | snow | dusk | shadow
     landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
+    look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
+                                    # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float = DEFAULT_CAMERA_HEIGHT
 
 
@@ -268,7 +270,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
-                          relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water)
+                          relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
+                          varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100))
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,

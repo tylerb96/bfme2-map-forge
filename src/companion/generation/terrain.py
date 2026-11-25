@@ -289,7 +289,8 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
-          landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None):
+          landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
+          varied=False):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -365,11 +366,19 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
                               START_BLEND, moat=waterform == 'lake' and mirror >= .5 and symmetry > 1)
     form['center'] = lf_center
+    varied = varied and mirror >= .5 and symmetry > 1
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
-                                     START_BLEND, extra=form.get('extra_pieces'))
+                                     START_BLEND, extra=form.get('extra_pieces'), varied=varied)
     form['pieces'] = pieces
     z, hero = landforms.hero(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror, START_BLEND)
     form['hero'] = hero
+
+    # 3b'. Varied look: each share's small-scale ground differs - rises too
+    # gentle to block anything, so play is unchanged while the land stops
+    # looking stamped out (the big shapes stay matched).
+    if varied:
+        grain = fbm(x, y, scale=360, seed=seed + 4495, octaves=3)
+        z = z + (10 + 16 * rough) * grain * smoothstep(START_BLEND, START_BLEND + 500, start_dist)
 
     # 3c. A mountain frame. A square map can be shared evenly only between 2 or
     # 4 (it has 4-fold symmetry): for 3, 5, 6, 7 or 8 players the corners give
@@ -402,6 +411,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.form = form
     t.frame = frame                 # where the mountain frame rises (0..1), or None
     t.start_angle = start_angle     # the regular layout's angle: first base, or the first team's middle
+    t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
 
     # 4. Water ----------------------------------------------------------------------
     # The water's dice depend on the landform too, so the same seed under
@@ -728,24 +738,40 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
             break
     else:
         return 0
+    varied = getattr(t, 'varied', False)
+    # Varied: every share's pond the same kind of shape (so the same share of
+    # it is wadeable shelf), drawn its own way.
+    kind = _lake_kind(radius, random.Random(seed + 79)) if varied else None
     for i in range(n):
         a = start_angle + 2 * math.pi * i / n + off
         at = (center[0] + frac * min(ex, ey) * math.cos(a), center[1] + frac * min(ex, ey) * math.sin(a))
+        # Varied: each share's pond its own shape, sized to the same area of water.
         _lake(t, seed, random.Random(seed + 77), at=at, radius=radius, central=False,
-              turn=2 * math.pi * i / n, shape_rng=random.Random(seed + 78))
+              turn=2 * math.pi * i / n, shape_rng=random.Random(seed + 78 + (13 * i if varied else 0)),
+              area=math.pi * radius ** 2 * .8 if varied else None, kind=kind)
     return 1
 
 
 LAKE_SHAPES = ('round', 'long', 'lobed', 'twin', 'crescent', 'branched')
+COMPACT_SHAPES = ('round', 'long', 'lobed')
 
 
-def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed):
+def _lake_kind(radius, rng):
+    """One lake shape for a lake of this size (see _lake_field)."""
+    return rng.choice(LAKE_SHAPES if radius >= 300 else COMPACT_SHAPES)
+
+
+def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
     """Normalised distance from a lake's outline (<1 inside), in one of
     several shapes - a long mere, a lobed tarn, twin pools joined by a neck,
     a crescent, a branching flooded valley - with an irregular shoreline.
     Built in the lake's own rotated frame, so a lake mirrored into another
     wedge (turn) is the same lake turned."""
-    kind = shape_rng.choice(LAKE_SHAPES)
+    drawn = shape_rng.choice(LAKE_SHAPES)
+    if kind is None:
+        # A pond is too small for narrow arms or a neck: they would be all
+        # wadeable shelf. It takes one of the compact shapes.
+        kind = drawn if radius >= 300 or drawn in COMPACT_SHAPES else COMPACT_SHAPES[shape_rng.randrange(3)]
     theta = shape_rng.uniform(0, math.pi) + turn
     dx, dy = t.x - px, t.y - py
     u = dx * math.cos(theta) + dy * math.sin(theta)
@@ -784,7 +810,8 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed):
     return d / detail, kind
 
 
-def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0, shape_rng=None, sym=0):
+def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0, shape_rng=None, sym=0, area=None,
+          kind=None):
     """One lake: in a basin's centre (`at`), else in low ground well away
     from the bases. Its shape is drawn from _lake_field; a shallow shelf,
     a deep middle, and on bigger lakes sometimes an island or two.
@@ -823,7 +850,15 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     shape_rng = shape_rng or random.Random(rng.randrange(1 << 30))
     shape_seed = shape_rng.randrange(1 << 20)
     L = t.water_level
-    d, kind = _lake_field(t, px, py, radius, shape_rng, turn, shape_seed)
+    shape_state = shape_rng.getstate()
+    d, kind = _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind)
+    if area:
+        # The same area of water whatever the shape (fair across shares).
+        got = float((d < 1).sum()) * CELL * CELL
+        if got > 0:
+            radius = radius * math.sqrt(area / got)
+            shape_rng.setstate(shape_state)
+            d, kind = _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind)
     depth = (13 if radius < 450 else 18) * shape_rng.uniform(.85, 1.3)
     # The walkable shelf is narrow on any lake: in proportion on a pond, so
     # even a small one is deep water except at its very edge.
@@ -885,7 +920,12 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     # Water takes the lowest ground next to it first; a slight pull towards
     # where it started keeps a great lake a lake, not a long flooded valley.
     yy, xx = np.indices(zc.shape)
-    pull = np.hypot(yy - r0, xx - c0) * (CELL * stride) * .03 + shy
+    # Small rises the relief map doesn't show still shape a real shoreline:
+    # without them, flat ground gives a lake the geometry of whatever limits
+    # it (a diamond between 4 bases, a hexagon between 6). Mirror-folded, so a
+    # fair map's lake stays fair.
+    rises = 38 * fbm(t.sx, t.sy, scale=420, seed=seed + 4490, octaves=3)[::stride, ::stride]
+    pull = np.hypot(yy - r0, xx - c0) * (CELL * stride) * .03 + shy + rises
     heap = [(float(zc[r0, c0]), r0, c0)]
     seen[r0, c0] = True
     count = 0
@@ -1118,12 +1158,18 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
     starts = np.asarray(t.starts, float)
 
+    varied = getattr(t, 'varied', False)
+    own = [gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430 + 7 * i)
+           + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431 + 7 * i)
+           for i in range(len(gaps[::every]))]
+
     def arms(scale):
-        want = (amp * wiggle + swirl) * ends * scale
         lim = np.maximum(room, 1.0)
-        off = lim * np.tanh(want / lim)
         out = []
-        for g in gaps[::every]:
+        for i, g in enumerate(gaps[::every]):
+            # Varied: each arm winds its own way, within the same room.
+            want = (amp * (own[i] if varied else wiggle) + swirl) * ends * scale
+            off = lim * np.tanh(want / lim)
             px = center[0] + rho * math.cos(g) - off * math.sin(g)
             py = center[1] + rho * math.sin(g) + off * math.cos(g)
             out.append(np.stack([px, py], axis=1))
@@ -1166,9 +1212,12 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
         tarns = []
     tarn = max(width_ * .9 + 40, 130)
     shape_seed = random.Random(seed + 4480).randrange(1 << 20)
+    varied = getattr(t, 'varied', False)
+    tarn_kind = _lake_kind(tarn, random.Random(seed + 4483)) if varied else None
     for i, end in enumerate(tarns):
         _lake(t, seed + 4481, random.Random(seed + 4482), at=end, radius=tarn, central=False,
-              turn=2 * math.pi * i * every / n, shape_rng=random.Random(shape_seed))
+              turn=2 * math.pi * i * every / n, shape_rng=random.Random(shape_seed + (17 * i if varied else 0)),
+              area=math.pi * tarn ** 2 * .8 if varied else None, kind=tarn_kind)
         t.lakes[-1]['tarn'] = True          # a stream's spring or end pool, not a lake in its own right
     return True
 

@@ -5,8 +5,8 @@ but shown in a native window (pywebview over Windows' Edge WebView2) - no
 browser tab and, in the .exe, no console. Closing the window stops the app.
 
 Used these ways:
-- `python run.py` from a checkout (Launch BFME2 Map Companion.bat does this);
-- as the PyInstaller target for BFME2MapCompanion.exe (packaging/companion.spec);
+- `python run.py` from a checkout (Launch BFME2 Map Forge.bat does this);
+- as the PyInstaller target for BFME2MapForge.exe (packaging/companion.spec);
 - `python run.py --browser` for the old behaviour: serve and open a browser tab;
 - `python run.py --no-browser` to only serve (for development);
 - `python run.py --check` to verify the install without starting the server;
@@ -200,7 +200,7 @@ def main():
     url = f'http://{HOST}:{port}/'
     if '--no-browser' not in sys.argv:
         threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True).start()
-    print(f'BFME2 Map Companion running at {url} - your browser will open automatically.', flush=True)
+    print(f'BFME2 Map Forge running at {url} - your browser will open automatically.', flush=True)
     print('Close this window (or press Ctrl+C) to stop it.', flush=True)
     uvicorn.run(app, host=HOST, port=port, log_level='warning')
 

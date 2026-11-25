@@ -23,7 +23,7 @@ two-sentence reminder of what it does. This guide is the long version.
 
 ## Starting the app
 
-Run **BFME2 Map Companion** from the Start menu (or `BFME2MapCompanion.exe`). It opens
+Run **BFME2 Map Forge** from the Start menu (or `BFME2MapForge.exe`). It opens
 in its own window - no browser and no console. **F11** toggles full screen; closing the
 window stops the app.
 
@@ -72,6 +72,7 @@ as they are unless the preset sets them.
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,1`) can't. |
 | **Symmetry** presets | *Mirror match* (100), *Balanced* (85, the default), *Natural* (50), *Wild* (10) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
+| **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
 | **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. |
 
 ### Land tab
@@ -135,6 +136,20 @@ keep the land natural but give everyone identical lairs.
 - *Low*: natural, unmirrored land; the map's centrepiece (hill, crater, lake) moves
   off-centre. At 0 nothing is mirrored.
 - Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
+
+**Look** - on a fair map (Terrain about 50 and up), how the matched shares are dressed.
+
+- *Mirrored*: every share is an exact copy, turned - the classic tournament look.
+- *Varied*: each share is dressed its own way while playing the same. A rock that blocks
+  a patch of ground may be a butte in one share and a cluster of crags in the next; a
+  gentle rise may be knolls in one and a dell in another. Each river arm winds its own
+  way within the same room; each share's pond or spring pool has its own shape with the
+  same area of water; small rises and the woods' pattern differ. The big shapes - the
+  landform, the mountain frame, the bases, roads, lairs and sites - stay matched, so the
+  room to build, the routes and the distances are the same for everyone (measured: the
+  walkable share of each base's land differs by under 3%).
+- *Auto* (the default): Varied, unless Terrain is 100. The *Mirror match* preset picks
+  Mirrored.
 
 **Fortress positions** - where the bases stand.
 

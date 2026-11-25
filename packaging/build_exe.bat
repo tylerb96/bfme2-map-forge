@@ -1,5 +1,5 @@
 @echo off
-rem Builds dist\BFME2MapCompanion\BFME2MapCompanion.exe (and an installer if Inno Setup is installed).
+rem Builds dist\BFME2MapForge\BFME2MapForge.exe (and an installer if Inno Setup is installed).
 setlocal
 cd /d "%~dp0\.."
 set "PY=local\winvenv\Scripts\python.exe"
@@ -14,4 +14,4 @@ set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 if exist "%ISCC%" ("%ISCC%" packaging\installer.iss || exit /b 1) else (echo Inno Setup not found - skipping the installer.)
 echo.
-echo Built: dist\BFME2MapCompanion\BFME2MapCompanion.exe
+echo Built: dist\BFME2MapForge\BFME2MapForge.exe

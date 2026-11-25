@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="/static/icon.png">
 <title>BFME2 Map Forge</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -131,6 +131,10 @@
       <div class="field sym-field">
         <div class="field-label"><span>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Outposts, inns and signal fires - the same way as lairs. Ports follow the lake shore.">?</button></span><output id="sym-sites-out">85</output></div>
         <input type="range" id="sym-sites" min="0" max="100" value="85">
+      </div>
+      <div class="field">
+        <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On a fair map (Terrain 50+). Mirrored: every share an exact turned copy. Varied: each share dressed its own way - a crag where another has a butte, its own pond shape and river bends, its own woods - with the same room, routes and water to play on. Auto: Varied unless Terrain is 100.">?</button></span></div>
+        <div class="seg" data-name="look" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
       </div>
       <div class="field">
         <div class="field-label"><span>Map size <button type="button" class="tip" aria-label="What is this?" data-tip="Auto suits the player count. Small, Medium, Large, Huge: 400, 500, 600, 720 cells. Raised for you if too small to seat everyone.">?</button></span></div>

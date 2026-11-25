@@ -1,31 +1,49 @@
-; Inno Setup script: builds dist\BFME2MapCompanion-Setup.exe from the PyInstaller folder.
+; Inno Setup script: builds dist\BFME2MapForge-Setup.exe from the PyInstaller folder.
 ; packaging\build_exe.bat runs this automatically when Inno Setup 6 is installed
 ; (winget install JRSoftware.InnoSetup).
-#define AppName "BFME2 Map Companion"
-#define AppVersion "0.3.0"
+;
+; The app was called "BFME2 Map Companion" up to 0.3; the AppId is unchanged, so this
+; installer replaces that install (its folder, Start menu entry and desktop shortcut go)
+; rather than adding a second app. Settings and read game data live elsewhere
+; (%USERPROFILE%\.bfme2-companion, %LOCALAPPDATA%\BFME2MapCompanion) and are kept.
+#define AppName "BFME2 Map Forge"
+#define AppExe "BFME2MapForge.exe"
+#define AppVersion "0.4.0"
 
 [Setup]
 AppId={{6C3E2B9A-6B0E-4F43-9E3D-BF2E2C0A7A51}
 AppName={#AppName}
 AppVersion={#AppVersion}
-DefaultDirName={localappdata}\Programs\BFME2MapCompanion
+AppPublisher=BFME2 Map Forge
+DefaultDirName={localappdata}\Programs\BFME2MapForge
+UsePreviousAppDir=no
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=BFME2MapCompanion-Setup
+OutputBaseFilename=BFME2MapForge-Setup
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
 Compression=lzma2
 SolidCompression=yes
 DisableProgramGroupPage=yes
+WizardStyle=modern
+
+[InstallDelete]
+; The old name's install, if present.
+Type: filesandordirs; Name: "{localappdata}\Programs\BFME2MapCompanion"
+Type: filesandordirs; Name: "{userprograms}\BFME2 Map Companion"
+Type: files; Name: "{userdesktop}\BFME2 Map Companion.lnk"
 
 [Files]
-Source: "..\dist\BFME2MapCompanion\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\BFME2MapForge\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\BFME2MapCompanion.exe"
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\BFME2MapCompanion.exe"; Tasks: desktopicon
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Run]
-Filename: "{app}\BFME2MapCompanion.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

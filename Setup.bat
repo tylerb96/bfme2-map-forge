@@ -145,10 +145,10 @@ while ($LASTEXITCODE -ne 0) {
 # 5. Done -------------------------------------------------------------------------------------------
 Step 'All set'
 Say "Code:       $root"
-Say 'Start app:  double-click "Launch BFME2 Map Companion.bat"'
+Say 'Start app:  double-click "Launch BFME2 Map Forge.bat"'
 Say 'Test:       local\winvenv\Scripts\python tools\smoke.py'
 $run = Ask 'Run the quick smoke test now (about a minute)? [y/N]' 'n'
 if ($run -match '^[yY]') { & $venvPy tools\smoke.py --quick }
 $start = Ask 'Start the app now? [Y/n]' 'n'
-if ($start -notmatch '^[nN]') { Start-Process -FilePath (Join-Path $root 'Launch BFME2 Map Companion.bat') -WorkingDirectory $root }
+if ($start -notmatch '^[nN]') { Start-Process -FilePath (Join-Path $root 'Launch BFME2 Map Forge.bat') -WorkingDirectory $root }
 exit 0

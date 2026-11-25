@@ -23,7 +23,7 @@ from companion.generation import lairs as lairs_module
 from companion.generation import capturable_sites as sites_module
 from companion.generation import pipeline
 
-app = FastAPI(title='BFME2 Map Companion')
+app = FastAPI(title='BFME2 Map Forge')
 
 
 @app.on_event('startup')
@@ -203,6 +203,7 @@ class GenerateRequest(BaseModel):
     base_symmetry: int | None = None
     lair_symmetry: int | None = None
     site_symmetry: int | None = None
+    look: Literal['auto', 'mirrored', 'varied'] = 'auto'   # fair map: exact copies, or each share dressed its own way
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -239,7 +240,7 @@ def generate(req: GenerateRequest):
                                    forest=req.forest, settlements=max(0, min(300, req.settlements)),
                                    ruins=max(0, min(300, req.ruins)), roads=req.roads,
                                    realm=req.realm, cave=req.cave, atmosphere=req.atmosphere,
-                                   landform=req.landform,
+                                   landform=req.landform, look=req.look,
                                    camera_height=float(max(200.0, min(2000.0, camera))))
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,

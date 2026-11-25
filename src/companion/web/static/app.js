@@ -306,7 +306,13 @@ const refreshSym = SYM.map((k) => bindRange(`sym-${k}`, `sym-${k}-out`, (v) => v
 function setSymmetry(v) {
   SYM.forEach((k, i) => { $(`sym-${k}`).value = v; refreshSym[i](); });
 }
-document.querySelectorAll('#sym-presets .chip').forEach((c) => { c.onclick = () => setSymmetry(parseInt(c.dataset.sym, 10)); });
+document.querySelectorAll('#sym-presets .chip').forEach((c) => {
+  c.onclick = () => {
+    setSymmetry(parseInt(c.dataset.sym, 10));
+    // Mirror match means exact copies; the others leave the look to Auto.
+    setSeg('look', c.dataset.sym === '100' ? 'mirrored' : 'auto');
+  };
+});
 const refreshForest = bindRange('forest', 'forest-out', (v) => (v < 0 ? 'Auto' : `${v}%`));
 const refreshSettlements = bindRange('settlements', 'settlements-out', (v) => `${v}%`);
 const refreshRuins = bindRange('ruins', 'ruins-out', (v) => `${v}%`);
@@ -379,6 +385,7 @@ function resetAll() {
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
   setSymmetry(85);
+  setSeg('look', 'auto');
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -433,6 +440,7 @@ function requestBody(seedOverride) {
     base_symmetry: parseInt($('sym-bases').value, 10),
     lair_symmetry: parseInt($('sym-lairs').value, 10),
     site_symmetry: parseInt($('sym-sites').value, 10),
+    look: state.look,
     lair_requests: collectCounts('lair-inputs'),
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),

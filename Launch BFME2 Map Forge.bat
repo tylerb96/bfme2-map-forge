@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to start the BFME2 Map Companion: it opens in your browser.
+rem Double-click to start BFME2 Map Forge: it opens in its own window.
 rem First run creates a private Python environment (local\winvenv) and installs
 rem what the app needs - that takes a few minutes once; later starts are quick.
 setlocal
@@ -17,5 +17,7 @@ if not exist "%PY%" (
     "%PY%" -m pip install --quiet --upgrade pip
     "%PY%" -m pip install --quiet -e . -e vendor\bfme2-map-studio
 )
+rem A checkout updated since the environment was made may need new packages.
+"%PY%" -c "import webview, markdown" 2>nul || "%PY%" -m pip install --quiet -e . -e vendor\bfme2-map-studio
 "%PY%" run.py
 if errorlevel 1 pause

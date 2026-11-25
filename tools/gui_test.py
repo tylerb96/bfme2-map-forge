@@ -82,6 +82,10 @@ def main():
             page.dispatch_event('#sym-lairs', 'input')
             check('a symmetry dial moves on its own and shows its value',
                   page.inner_text('#sym-lairs-out') == '100' and page.input_value('#sym-terrain') == '10')
+            page.click('#sym-presets .chip >> text=Mirror match')
+            check('Mirror match picks the Mirrored look',
+                  page.get_attribute('.seg[data-name="look"] button.on', 'data-value') == 'mirrored',
+                  str(page.get_attribute('.seg[data-name="look"] button.on', 'data-value')))
             page.click('#sym-presets .chip >> text=Balanced')
 
             # Realm greys out the surface settings -----------------------------------------
@@ -153,7 +157,7 @@ def main():
                 page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
 
             wrong = []
-            segs = {'players': ['map_size'], 'land': ['landform', 'relief', 'water'],
+            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'relief', 'water'],
                     'world': ['atmosphere', 'roads', 'realm', 'cave']}
             for tab, names in segs.items():
                 for name in names:

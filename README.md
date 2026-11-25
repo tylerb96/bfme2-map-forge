@@ -16,7 +16,7 @@ the game's own data from your install. No game files are included in this reposi
 installing, and playing online with friends (it's also the **Guide** button in the app).
 
 Grab the installer from the releases (or build it, below), run it, and launch
-**BFME2 Map Companion**: the app opens in its own window (F11 for full screen; no
+**BFME2 Map Forge**: the app opens in its own window (F11 for full screen; no
 browser, no console). It finds your BFME2 install
 and reads its data on first run.
 
@@ -40,7 +40,7 @@ cd bfme2-map-forge
 git submodule update --init vendor/bfme2-map-studio
 ```
 
-Then double-click **`Launch BFME2 Map Companion.bat`**. The first time it creates a
+Then double-click **`Launch BFME2 Map Forge.bat`**. The first time it creates a
 private environment in `local\winvenv`, installs this app and the toolkit into it, and
 starts the server at <http://localhost:8420> (it reads your game data the first time,
 about a minute). Later runs start in seconds.
@@ -62,9 +62,9 @@ tracked. Your settings live in `%USERPROFILE%\.bfme2-companion`.
 
 ### Building the .exe and installer
 
-`packaging\build_exe.bat` builds `dist\BFME2MapCompanion\BFME2MapCompanion.exe`
+`packaging\build_exe.bat` builds `dist\BFME2MapForge\BFME2MapForge.exe`
 (PyInstaller) and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed
-(`winget install JRSoftware.InnoSetup`), `dist\BFME2MapCompanion-Setup.exe`.
+(`winget install JRSoftware.InnoSetup`), `dist\BFME2MapForge-Setup.exe`.
 See [packaging/BUILD_EXE.md](packaging/BUILD_EXE.md).
 
 ## How it works
