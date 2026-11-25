@@ -164,6 +164,11 @@ $('close-shape').onclick = closeShape;
 document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   if (typing) return;
+  // Over the forge, Your maps takes the keys: Esc closes it, nothing else acts.
+  if (!$('maps').classList.contains('hidden')) {
+    if (e.key === 'Escape') $('maps').classList.add('hidden');
+    return;
+  }
   if (e.key === 'Enter' && !closed && points.length >= 3) closeShape();
   else if (e.key === 'Backspace') { e.preventDefault(); undoPoint(); }
   else if (e.key === 'r' || e.key === 'R') randomSpot();
@@ -613,7 +618,7 @@ $('hist-prev').onclick = () => stepHistory(-1);
 $('hist-next').onclick = () => stepHistory(1);
 document.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-  if ($('result-pane').classList.contains('hidden') || !$('map-modal').classList.contains('hidden')) return;
+  if ($('result-pane').classList.contains('hidden') || !$('map-modal').classList.contains('hidden') || !$('maps').classList.contains('hidden')) return;
   if (e.key === 'ArrowLeft') stepHistory(-1);
   else if (e.key === 'ArrowRight') stepHistory(1);
 });
@@ -886,3 +891,132 @@ document.addEventListener('keydown', (e) => {
     closePlan(); e.stopImmediatePropagation(); e.preventDefault();
   }
 }, true);
+
+// --------------------------------------------------------------- your maps
+// The maps in the game's Maps folder: install one a friend sent (.zip),
+// change its camera zoom-out or falling weather, or forge again from the
+// settings a map made here carries.
+let mapsCache = [];
+let mapShown = null;
+function mapsStatus(text, isError) {
+  $('maps-status').textContent = text || '';
+  $('maps-status').style.color = isError ? '#e08a7a' : '';
+}
+async function loadMaps(select, keepStatus) {
+  const res = await fetch('/api/maps');
+  mapsCache = res.ok ? await res.json() : [];
+  renderMaps();
+  if (select) showMap(select, keepStatus);
+}
+function renderMaps() {
+  const q = $('maps-filter').value.trim().toLowerCase();
+  const list = mapsCache.filter((m) => !q || m.title.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q));
+  $('maps-list').innerHTML = '';
+  list.forEach((m) => {
+    const b = document.createElement('button');
+    b.className = m.folder === mapShown ? 'on' : '';
+    b.dataset.folder = m.folder;
+    b.innerHTML = `<img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
+      <span>${escapeHtml(m.title)}${m.forged ? '<br><span class="forged">made with Map Forge</span>' : ''}</span>`;
+    b.onclick = () => showMap(m.folder);
+    $('maps-list').appendChild(b);
+  });
+  if (!list.length) $('maps-list').innerHTML = '<p class="muted">No maps found.</p>';
+}
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+async function showMap(folder, keepStatus) {
+  mapShown = folder;
+  renderMaps();
+  if (!keepStatus) mapsStatus('');
+  const res = await fetch(`/api/maps/${encodeURIComponent(folder)}`);
+  if (!res.ok) { mapsStatus(await res.text(), true); return; }
+  const d = await res.json();
+  const weatherNames = { none: 'None', rain: 'Light rain', snow: 'Snow' };
+  $('map-detail').innerHTML = `
+    <h3>${escapeHtml(d.title)}</h3>
+    <img src="/api/maps/${encodeURIComponent(d.folder)}/picture.png?${Date.now()}" alt="" onerror="this.style.display='none'">
+    <div class="facts muted">${d.players} players · ${d.width} x ${d.height} cells · folder ${escapeHtml(d.folder)}</div>
+    <div class="row"><span>Camera zoom-out height</span>
+      <input type="number" id="md-camera" min="200" max="2000" step="10" value="${d.camera_height || ''}" placeholder="game default">
+      <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Community maps use 650; stock maps 300.">?</button></div>
+    <div class="row"><span>Falling weather</span>
+      <select id="md-falling">${['none', 'rain', 'snow'].map((w) => `<option value="${w}" ${w === d.falling ? 'selected' : ''}>${weatherNames[w]}</option>`).join('')}</select>
+      <button type="button" class="tip" aria-label="What is this?" data-tip="Rain or snow falling, or none. The light (a rainy map's dim light, say) was set when the map was forged and stays: to change it, use the map's settings and forge it again with another atmosphere.">?</button></div>
+    <div class="row"><button id="md-save" class="primary">Save changes</button></div>
+    <p class="help">Changed a map you play online? Send it to your friends again (Download for friends on a forged map, or zip this folder): everyone needs the same copy.</p>
+    <div class="row">${d.settings ? '<button id="md-use" class="ghost">Use these settings</button><span class="muted small">Loads how this map was made into the forge: Forge then makes it again (same seed) - or clear the seed for a new one like it.</span>'
+      : '<span class="muted small">This map wasn\'t made with Map Forge (or was made before maps remembered their settings), so there are no settings to load.</span>'}</div>`;
+  $('md-save').onclick = () => saveMap(d);
+  if (d.settings) $('md-use').onclick = () => useSettings(d.settings);
+}
+async function saveMap(d) {
+  const body = {};
+  const cam = parseFloat($('md-camera').value);
+  if (cam && cam !== d.camera_height) body.camera_height = cam;
+  if ($('md-falling').value !== d.falling) body.falling = $('md-falling').value;
+  if (!Object.keys(body).length) { mapsStatus('Nothing changed.'); return; }
+  const res = await fetch(`/api/maps/${encodeURIComponent(d.folder)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) { let m = await res.text(); try { m = JSON.parse(m).detail || m; } catch (_) { /* text */ } mapsStatus(m, true); return; }
+  mapsStatus(`Saved "${d.title}".`);
+  showMap(d.folder, true);
+}
+// Put a map's recorded settings back into the forge.
+function useSettings(s) {
+  const segs = ['map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
+  segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSeg(n, s[n]); });
+  $('player-count').value = s.player_count; refreshPlayers();
+  setSeg('layout', s.teams ? 'team' : 'ffa');
+  if (s.teams) $('team-sizes').value = s.teams.join(',');
+  const dial = (k, v) => { if (v !== null && v !== undefined) { $(`sym-${k}`).value = v; } };
+  dial('terrain', s.terrain_symmetry ?? s.fairness); dial('bases', s.base_symmetry ?? s.fairness);
+  dial('lairs', s.lair_symmetry ?? s.fairness); dial('sites', s.site_symmetry ?? s.fairness);
+  refreshSym.forEach((f) => f());
+  $('forest').value = s.forest === null || s.forest === undefined ? -1 : s.forest; refreshForest();
+  $('settlements').value = s.settlements ?? 100; refreshSettlements();
+  $('ruins').value = s.ruins ?? 100; refreshRuins();
+  document.querySelectorAll('.counter input').forEach((i) => {
+    const v = (s.lair_requests || {})[i.dataset.type] ?? (s.site_requests || {})[i.dataset.type];
+    i.value = v === undefined || v === null ? '' : v;
+  });
+  $('seed-input').value = s.seed ?? '';
+  $('camera-height').value = s.camera_height || '';
+  // The spot or area it came from.
+  leaveRandom();
+  const poly = s.polygon || [];
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  const small = poly.length === 4 && Math.max(...xs) - Math.min(...xs) < 0.0085;
+  if (small) {
+    if (state.pick !== 'point') setSeg('pick', 'point');
+    setSpot([(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]);
+  } else if (poly.length >= 3) {
+    if (state.pick !== 'area') setSeg('pick', 'area');
+    spot = null; points = poly.map((p) => [p[0], p[1]]); closed = true; shapeChanged();
+  }
+  syncTeams();
+  if (s.teams) $('team-sizes').value = s.teams.join(',');
+  $('maps').classList.add('hidden');
+  toast(`Settings loaded - Forge makes this map again (seed ${s.seed}); clear the seed in Advanced for a new one like it.`);
+  showResultPane();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('maps-btn').onclick = () => { $('maps').classList.remove('hidden'); loadMaps(mapShown); };
+$('maps-close').onclick = () => $('maps').classList.add('hidden');
+$('maps-filter').oninput = renderMaps;
+$('maps-import').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  mapsStatus(`Installing ${file.name}…`);
+  let res = await fetch('/api/maps/import', { method: 'POST', body: file });
+  let text = await res.text();
+  if (res.status === 400 && /already installed/.test(text) && confirm('A map with that folder name is already installed. Replace it with this one?')) {
+    res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', body: file });
+    text = await res.text();
+  }
+  if (!res.ok) { let m = text; try { m = JSON.parse(m).detail || m; } catch (_) { /* text */ } mapsStatus(m, true); return; }
+  const { folder } = JSON.parse(text);
+  mapsStatus(`Installed "${folder}" - it's in the skirmish map list the next time the game scans its maps.`);
+  loadMaps(folder, true);
+};

@@ -208,8 +208,8 @@ class GenerateRequest(BaseModel):
     base_symmetry: int | None = None
     lair_symmetry: int | None = None
     site_symmetry: int | None = None
-    look: Literal['auto', 'mirrored', 'varied'] = 'auto'
-    rock: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # impassable rock composing the map   # fair map: exact copies, or each share dressed its own way
+    look: Literal['auto', 'mirrored', 'varied'] = 'auto'     # fair map: exact copies, or each share dressed its own way
+    rock: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # impassable rock composing the map
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -256,6 +256,13 @@ def generate(req: GenerateRequest):
                           sites=req.site_symmetry))
     except (ValueError, lairs_module.guardrails.GuardrailViolation) as error:
         raise HTTPException(400, str(error))
+
+    # The map remembers how it was made (map.ini comment), so Your maps can
+    # forge again from it later - even from a copy a friend was sent.
+    from companion import maps_library
+    made = req.model_dump(exclude={'width', 'height'})
+    made.update(seed=result.seed, version=1)
+    result.ini += maps_library.settings_line(made)
 
     project_id = uuid.uuid4().hex
     project_dir = config.PROJECTS / project_id
@@ -605,6 +612,58 @@ def project_download(project_id: str, name: str | None = None):
     buffer.seek(0)
     return StreamingResponse(buffer, media_type='application/zip',
                              headers={'Content-Disposition': f'attachment; filename="{native_name}.zip"'})
+
+
+# Your maps: the maps installed in the game's Maps folder ----------------------------------
+
+class MapEdit(BaseModel):
+    camera_height: float | None = None
+    falling: Literal['none', 'rain', 'snow'] | None = None
+
+
+def _maps_call(fn, *args, **kwargs):
+    from companion import maps_library
+    try:
+        return fn(config.user_maps_dir(), *args, **kwargs)
+    except maps_library.MapError as error:
+        raise HTTPException(400, str(error))
+
+
+@app.get('/api/maps')
+def maps_list():
+    from companion import maps_library
+    return _maps_call(maps_library.list_maps)
+
+
+@app.get('/api/maps/{folder}/picture.png')
+def map_picture(folder: str):
+    from companion import maps_library
+    image = _maps_call(maps_library.picture, folder)
+    if image is None:
+        raise HTTPException(404, 'No picture for this map')
+    buffer = io.BytesIO()
+    image.save(buffer, 'PNG')
+    return StreamingResponse(io.BytesIO(buffer.getvalue()), media_type='image/png')
+
+
+@app.get('/api/maps/{folder}')
+def map_details(folder: str):
+    from companion import maps_library
+    return _maps_call(maps_library.details, folder)
+
+
+@app.put('/api/maps/{folder}')
+def map_edit(folder: str, req: MapEdit):
+    from companion import maps_library
+    return _maps_call(maps_library.edit, folder, camera_height=req.camera_height, falling=req.falling)
+
+
+@app.post('/api/maps/import')
+async def map_import(request: Request, overwrite: bool = False):
+    """Install a map sent as a .zip (the request body is the file itself)."""
+    from companion import maps_library
+    data = await request.body()
+    return {'folder': _maps_call(maps_library.import_zip, data, overwrite=overwrite)}
 
 
 @app.delete('/api/projects/{project_id}', response_class=PlainTextResponse)

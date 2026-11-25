@@ -17,6 +17,7 @@ two-sentence reminder of what it does. This guide is the long version.
 - [3. The result](#3-the-result)
 - [Installing and playing](#installing-and-playing)
 - [Playing online with friends](#playing-online-with-friends)
+- [Your maps](#your-maps)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -266,7 +267,8 @@ stuck on `map.ini`. The reliable way:
 
 1. Press **Download for friends** on the result. You get a `.zip` of the map folder
    with a short README.
-2. Send it to everyone. Each player unzips it into their Maps folder (paste `%APPDATA%`
+2. Send it to everyone. Each player installs it with **Your maps -> Import a map**
+   (if they have Map Forge), or unzips it into their Maps folder (paste `%APPDATA%`
    into the Explorer address bar, then `My Battle for Middle-earth II Files\Maps`).
 3. Host as usual - everyone already has the map, so nothing needs transferring.
 
@@ -274,6 +276,30 @@ If you do rely on the game's transfer: put a CPU (or close the slot) directly un
 host, and have friends join in the slots below it.
 
 Every player must have the *same* copy: if you regenerate or rename a map, send it again.
+
+---
+
+## Your maps
+
+**Your maps** (top right) lists every map in your BFME2 Maps folder, newest first, with its
+minimap drawing; type in the filter to find one.
+
+- **Import a map (.zip)** - installs a map a friend sent you (the zip from *Download for
+  friends*, or any zip holding one map folder). Only map files are taken (the `.map`,
+  `map.ini`, its pictures), and only into that map's own folder; if a folder of that name
+  is installed already, you're asked before it's replaced.
+- Pick a map to see its players and size, and change:
+  - **Camera zoom-out height** - how far the camera zooms out in game (650 is what the
+    community maps use);
+  - **Falling weather** - none, light rain or snow. The light a map was forged with (a
+    rainy map's dimmer light, say) stays as it is: to change that, forge it again.
+  **Save changes** writes them into the installed map. If you play it online, send it to
+  your friends again - everyone needs the same copy.
+- **Use these settings** - maps made with Map Forge remember how they were made. This puts
+  all of it back into the forge (the spot, players, every setting and the seed): **Forge**
+  then makes the same map again, or clear the seed (Advanced) for a new one like it. It
+  works on a map a friend made and sent you, too. Maps made before this version, or with
+  other tools, have no settings to load.
 
 ---
 
