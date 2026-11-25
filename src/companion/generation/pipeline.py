@@ -90,8 +90,14 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
         seed = _fresh_seed(drawn_polygon, options)
     result, score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests,
                                    fairness, seed, options)
-    if balance_retry and score > 0:
-        alt_seed = (seed * 2654435761 + 1) % (2 ** 31)
+    # Lopsided or unreachable: try again with derived seeds, more times when
+    # the user asked for a fair map, and keep the best attempt.
+    tries = (3 if fairness >= 85 else 1) if balance_retry else 0
+    alt_seed = seed
+    for _ in range(tries):
+        if score <= 0:
+            break
+        alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         alt, alt_score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests,
                                         site_requests, fairness, alt_seed, options)
         if alt_score < score:
@@ -139,7 +145,7 @@ def _apply_options(profile, eco, options, rng):
     elif options.water == 'braided':
         h.water_frequency = max(h.water_frequency, .75)
         eco.numbers['stream_bias'] = 0.0
-    elif options.water in ('pools', 'marsh'):
+    elif options.water in ('pools', 'marsh', 'lake'):
         h.water_frequency = max(h.water_frequency, .5)
     profile = profile.model_copy(update=dict(height=h))
     if options.forest is not None:
@@ -162,6 +168,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
 
     m = blank.create(width=width, height=height, title=title, player_count=player_count,
                      description=f'Procedurally generated from {_origin_text(profile)}.')
+    _stock_sides(m)
     border = m.heightmap()['border']
     ex, ey = width * 10.0, height * 10.0
     center = (ex / 2, ey / 2)
@@ -170,6 +177,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         width, height = width + underground.SIZE_BONUS, height + underground.SIZE_BONUS
         m = blank.create(width=width, height=height, title=title, player_count=player_count,
                          description=f'Delved beneath {_origin_text(profile)}.')
+        _stock_sides(m)
         ex, ey = width * 10.0, height * 10.0
         center = (ex / 2, ey / 2)
     lay = random.Random(seed + 3)
@@ -204,7 +212,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         eco = underground.palette(eco)
     else:
         form = landforms.choose(profile.weights, profile.height.roughness, options.landform, seed)
-        waterform = options.water if options.water in ('braided', 'pools', 'marsh') else (
+        waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake') else (
             landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
             if options.water == 'auto' else 'auto')
         t = terrain.build(profile, eco, starts, width, height, border, seed,
@@ -227,7 +235,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
 
     def accept(x, y):
         r, c = t.cell(x, y)
-        if t.water[r, c] or t.water_dist[r, c] < 120 or t.corridor_dist[r, c] < 110:
+        if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
         rock = getattr(t, 'rock', None)
         if rock is not None and rock[max(0, r - 9):r + 10, max(0, c - 9):c + 10].any():
@@ -235,7 +243,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 130 for fx, fy in farm_points):
             return False
         (rs, cs), d = t.window(x, y, 110)
-        return float(np.ptp(t.z[rs, cs][d < 110])) < 45
+        return float(np.ptp(t.z[rs, cs][d < 110])) < 60
 
     lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count, width=width,
                                        height=height, seed=seed)
@@ -244,7 +252,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     lair_clear = LAIR_CLEAR_CROWDED if player_count >= 6 else LAIR_CLEAR
     placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
         m, starts, lair_counts, width, height, border, seed=seed, fairness=fairness, accept=accept,
-        clear_from_starts=lair_clear, local_band=1000)
+        clear_from_starts=lair_clear, local_band=1500)
     # Ports only on a generated lake: rivers are too narrow for ships to matter.
     shore = [] if below else terrain.lake_shore(t)
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
@@ -281,6 +289,10 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         feature_report, anchors = features.build(m, t, shares, counts, hard.copy(), seed, field_mask, worn,
                                                  objectives, crowded=player_count >= 6)
         places = feature_report.pop('places', [])
+        mark = features.landmark(m, t, shares, hard.copy(), seed, objectives)
+        feature_report['landmark'] = 1 if mark else 0
+        if mark:
+            places.append(('monument', mark[1], mark[2]))
 
     # Heights are final: refresh derived fields and write them ----------------------------------
     t.refresh()
@@ -293,6 +305,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         road_report = dict(road_segments=0, trail_segments=0, road=None)
         labels = texturing.paint(m, t, eco, None, worn, seed, labels=underground.paint_labels(t, eco, seed))
         veg = underground.decorate(m, t, objectives + [(x, y, 230.0) for x, y, _ in farms], seed)
+        feature_report.update(camp=veg.pop('camps', 0), ruin=veg.pop('ruins', 0),
+                              monument=1 if veg.get('GreatHallColumns') else 0,
+                              realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')})")
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)
@@ -336,14 +351,14 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
-    feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', []))
+    feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
 
     # Playability checks ----------------------------------------------------------------------------
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings)
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     preview_image = preview_module.render(t, eco.textures, labels, m.objects())
-    minimap_image = minimap_module.render(t)
+    minimap_image = minimap_module.render(t, forest=None if below else forest)
     result = GenerationResult(
         title=title, map=m, profile=profile, starts=starts, lair_counts=lair_counts, placed_lairs=placed_lairs,
         lair_fairness=lair_fairness, site_counts=site_counts, placed_sites=placed_sites, site_fairness=site_fairness,
@@ -351,6 +366,29 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         schematic_image=image, preview_image=preview_image, minimap_image=minimap_image, seed=seed, ini=ini, checks=checks, warnings=warnings,
         lakes=list(getattr(t, 'lakes', []) or []))
     return result, score
+
+
+def _stock_sides(m):
+    """Make the map's player sides match the stock maps'. The toolkit's blank
+    document gives SkirmishMen the faction FactionTutorial (every stock and
+    community map uses FactionMen) - the tutorial faction is the one built
+    to show the map, so a Men player could see every enemy base's
+    foundations through the fog. PlyrNeutral is flagged human, as on the
+    stock maps."""
+    from mapworkshop.formats import sections
+    value = sections.read(m, 'SidesList')
+    for player in value['players']:
+        props = player['properties']
+        name = next((v for k, _, v in props if k == 'playerName'), '')
+        fixed = []
+        for k, kind, v in props:
+            if name == 'SkirmishMen' and k == 'playerFaction':
+                v = 'FactionMen'
+            if name == 'PlyrNeutral' and k == 'playerIsHuman':
+                v = 1
+            fixed.append((k, kind, v))
+        player['properties'] = fixed
+    sections.write(m, 'SidesList', value)
 
 
 def _is_underground(profile, options, seed):

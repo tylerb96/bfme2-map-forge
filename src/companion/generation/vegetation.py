@@ -52,7 +52,7 @@ from companion.generation.terrain import CORRIDOR_HALF, START_FLAT, gaussian, sm
 
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
 SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
-SCALE = dict(core=(.95, 1.3, 1.1), edge=(.75, 1.05, .9), shrub=(.8, 1.2, 1.0))
+SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
 
 
 def masks(t, farms, objectives):
@@ -102,7 +102,7 @@ def forest_field(t, eco, hard, seed):
         # Normalised against the forest's own spread: roughly the inner 45% of
         # each wood reaches full (core) density and the rest grades to its edge.
         threshold = np.quantile(values, 1 - cover)
-        core = np.quantile(values, 1 - cover * .45)
+        core = np.quantile(values, 1 - cover * .62)
         return np.clip((s - threshold) / max(core - threshold, 1e-3), 0, 1) * soften * available
 
     def expected_trees(f):

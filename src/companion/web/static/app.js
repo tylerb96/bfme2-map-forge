@@ -49,7 +49,7 @@ let pulseStart = 0;
 function randomSpot() {
   if (!regions.length) return;
   const r = regions[Math.floor(Math.random() * regions.length)];
-  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.06;
+  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.03;
   const p = [Math.min(.98, Math.max(.02, r.center[0] + Math.cos(a) * d)),
     Math.min(.98, Math.max(.02, r.center[1] + Math.sin(a) * d * (canvas.width / canvas.height)))];
   if (state.pick !== 'point') setSeg('pick', 'point');

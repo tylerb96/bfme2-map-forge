@@ -178,7 +178,7 @@ class GenerateRequest(BaseModel):
     # Landscape controls ("auto" = decided by the region under the sampled point).
     map_size: Literal['auto', 'small', 'medium', 'large', 'huge'] = 'auto'
     relief: Literal['auto', 'flat', 'rolling', 'hilly', 'mountainous'] = 'auto'
-    water: Literal['auto', 'none', 'streams', 'rivers', 'braided', 'lakes', 'pools', 'marsh'] = 'auto'
+    water: Literal['auto', 'none', 'streams', 'rivers', 'braided', 'lakes', 'lake', 'pools', 'marsh'] = 'auto'
     forest: int | None = None
     settlements: int = 100
     ruins: int = 100

@@ -57,7 +57,12 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
 
     labels[slope > .42 + .1 * fine] = ri['rock']
     if eco.snowline is not None:
-        labels[(z > eco.snowline + 30 * mid) & (slope < .75)] = ri['snow']
+        # Snow lies on peaks and ridges (high AND standing above their
+        # surroundings or steep), in broken patches - not as white sheets
+        # over the flat top of the map's rim.
+        prominence = z - gaussian(z, 18)
+        peak = (prominence > 6) | (slope > .2)
+        labels[(z > eco.snowline + 30 * mid) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
 
     if t.water_level is not None:
         labels[(t.water_dist < 24 + 16 * fine) & (slope < .65)] = ri['shore']

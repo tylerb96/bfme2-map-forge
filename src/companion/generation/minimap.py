@@ -29,16 +29,33 @@ def _edges(mask):
     return grown & ~mask
 
 
-def render(t, size=SIZE):
+def render(t, size=SIZE, forest=None):
     """An RGBA image of terrain `t` (generation.terrain.Terrain) in the
-    official preview style, north up."""
+    official preview style, north up. `forest` (0..1 canopy field) adds a
+    light stipple where the woods are, as hand-drawn maps show them."""
     b = t.border
     inner = (slice(b, t.z.shape[0] - b), slice(b, t.z.shape[1] - b))
     z = np.flipud(t.z[inner])                 # rows south->north become image rows top->bottom
     slope = np.flipud(t.slope[inner])
     near_start = np.flipud(t.start_dist[inner]) < 600
+    cave = getattr(t, 'rock', None) is not None
 
     alpha = np.zeros((size, size), np.float32)
+    yy, xx = np.indices((size, size))
+    if not cave:
+        # Faint contour lines, so the map's big shapes (a hill, crater rim,
+        # plateau edge, valley) read even on a dry map.
+        zs = _resize(z, size)
+        lo, hi = np.percentile(zs, 4), np.percentile(zs, 96)
+        step = max(14.0, (hi - lo) / 6.0)
+        band = np.floor((zs - lo) / step)
+        contour = _edges(band > np.roll(band, 1, 0)) | _edges(band > np.roll(band, 1, 1))
+        contour &= (_resize(slope, size) < .8)
+        alpha[contour & (((xx + yy) % 3) > 0)] = 55
+        if forest is not None:
+            f = _resize(np.flipud(forest[inner]), size)
+            stipple = (f > .5) & (((xx * 7 + yy * 13) % 9) == 0)
+            alpha[stipple] = np.maximum(alpha[stipple], 120)
     # A faint relief wash on the shaded sides of hills.
     dy, dx = np.gradient(z, 10.0)
     shade = np.clip(-.6 * dx - .55 * dy, 0, 1.5)
@@ -49,11 +66,16 @@ def render(t, size=SIZE):
         alpha[wet] = np.maximum(alpha[wet], 105)
         alpha[_edges(wet)] = 255
 
-    steep = _resize(slope > .8, size) > .35
-    steep = np.asarray(Image.fromarray(steep.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3))) > 0
-    yy, xx = np.indices((size, size))
-    alpha[steep & (((xx + yy) % 5) < 1)] = 230
-    alpha[_edges(steep)] = 255
+    if cave:
+        # Underground: the rock is the page; draw only the hall walls, once.
+        rock = _resize(np.flipud(t.rock[inner]), size) > .5
+        alpha[rock & (((xx + yy) % 6) < 1)] = 90
+        alpha[_edges(rock)] = 220
+    else:
+        steep = _resize(slope > .8, size) > .35
+        steep = np.asarray(Image.fromarray(steep.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3))) > 0
+        alpha[steep & (((xx + yy) % 5) < 1)] = 230
+        alpha[_edges(steep)] = 255
 
     # Roads: a pair of thin lines along each travel corridor, stopping at the bases.
     scale = size / (t.width * 10.0)
@@ -63,10 +85,10 @@ def render(t, size=SIZE):
         if len(pts) < 2:
             continue
         wide, narrow = Image.new('L', (size, size), 0), Image.new('L', (size, size), 0)
-        ImageDraw.Draw(wide).line(pts, fill=255, width=5, joint='curve')
+        ImageDraw.Draw(wide).line(pts, fill=255, width=4, joint='curve')
         ImageDraw.Draw(narrow).line(pts, fill=255, width=2, joint='curve')
         rails = (np.asarray(wide) > 0) & ~(np.asarray(narrow) > 0) & ~keep_out
-        alpha[rails] = np.maximum(alpha[rails], 150)
+        alpha[rails] = np.maximum(alpha[rails], 115)
 
     image = Image.new('RGBA', (size, size), INK + (0,))
     image.putalpha(Image.fromarray(np.clip(alpha, 0, 255).astype(np.uint8)))

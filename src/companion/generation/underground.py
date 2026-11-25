@@ -151,7 +151,31 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         r_.setstate(ring_state)    # same wander for every ring tunnel: rotationally identical
         tunnels.append((_wander(starts[a], starts[b], r_, wander), tunnel_w))
     great = min(ex, ey) * rng.uniform(.09, .115)
-    chambers.append((_blob(center, great, rng, .15, 36), 'great'))
+    # The heart of the delving varies: a pillared great hall, a ring gallery
+    # circling a small central shrine, or a warren of crossing tunnels.
+    layout = rng.choices(['great', 'gallery', 'warren'], weights=[.45, .3, .25])[0]
+    if layout == 'great':
+        chambers.append((_blob(center, great, rng, .15, 36), 'great'))
+    elif layout == 'gallery':
+        ring_r = reach * rng.uniform(.42, .5)
+        ring = [(center[0] + ring_r * math.cos(k / 48 * math.tau), center[1] + ring_r * math.sin(k / 48 * math.tau))
+                for k in range(49)]
+        tunnels.append((ring, tunnel_w * .9))
+        great = great * .55
+        chambers.append((_blob(center, great, rng, .15, 28), 'great'))
+    else:
+        great = great * .5
+        chambers.append((_blob(center, great, rng, .2, 24), 'great'))
+        wrng = random.Random(seed + 931)
+        wstate = wrng.getstate()
+        for i in range(n):
+            r_ = random.Random()
+            r_.setstate(wstate)
+            a0 = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) + math.pi / n
+            p0 = (center[0] + reach * .3 * math.cos(a0), center[1] + reach * .3 * math.sin(a0))
+            p1 = (center[0] + reach * .75 * math.cos(a0 + .5), center[1] + reach * .75 * math.sin(a0 + .5))
+            tunnels.append((_wander(p0, p1, r_, wander * .5), tunnel_w * .7))
+            chambers.append((_blob(p1, r_.uniform(240, 320), r_, .25), 'guard'))
 
     # --- Carve --------------------------------------------------------------------------------
     img = Image.new('L', (W, H), 0)
@@ -248,6 +272,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.chambers = chambers
     t.variant = variant
     t.great_hall = (center, great)
+    t.layout = layout
     t.refresh()
     worn = 1 - smoothstep(30, 90, tunnel_core)
     t.track = worn * (smoothstep(400, 600, start_dist) * .7 + .3)
@@ -462,6 +487,21 @@ def decorate(m, t, objectives, seed):
         for _ in range(rng.randint(8, 16)):
             a, d = rng.random() * math.tau, rng.uniform(.25, .8) * rad
             put(rng.choice(mix), cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'Chamber' + kind.title(), radius=18)
+        if kind in ('guard', 'pit') and rng.random() < .6:
+            # A goblin camp: tents round a fire, with their clutter.
+            from companion.generation.features import _ORC_CAMP
+            camp = {k: _installed(v) for k, v in _ORC_CAMP.items()}
+            if camp['tents'] and b.put(rng.choice(camp['fire'] or camp['tents']), cx2, cy2, 'GoblinCamp', radius=30):
+                for k in range(rng.randint(3, 5)):
+                    a = k / 4 * math.tau + rng.uniform(-.3, .3)
+                    b.put(rng.choice(camp['tents']), cx2 + 110 * math.cos(a), cy2 + 110 * math.sin(a), 'GoblinCamp',
+                          radius=45, angle=a + math.pi)
+                for _ in range(6):
+                    a, d = rng.random() * math.tau, rng.uniform(60, 180)
+                    b.put(rng.choice(camp['clutter']), cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'GoblinCamp', radius=14)
+                counts['camps'] = counts.get('camps', 0) + 1
+        if kind == 'tomb':
+            counts['ruins'] = counts.get('ruins', 0) + 1
         if kit['sounds']:
             from mapworkshop.mapkit.blank import add_object
             add_object(m, rng.choice(kit['sounds']), cx2, cy2, 0.0, layer='Ambience')

@@ -215,9 +215,9 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
     dark = sum(w for r, w in shares.items() if r in DARK)
     # Contested ground: where free lands meet the shadow, old battles and fewer hamlets.
     contest = 4 * free * dark
-    rate['battlefield'] += .9 * contest
-    rate['settlement'] *= 1 - .5 * contest
-    rate['camp'] += .3 * contest
+    rate['battlefield'] += 1.5 * contest
+    rate['settlement'] *= 1 - .4 * contest
+    rate['camp'] += .4 * contest
 
     def roll(mean):
         # A Poisson-like count around the mean, seeded.
@@ -226,7 +226,7 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
             p *= rng.random()
             n += 1
         return n
-    scale = .8 + .6 * area_factor
+    scale = 1.25 + .8 * area_factor
     counts = dict(settlement=roll(rate['settlement'] * scale * settlements),
                   camp=roll(rate['camp'] * scale * settlements * .8),
                   ruin=roll(rate['ruin'] * scale * ruins),
@@ -234,11 +234,13 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
                   battlefield=roll(rate['battlefield'] * scale * ruins * .7))
     # Every official map has at least something to discover: if the dice came
     # up empty but the region and sliders allow features, place the likeliest one.
-    if not any(counts.values()) and (settlements > 0 or ruins > 0):
-        weighted = {k: v * (settlements if k in ('settlement', 'camp') else ruins) for k, v in rate.items()}
-        best = max(weighted, key=weighted.get)
-        if weighted[best] > .15:
-            counts[best] = 1
+    # Every official map has things to discover: top up to a few features,
+    # drawing extra ones in proportion to what the region favours.
+    weighted = {k: v * (settlements if k in ('settlement', 'camp') else ruins) for k, v in rate.items()}
+    floor = round(min(3 + area_factor, 5) * min(1.0, max(settlements, ruins)))
+    keys = [k for k, v in weighted.items() if v > .05]
+    while keys and sum(counts.values()) < floor:
+        counts[rng.choices(keys, weights=[weighted[k] for k in keys])[0]] += 1
     return counts, shares
 
 
@@ -602,7 +604,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     road = _installed_roads([kit.get('road')]) or (_installed_roads(['DirtRoadTracks3', 'FornostRoad02']) if kit.get('road') else [])
     trail = _installed_roads([kit.get('trail')]) or _installed_roads(['Footprints', 'FtprintsDrk', 'FtprintsDrk02'])
     civil = sum(w * _kit(r)['rates'].get('settlement', 0) for r, w in eco_shares.items())
-    use_road = bool(road) and (mode == 'roads' or (mode == 'auto' and rng.random() < min(.9, .25 + .5 * civil)))
+    use_road = bool(road) and (mode == 'roads' or (mode == 'auto' and rng.random() < min(.95, .5 + .6 * civil)))
     road_n = trail_n = 0
     for i, line in enumerate(t.corridors):
         if use_road:
@@ -633,3 +635,67 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             d = distance_to(mask) * CELL
             t.track = np.maximum(t.track, (1 - smoothstep(10, 34, d)) * .75)
     return dict(road_segments=road_n, trail_segments=trail_n, road=road[0] if use_road else None)
+
+
+# A landmark at the heart of the map: what a player remembers it by.
+LANDMARKS = {
+    'gondor': (['OsgiliathStatue01', 'OsgiliathStatue04'], ['OsgiliathPillar01', 'OsgiliathRubble02', 'OsgiliathRuin22', 'OsgiliathPillar02']),
+    'rohan': (['OsgiliathStatue01'], ['OsgiliathRuin09', 'OsgiliathRubble01', 'Urn01']),
+    'lothlorien': (['LothlorienStatue01', 'LothlorienStatue02'], ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11']),
+    'mirkwood': (['DolGulTower2', 'DolGulTower'], ['HarlindonRuin09', 'HarlindonRuin10', 'Cocooned02']),
+    'fangorn': (['HarlindonRuin14', 'HarlindonRuin08'], ['HarlindonRuin09', 'HarlindonRuin11']),
+    'isengard': (['MBMMStatue1'], ['MinasMorgulRubble01', 'CartWreck', 'Skeleton']),
+    'mordor': (['DolGulTower3', 'MBMMStatue1'], ['MinasMorgulRubble01', 'MinasMorgulRubble02', 'Skeleton', 'DragonBones']),
+    'moria': (['DurinsTower01', 'SnowyStatue01'], ['DwarvishRuinSnow05', 'DwarvishRuinSnow07']),
+    'erebor': (['Erebortower', 'SnowyStatue02'], ['DwarvishRuinSnow05', 'DwarvishRuinSnow06', 'EreborCart01']),
+    'dale': (['DaleFountain'], ['Daleprops1', 'Daleprops2', 'Urn01']),
+    'fornost': (['Fornost_FallingTower', 'FornostBrokenStatue1'], ['FornostBrokenStatue2', 'FornostBrokenStatue3', 'HarlindonRuin09']),
+    'ettenmoors': (['ElvenRuinSnowy03', 'GiantSkull01'], ['GiantSkull02', 'DwarvishRuinSnow05']),
+    'harad': (['Easterling_Tower'], ['Easterling_Banner2', 'Urn01', 'OsgiliathRubble02', 'DragonBones']),
+    'rhun': (['Easterling_Tower'], ['Easterling_Banner', 'Easterling_Banner4', 'Urn02']),
+    'shire': (['ShireMill'], ['ShireParty01', 'ShireFood01', 'Shiresign01', 'Barrel']),
+    'neutral': (['OsgiliathStatue02', 'HarlindonRuin03'], ['HarlindonRuin09', 'OsgiliathRubble02', 'Urn01']),
+}
+
+
+def landmark(m, t, eco_shares, blocked, seed, objectives):
+    """Raise one landmark - a broken statue, a fallen tower, a fountain -
+    on the map's summit (hill, plateau, crater) or, failing that, as near
+    the centre as the roads and water allow. Central, so fair to all.
+    Returns (kind, x, y) or None."""
+    rng = random.Random(seed + 2100)
+    if rng.random() < .15:
+        return None
+    region = max(eco_shares, key=eco_shares.get)
+    main, accents = LANDMARKS.get(region, LANDMARKS['neutral'])
+    main, accents = _installed(main), _installed(accents)
+    if not main:
+        return None
+    form = getattr(t, 'form', {}) or {}
+    ex, ey = t.extent
+    cx, cy = form.get('summit') or (ex / 2, ey / 2)
+    best = None
+    for k in range(400):
+        rr = 0 if k == 0 else (k / 400) ** .5 * 650
+        a = rng.random() * math.tau
+        x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
+        r, c = t.cell(x, y)
+        if blocked[r, c] or t.water[r, c] or t.slope[r, c] > .4 or t.corridor_dist[r, c] < 120:
+            continue
+        if any(math.hypot(x - a2, y - b2) < d + 120 for a2, b2, d in objectives):
+            continue
+        best = (x, y)
+        break
+    if best is None:
+        return None
+    x, y = best
+    b = _Builder(m, t, blocked, rng, seed)
+    angle = math.atan2(ey / 2 - y, ex / 2 - x)
+    if not b.put(rng.choice(main), x, y, 'Landmark', radius=60, angle=angle, max_slope=.45):
+        return None
+    for _ in range(rng.randint(5, 9)):
+        a, d = rng.random() * math.tau, rng.uniform(90, 220)
+        if accents:
+            b.put(rng.choice(accents), x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
+    objectives.append((x, y, 260.0))
+    return (region, x, y)

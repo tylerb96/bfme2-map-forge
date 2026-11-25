@@ -342,6 +342,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
                                      START_BLEND, extra=form.get('extra_pieces'))
     form['pieces'] = pieces
+    z, hero = landforms.hero(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror, START_BLEND)
+    form['hero'] = hero
 
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
@@ -352,12 +354,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     river_count = _river_count(hs.water_frequency, rng)
     if waterform == 'braided':
         river_count = max(river_count, 1)
-    elif waterform in ('pools', 'marsh'):
+    elif waterform in ('pools', 'marsh', 'lake'):
         river_count = min(river_count, 1)
     central = form.get('central_lake') and hs.water_frequency > .15
     if central:
         river_count = min(river_count, 1)
-    if (central or river_count or waterform in ('pools', 'marsh')
+    great = waterform == 'lake' and not central and form.get('form') not in ('hill', 'plateau', 'crater')
+    if (central or great or river_count or waterform in ('pools', 'marsh')
             or (hs.water_frequency > .45 and rng.random() < hs.water_frequency)):
         t.water_level = float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6))
         t.water_level = max(t.water_level, 8.0)
@@ -372,10 +375,18 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                     _lake(t, seed + k, rng, avoid=center, radius=rng.uniform(110, 210))
         if central:
             _lake(t, seed, rng, at=center, radius=form['lake_radius'])
-        elif hs.water_frequency > .45 and rng.random() < hs.water_frequency * .8:
-            if mirror >= .5 and len(starts) <= 4:
-                _wedge_ponds(t, seed, rng, center, start_angle, len(starts))
-            elif mirror < .5:
+        elif great:
+            # A great lake (the Sea of Rhun, the Long Lake): in the middle when
+            # the map is mirrored (fair), anywhere low when it isn't.
+            big = min(ex, ey) * rng.uniform(.1, .14)
+            if mirror >= .5:
+                _lake(t, seed, rng, at=center, radius=big, central=True)
+            else:
+                _lake(t, seed, rng, avoid=center, radius=big)
+        elif hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7:
+            if mirror >= .5:
+                _wedge_ponds(t, seed, rng, center, start_angle, len(starts), small=len(starts) > 4)
+            else:
                 _lake(t, seed, rng, avoid=center)
         if not t.rivers and not t.lakes and not getattr(t, 'marsh', False):
             t.water_level = None
@@ -389,8 +400,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 
 
 def _river_count(water_frequency, rng):
-    expected = water_frequency * 2.2
-    return int(max(0, min(2, math.floor(expected + rng.random() * .8 - .3))))
+    # Most official maps carry water: aim for a river or stream on most maps
+    # outside the dry lands (Mordor and Harad stay dry most of the time).
+    expected = water_frequency * 2.4
+    return int(max(0, min(2, math.floor(expected + rng.random() * .9 + .05))))
 
 
 def _edge_point(angle, center, t):

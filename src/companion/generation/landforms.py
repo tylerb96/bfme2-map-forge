@@ -71,6 +71,18 @@ REGION_BIAS = {
 }
 
 
+REGION_ADD = {
+    'harad': dict(dunes=1.6, badlands=.6, canyon=.6),
+    'rhun': dict(dunes=.6, canyon=.2),
+    'mordor': dict(crater=.9, badlands=.7, canyon=.6),
+    'isengard': dict(crater=.5, canyon=.3, badlands=.2),
+    'erebor': dict(crater=.25, canyon=.4),
+    'ettenmoors': dict(canyon=.5, badlands=.2),
+    'moria': dict(canyon=.4, badlands=.3, crater=.15),
+    'gondor': dict(canyon=.15),
+}
+
+
 def smoothstep(a, b, v):
     t = np.clip((v - a) / (b - a), 0.0, 1.0)
     return t * t * (3 - 2 * t)
@@ -83,19 +95,27 @@ def choose(weights, roughness, option, seed):
     rough = float(np.clip(roughness, 0, 1))
     pool = dict(open=1.0 - .6 * rough, hill=.8, basin=.35 + .1 * (1 - rough), ridges=.15 + 1.1 * rough,
                 terraces=.1 + .9 * rough, plateau=.35 + .6 * rough, highground=.5 + .3 * rough,
-                canyon=.25 + .7 * rough, crater=.2 + .6 * rough, vales=.4 + .4 * rough, dunes=.05,
-                drumlins=.3 + .2 * (1 - rough), badlands=.1 + .6 * rough)
+                canyon=.05 + .15 * rough, crater=.02, vales=.4 + .4 * rough, dunes=0.0,
+                drumlins=.3 + .2 * (1 - rough), badlands=.02)
     for region, share in weights.items():
         for form, factor in REGION_BIAS.get(region, {}).items():
-            pool[form] *= 1 + (factor - 1) * share
+            if form not in REGION_ADD.get(region, {}):
+                pool[form] *= 1 + (factor - 1) * share
+        # Signature landforms that only make sense in some lands (dunes in the
+        # southern deserts, craters and badlands in the volcanic or ruined
+        # east) are added by those regions alone, never by chance elsewhere.
+        for form, extra in REGION_ADD.get(region, {}).items():
+            pool[form] += extra * share
     forms = list(pool)
     return rng.choices(forms, weights=[max(pool[f], .01) for f in forms])[0]
 
 
 WATER_BIAS = {
-    'fornost': dict(marsh=3.0, pools=1.5), 'mirkwood': dict(marsh=2.0, pools=1.5), 'neutral': dict(marsh=1.3),
-    'rohan': dict(braided=2.5), 'rhun': dict(braided=2.0), 'dale': dict(braided=1.5, pools=1.5),
-    'shire': dict(pools=2.0), 'lothlorien': dict(pools=1.8), 'gondor': dict(braided=1.3),
+    'fornost': dict(marsh=3.0, pools=1.5, lake=1.4), 'neutral': dict(marsh=1.3),
+    'rohan': dict(braided=2.5),
+    'shire': dict(pools=2.0, lake=1.3), 'lothlorien': dict(pools=1.8, lake=1.5), 'gondor': dict(braided=1.3, lake=1.2),
+    'rhun': dict(lake=9.0, braided=2.0), 'mirkwood': dict(marsh=2.0, pools=1.5, lake=1.3),
+    'dale': dict(lake=4.0, braided=1.5, pools=1.5), 'isengard': dict(lake=.6),
     'mordor': dict(marsh=.3), 'harad': dict(marsh=.2),
 }
 
@@ -106,7 +126,7 @@ def choose_water(weights, water_frequency, seed):
     leaning on the region (the Fornost fens, Rohan's braided rivers)."""
     rng = random.Random(seed + 1650)
     wf = float(np.clip(water_frequency, 0, 1))
-    pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf)
+    pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf, lake=.3 * wf + .05)
     for region, share in weights.items():
         for kind, factor in WATER_BIAS.get(region, {}).items():
             pool[kind] *= 1 + (factor - 1) * share
@@ -386,3 +406,32 @@ def _ridges(x, y, sx, sy, starts, center, ex, rough, seed, rng):
     cx, cy = center
     middle = smoothstep(ex * .07, ex * .16, np.hypot(x - cx, y - cy))
     return height * crest * pass_shape * middle
+
+
+def hero(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, start_blend):
+    """One big asymmetric feature for maps that aren't mirrored (Fairness
+    under 50, or team layouts): a mountain massif standing off to one side,
+    so the map has a lopsided, memorable geography. Returns (z, info)."""
+    rng = random.Random(seed + 1700)
+    if mirror >= .5 or rng.random() > .7:
+        return z, None
+    ex, ey = extent
+    for _ in range(60):
+        px, py = rng.uniform(.2, .8) * ex, rng.uniform(.2, .8) * ey
+        if min(math.dist((px, py), s) for s in starts) > start_blend + 700:
+            break
+    else:
+        return z, None
+    heading = rng.uniform(0, math.pi)
+    length = min(ex, ey) * rng.uniform(.22, .36)
+    width = rng.uniform(260, 420)
+    height = (130 + 90 * rough) * rng.uniform(.85, 1.2)
+    dx, dy = x - px, y - py
+    u = (dx * math.cos(heading) + dy * math.sin(heading)) / length
+    v = (-dx * math.sin(heading) + dy * math.cos(heading)) / width
+    v = v + .35 * fbm(x, y, scale=700, seed=seed + 1701, octaves=2)          # a bent spine
+    body = np.clip(1 - u * u - v * v, 0, 1) ** .8
+    crags = (1 - np.abs(fbm(x, y, scale=260, seed=seed + 1702, octaves=3))) ** 2
+    keep = smoothstep(start_blend, start_blend + 500, start_dist)
+    z = z + height * body * (.65 + .5 * crags) * keep
+    return z, dict(kind='massif', at=(px, py))
