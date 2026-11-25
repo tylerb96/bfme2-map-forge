@@ -1,8 +1,14 @@
-"""Double-click entry point: starts the local server and opens your browser.
+"""Double-click entry point: the app in its own window.
 
-Used three ways:
+The interface is the same web page as ever, served by a small local server,
+but shown in a native window (pywebview over Windows' Edge WebView2) - no
+browser tab and, in the .exe, no console. Closing the window stops the app.
+
+Used these ways:
 - `python run.py` from a checkout (Launch BFME2 Map Companion.bat does this);
 - as the PyInstaller target for BFME2MapCompanion.exe (packaging/companion.spec);
+- `python run.py --browser` for the old behaviour: serve and open a browser tab;
+- `python run.py --no-browser` to only serve (for development);
 - `python run.py --check` to verify the install without starting the server;
 - `python run.py --setup-only` to find the game and read its data, then exit (Setup.bat).
 
@@ -23,11 +29,40 @@ from pathlib import Path
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('BFME2_COMPANION_PORT', '8420'))
 FROZEN = getattr(sys, 'frozen', False)
+TITLE = 'BFME2 Map Forge'
+
+
+def _home():
+    return Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'BFME2MapCompanion'
+
+
+def _quiet_streams():
+    """A windowed .exe has no console: Python's stdout/stderr are None, and
+    anything that prints (uvicorn's logging, setup progress) would crash.
+    Send it all to a log file instead."""
+    if sys.stdout is None or sys.stderr is None:
+        _home().mkdir(parents=True, exist_ok=True)
+        log = open(_home() / 'companion.log', 'a', encoding='utf-8', buffering=1)
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+
+
+def _free_port(preferred):
+    """The usual port, or any free one if another copy (or program) has it."""
+    import socket
+    for port in (preferred, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind((HOST, port))
+                return probe.getsockname()[1]
+            except OSError:
+                continue
+    return preferred
 
 
 def _prepare_paths():
     if FROZEN:
-        base = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'BFME2MapCompanion'
+        base = _home()
         workshop = base / 'workshop'
         workshop.mkdir(parents=True, exist_ok=True)
         stub = workshop / 'pyproject.toml'
@@ -63,19 +98,76 @@ def _auto_setup():
         print(f'Automatic setup skipped ({error}) - use the Set up box in the browser.', flush=True)
 
 
-def _open_browser_when_ready():
+def _wait_until_up(url, seconds=60):
     import urllib.request
-    url = f'http://{HOST}:{PORT}/'
-    for _ in range(300):
+    for _ in range(int(seconds / .2)):
         try:
             urllib.request.urlopen(url, timeout=0.5)
-            break
+            return True
         except Exception:
             time.sleep(0.2)
-    webbrowser.open(url)
+    return False
+
+
+def _open_browser_when_ready(url):
+    if _wait_until_up(url):
+        webbrowser.open(url)
+
+
+SPLASH = """<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;
+background:#15130f;color:#e9dfc7;font:16px Georgia,serif}
+h1{font-weight:normal;letter-spacing:.06em;color:#d8b35a;margin:0 0 .6em}
+p{opacity:.75;margin:.3em}</style></head><body>
+<h1>BFME2 Map Forge</h1><p>Starting&hellip;</p><p style="font-size:13px">%s</p></body></html>"""
+
+FULLSCREEN_KEY = ("document.addEventListener('keydown', function (e) { if (e.key === 'F11') { "
+                  "e.preventDefault(); if (window.pywebview) window.pywebview.api.fullscreen(); } });")
+
+
+def _needs_setup():
+    try:
+        from mapworkshop import game
+        found = game.find()
+        return not (found and game.extracted(found))
+    except Exception:
+        return True
+
+
+def _run_window(port):
+    """The app in its own maximized window; F11 toggles full screen. The
+    server and (on first run) reading the game data happen behind a short
+    splash, and closing the window ends everything."""
+    import uvicorn
+    import webview
+
+    url = f'http://{HOST}:{port}/'
+    note = 'First run: reading your BFME2 game data - about a minute.' if _needs_setup() else ''
+
+    class Api:
+        def fullscreen(self):
+            window.toggle_fullscreen()
+
+    window = webview.create_window(TITLE, html=SPLASH % note, js_api=Api(), maximized=True,
+                                   min_size=(1100, 700), background_color='#15130f')
+
+    def start():
+        _auto_setup()
+        from companion.app import app
+        server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, log_level='warning'))
+        threading.Thread(target=server.run, daemon=True).start()
+        if _wait_until_up(url):
+            window.load_url(url)
+        else:
+            window.load_html(SPLASH % ('The app could not start - see companion.log in '
+                                       '%LOCALAPPDATA%\\BFME2MapCompanion.'))
+
+    window.events.loaded += lambda: window.evaluate_js(FULLSCREEN_KEY)
+    webview.start(start, storage_path=str(_home() / 'webview'))
 
 
 def main():
+    _quiet_streams()
     _prepare_paths()
     if '--check' in sys.argv:
         import companion.app  # noqa: F401 - import check only
@@ -83,8 +175,8 @@ def main():
         found = game.find()
         print('OK: app imports; game', found, 'data ready' if found and game.extracted(found) else 'data NOT ready')
         return
-    _auto_setup()
     if '--setup-only' in sys.argv:
+        _auto_setup()
         # Setup.bat: find the game and read its data, then stop. Exit code 0
         # only if the data is ready, so the script knows to ask for the folder.
         from mapworkshop import game
@@ -92,14 +184,25 @@ def main():
         ready = bool(found) and game.extracted(found)
         print(f'Game: {found or "not found"}; data {"ready" if ready else "NOT ready"}', flush=True)
         sys.exit(0 if ready else 3)
+    port = _free_port(PORT)
+    if '--browser' not in sys.argv and '--no-browser' not in sys.argv:
+        try:
+            import webview  # noqa: F401
+        except ImportError:
+            print('pywebview is not installed - opening in your browser instead.', flush=True)
+        else:
+            _run_window(port)
+            return
+    _auto_setup()
     import uvicorn
     from companion.app import app
 
+    url = f'http://{HOST}:{port}/'
     if '--no-browser' not in sys.argv:
-        threading.Thread(target=_open_browser_when_ready, daemon=True).start()
-    print(f'BFME2 Map Companion running at http://{HOST}:{PORT} - your browser will open automatically.', flush=True)
+        threading.Thread(target=_open_browser_when_ready, args=(url,), daemon=True).start()
+    print(f'BFME2 Map Companion running at {url} - your browser will open automatically.', flush=True)
     print('Close this window (or press Ctrl+C) to stop it.', flush=True)
-    uvicorn.run(app, host=HOST, port=PORT, log_level='warning')
+    uvicorn.run(app, host=HOST, port=port, log_level='warning')
 
 
 if __name__ == '__main__':

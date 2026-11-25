@@ -28,6 +28,9 @@ hiddenimports = [
     'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'uvicorn.logging',
 ]
 hiddenimports += collect_submodules('companion')
+# The app's window: pywebview's Windows backend (WinForms + Edge WebView2 via pythonnet).
+hiddenimports += collect_submodules('webview') + ['clr', 'clr_loader']
+datas += collect_data_files('webview')
 hiddenimports += [m for m in collect_submodules('mapworkshop')
                   if not any(part in m for part in ('.tests', '.native', '.viewer'))]
 
@@ -47,7 +50,7 @@ exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
     name='BFME2MapCompanion',
-    console=True,   # the console window shows progress and any errors; closing it stops the app
+    console=False,  # the app is its own window (run.py); errors go to %LOCALAPPDATA%\BFME2MapCompanion\companion.log
     icon=None,
 )
 coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, name='BFME2MapCompanion')

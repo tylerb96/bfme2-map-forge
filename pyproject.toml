@@ -17,6 +17,7 @@ dependencies = [
     "jinja2",
     "numpy",
     "Pillow",
+    "pywebview",       # the app's own window (Edge WebView2); without it run.py falls back to the browser
 ]
 
 [tool.setuptools.packages.find]

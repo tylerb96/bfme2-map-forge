@@ -3,7 +3,11 @@
 ## Just use it
 Double-click **`Launch BFME2 Map Companion.bat`** in the repo root. The first run creates
 `local\winvenv` and installs the app's packages (a few minutes, once); then the
-browser opens on the app. Or run **`dist\BFME2MapCompanion\BFME2MapCompanion.exe`**.
+app opens in its own window. Or run **`dist\BFME2MapCompanion\BFME2MapCompanion.exe`**.
+
+The .exe has no console: the interface is shown in a native window (pywebview over the Edge
+WebView2 runtime that ships with Windows 10/11), and anything the app prints goes to
+`%LOCALAPPDATA%\BFME2MapCompanion\companion.log`.
 
 On first start the app finds BFME2 (registry, usual folders, `C:\BFME2`) and reads its
 game data automatically; if it can't, the page shows a Set up box for the folder.

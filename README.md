@@ -13,7 +13,8 @@ the game's own data from your install. No game files are included in this reposi
 ## For players
 
 Grab the installer from the releases (or build it, below), run it, and launch
-**BFME2 Map Companion**: your browser opens on the app. It finds your BFME2 install
+**BFME2 Map Companion**: the app opens in its own window (F11 for full screen; no
+browser, no console). It finds your BFME2 install
 and reads its data on first run.
 
 ## For developers
@@ -46,10 +47,11 @@ Working from a terminal instead:
 ```powershell
 py -3.13 -m venv local\winvenv
 local\winvenv\Scripts\python -m pip install -e . -e vendor\bfme2-map-studio
-local\winvenv\Scripts\python run.py            # the app (add --no-browser to stay quiet)
+local\winvenv\Scripts\python run.py            # the app in its own window (--browser: in a tab; --no-browser: serve only)
 local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
 local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
+local\winvenv\Scripts\python tools\gui_test.py # click through the interface in Edge (pip install playwright once)
 ```
 
 `local\` (the environment, game data, scratch output) and `dist\` (builds) are not
