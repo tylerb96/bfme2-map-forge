@@ -23,7 +23,7 @@ from companion.generation import fair_placement, guardrails
 
 RANDOM = 'random'  # sentinel for "resolve this type's count automatically"
 
-BASE_LAIRS_PER_PLAYER = 1.5
+BASE_LAIRS_PER_PLAYER = 1.1   # stock maps: 4-6 lairs on 2-player maps, 12 on 8-player ones
 REFERENCE_AREA = 400 * 400  # the map size resolve_counts' density target was tuned against
 
 MIN_TOTAL_LAIRS = 0
@@ -57,7 +57,11 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     if explicit_total > MAX_TOTAL_LAIRS:
         raise ValueError(f'Explicit lair counts total {explicit_total}, over the {MAX_TOTAL_LAIRS}-lair map maximum')
 
-    total_budget = round(base_lairs_per_player * player_count * (width * height) / reference_area)
+    # Grows with the square root of the area: a bigger map spreads its lairs
+    # out more than it multiplies them (the stock maps' density).
+    total_budget = round(base_lairs_per_player * player_count * ((width * height) / reference_area) ** .5 + .5)
+    if player_count >= 7:
+        total_budget = round(total_budget * .8)     # crowded: less free ground between the bases
     total_budget = min(max(total_budget, MIN_TOTAL_LAIRS), MAX_TOTAL_LAIRS)
     remaining = max(0, total_budget - explicit_total)
 

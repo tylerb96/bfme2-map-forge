@@ -21,7 +21,14 @@ def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', min
     game.install()'s prefix-match copy step will pick up either way)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     map_file = out_dir / f'{native_name}.map'
-    map_file.write_bytes(m.encode())
+    # Stored RefPack-compressed, as every stock and community map is (and with
+    # WorldInfo's compression flag set to match): a generated map shrinks from
+    # ~7 MB to under 1 MB, which multiplayer map transfer needs - large
+    # uncompressed maps hung for players joining a game.
+    from mapworkshop.mapkit.blank import set_world
+    from companion.bridge.refpack import pack_map
+    set_world(m, compression=1)
+    map_file.write_bytes(pack_map(m.encode()))
     (out_dir / 'map.ini').write_text(f'; {title}\n{ini}' if ini else f'; {title}\n', encoding='ascii')
     if minimap is not None:
         write_minimap(out_dir, native_name, minimap)
@@ -42,7 +49,9 @@ def write_minimap(out_dir: Path, native_name: str, image) -> None:
     # (bottom-left origin) and store the rows so the game shows north up.
     flipped = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
     for suffix in ('.tga', '_art.tga', '_pic.tga'):
-        flipped.save(out_dir / f'{native_name}{suffix}')
+        # Run-length encoded, as the game's own previews are: mostly
+        # transparent ink, so each is a few KB instead of 256 KB to transfer.
+        flipped.save(out_dir / f'{native_name}{suffix}', compression='tga_rle')
 
 
 def install(out_dir: Path, native_name: str, target_dir: Path = None):

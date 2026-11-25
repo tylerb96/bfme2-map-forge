@@ -72,7 +72,8 @@ class GenerationResult:
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
-LAIR_CLEAR_CROWDED = 900.0   # 6-8 players: bases are closer together
+LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
+LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
 SITE_CLEAR = 650.0           # capturable sites can sit nearer - they're prizes, not threats
 SIZE_CELLS = dict(small=400, medium=500, large=600, huge=720)
 RELIEF = dict(flat=(.12, 0.0, .2), rolling=(.3, .05, .55), hilly=(.55, .25, .35), mountainous=(.85, .7, .1))
@@ -240,7 +241,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         rock = getattr(t, 'rock', None)
         if rock is not None and rock[max(0, r - 9):r + 10, max(0, c - 9):c + 10].any():
             return False
-        if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 130 for fx, fy in farm_points):
+        if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
             return False
         (rs, cs), d = t.window(x, y, 110)
         return float(np.ptp(t.z[rs, cs][d < 110])) < 60
@@ -249,7 +250,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                                        height=height, seed=seed)
     # Keep creeps out of the bases: the stock maps put lairs 900-1,500 from a
     # start (median 1,090; closest 618, on crowded 8-player Evendim).
-    lair_clear = LAIR_CLEAR_CROWDED if player_count >= 6 else LAIR_CLEAR
+    lair_clear = LAIR_CLEAR if player_count <= 4 else (LAIR_CLEAR_CROWDED if player_count <= 6 else LAIR_CLEAR_PACKED)
     placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
         m, starts, lair_counts, width, height, border, seed=seed, fairness=fairness, accept=accept,
         clear_from_starts=lair_clear, local_band=1500)
