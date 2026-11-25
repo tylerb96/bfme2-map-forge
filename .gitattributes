@@ -1,0 +1,9 @@
+# Normalise line endings: LF in the repo, native on checkout.
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.iss text eol=crlf
+*.jpg binary
+*.png binary
+*.tga binary
+*.map binary

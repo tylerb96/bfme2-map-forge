@@ -1,0 +1,89 @@
+# BFME2 Map Forge
+
+A procedural skirmish-map generator for **The Battle for Middle-earth II**. Pick a spot
+on a map of Middle-earth, choose players and a few options, and it builds a complete,
+installable skirmish map in about 20–40 seconds: terrain, rivers and lakes, forests,
+hamlets, ruins, roads, lairs, capturable sites, weather, ambient sound, an
+official-style lobby minimap, and the AI farm markers the computer players need.
+
+It runs locally as a small web app (FastAPI) on top of the
+[bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio) toolkit, which reads
+the game's own data from your install. No game files are included in this repository.
+
+## For players
+
+Grab the installer from the releases (or build it, below), run it, and launch
+**BFME2 Map Companion**: your browser opens on the app. It finds your BFME2 install
+and reads its data on first run.
+
+## For developers
+
+Requirements: Windows, BFME2 installed, Python 3.11+ (3.13 is what we use), Git.
+
+```powershell
+git clone https://github.com/<owner>/bfme2-companion.git
+cd bfme2-companion
+# Fetch the toolkit, but not its own (very large) nested submodules - we don't use them.
+git submodule update --init vendor/bfme2-map-studio
+```
+
+Then double-click **`Launch BFME2 Map Companion.bat`**. The first time it creates a
+private environment in `local\winvenv`, installs this app and the toolkit into it, and
+starts the server at <http://localhost:8420> (it reads your game data the first time,
+about a minute). Later runs start in seconds.
+
+Working from a terminal instead:
+
+```powershell
+py -3.13 -m venv local\winvenv
+local\winvenv\Scripts\python -m pip install -e . -e vendor\bfme2-map-studio
+local\winvenv\Scripts\python run.py            # the app (add --no-browser to stay quiet)
+local\winvenv\Scripts\python run.py --check    # just check the install
+local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
+```
+
+`local\` (the environment, game data, scratch output) and `dist\` (builds) are not
+tracked. Your settings live in `%USERPROFILE%\.bfme2-companion`.
+
+### Building the .exe and installer
+
+`packaging\build_exe.bat` builds `dist\BFME2MapCompanion\BFME2MapCompanion.exe`
+(PyInstaller) and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed
+(`winget install JRSoftware.InnoSetup`), `dist\BFME2MapCompanion-Setup.exe`.
+See [packaging/BUILD_EXE.md](packaging/BUILD_EXE.md).
+
+## How it works
+
+`src/companion/generation/pipeline.py` runs the whole thing in order; each step is its
+own module with a docstring explaining the why:
+
+| Step | Module | What it does |
+|---|---|---|
+| Region | `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the Middle-earth map) and its palette, trees and creatures |
+| Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
+| Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps |
+| Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms |
+| Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases; ports only on lakes |
+| Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails |
+| Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
+| Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
+| Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
+
+The web UI is `src/companion/web/` (plain HTML/CSS/JS) and the API is
+`src/companion/app.py`.
+
+Things learned about the game (stock-map measurements, AI farm markers, camera height,
+lobby-preview orientation, map transfer) are noted in the docstrings where they're used.
+
+## Contributing
+
+- Branch off `main`, keep commits focused, open a pull request.
+- Run `tools\smoke.py` before pushing changes to generation; it catches crashes and
+  playability regressions (cut-off bases, missing farm sites, lopsided territory).
+- Never commit game files, generated maps or anything under `local\` or `dist\`.
+
+## License
+
+GPL-3.0-only (see [LICENSE](LICENSE)), the same as the bfme2-map-studio toolkit it is
+built on. The Battle for Middle-earth II and The Lord of the Rings are trademarks of
+their respective owners; this is an unofficial fan project.
