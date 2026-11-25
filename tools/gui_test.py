@@ -72,6 +72,9 @@ def main():
             page.click('#random-spot')
             page.wait_for_timeout(800)
             check('random spot keeps Forge enabled', page.is_enabled('#create-btn'))
+            check('random spot keeps the spot secret (the map says Random, no region mix)',
+                  'Random' in page.inner_text('#canvas-hint') and not page.is_visible('#coverage'),
+                  page.inner_text('#canvas-hint'))
 
             # Symmetry presets and sliders ------------------------------------------------
             page.click('.tab[data-tab="players"]')
@@ -295,6 +298,22 @@ def main():
             page.wait_for_timeout(1000)
             check('New seed forges another map and history keeps both',
                   len(page.query_selector_all('#history button')) >= 2)
+
+            # Variations from random spots -------------------------------------------------
+            page.click('#random-spot')
+            page.fill('#variations', '2')
+            had = len(page.query_selector_all('#history button'))
+            page.click('#create-btn')
+            page.wait_for_function(f"document.querySelectorAll('#history button').length >= {had + 2}"
+                                   " && document.querySelector('#busy').classList.contains('hidden')", timeout=400000)
+            origins = page.evaluate('() => history.slice(0, 2).map((r) => r.summary.origin)')
+            check('2 variations land in the strip, each from its own random spot',
+                  origins[0] and origins[1] and origins[0] != origins[1], str(origins))
+            page.keyboard.press('ArrowRight')
+            page.wait_for_timeout(500)
+            check('the arrow keys page through the maps',
+                  page.inner_text('#history-pos').lower().startswith('2 of'), page.inner_text('#history-pos'))
+            page.fill('#variations', '1')
             check('no script errors along the way', not errors, '; '.join(errors[:3]))
             browser.close()
     finally:

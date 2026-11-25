@@ -47,7 +47,10 @@ language of its name.
 - **Pick a spot** - click one point. The map is drawn from there.
 - **Draw an area** - click the corners of a shape and close it; the map is drawn from a
   random point inside it (so each Forge can differ).
-- **Random spot** (or the **R** key) - picks somewhere for you and pulses it on the map.
+- **Random spot** (or the **R** key) - lets the map choose where, and keeps it a surprise:
+  the map just says *Random*, and each Forge draws a spot (a different one for every map
+  of a run of variations). The result's *Origin* view shows where it came from. Click the
+  map or a region to choose a spot yourself again.
 - **Quick pick** - jump straight to a region's heart (Rohan, Mordor, Mirkwood...).
 
 Under the map, **This spot is** shows the mix of regions at that point - near a border
@@ -227,7 +230,14 @@ The facts beside it:
 
 Buttons: **New seed** forges another map with the same settings; **Keep this seed** puts
 this map's seed in the Advanced tab; **Discard** throws it away. Earlier maps of the
-session stay in the history strip below.
+session stay in the strip below; **&#9664; &#9654;** (or the left and right arrow keys)
+page through them.
+
+**Maps** (beside **Forge map**) - forge 1 to 10 maps from the same settings in one go,
+one after another (10-40 seconds each; *Stop after this map* ends a run early). The first
+is shown as soon as it's ready and the rest fill the strip. With **Random spot** each map
+comes from its own place; with a seed typed in, map *k* of the run uses seed + *k*, so the
+whole set can be made again.
 
 **Map name** - the name shown in the skirmish list. Edit it, or **New name** rolls one in
 the language of the map's land (Sindarin for elven lands, Rohirric for Rohan, Black Speech

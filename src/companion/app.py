@@ -340,6 +340,7 @@ def _summary(result):
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
         waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
         rock=result.features.get('rock', 'none'),
+        origin=list(result.profile.origin) if getattr(result.profile, 'origin', None) else None,
         atmosphere=result.features.get('atmosphere', 'clear'),
         water=[dict(kind=r['kind'], width=round(r['width'])) for r in result.placed_rivers],
         lakes=len(getattr(result, 'lakes', []) or []),

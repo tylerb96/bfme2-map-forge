@@ -47,7 +47,7 @@
     <div class="canvas-wrap">
       <canvas id="map-canvas" width="1000" height="700"></canvas>
       <div class="canvas-tools">
-        <button id="random-spot" class="tool" title="Pick a random spot somewhere in Middle-earth (R)">Random spot</button>
+        <button id="random-spot" class="tool" title="Forge from a random spot - kept secret until the result, a new one for every map (R)">Random spot</button>
         <button id="undo-point" class="tool" title="Remove the last point (Backspace)">Undo</button>
         <button id="close-shape" class="tool" title="Close the shape (Enter)">Close shape</button>
         <button id="clear-polygon" class="tool" title="Start over (Esc)">Clear</button>
@@ -220,6 +220,8 @@
 
     <div class="forge-bar">
       <div id="ready-note" class="muted">Draw a shape or pick a region to begin.</div>
+      <label class="variations"><span>Maps <button type="button" class="tip" aria-label="What is this?" data-tip="How many maps to forge from these settings, 1-10, one after another (10-40 s each). Page through them in the strip below the result. With Random spot, each comes from its own place; with a seed typed in, map k uses seed + k.">?</button></span>
+        <input type="number" id="variations" min="1" max="10" value="1"></label>
       <button id="create-btn" class="primary big" disabled>Forge map</button>
     </div>
   </section>
@@ -300,7 +302,9 @@
     </div>
 
     <div class="history-wrap hidden" id="history-wrap">
-      <div class="label">This session</div>
+      <div class="label history-head">This session <span id="history-pos" class="muted"></span>
+        <button type="button" id="hist-prev" class="ghost small-btn" title="Previous map (Left arrow)">&#9664;</button>
+        <button type="button" id="hist-next" class="ghost small-btn" title="Next map (Right arrow)">&#9654;</button></div>
       <div id="history" class="history"></div>
     </div>
   </section>
@@ -330,8 +334,10 @@
 <div id="busy" class="busy hidden">
   <div class="busy-box">
     <div class="spinner"></div>
+    <div id="busy-count" class="busy-count hidden"></div>
     <div id="busy-stage">Raising the land…</div>
-    <div class="muted small">Usually 10–40 seconds</div>
+    <div class="muted small">Usually 10–40 seconds a map</div>
+    <button type="button" id="busy-stop" class="ghost hidden">Stop after this map</button>
   </div>
 </div>
 
