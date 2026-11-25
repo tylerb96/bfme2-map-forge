@@ -329,41 +329,6 @@ def _crack(mid, angle, length, breadth, rng):
     return polys
 
 
-def _fissures(x, y, open_mask, tunnel_core, start_dist, hall_r, center, starts, rng, seed, symmetric):
-    """Chasms across the open caverns, cut wherever a tunnel needs to pass."""
-    H, W = open_mask.shape
-    img = Image.new('L', (W, H), 0)
-    draw = ImageDraw.Draw(img)
-    border = int(round(-x[0, 0] / CELL))
-    n = len(starts)
-    count = rng.randint(1, 2)
-    angles = [rng.uniform(0, 2 * math.pi / n) for _ in range(count)]
-    reach = math.dist(starts[0], center)
-    for k, a0 in enumerate(angles):
-        width = rng.uniform(170, 280)
-        for i in range(n if symmetric else 1):
-            a = a0 + 2 * math.pi * i / n + math.atan2(starts[0][1] - center[1], starts[0][0] - center[0]) + math.pi / n
-            p0 = (center[0] + reach * .35 * math.cos(a), center[1] + reach * .35 * math.sin(a))
-            p1 = (center[0] + reach * 1.2 * math.cos(a), center[1] + reach * 1.2 * math.sin(a))
-            local = random.Random(seed + 960 + k)
-            line = _wander(p0, p1, local, 160)
-            draw.line([(px / CELL + border, py / CELL + border) for px, py in line], fill=255,
-                      width=int(width / CELL), joint='curve')
-    chasm = (np.asarray(img) > 0) & open_mask
-    edge = fbm(x, y, scale=90, seed=seed + 970, octaves=2)
-    chasm &= start_dist > hall_r + 120 + 60 * edge
-    bridge = tunnel_core < 85
-    crossings = chasm & bridge
-    fords = []
-    if crossings.any():
-        ys, xs = np.nonzero(crossings)
-        for r, c in zip(ys[::25], xs[::25]):
-            p = (float(x[r, c]), float(y[r, c]))
-            if all(math.dist(p, q) > 250 for q in fords):
-                fords.append(p)
-    return chasm & ~bridge, fords
-
-
 def camera_ground():
     """(cameraGroundMinHeight, cameraGroundMaxHeight) keeping the camera's
     ground level on the hall floor, so walls never lift it."""

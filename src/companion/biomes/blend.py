@@ -6,8 +6,7 @@ polygon's overlap with every region. The point still gets a *soft* blend if
 it happens to land where two regions' circles overlap (so border areas like
 Mordor/Gondor still read as a blend), but a point solidly inside one region's
 circle just uses that region - no forced averaging across the whole drawn
-area. blend_by_area() is the earlier full-polygon-overlap version, kept for
-reference/an eventual alternate mode, but no longer the default.
+area.
 
 Numeric fields (height, lair affinity) blend by weighted average over
 whichever regions cover the sampled point; categorical fields (texture,
@@ -38,13 +37,6 @@ def _aspect():
 
 
 _ASPECT = None
-
-
-def reference_polygon(region) -> Polygon:
-    cx, cy = region.center
-    k = 1.0 / _aspect()
-    return Polygon([(cx + region.radius * math.cos(a), cy + region.radius * k * math.sin(a))
-                    for a in [i * 0.4487989505 for i in range(14)]])  # 14-gon approximation of a circle
 
 
 def sample_point(drawn: Polygon, rng: random.Random, max_tries=1000) -> tuple[float, float]:
@@ -157,9 +149,3 @@ def blend(drawn: Polygon, seed=None) -> BlendedProfile:
     rng = random.Random(seed)
     point = sample_point(drawn, rng)
     return _build_profile(weights_at_point(point), origin=point)
-
-
-def blend_by_area(drawn: Polygon) -> BlendedProfile:
-    """The whole-polygon area-overlap blend (pre-feedback default). Kept for
-    an eventual alternate mode; blend() above is what the pipeline uses now."""
-    return _build_profile(overlap_weights(drawn))

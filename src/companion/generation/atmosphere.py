@@ -29,7 +29,6 @@ MOODS = {
     'rhun': [('dusk', 4), ('clear', 4), ('haze', 2)],
     'neutral': [('clear', 4), ('haze', 3), ('dusk', 2), ('rain', 1)],
 }
-CHOICES = ('auto', 'clear', 'haze', 'rain', 'snow', 'dusk', 'shadow')
 
 
 def choose(weights, option, seed):

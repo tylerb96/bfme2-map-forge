@@ -49,7 +49,6 @@ from mapworkshop.mapkit.earth import fbm
 
 FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon', 'crater', 'vales',
          'dunes', 'drumlins', 'badlands')
-CHOICES = ('auto',) + FORMS
 
 # Regional leanings, on top of what the relief suggests.
 REGION_BIAS = {
@@ -271,7 +270,6 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         # makes a staircase of thin stripes rather than mesas).
         gy, gx = np.gradient(z, 10.0)
         mask *= 1 - smoothstep(.18, .35, np.hypot(gx, gy))
-        cx_, cy_ = center
         edge = np.minimum(np.minimum(x, extent[0] - x), np.minimum(y, extent[1] - y))
         mask *= smoothstep(500, 900, edge)
         mask *= keep

@@ -72,7 +72,7 @@ def resolve_counts(requested: dict, player_count: int, width: int, height: int, 
     return resolved
 
 
-def min_separation(kind_a, kind_b):
+def min_separation(_kind_a, _kind_b):
     return SITE_SEPARATION
 
 
@@ -123,20 +123,6 @@ def _site_candidates_and_placer(m, width, height, border, clear_from_starts, loc
             neutral_site(m, kind, x, y, angle=0.0)
 
     return candidates_fn, place_fn
-
-
-def place_sites_fair(m, starts, counts, width, height, border, rivers=(), lair_positions=(),
-                      clear_from_starts=350, local_band=1100, spacing=100, seed=None, fairness=85):
-    """Same algorithm as lairs.place_lairs_fair, generalized for the four
-    neutral site types. Returns (placed, report)."""
-    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
-    items = [t for t, c in counts.items() for _ in range(c)]
-    candidates_fn, place_fn = _site_candidates_and_placer(m, width, height, border, clear_from_starts,
-                                                           local_band, spacing, rivers)
-    return fair_placement.place_fair(
-        items, starts, candidates_fn, place_fn, min_separation,
-        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
 
 
 def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(), lair_positions=(),

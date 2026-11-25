@@ -233,7 +233,7 @@ CHECKS = [
      else f"rivers gave {m['w-rivs']['rivers']}" if 'river' not in m['w-rivs']['rivers'] else None),
     ('water: every choice delivers its feature on every kind of map',
      [job(f'wm-{w}-{tag}', water=w, **cfg) for w in ('streams', 'rivers', 'braided', 'lakes', 'lake', 'pools', 'marsh')
-      for tag, cfg in (('2p', dict(players=2)), ('3p', dict(players=3)), ('4p', dict(fairness=100, landform='hills' if False else 'open')),
+      for tag, cfg in (('2p', dict(players=2)), ('3p', dict(players=3)), ('4p', dict(fairness=100, landform='open')),
                        ('3v3', dict(players=6, teams=[3, 3])), ('4v4', dict(players=8, teams=[4, 4], landform='ridges')),
                        ('8p', dict(players=8, landform='canyon')))],
      lambda m: _water_matrix(m)),
