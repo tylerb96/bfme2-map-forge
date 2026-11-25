@@ -50,7 +50,8 @@ def _make(job):
     water = (z < t.water_level) if t.water_level is not None else np.zeros(z.shape, bool)
     return key, dict(
         landform=r.features.get('landform'), atmosphere=r.features.get('atmosphere'),
-        realm=r.features.get('realm', 'surface'), lakes=len(r.lakes), rivers=[x['kind'] for x in r.placed_rivers],
+        realm=r.features.get('realm', 'surface'), lakes=sum(1 for lk in r.lakes if not lk.get('tarn')),
+        rivers=[x['kind'] for x in r.placed_rivers],
         water=float(water.mean()), zstd=float(z.std()), trees=r.vegetation.get('tree_buffer', 0),
         planned=r.features.get('planned', {}), features=r.features, roads=r.roads,
         lairs=len(r.placed_lairs), lairs_wanted=sum(r.lair_counts.values()),
@@ -118,7 +119,8 @@ def _mirrored_share(spots, starts, center, heads):
             a = hk - h
             qx = bx + (x - ox) * math.cos(a) - (y - oy) * math.sin(a)
             qy = by + (x - ox) * math.sin(a) + (y - oy) * math.cos(a)
-            if not any(k2 == kind and math.dist((qx, qy), (x2, y2)) < 40 for k2, x2, y2 in spots):
+            # Within fair_placement.NUDGE (200): a copy may shift to usable ground.
+            if not any(k2 == kind and math.dist((qx, qy), (x2, y2)) < 215 for k2, x2, y2 in spots):
                 return False
         return True
     # A spot needn't be nearest the base it was copied from: try each as its source.

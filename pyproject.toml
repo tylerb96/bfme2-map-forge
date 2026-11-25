@@ -17,6 +17,7 @@ dependencies = [
     "jinja2",
     "numpy",
     "Pillow",
+    "markdown",        # the in-app guide (docs/USER_GUIDE.md)
     "pywebview",       # the app's own window (Edge WebView2); without it run.py falls back to the browser
 ]
 

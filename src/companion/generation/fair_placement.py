@@ -23,6 +23,7 @@ cosmetic setting:
 import math
 import random
 
+NUDGE = 200         # how far place_mirrored may move a copy to find usable ground
 MIN_TOLERANCE = 0.02  # fairness=100: essentially as tight as discrete counts allow
 MAX_TOLERANCE = 1.0  # fairness=0: accept effectively anything on the first try
 MIN_ATTEMPTS = 1
@@ -180,22 +181,22 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     counts = {}
     for kind in items:
         counts[kind] = counts.get(kind, 0) + 1
-    orbits, rest = [], {}
-    for kind, c in sorted(counts.items(), key=lambda kv: -kv[1]):
-        orbits += [kind] * (c // order)
-        if c % order:
-            rest[kind] = c % order
-    # Leftovers that add up to at least half an orbit become one more orbit
-    # of the commonest leftover kind; the leftover count is the same.
-    if rest and sum(rest.values()) * 2 >= order:
-        top = max(rest, key=rest.get)
+    # As many whole orbits as the total rounds to (6 lairs for 4 bases: 2 each),
+    # each of the kind most wanted at that point; a single item left over may
+    # go in the middle.
+    total = len(items)
+    n_orbits = max(1, int(total / order + .5)) if total else 0
+    want = dict(counts)
+    orbits = []
+    for _ in range(n_orbits):
+        top = max(want, key=lambda k: (want[k], counts[k], k))
         orbits.append(top)
-        spare = order
-        for kind in sorted(rest, key=lambda k: -rest[k]):
-            used = min(rest[kind], spare)
-            rest[kind] -= used
-            spare -= used
-        rest = {k: v for k, v in rest.items() if v > 0}
+        want[top] -= order
+    spare = total - n_orbits * order
+    rest = {}
+    if spare > 0:
+        top = max(want, key=lambda k: (want[k], k))
+        rest = {top: spare}
     rng.shuffle(orbits)
     placed = []
 
@@ -216,6 +217,18 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
             return False
         return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
 
+    def nearby(kind, q, also):
+        """The copy's own spot, or the nearest acceptable one within NUDGE:
+        ground that is mirrored only roughly (rock walls, a terrain dial under
+        100) would otherwise refuse most copies."""
+        for r in (0.0,) + tuple(float(v) for v in range(40, NUDGE + 1, 40)):
+            for step in range(1 if r == 0 else 12):
+                a = step * math.pi / 6
+                c = (q[0] + r * math.cos(a), q[1] + r * math.sin(a))
+                if fits(kind, c, also):
+                    return c
+        return None
+
     def owner(p):
         return min(range(len(starts)), key=lambda i: math.dist(p, starts[i]))
 
@@ -225,8 +238,15 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
         rng.shuffle(pool)
         pool.sort(key=lambda p: -min((math.dist(p, (x, y)) for _, x, y, _ in placed), default=1e9))
         for p in pool:
-            copies = [turned(p, k) for k in range(order)]
-            if all(fits(kind, q, copies[:i]) for i, q in enumerate(copies)):
+            if not fits(kind, p):
+                continue
+            copies = [p]
+            for k in range(1, order):
+                q = nearby(kind, turned(p, k), copies)
+                if q is None:
+                    break
+                copies.append(q)
+            if len(copies) == order:
                 for q in copies:
                     place_fn(kind, *q)
                     placed.append((kind, q[0], q[1], owner(q)))

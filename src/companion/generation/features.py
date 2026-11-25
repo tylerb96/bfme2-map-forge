@@ -284,7 +284,7 @@ class _Builder:
         return True
 
 
-def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=900):
+def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=1500):
     h, w = t.z.shape
     best = None
     for _ in range(tries):
@@ -296,7 +296,7 @@ def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=900)
             continue
         (rs, cs), d = t.window(x, y, radius)
         inside = d < radius
-        if blocked[rs, cs][inside].mean() > .02 or t.water[rs, cs][inside].any():
+        if blocked[rs, cs][inside].mean() > .05 or t.water[rs, cs][inside].any():
             continue
         relief = float(np.ptp(t.z[rs, cs][inside]))
         s = score_fn(r, c, relief) + rng.uniform(0, .6)
@@ -315,7 +315,10 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
     Returns (report, anchors) where anchors are points trails should reach."""
     rng = random.Random(seed + 700)
     taken = [(x, y, r + (250 if crowded else 450)) for x, y, r in objectives]
-    clear = 1350 if crowded else 1700   # how far from any base a settlement may sit
+    # How far from any base a settlement may sit: past the outer farm ring
+    # (~1,460; the farm pads themselves are in `blocked`). Stricter values left
+    # almost no ground on a 4-player map - half the planned hamlets never fit.
+    clear = 1200 if crowded else 1450
     report = {k: 0 for k in counts}
     anchors = []
     places = []   # (kind, x, y) for the ambience pass
@@ -346,7 +349,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             water_bonus = 1.0 if 250 < near_water[r, c] < 900 else 0.0
             road_bonus = 1.0 if 260 < corridor[r, c] < 800 else (-2.0 if corridor[r, c] < 220 else 0.0)
             return water_bonus + road_bonus - relief / 30.0
-        site = _site_search(t, rng, blocked, taken, score, 300, clear)
+        site = _site_search(t, rng, blocked, taken, score, 240, clear)
         if not site:
             continue
         x0, y0 = site
@@ -398,7 +401,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             _fields(t, rng, x0, y0, blocked, field_mask, b, kit)
         worn_spots.append((x0, y0, 210.0))
         objectives.append((x0, y0, 330.0))
-        taken.append((x0, y0, 1500.0))
+        taken.append((x0, y0, 1000.0))
         anchors.append((x0, y0))
         report['settlement'] += 1
         places.append(('settlement', x0, y0))
@@ -446,7 +449,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if b.count:
             worn_spots.append((x0, y0, 150.0))
             objectives.append((x0, y0, 230.0))
-            taken.append((x0, y0, 1200.0))
+            taken.append((x0, y0, 800.0))
             anchors.append((x0, y0))
             report['camp'] += 1
             places.append(('camp', x0, y0))
@@ -482,7 +485,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if b.count:
             objectives.append((x0, y0, 160.0))
             worn_spots.append((x0, y0, 90.0))
-            taken.append((x0, y0, 1100.0))
+            taken.append((x0, y0, 750.0))
             anchors.append((x0, y0))
             report['ruin'] += 1
             places.append(('ruin', x0, y0))
@@ -510,7 +513,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             b.put(_pick(rng, pieces), x0 + 60 * math.cos(a), y0 + 60 * math.sin(a), 'Monument', radius=20)
         if b.count:
             objectives.append((x0, y0, 110.0))
-            taken.append((x0, y0, 900.0))
+            taken.append((x0, y0, 600.0))
             report['monument'] += 1
             places.append(('monument', x0, y0))
 

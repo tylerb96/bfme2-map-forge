@@ -212,7 +212,7 @@ function syncRealm() {
   $('cave-help').textContent = below ? 'The heart of the delving.' : 'Used if Auto takes this map underground.';
   document.querySelectorAll('.surface-only').forEach((f) => {
     f.classList.toggle('inactive', below);
-    f.querySelectorAll('button, input').forEach((el) => { el.disabled = below; });
+    f.querySelectorAll('button:not(.tip), input').forEach((el) => { el.disabled = below; });
   });
   document.querySelectorAll('.underground-note').forEach((n) => n.classList.toggle('hidden', !below));
 }
@@ -628,6 +628,12 @@ $('settings-btn').onclick = async () => {
   $('settings').classList.remove('hidden');
 };
 $('settings-close').onclick = () => $('settings').classList.add('hidden');
+// The guide opens over the forge (the current map stays as it is).
+$('guide-btn').onclick = () => {
+  if (!$('guide-frame').src) $('guide-frame').src = '/guide';
+  $('guide').classList.remove('hidden');
+};
+$('guide-close').onclick = () => $('guide').classList.add('hidden');
 $('settings-save').onclick = async () => {
   const body = {
     game_dir_override: $('set-game').value.trim() || null,
@@ -687,3 +693,50 @@ async function init() {
 }
 
 init();
+
+// --------------------------------------------------------------- help tips
+// Every setting has a small "?" beside its name: click it for a one- or
+// two-sentence explanation; click again, elsewhere, or press Esc to close.
+(function helpTips() {
+  let pop = $('tip-pop');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'tip-pop';
+    pop.className = 'tip-pop hidden';
+    pop.setAttribute('role', 'tooltip');
+    document.body.appendChild(pop);
+  }
+  let owner = null;
+  function hide() { pop.classList.add('hidden'); if (owner) owner.classList.remove('on'); owner = null; }
+  function place() {
+    if (!owner) return;
+    const r = owner.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    let top = r.bottom + 8;
+    if (top + pop.offsetHeight > window.innerHeight - 8) top = r.top - pop.offsetHeight - 8;
+    pop.style.left = `${left + window.scrollX}px`;
+    pop.style.top = `${top + window.scrollY}px`;
+  }
+  function show(btn) {
+    if (owner === btn) { hide(); return; }
+    hide();
+    owner = btn;
+    btn.classList.add('on');
+    pop.textContent = btn.dataset.tip;
+    pop.classList.remove('hidden');
+    place();
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tip');
+    if (btn) { e.preventDefault(); e.stopPropagation(); show(btn); return; }
+    if (!e.target.closest('#tip-pop')) hide();
+  }, true);
+  // Esc closes an open tip - and only the tip (it would otherwise also clear
+  // the chosen spot on the map).
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && owner) { hide(); e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+  window.addEventListener('resize', hide);
+  document.addEventListener('scroll', place, true);     // the bubble follows its "?" as the page scrolls
+}());

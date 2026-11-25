@@ -20,6 +20,7 @@ datas = [
     (str(ROOT / 'src' / 'companion' / 'web'), 'companion/web'),
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'regions.yaml'), 'companion/biomes'),
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'assets'), 'companion/biomes/assets'),
+    (str(ROOT / 'docs' / 'USER_GUIDE.md'), 'docs'),
 ]
 datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**', '**/viewer/**'])
 
@@ -27,7 +28,7 @@ hiddenimports = [
     'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl',
     'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'uvicorn.logging',
 ]
-hiddenimports += collect_submodules('companion')
+hiddenimports += collect_submodules('companion') + collect_submodules('markdown')
 # The app's window: pywebview's Windows backend (WinForms + Edge WebView2 via pythonnet).
 hiddenimports += collect_submodules('webview') + ['clr', 'clr_loader']
 datas += collect_data_files('webview')

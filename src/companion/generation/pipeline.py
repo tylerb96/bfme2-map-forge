@@ -196,8 +196,15 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     region_rough = profile.height.roughness
     profile = _apply_options(profile, eco, options, rng)
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
-    if options.map_size == 'auto' and fold in (3, 5, 6, 7) and mirror >= .5:
+    if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= .5:
         size = int(round(size * 1.1 / 10) * 10)    # the mountain frame takes the corners (terrain.build 3c)
+    # A size picked by hand still has to seat everyone: each base needs its
+    # level ground and farm rings (7 players on a Small map fit 3 farms each).
+    least = 260 + 40 * player_count
+    if size < least and width is None:
+        warnings.append(f'Map size raised from {size} to {least} cells - {player_count} bases and their farms '
+                        f'need at least that much room.')
+        size = least
     width_given = width is not None
     width = width or size
     height = height or size
@@ -234,11 +241,13 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
     exact_bases = sym['bases'] >= 95
+    # Gentle near the top of the dial (Balanced, 85, barely moves them),
+    # strong towards 0.
+    loose = (1 - sym['bases'] / 100.0) ** 1.6
     if not exact_bases and teams:
-        starts = symmetry.scatter_teams(starts, teams, center, (ex, ey), 1 - sym['bases'] / 100.0,
-                                        random.Random(seed + 4))
+        starts = symmetry.scatter_teams(starts, teams, center, (ex, ey), loose, random.Random(seed + 4))
     elif not exact_bases:
-        starts = symmetry.scatter(starts, center, (ex, ey), 1 - sym['bases'] / 100.0,
+        starts = symmetry.scatter(starts, center, (ex, ey), loose,
                                   random.Random(seed + 4), min_gap=2300.0 if not below else 2600.0,
                                   strength=.5 if below else 1.0)
 

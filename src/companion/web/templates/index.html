@@ -18,6 +18,7 @@
   </div>
   <div class="topbar-right">
     <span id="status-pill" class="pill">Checking game…</span>
+    <button id="guide-btn" class="ghost" title="How everything works">Guide</button>
     <button id="settings-btn" class="ghost" title="Settings">Settings</button>
   </div>
 </header>
@@ -42,7 +43,7 @@
       <h2><span class="step">1</span> Choose the land</h2>
       <p class="muted">Click one spot, outline an area (the map is drawn from a random spot inside it), or pick a region below. The land, trees, water, settlements and creatures come from there.</p>
     </div>
-    <div class="seg pick-mode" data-name="pick" data-options="point:Pick a spot,area:Draw an area"></div>
+    <div class="pick-row"><button type="button" class="tip" aria-label="What is this?" data-tip="Pick a spot: the map is drawn from that point. Draw an area: from a random point inside your outline.">?</button><div class="seg pick-mode" data-name="pick" data-options="point:Pick a spot,area:Draw an area"></div></div>
     <div class="canvas-wrap">
       <canvas id="map-canvas" width="1000" height="700"></canvas>
       <div class="canvas-tools">
@@ -54,7 +55,7 @@
       <div id="canvas-hint" class="canvas-hint">Click to place points · click the first point or press Enter to close</div>
     </div>
     <div class="regions">
-      <span class="label">Quick pick</span>
+      <span class="label">Quick pick <button type="button" class="tip" aria-label="What is this?" data-tip="Jump to a region&#x27;s heart. The map takes its land, trees, water and creatures from the spot.">?</button></span>
       <div id="region-chips" class="chips"></div>
     </div>
     <div id="coverage" class="coverage hidden">
@@ -72,7 +73,7 @@
     </div>
 
     <div class="presets">
-      <span class="label">Presets</span>
+      <span class="label">Presets <button type="button" class="tip" aria-label="What is this?" data-tip="Ready-made setups. Each starts the landscape from scratch; players and symmetry stay unless it sets them.">?</button></span>
       <div class="chips" id="preset-chips">
         <button class="chip" data-preset="duel">1v1 duel</button>
         <button class="chip" data-preset="ffa4">4-way free-for-all</button>
@@ -94,51 +95,45 @@
 
     <div class="tab-panel active" data-panel="players">
       <div class="field">
-        <div class="field-label">Players <output id="players-out">4</output></div>
+        <div class="field-label"><span>Players <button type="button" class="tip" aria-label="What is this?" data-tip="How many players the map seats (2-8). Map size and the number of lairs follow it.">?</button></span><output id="players-out">4</output></div>
         <input type="range" id="player-count" min="2" max="8" value="4">
       </div>
       <div class="field">
-        <div class="field-label">Layout</div>
+        <div class="field-label"><span>Layout <button type="button" class="tip" aria-label="What is this?" data-tip="Free-for-all: everyone for themselves. Teams: allies start side by side.">?</button></span></div>
         <div class="seg" data-name="layout" data-options="ffa:Free-for-all,team:Teams"></div>
       </div>
       <div class="field hidden" id="team-row">
-        <div class="field-label">Team sizes</div>
+        <div class="field-label"><span>Team sizes <button type="button" class="tip" aria-label="What is this?" data-tip="Players per team, e.g. 2,2 or 3,3 or 2,2,2. Equal teams get mirrored land; uneven ones (3,1) can&#x27;t be.">?</button></span></div>
         <div class="chips" id="team-presets"></div>
         <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 2,2,2">
-        <p class="help">Players per team, comma separated. Teammates start side by side.</p>
       </div>
       <div class="field">
-        <div class="field-label">Symmetry</div>
+        <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below: Mirror match 100, Balanced 85, Natural 50, Wild 10.">?</button></span></div>
         <div class="chips" id="sym-presets">
           <button type="button" class="chip" data-sym="100">Mirror match</button>
           <button type="button" class="chip" data-sym="85">Balanced</button>
           <button type="button" class="chip" data-sym="50">Natural</button>
           <button type="button" class="chip" data-sym="10">Wild</button>
         </div>
-        <p class="help">How alike every player's share of the map is. Set all four at once with a preset, or each on its own.</p>
       </div>
       <div class="field sym-field">
-        <div class="field-label">Terrain <output id="sym-terrain-out">85</output></div>
+        <div class="field-label"><span>Terrain <button type="button" class="tip" aria-label="What is this?" data-tip="How alike each player&#x27;s land is. 100: identical, turned. From ~60 the rivers, lakes and roads match too, and 3, 5, 6, 7 or 8-player maps get a ring of mountains so every share is equal. Low: natural land, its centrepiece off-centre.">?</button></span><output id="sym-terrain-out">85</output></div>
         <input type="range" id="sym-terrain" min="0" max="100" value="85">
-        <p class="help">The ground, rivers, lakes and roads. 100: every share is the same land, turned. From about 60 the water and roads match for every base, and 3, 5, 6 or 7-player maps get a ring of mountains so every share of ground is equal. Low: natural land, with the map's centrepiece off-centre. Teams of equal size share the map between teams.</p>
       </div>
       <div class="field sym-field">
-        <div class="field-label">Fortress positions <output id="sym-bases-out">85</output></div>
+        <div class="field-label"><span>Fortress positions <button type="button" class="tip" aria-label="What is this?" data-tip="100: the bases stand on a perfect ring. Lower: scattered more and more - always with room for each base and its farms.">?</button></span><output id="sym-bases-out">85</output></div>
         <input type="range" id="sym-bases" min="0" max="100" value="85">
-        <p class="help">100: the bases stand on a perfect ring. Lower: scattered further and further, always with room for each base and its farms.</p>
       </div>
       <div class="field sym-field">
-        <div class="field-label">Creep lairs <output id="sym-lairs-out">85</output></div>
+        <div class="field-label"><span>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="100: every base gets the same lairs in the same spots. Around 50-90: balanced by distance. 0: anywhere.">?</button></span><output id="sym-lairs-out">85</output></div>
         <input type="range" id="sym-lairs" min="0" max="100" value="85">
-        <p class="help">100: every base has the same lairs in the same places (counts round to what fits for all). Middle: balanced by distance. 0: anywhere on the map.</p>
       </div>
       <div class="field sym-field">
-        <div class="field-label">Capturable sites <output id="sym-sites-out">85</output></div>
+        <div class="field-label"><span>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Outposts, inns and signal fires - the same way as lairs. Ports follow the lake shore.">?</button></span><output id="sym-sites-out">85</output></div>
         <input type="range" id="sym-sites" min="0" max="100" value="85">
-        <p class="help">Outposts, inns and signal fires, the same way. Ports go wherever the lake shore is.</p>
       </div>
       <div class="field">
-        <div class="field-label">Map size</div>
+        <div class="field-label"><span>Map size <button type="button" class="tip" aria-label="What is this?" data-tip="Auto suits the player count. Small, Medium, Large, Huge: 400, 500, 600, 720 cells. Raised for you if too small to seat everyone.">?</button></span></div>
         <div class="seg" data-name="map_size" data-options="auto:Auto,small:Small,medium:Medium,large:Large,huge:Huge"></div>
       </div>
     </div>
@@ -146,77 +141,72 @@
     <div class="tab-panel" data-panel="land">
       <p class="help underground-note hidden">Underground halls are carved from rock: these surface settings don't apply while Realm is set to Underground halls.</p>
       <div class="field surface-only">
-        <div class="field-label">Landform</div>
+        <div class="field-label"><span>Landform <button type="button" class="tip" aria-label="What is this?" data-tip="The map&#x27;s big shape - a hill, crater, canyon, ridges, dunes... Auto picks one that suits the region.">?</button></span></div>
         <div class="seg wrap" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
         <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
       </div>
       <div class="field surface-only">
-        <div class="field-label">Relief</div>
+        <div class="field-label"><span>Relief <button type="button" class="tip" aria-label="What is this?" data-tip="How rough the ground is, from Flat to Mountainous. It doesn&#x27;t change the landform.">?</button></span></div>
         <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
       </div>
       <div class="field surface-only">
-        <div class="field-label">Water</div>
+        <div class="field-label"><span>Water <button type="button" class="tip" aria-label="What is this?" data-tip="Streams can be waded. Rivers are deep, crossed at fords where the roads meet them. Lakes are deep except along the shore. Great lake: one big lake (round a central hill as a moat, or in a crater). Ports only on lakes.">?</button></span></div>
         <div class="seg wrap" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
-        <p class="help">On fair maps the rivers run the same way past every base. A great lake circles a central hill or plateau as a moat, or fills a crater. Ports (ShipWrights) only appear on lake shores.</p>
       </div>
       <div class="field surface-only">
-        <div class="field-label">Forest <output id="forest-out">Auto</output></div>
+        <div class="field-label"><span>Forest <button type="button" class="tip" aria-label="What is this?" data-tip="Share of open land under woods. Far left is Auto (the region decides). The game draws ~1,200 trees at most, so past ~50% the woods spread wider with trees further apart.">?</button></span><output id="forest-out">Auto</output></div>
         <input type="range" id="forest" min="-1" max="100" value="-1">
-        <p class="help">Far left is Auto. The game draws at most 1,200 trees, so past about 50% the woods spread wider with their trees further apart.</p>
       </div>
     </div>
 
     <div class="tab-panel" data-panel="world">
       <div class="field">
-        <div class="field-label">Realm</div>
+        <div class="field-label"><span>Realm <button type="button" class="tip" aria-label="What is this?" data-tip="Surface, or Moria-style underground halls. Auto may go underground under Moria (rarely Erebor).">?</button></span></div>
         <div class="seg" data-name="realm" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
-        <p class="help">Auto may delve underground under Moria (and rarely Erebor).</p>
       </div>
       <div class="field" id="cave-row">
-        <div class="field-label">Caverns</div>
+        <div class="field-label"><span>Caverns <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms (cracks crossed by rock bridges), an Underground lake, or plain Halls.">?</button></span></div>
         <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
         <p class="help" id="cave-help">Used when the map goes underground.</p>
       </div>
       <p class="help underground-note hidden">Underground halls have no weather, roads, hamlets or surface ruins: the settings below don't apply.</p>
       <div class="field surface-only">
-        <div class="field-label">Atmosphere</div>
+        <div class="field-label"><span>Atmosphere <button type="button" class="tip" aria-label="What is this?" data-tip="Weather and light. Shadow of Mordor: one of Mordor&#x27;s red or ashen suns.">?</button></span></div>
         <div class="seg wrap" data-name="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
       </div>
       <div class="field surface-only">
-        <div class="field-label">Roads</div>
+        <div class="field-label"><span>Roads <button type="button" class="tip" aria-label="What is this?" data-tip="How the routes between bases look: built roads, footpaths, or none. Armies can travel them either way.">?</button></span></div>
         <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
       </div>
       <div class="field surface-only">
-        <div class="field-label">Settlements &amp; camps <output id="settlements-out">100%</output></div>
+        <div class="field-label"><span>Settlements &amp; camps <button type="button" class="tip" aria-label="What is this?" data-tip="Hamlets with fields, and camps - against the region&#x27;s usual number (100%). 0 means none. Where the map is full, fewer are placed (the result lists how many).">?</button></span><output id="settlements-out">100%</output></div>
         <input type="range" id="settlements" min="0" max="300" value="100" step="10">
       </div>
       <div class="field surface-only">
-        <div class="field-label">Ruins, monuments &amp; old battlefields <output id="ruins-out">100%</output></div>
+        <div class="field-label"><span>Ruins, monuments &amp; old battlefields <button type="button" class="tip" aria-label="What is this?" data-tip="Ruins, monuments, old battlefields and the central landmark, against the region&#x27;s usual number. 0 means none.">?</button></span><output id="ruins-out">100%</output></div>
         <input type="range" id="ruins" min="0" max="300" value="100" step="10">
       </div>
     </div>
 
     <div class="tab-panel" data-panel="objectives">
       <p class="help">Leave a count blank for Random; 0 means none.</p>
-      <h3>Creep lairs <span class="muted">(max 15)</span></h3>
+      <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per lair type. Blank is random, 0 is none; up to 15 lairs in all.">?</button> <span class="muted">(max 15)</span></h3>
       <div id="lair-inputs" class="counter-grid"></div>
-      <h3>Capturable sites <span class="muted">(max 10)</span></h3>
+      <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type. Blank is random, 0 is none. Ports need a lake.">?</button> <span class="muted">(max 10)</span></h3>
       <div id="site-inputs" class="counter-grid"></div>
     </div>
 
     <div class="tab-panel" data-panel="advanced">
       <div class="field">
-        <div class="field-label">Seed</div>
+        <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="The same seed with the same settings and spot gives the same map. Blank: a new map every time.">?</button></span></div>
         <div class="inline">
           <input type="number" id="seed-input" placeholder="Random each time">
           <button id="dice-btn" class="ghost" title="Pick a random seed">Roll</button>
         </div>
-        <p class="help">The same seed with the same settings and shape gives the same map.</p>
       </div>
       <div class="field">
-        <div class="field-label">Camera zoom-out height</div>
+        <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Stock maps use 300; most community maps 560.">?</button></span></div>
         <input type="number" id="camera-height" min="200" max="2000" step="20" value="560">
-        <p class="help">Stock maps use 300; most community maps use 560. Higher lets you zoom further out.</p>
       </div>
     </div>
 
@@ -243,12 +233,11 @@
       </div>
     </div>
     <div class="name-row">
-      <label for="map-name" class="label">Map name</label>
+      <label for="map-name" class="label">Map name <button type="button" class="tip" aria-label="What is this?" data-tip="The name in the skirmish map list. New name rolls one in the tongue of the map&#x27;s land.">?</button></label>
       <div class="inline">
         <input type="text" id="map-name" maxlength="48" placeholder="Name shown in the skirmish map list">
         <button id="name-dice" class="ghost" title="A new random name in the tongue of this map's land">New name</button>
       </div>
-      <p class="help">Edit it or roll a new one; it's used when you install.</p>
     </div>
     <div id="action-status" class="toast hidden"></div>
 
@@ -336,6 +325,10 @@
   </div>
 </div>
 
+<div id="guide" class="guide hidden">
+  <div class="guide-bar"><strong>Guide</strong><button id="guide-close" class="ghost">Close</button></div>
+  <iframe id="guide-frame" title="Guide"></iframe>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

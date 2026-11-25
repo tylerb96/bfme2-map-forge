@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -61,6 +61,35 @@ class Settings(BaseModel):
     game_dir_override: str | None = None
     user_maps_override: str | None = None
     camera_height: float = 560.0
+
+
+GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
+body{margin:0;padding:2rem 2.5rem 4rem;background:#1b1813;color:#e9dfc7;font:15px/1.6 system-ui,sans-serif;max-width:60rem}
+h1,h2,h3{font-family:Georgia,serif;font-weight:normal;color:#e2bf6a}h1{font-size:1.9rem}h2{margin-top:2.2rem;
+border-bottom:1px solid #3a3326;padding-bottom:.3rem}a{color:#e2bf6a}code{background:#2a251c;padding:.05rem .3rem;
+border-radius:4px}table{border-collapse:collapse;width:100%;margin:.6rem 0}th,td{border:1px solid #3a3326;
+padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#2a251c}hr{border:0;border-top:1px solid #3a3326}
+</style></head><body>%s</body></html>"""
+
+
+def _guide_file():
+    import sys as _sys
+    for base in (Path(__file__).resolve().parents[2], Path(getattr(_sys, '_MEIPASS', '.'))):
+        path = base / 'docs' / 'USER_GUIDE.md'
+        if path.exists():
+            return path
+    return None
+
+
+@app.get('/guide', response_class=HTMLResponse)
+def guide():
+    """The user guide (docs/USER_GUIDE.md), shown inside the app."""
+    path = _guide_file()
+    if path is None:
+        raise HTTPException(404, 'The guide is missing from this install')
+    import markdown
+    body = markdown.markdown(path.read_text(encoding='utf-8'), extensions=['tables', 'toc'])
+    return GUIDE_PAGE.replace("%s", body, 1)
 
 
 @app.get('/api/settings')

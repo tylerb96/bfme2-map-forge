@@ -174,3 +174,27 @@ details.raw ul { font-size: .8rem; color: var(--muted); padding-left: 1.1rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .field.inactive { opacity: .4; }
 .field.inactive .seg button, .field.inactive input { cursor: not-allowed; }
+
+/* Help tips: a small "?" beside each setting, and the bubble it opens. */
+.tip {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.05rem; height: 1.05rem; padding: 0; margin-left: .3rem; vertical-align: .05rem;
+  border-radius: 50%; border: 1px solid rgba(216, 179, 90, .55); background: transparent;
+  color: var(--gold-2); font: 600 .68rem/1 system-ui, sans-serif; cursor: help; opacity: .75;
+}
+.tip:hover, .tip.on { opacity: 1; background: rgba(216, 179, 90, .18); }
+.tip-pop {
+  position: absolute; z-index: 60; max-width: 320px; padding: .6rem .75rem; border-radius: 8px;
+  background: #2a251c; color: #efe6cf; border: 1px solid rgba(216, 179, 90, .45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: .84rem; line-height: 1.4;
+}
+.pick-row { display: flex; align-items: center; gap: .5rem; }
+.field-label > span { display: inline-flex; align-items: center; }
+
+/* The guide, over the forge. */
+.guide { position: fixed; inset: 3vh 4vw; z-index: 70; display: flex; flex-direction: column; border-radius: 12px;
+  overflow: hidden; border: 1px solid rgba(216, 179, 90, .4); box-shadow: 0 20px 60px rgba(0, 0, 0, .6); background: #1b1813; }
+.guide.hidden { display: none; }
+.guide-bar { display: flex; justify-content: space-between; align-items: center; padding: .6rem 1rem; background: #241f17;
+  color: var(--gold-2); }
+.guide iframe { flex: 1; border: 0; width: 100%; background: #1b1813; }

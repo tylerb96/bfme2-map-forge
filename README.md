@@ -12,6 +12,9 @@ the game's own data from your install. No game files are included in this reposi
 
 ## For players
 
+**[The user guide](docs/USER_GUIDE.md)** explains every setting, the symmetry dials, water,
+installing, and playing online with friends (it's also the **Guide** button in the app).
+
 Grab the installer from the releases (or build it, below), run it, and launch
 **BFME2 Map Companion**: the app opens in its own window (F11 for full screen; no
 browser, no console). It finds your BFME2 install

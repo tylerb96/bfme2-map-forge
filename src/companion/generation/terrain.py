@@ -371,12 +371,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, hero = landforms.hero(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror, START_BLEND)
     form['hero'] = hero
 
-    # 3c. A mountain frame. A square map can't be shared evenly between 3, 5,
-    # 6 or 7 players: the corners give some wedges more ground (up to ~15%
-    # more for 7). On a fair map the corners rise into impassable peaks, so
+    # 3c. A mountain frame. A square map can be shared evenly only between 2 or
+    # 4 (it has 4-fold symmetry): for 3, 5, 6, 7 or 8 players the corners give
+    # some wedges more ground (up to ~19% more, measured). On a fair map the corners rise into impassable peaks, so
     # the playing field is round and every base's share is the same.
     frame = None
-    if mirror >= .5 and symmetry > 1 and symmetry not in (2, 4, 8):
+    if mirror >= .5 and symmetry > 1 and symmetry not in (2, 4):
         rc = min(ex, ey) / 2 * .97
         rr = np.hypot(x - center[0], y - center[1])
         edge_r = rc * (1 + .03 * fbm(sx, sy, scale=420, seed=seed + 4490, octaves=3))
@@ -472,7 +472,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                 _lake(t, wseed, rng, at=center, radius=big, central=True, sym=n)
         elif waterform == 'lakes' or (hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
             if fair:
-                _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
+                made = _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
+                if waterform == 'lakes' and not made:
+                    # Rivers & lakes promises lakes: smaller ones, else one in the middle.
+                    made = _wedge_ponds(t, wseed + 7, rng, center, start_angle, n, small=True)
+                    if not made and not rise and not any(lk.get('central') for lk in t.lakes):
+                        _sym_lake(t, wseed + 9, rng, center, min(ex, ey) * .075, n, central=True)
             else:
                 for k in range(rng.randint(2, 3) if waterform == 'lakes' else 1):
                     _lake(t, wseed + 13 * k, rng, avoid=center)
@@ -680,17 +685,17 @@ def _marsh(t, seed, rng):
 def _wedge_ponds(t, seed, rng, center, start_angle, n, per_wedge=1, small=False):
     """One small pond in every player's wedge, the same distance out and at
     the same angle from each base: water for every side, fairly."""
-    ex, ey = t.extent
-    for k in range(per_wedge):
-        _wedge_pond(t, seed + 31 * k, random.Random(seed + 500 + k), center, start_angle, n, small)
+    return sum(_wedge_pond(t, seed + 31 * k, random.Random(seed + 500 + k), center, start_angle, n, small)
+               for k in range(per_wedge))
 
 
 def _wedge_pond(t, seed, rng, center, start_angle, n, small):
     ex, ey = t.extent
     radius = rng.uniform(110, 190) if small else rng.uniform(170, 260)
-    for _ in range(16):              # find a spot clear of every base (same in every wedge)
+    for _ in range(60):              # find a spot clear of every base (same in every wedge)
         frac = rng.uniform(.12, .42)
-        off = rng.uniform(.15, .85) * 2 * math.pi / n
+        # Towards a side of the wedge: its middle is where the rivers run.
+        off = rng.uniform(*rng.choice(((.12, .38), (.62, .88)))) * 2 * math.pi / n
         ok = True
         for i in range(n):
             a = start_angle + 2 * math.pi * i / n + off
@@ -701,19 +706,20 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
                 break
             # ...and clear of the rivers: a pond on a stream's course would
             # put deep water across a stream that's meant to be waded.
-            (rs, cs), dd = t.window(*at, radius * 1.6 + 120)
-            if t.water_level is not None and (t.z[rs, cs][dd < radius * 1.6 + 120] < t.water_level).any():
+            (rs, cs), dd = t.window(*at, radius * 1.25 + 90)
+            if t.water_level is not None and (t.z[rs, cs][dd < radius * 1.25 + 90] < t.water_level).any():
                 ok = False
                 break
         if ok:
             break
     else:
-        return
+        return 0
     for i in range(n):
         a = start_angle + 2 * math.pi * i / n + off
         at = (center[0] + frac * min(ex, ey) * math.cos(a), center[1] + frac * min(ex, ey) * math.sin(a))
         _lake(t, seed, random.Random(seed + 77), at=at, radius=radius, central=False,
               turn=2 * math.pi * i / n, shape_rng=random.Random(seed + 78))
+    return 1
 
 
 LAKE_SHAPES = ('round', 'long', 'lobed', 'twin', 'crescent', 'branched')
@@ -778,20 +784,28 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     if at is not None:
         r, c = t.cell(*at)
         best = (0, r, c)
-    for _ in range(0 if at is not None else 400):
-        r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
-        if t.start_dist[r, c] < 1900:
-            continue
-        if avoid is not None and math.hypot(t.x[r, c] - avoid[0], t.y[r, c] - avoid[1]) < .16 * min(t.extent):
-            continue
-        score = -t.z[r, c] + rng.uniform(0, 25)
-        if best is None or score > best[0]:
-            best = (score, r, c)
+    radius = radius or rng.uniform(260, 420)
+    # Low ground with room for the whole lake clear of every base's level
+    # ground. A big lake that finds no such room shrinks and looks again,
+    # rather than silently not being made.
+    for attempt in range(0 if at is not None else 5):
+        need = max(1900.0, radius + START_BLEND * .95) if attempt == 0 else radius + START_BLEND * .95
+        for _ in range(500):
+            r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
+            if t.start_dist[r, c] < need:
+                continue
+            if avoid is not None and attempt < 2 and                     math.hypot(t.x[r, c] - avoid[0], t.y[r, c] - avoid[1]) < .16 * min(t.extent):
+                continue
+            score = -t.z[r, c] + rng.uniform(0, 25)
+            if best is None or score > best[0]:
+                best = (score, r, c)
+        if best is not None:
+            break
+        radius *= .82
     if best is None:
         return
     _, r, c = best
     px, py = float(t.x[r, c]), float(t.y[r, c])
-    radius = radius or rng.uniform(260, 420)
     shape_rng = shape_rng or random.Random(rng.randrange(1 << 30))
     shape_seed = shape_rng.randrange(1 << 20)
     L = t.water_level
@@ -1038,6 +1052,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     for i, end in enumerate(tarns):
         _lake(t, seed + 4481, random.Random(seed + 4482), at=end, radius=tarn, central=False,
               turn=2 * math.pi * i / n, shape_rng=random.Random(shape_seed))
+        t.lakes[-1]['tarn'] = True          # a stream's spring or end pool, not a lake in its own right
     return True
 
 
@@ -1051,8 +1066,18 @@ def _corridors(t, center, seed):
     fair = getattr(t, 'fair', False) and len(t.starts) > 1
     wander = _coarse(t, fbm(*((t.sx, t.sy) if fair else (t.x, t.y)), scale=900, seed=seed + 81, octaves=3))
     cost = 1 + 12 * slope + 3.5 * (wander + 1) ** 2 + 60 * (slope > .7)
+    # Lake water (not rivers, not a moat with its causeways): roads go round
+    # it, and never get a ford raised across it - a ford there is a shallow
+    # causeway through the middle of the lake, and the lake stops reading as one.
+    lake_water = np.zeros(t.z.shape, bool)
     if t.water_level is not None:
-        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep)
+        for lake in t.lakes:
+            if lake.get('moat'):
+                continue
+            lx, ly = lake['center']
+            lake_water |= np.hypot(t.x - lx, t.y - ly) < lake['radius'] * 1.6
+        lake_water &= t.water
+        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 600 * _coarse(t, lake_water)
     # Keep routes off the very edge of the map.
     edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
     if fair:            # the same for every wedge: measured from a circle, not the square's sides
@@ -1125,7 +1150,7 @@ def _corridors(t, center, seed):
     # Fords: where a route crosses water too deep to wade, raise the bed.
     if t.water_level is not None:
         L = t.water_level
-        crossing = mask & (t.z < L - FORD_DEPTH)
+        crossing = mask & (t.z < L - FORD_DEPTH) & ~lake_water
         if crossing.any():
             ys, xs = np.nonzero(crossing)
             pts = []

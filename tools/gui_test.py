@@ -107,11 +107,130 @@ def main():
             check('a preset clears the previous preset\'s landscape', lake_water == 'lakes' and duel_water == 'auto',
                   f'{lake_water} then {duel_water}')
 
+            # Every help tip opens with its text and closes ------------------------------------
+            bad_tips = []
+            for tab in ('players', 'land', 'world', 'objectives', 'advanced'):
+                page.click(f'.tab[data-tab="{tab}"]')
+                for btn in page.query_selector_all('.tip'):
+                    if not btn.is_visible():
+                        continue
+                    btn.click()
+                    shown = page.is_visible('#tip-pop') and page.inner_text('#tip-pop') == btn.get_attribute('data-tip')
+                    page.keyboard.press('Escape')
+                    if not shown or page.is_visible('#tip-pop'):
+                        bad_tips.append(btn.get_attribute('data-tip')[:30])
+            total_tips = len(page.query_selector_all('.tip'))
+            check(f'every help tip opens and closes ({total_tips} tips)', not bad_tips, str(bad_tips[:3]))
+
+            # The guide opens over the forge and closes -------------------------------------
+            page.click('#guide-btn')
+            frame = page.frame_locator('#guide-frame')
+            frame.locator('h1').wait_for(timeout=10000)
+            guide_ok = 'user guide' in frame.locator('h1').inner_text().lower() and                 frame.locator('table').count() >= 5 and frame.locator('#the-symmetry-dials').count() == 1
+            page.click('#guide-close')
+            check('the Guide opens over the forge, with every section, and closes',
+                  guide_ok and not page.is_visible('#guide') and page.is_enabled('#create-btn'))
+
+            # Every option and slider reaches the generator ----------------------------------
+            sent = []
+
+            def intercept(route):
+                sent.append(route.request.post_data_json)
+                route.fulfill(status=400, body='intercepted by the GUI test')
+            page.route('**/api/generate', intercept)
+
+            def forge_body():
+                sent.clear()
+                page.click('#create-btn')
+                page.wait_for_function('() => !document.querySelector("#create-btn").disabled', timeout=10000)
+                for _ in range(50):
+                    if sent:
+                        break
+                    page.wait_for_timeout(100)
+                return sent[-1] if sent else {}
+
+            def set_range(sel, value):
+                page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
+
+            wrong = []
+            segs = {'players': ['map_size'], 'land': ['landform', 'relief', 'water'],
+                    'world': ['atmosphere', 'roads', 'realm', 'cave']}
+            for tab, names in segs.items():
+                for name in names:
+                    for value in page.eval_on_selector_all(f'.seg[data-name="{name}"] button', 'bs => bs.map(b => b.dataset.value)'):
+                        page.click(f'.tab[data-tab="{tab}"]')
+                        if name == 'cave':
+                            page.click('.seg[data-name="realm"] button[data-value="underground"]')
+                        page.click(f'.seg[data-name="{name}"] button[data-value="{value}"]')
+                        body = forge_body()
+                        if body.get(name) != value:
+                            wrong.append(f'{name}={value} sent {body.get(name)!r}')
+                    page.click('.tab[data-tab="world"]')
+                    page.click('.seg[data-name="realm"] button[data-value="surface"]')
+            check('every option of every setting is sent as chosen', not wrong, '; '.join(wrong[:4]))
+
+            wrong = []
+            page.click('.tab[data-tab="players"]')
+            for value in range(2, 9):
+                set_range('#player-count', value)
+                if forge_body().get('player_count') != value:
+                    wrong.append(f'players {value}')
+            set_range('#player-count', 6)
+            page.click('.seg[data-name="layout"] button[data-value="team"]')
+            page.fill('#team-sizes', '3,3')
+            body = forge_body()
+            if body.get('teams') != [3, 3]:
+                wrong.append(f'teams sent {body.get("teams")}')
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            if forge_body().get('teams') is not None:
+                wrong.append('free-for-all still sends teams')
+            for key, field in (('terrain', 'terrain_symmetry'), ('bases', 'base_symmetry'),
+                               ('lairs', 'lair_symmetry'), ('sites', 'site_symmetry')):
+                for value in (0, 37, 100):
+                    set_range(f'#sym-{key}', value)
+                    if forge_body().get(field) != value:
+                        wrong.append(f'{field} {value}')
+            page.click('.tab[data-tab="land"]')
+            for value, expect in ((-1, None), (0, 0), (40, 40), (100, 100)):
+                set_range('#forest', value)
+                if forge_body().get('forest') != expect:
+                    wrong.append(f'forest {value}')
+            page.click('.tab[data-tab="world"]')
+            for sid, field in (('#settlements', 'settlements'), ('#ruins', 'ruins')):
+                for value in (0, 150, 300):
+                    set_range(sid, value)
+                    if forge_body().get(field) != value:
+                        wrong.append(f'{field} {value}')
+            page.click('.tab[data-tab="objectives"]')
+            page.fill('#lair-inputs input >> nth=0', '3')
+            page.fill('#site-inputs input >> nth=0', '0')
+            body = forge_body()
+            lair_type = page.get_attribute('#lair-inputs input >> nth=0', 'data-type')
+            site_type = page.get_attribute('#site-inputs input >> nth=0', 'data-type')
+            if body.get('lair_requests', {}).get(lair_type) != 3 or body.get('site_requests', {}).get(site_type) != 0:
+                wrong.append(f'counts sent {body.get("lair_requests")} {body.get("site_requests")}')
+            page.fill('#lair-inputs input >> nth=0', '')
+            page.fill('#site-inputs input >> nth=0', '')
+            page.click('.tab[data-tab="advanced"]')
+            page.fill('#seed-input', '4242')
+            page.fill('#camera-height', '900')
+            body = forge_body()
+            if body.get('seed') != 4242 or body.get('camera_height') != 900:
+                wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
+            page.fill('#seed-input', '')
+            page.fill('#camera-height', '560')
+            check('every slider, count, seed and camera value is sent as set', not wrong, '; '.join(wrong[:4]))
+            page.unroute('**/api/generate')
+            page.click('#preset-chips .chip >> text=Reset all')
+            page.click('#preset-chips .chip >> text=1v1 duel')
+            errors[:] = [e for e in errors if 'intercepted' not in e and '400' not in e]
+
             # Forge a map --------------------------------------------------------------------
             page.click('.tab[data-tab="land"]')
             page.click('.seg[data-name="water"] button >> text=Great lake')
             page.click('#create-btn')
-            page.wait_for_selector('#result-pane:not(.hidden)', timeout=180000)
+            page.wait_for_function("() => document.querySelector('#result-tags').textContent.includes('players')",
+                                   timeout=180000)
             page.wait_for_timeout(1000)
             tags = page.inner_text('#result-tags')
             check('a forged map shows its title and tags', page.inner_text('#result-title').strip() and '2 players' in tags, tags)

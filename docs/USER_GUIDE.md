@@ -1,0 +1,263 @@
+# BFME2 Map Forge - user guide
+
+Map Forge makes complete, installable skirmish maps for **The Battle for Middle-earth II**.
+You pick a place in Middle-earth, set as much or as little as you like, and press
+**Forge map**; about 20-60 seconds later you have a map to look over, rename, install
+and play - alone, against the AI, or online with friends.
+
+Every setting in the app has a small **?** beside its name: click it for a one- or
+two-sentence reminder of what it does. This guide is the long version.
+
+- [Starting the app](#starting-the-app)
+- [1. Choose the land](#1-choose-the-land)
+- [2. Shape the map](#2-shape-the-map)
+  - [Players](#players-tab) - [Land](#land-tab) - [World](#world-tab) - [Objectives](#objectives-tab) - [Advanced](#advanced-tab)
+- [The symmetry dials](#the-symmetry-dials)
+- [Water](#water)
+- [3. The result](#3-the-result)
+- [Installing and playing](#installing-and-playing)
+- [Playing online with friends](#playing-online-with-friends)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Starting the app
+
+Run **BFME2 Map Companion** from the Start menu (or `BFME2MapCompanion.exe`). It opens
+in its own window - no browser and no console. **F11** toggles full screen; closing the
+window stops the app.
+
+The first time, it finds your BFME2 install and reads the game's own data (textures,
+trees, buildings, creatures) - about a minute. If it can't find the game, it asks for the
+folder (the one containing `lotrbfme2.exe`). No game files are copied or shipped: the app
+reads your install.
+
+If something goes wrong with no window to show it, look in
+`%LOCALAPPDATA%\BFME2MapCompanion\companion.log`.
+
+---
+
+## 1. Choose the land
+
+The map takes its look and life from a place on the map of Middle-earth: the ground
+textures, trees and shrubs, how rough the land is, how much water there is, the
+creatures in the lairs, the hamlets and ruins, the weather and ambient sounds, and the
+language of its name.
+
+- **Pick a spot** - click one point. The map is drawn from there.
+- **Draw an area** - click the corners of a shape and close it; the map is drawn from a
+  random point inside it (so each Forge can differ).
+- **Random spot** (or the **R** key) - picks somewhere for you and pulses it on the map.
+- **Quick pick** - jump straight to a region's heart (Rohan, Mordor, Mirkwood...).
+
+Under the map, **This spot is** shows the mix of regions at that point - near a border
+you get a blend (Rohan with a touch of Fangorn, say), and the map blends too. Far from any
+region is "the wilds", neutral country.
+
+---
+
+## 2. Shape the map
+
+Everything defaults to **Auto**, which lets the region decide. Change only what you care
+about. **Presets** (1v1 duel, 2v2 teams, Lake & ports, Moria delving...) set several
+things at once; each starts the landscape from scratch, while players and symmetry stay
+as they are unless the preset sets them.
+
+### Players tab
+
+| Setting | What it does |
+|---|---|
+| **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
+| **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
+| **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,1`) can't. |
+| **Symmetry** presets | *Mirror match* (100), *Balanced* (85, the default), *Natural* (50), *Wild* (10) - set the four dials below together. |
+| **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
+| **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. |
+
+### Land tab
+
+| Setting | What it does |
+|---|---|
+| **Landform** | The map's one big shape. *Open country*; *Central hill*; *Plateau* (a raised table with a cliff rim); *Crater* (a ring wall breached towards every base); *Basin & lake*; *Ridges & passes*; *Vales* (each base in its own valley); *High ground* (each base on a rise, valleys between); *Canyon*; *Terraces*; *Badlands* (gullies and rock spires); *Drumlin hills*; *Dunes*. *Auto* picks one that suits the region - dunes in Harad, ridges in the mountains. |
+| **Relief** | How rough the ground is: *Flat*, *Rolling*, *Hilly*, *Mountainous*. It changes only the roughness, never which landform you get. |
+| **Water** | See [Water](#water). |
+| **Forest** | How much of the open land is wooded, 0-100%; far left is *Auto* (the region decides - Mirkwood is dense, Rohan is open). The game draws at most about 1,200 trees, so past about 50% the woods keep spreading but their trees stand further apart (and a little larger). At 0% only a handful of lone trees remain. |
+
+### World tab
+
+| Setting | What it does |
+|---|---|
+| **Realm** | *Surface*, or *Underground halls* - a Moria-style delving of great halls and tunnels carved from rock. *Auto* may go underground under Moria (and rarely Erebor). Underground maps ignore the surface settings (they're greyed out). |
+| **Caverns** | Shown when a map is or may be underground: *Chasms* (cracks in the floor, crossed by rock bridges), *Underground lake* (a deep lake in the central hall with causeways), or plain *Halls*. |
+| **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain*, *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
+| **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands. |
+| **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |
+| **Ruins, monuments & old battlefields** | Ruins, monuments, battlefield wreckage, and the central landmark - likewise. 0 means none, landmark included. |
+
+Raising either slider never gives fewer of anything, and moving one never changes what
+the other gives. On a crowded map not everything asked for may fit; the result then says
+"2 of 3" against that feature.
+
+### Objectives tab
+
+Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
+Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
+box blank for *Random* (the region's own creatures, at a stock-map density), or type a
+number; 0 means none. Up to 15 lairs and 10 sites in all. Lairs always keep well clear of
+the bases (780-1,050 units depending on how crowded the map is, like the stock maps). Ports (ShipWrights) need a lake.
+
+### Advanced tab
+
+| Setting | What it does |
+|---|---|
+| **Seed** | The same seed, settings and spot give the same map again. Blank picks a new one each time (and avoids repeating the last two landforms). **Roll** fills in a random seed; **Keep this seed** on a result copies its seed here. |
+| **Camera zoom-out height** | How far the in-game camera can zoom out. Stock maps use 300; most community maps 560 (the default, also set in Settings). |
+
+---
+
+## The symmetry dials
+
+How alike every player's share of the map is - split into four dials so you can, say,
+keep the land natural but give everyone identical lairs.
+
+**Terrain** - the ground, water and roads.
+
+- *100*: every player's share is the same land, turned to face them (each "wedge" of the
+  map is a mirror image of the next). Rivers run the same way past every base; lakes are
+  shaped the same towards every base; roads are the same route turned, so their fords
+  match too.
+- *About 60 and up*: the water and roads are fully matched; the land itself blends from
+  mostly mirrored to wholly mirrored.
+- *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
+  give some players more ground), so a balanced map gets a ring of mountains in the
+  corners - the playing field becomes round and every share equal (measured within ~5%).
+  The map is made a little larger to make up for it.
+- *Low*: natural, unmirrored land; the map's centrepiece (hill, crater, lake) moves
+  off-centre. At 0 nothing is mirrored.
+- Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
+
+**Fortress positions** - where the bases stand.
+
+- *100*: a perfect ring (or, for teams, matching arcs).
+- Lower: scattered more and more - turned round the map and pushed in or out at random -
+  always keeping room for every base and its farms. Barely noticeable at 85, very
+  irregular at 0.
+
+**Creep lairs** - the neutral monster lairs.
+
+- *100*: every base gets the same lairs in the same places relative to it (same distance,
+  same angle). If an exact copy lands on unusable ground it may shift slightly (up to
+  200). A count that can't be shared evenly is rounded - the result says how many were
+  left out.
+- *About 50-90*: each lair goes where it evens out the distance to the nearest lair for
+  every base.
+- *0*: anywhere on usable ground, near or far.
+
+**Capturable sites** - outposts, inns and signal fires, the same way as lairs. Ports go
+wherever the lake shore is.
+
+Lowering the dials makes a map look more natural and play less evenly; the app only warns
+about uneven territory when you asked for a balanced map.
+
+---
+
+## Water
+
+| Water setting | What you get |
+|---|---|
+| *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad more often than not. |
+| *None* | A dry map. |
+| *Streams* | Shallow streams you can wade anywhere. |
+| *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. |
+| *Braided river* | A wide gravel bed of several shallow channels with islands - wadeable almost anywhere. |
+| *Rivers & lakes* | Rivers or streams, plus lakes for every player (ponds in each share of the map, or one in the middle). |
+| *Great lake* | One big lake: round a central hill or plateau as a moat (the hill an island, a causeway facing each base), in a crater's floor, or in the middle of open country. |
+| *Scattered pools* | Many small ponds. |
+| *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. |
+
+How deep water behaves in the game: water more than 6 deep blocks armies; less can be
+waded. Lakes and rivers are deep bank to bank - only a narrow shelf along the shore can be
+walked - and the water darkens with depth, so a ford looks shallow and a river looks deep.
+Streams, braided rivers and marsh are kept wadeable. Roads go round lakes rather than
+across them.
+
+On a mirrored map a river can't simply run edge to edge (it would favour someone), so the
+same channel runs down every gap between the bases - straight through to a pool in the
+middle, from the edge to a spring-fed tarn, out from a central pool as a star, or swirling
+as a pinwheel. A 1v1 gets one river straight across.
+
+Ports (ShipWright sites) appear only on lake shores.
+
+---
+
+## 3. The result
+
+- **Plan** - a top-down picture: ground colours, relief, water, woods, roads (solid) and
+  footpaths (dotted), farm sites (yellow squares), lairs (red triangles), capturable sites
+  (white dots), hamlets and ruins (brown squares), and the bases (coloured circles).
+- **Lobby minimap** - the preview the game shows in the skirmish list.
+- **Where it's from** - your spot on the map of Middle-earth.
+
+The facts beside it:
+
+- **Region mix** - the blend the map was drawn from.
+- **Playability** - every base can reach every other; every AI farm site is reachable;
+  the bases' ground is buildable; how evenly the walkable territory is shared.
+- **AI farm sites per base** - the markers the computer players build farms on (stock maps
+  have about 9).
+- **Lairs**, **Capturable sites**, **Features** (with "x of y" where fewer fitted than
+  asked), **Life & scenery** (trees, shrubs, ambient sounds).
+- Any **warnings**, and *All details*.
+
+Buttons: **New seed** forges another map with the same settings; **Keep this seed** puts
+this map's seed in the Advanced tab; **Discard** throws it away. Earlier maps of the
+session stay in the history strip below.
+
+**Map name** - the name shown in the skirmish list. Edit it, or **New name** rolls one in
+the language of the map's land (Sindarin for elven lands, Rohirric for Rohan, Black Speech
+for Mordor...).
+
+---
+
+## Installing and playing
+
+- **Install into BFME2** copies the map into your Maps folder
+  (`%APPDATA%\My Battle for Middle-earth II Files\Maps`, or the folder set in Settings).
+  It shows up in the skirmish map list the next time the game scans its maps (opening the
+  skirmish lobby).
+- **Install & launch** also starts the game.
+
+Each map is a folder holding the `.map` (compressed, like the stock maps), its lobby
+preview `.tga` and a `map.ini` (weather and water settings).
+
+---
+
+## Playing online with friends
+
+BFME2 can send a map to the other players when the game starts, but its map transfer is
+fragile: it often stalls for the player in the slot directly under the host, typically
+stuck on `map.ini`. The reliable way:
+
+1. Press **Download for friends** on the result. You get a `.zip` of the map folder
+   with a short README.
+2. Send it to everyone. Each player unzips it into their Maps folder (paste `%APPDATA%`
+   into the Explorer address bar, then `My Battle for Middle-earth II Files\Maps`).
+3. Host as usual - everyone already has the map, so nothing needs transferring.
+
+If you do rely on the game's transfer: put a CPU (or close the slot) directly under the
+host, and have friends join in the slots below it.
+
+Every player must have the *same* copy: if you regenerate or rename a map, send it again.
+
+---
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| The app can't find the game | Settings (top right) -> Game folder: the folder with `lotrbfme2.exe`. |
+| A new map isn't in the skirmish list | Open the skirmish lobby again (the game rescans then), and check Settings -> Maps folder points where your game looks. |
+| A friend gets stuck loading the map online | Use **Download for friends** (above); make sure both of you have the same copy. |
+| "Placed 4 of 6 creep lairs" or "2 of 3" on features | The map ran out of suitable ground - try a larger map size, fewer players, or less water. |
+| "Map size raised" | The chosen size was too small for that many bases and their farms. |
+| Anything else | `%LOCALAPPDATA%\BFME2MapCompanion\companion.log` has the details. |
