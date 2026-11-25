@@ -965,6 +965,10 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     if not styles:
         return False
     style = rng.choices(list(styles), weights=list(styles.values()))[0]
+    # With 6 or 8 players a channel down every gap makes the same many-armed
+    # star every time: half the time use every other gap instead - each pair
+    # of neighbours shares one channel, mirror-fashion (so it meanders less).
+    every = 2 if n >= 6 and n % 2 == 0 and style != 'through' and rng.random() < .5 else 1
     joined = joined and style == 'through'
     beyond = 0.0 if getattr(t, 'frame', None) is not None else 200.0
     if style == 'through':
@@ -995,8 +999,8 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
         ends = ends * np.minimum(1, rho / 400.0)          # both halves meet in the middle
     wiggle = gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430)
     wiggle = wiggle + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431)
-    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4)
-    curl = 0.0 if rng.random() < .5 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
+    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4) * (.4 if every == 2 else 1.0)
+    curl = 0.0 if rng.random() < .5 or every == 2 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
     swirl = rho * np.tan(curl * (1 - smoothstep(0, pinch * .9, rho)))
     room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
     starts = np.asarray(t.starts, float)
@@ -1006,7 +1010,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
         lim = np.maximum(room, 1.0)
         off = lim * np.tanh(want / lim)
         out = []
-        for g in gaps:
+        for g in gaps[::every]:
             px = center[0] + rho * math.cos(g) - off * math.sin(g)
             py = center[1] + rho * math.sin(g) + off * math.cos(g)
             out.append(np.stack([px, py], axis=1))
@@ -1051,9 +1055,28 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     shape_seed = random.Random(seed + 4480).randrange(1 << 20)
     for i, end in enumerate(tarns):
         _lake(t, seed + 4481, random.Random(seed + 4482), at=end, radius=tarn, central=False,
-              turn=2 * math.pi * i / n, shape_rng=random.Random(shape_seed))
+              turn=2 * math.pi * i * every / n, shape_rng=random.Random(shape_seed))
         t.lakes[-1]['tarn'] = True          # a stream's spring or end pool, not a lake in its own right
     return True
+
+
+def _wind(t, line, seed):
+    """A road bent by a gentle meander (as old roads wander round every rise),
+    kept only if the bend crosses no more deep water or steep ground than
+    the route as found (which may itself cross a river - fords come later).
+    Ends stay put: they meet bases and other roads."""
+    if len(line) < 4:
+        return line
+    bent = _meander(line, amplitude=random.Random(seed).uniform(110, 190), seed=seed)
+    bent = [line[0]] + bent[1:-1] + [line[-1]]
+
+    def trouble(pts):
+        bad = 0
+        for px, py in resample(pts, 20.0):
+            r, c = t.cell(px, py)
+            bad += t.slope[r, c] > .7 or (t.water_level is not None and t.z[r, c] < t.water_level - DEEP_WATER)
+        return bad
+    return bent if trouble(bent) <= trouble(line) + 1 else line
 
 
 def _corridors(t, center, seed):
@@ -1064,8 +1087,13 @@ def _corridors(t, center, seed):
     # Old roads wander: they bend round rises and soft ground rather than run
     # ruler-straight, so the cost carries a broad meander field as well as slope.
     fair = getattr(t, 'fair', False) and len(t.starts) > 1
-    wander = _coarse(t, fbm(*((t.sx, t.sy) if fair else (t.x, t.y)), scale=900, seed=seed + 81, octaves=3))
-    cost = 1 + 12 * slope + 3.5 * (wander + 1) ** 2 + 60 * (slope > .7)
+    nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+    wander = _coarse(t, fbm(nx, ny, scale=900, seed=seed + 81, octaves=3))
+    # ...and a finer one, so a road also bends round the smaller rises rather
+    # than running ruler-straight across open country (measured: spokes were
+    # only 3-8% longer than a straight line).
+    bends = _coarse(t, fbm(nx, ny, scale=380, seed=seed + 84, octaves=2))
+    cost = 1 + 12 * slope + 6.0 * (wander + 1) ** 2 + 2.5 * (bends + 1) ** 2 + 60 * (slope > .7)
     # Lake water (not rivers, not a moat with its causeways): roads go round
     # it, and never get a ford raised across it - a ford there is a shallow
     # causeway through the middle of the lake, and the lake stops reading as one.
@@ -1117,7 +1145,7 @@ def _corridors(t, center, seed):
             if len(path) < 2:
                 continue
             line = [_from_coarse(t, r, c) for r, c in path]
-            line = chaikin([a] + line[1::3] + [b], 3)
+            line = _wind(t, chaikin([a] + line[1::3] + [b], 3), seed + 86)
             ring_pair = b in t.starts
             copies = 1 if (n == 2 and ring_pair) else n
             for k in range(copies):
@@ -1137,7 +1165,7 @@ def _corridors(t, center, seed):
         if len(path) < 2:
             continue
         line = [_from_coarse(t, r, c) for r, c in path]
-        line = chaikin(line[::3] + [line[-1]], 3)
+        line = _wind(t, chaikin(line[::3] + [line[-1]], 3), seed + 86 + len(lines))
         lines.append(line)
         # Encourage later routes to share an existing road instead of running parallel.
         on_route = _coarse(t, _rasterize(t, [line], 2))

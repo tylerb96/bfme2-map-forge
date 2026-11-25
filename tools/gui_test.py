@@ -226,6 +226,8 @@ def main():
             errors[:] = [e for e in errors if 'intercepted' not in e and '400' not in e]
 
             # Forge a map --------------------------------------------------------------------
+            page.click('.tab[data-tab="world"]')       # the random spot may be under Moria
+            page.click('.seg[data-name="realm"] button[data-value="surface"]')
             page.click('.tab[data-tab="land"]')
             page.click('.seg[data-name="water"] button >> text=Great lake')
             page.click('#create-btn')

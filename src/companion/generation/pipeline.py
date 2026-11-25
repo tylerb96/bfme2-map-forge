@@ -316,7 +316,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
             clear_from_starts=lair_clear, local_band=1500)
-        if left_out:
+        # Random counts are simply rounded to whole sets; only counts the user
+        # typed in are worth a note when some can't be shared out.
+        if left_out and any(v not in (None, 'random') for v in (lair_requests or {}).values()):
             warnings.append(f'Every base has the same {len(placed_lairs) // fold} creep lair(s) in the same places; '
                             f'{len(left_out)} more would have broken the symmetry and were left out.')
     else:
@@ -356,7 +358,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                 m, starts, ships, width, height, border, rivers=(), shore=shore, lair_positions=lair_points,
                 seed=seed, fairness=100, accept=accept, clear_from_starts=SITE_CLEAR, local_band=1100)
             placed_sites = placed_sites + more
-        if left_sites:
+        if left_sites and any(v not in (None, 'random') for v in (site_requests or {}).values()):
             warnings.append(f'Every base has the same capturable sites in the same places; {len(left_sites)} more '
                             f'would have broken the symmetry and were left out.')
         site_counts_land = sum(v for k, v in site_counts.items() if k != 'ShipWright') - len(left_sites)
