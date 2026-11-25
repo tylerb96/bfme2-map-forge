@@ -459,6 +459,7 @@ function show(result) {
   showResultPane();
   $('action-status').classList.add('hidden');
   $('result-title').textContent = result.title;
+  $('map-name').value = result.name || result.title;
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', cave: null }[s.waterform];
   const tags = [`${s.players} players`, cap(s.landform), ...(water ? [water] : []), cap(s.realm), cap(String(s.atmosphere).replace('sun:', 'sun: ')), `seed ${s.seed}`];
@@ -533,16 +534,29 @@ function toast(text, isError) {
   el.classList.remove('hidden');
 }
 
-async function projectAction(path, method, pending) {
+async function projectAction(path, method, pending, body) {
   if (!current) return false;
   if (pending) toast(pending);
-  const response = await fetch(`/api/projects/${current.project_id}${path}`, { method });
+  const init = { method };
+  if (body) { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(body); }
+  const response = await fetch(`/api/projects/${current.project_id}${path}`, init);
   const text = await response.text();
   toast(response.ok ? text : 'Error: ' + text, !response.ok);
   return response.ok;
 }
-$('save-btn').onclick = () => projectAction('/save', 'POST', 'Installing…');
-$('run-btn').onclick = () => projectAction('/run', 'POST', 'Installing and launching BFME2…');
+function chosenName() {
+  const name = $('map-name').value.trim();
+  if (current && name) { current.name = name; current.title = name; $('result-title').textContent = name; renderHistory(); }
+  return { name: name || null };
+}
+$('save-btn').onclick = () => projectAction('/save', 'POST', 'Installing…', chosenName());
+$('run-btn').onclick = () => projectAction('/run', 'POST', 'Installing and launching BFME2…', chosenName());
+$('name-dice').onclick = async () => {
+  if (!current) return;
+  const res = await fetch(`/api/projects/${current.project_id}/suggest-name`);
+  if (res.ok) { $('map-name').value = (await res.json()).name; $('map-name').focus(); }
+};
+$('map-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('save-btn').click(); });
 $('discard-btn').onclick = async () => {
   if (!current) return;
   if (await projectAction('', 'DELETE')) {

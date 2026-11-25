@@ -341,9 +341,42 @@ def project_origin(project_id: str):
     return FileResponse(path, media_type='image/jpeg')
 
 
-@app.post('/api/projects/{project_id}/save', response_class=PlainTextResponse)
-def project_save(project_id: str):
+class InstallRequest(BaseModel):
+    name: str | None = None
+
+
+def _apply_name(project, name):
+    """Rename a generated map before installing: its in-game title (WorldInfo
+    mapName) and its file/folder name, rewriting the project's files."""
+    from mapworkshop.mapkit import blank
+    from companion.generation import naming
+    result = project['result']
+    name = naming.clean(name or '')
+    if not name or name == result.title:
+        return
+    if not any(c.isalnum() for c in name):
+        raise HTTPException(400, 'The name needs at least one letter or digit.')
+    blank.set_world(result.map, mapName=name)
+    result.title = name
+    for old in project['dir'].glob('*'):
+        if old.suffix.lower() in ('.map', '.tga') or old.name == 'map.ini':
+            old.unlink()
+    pipeline.save(result, project['dir'])
+
+
+@app.get('/api/projects/{project_id}/suggest-name')
+def suggest_name(project_id: str):
+    """A fresh random title in the tongue of the map's own regions."""
+    import random as _random
+    from companion.generation import naming
     project = _get_project(project_id)
+    return {'name': naming.generate_title(project['result'].profile.weights, seed=_random.randrange(1 << 30))}
+
+
+@app.post('/api/projects/{project_id}/save', response_class=PlainTextResponse)
+def project_save(project_id: str, req: InstallRequest | None = None):
+    project = _get_project(project_id)
+    _apply_name(project, req.name if req else None)
     result = project['result']
     from companion.bridge import build
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
@@ -351,18 +384,19 @@ def project_save(project_id: str):
         target = build.install(project['dir'], native_name)
     except Exception as error:
         raise HTTPException(500, f'Install failed: {error}')
-    return (f'Installed to {target}. It should appear in the skirmish map list next time BFME2 '
-            f'rescans the Maps folder (usually on opening the skirmish lobby) - this is expected, not a bug.')
+    return (f'Installed "{result.title}" to {target}. It appears in the skirmish map list the next time BFME2 '
+            f'scans its Maps folder (usually when you open the skirmish lobby).')
 
 
 @app.post('/api/projects/{project_id}/run', response_class=PlainTextResponse)
-def project_run(project_id: str):
+def project_run(project_id: str, req: InstallRequest | None = None):
     """Best-effort: install the map, then launch the game. Full auto-launch-
     into-skirmish (mw play's native hooks) is untested from this sandbox -
     see the plan's Milestone 1 note that this needs verifying on the real
     Windows machine. Falls back to "installed, launch manually" on any
     native-launch failure rather than silently doing nothing."""
     project = _get_project(project_id)
+    _apply_name(project, req.name if req else None)
     result = project['result']
     from companion.bridge import build
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'

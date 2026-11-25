@@ -71,6 +71,9 @@ class GenerationResult:
 
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
+LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
+LAIR_CLEAR_CROWDED = 900.0   # 6-8 players: bases are closer together
+SITE_CLEAR = 650.0           # capturable sites can sit nearer - they're prizes, not threats
 SIZE_CELLS = dict(small=400, medium=500, large=600, huge=720)
 RELIEF = dict(flat=(.12, 0.0, .2), rolling=(.3, .05, .55), hilly=(.55, .25, .35), mountainous=(.85, .7, .1))
 
@@ -236,15 +239,20 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
 
     lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count, width=width,
                                        height=height, seed=seed)
+    # Keep creeps out of the bases: the stock maps put lairs 900-1,500 from a
+    # start (median 1,090; closest 618, on crowded 8-player Evendim).
+    lair_clear = LAIR_CLEAR_CROWDED if player_count >= 6 else LAIR_CLEAR
     placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
-        m, starts, lair_counts, width, height, border, seed=seed, fairness=fairness, accept=accept)
+        m, starts, lair_counts, width, height, border, seed=seed, fairness=fairness, accept=accept,
+        clear_from_starts=lair_clear, local_band=1000)
     # Ports only on a generated lake: rivers are too narrow for ships to matter.
     shore = [] if below else terrain.lake_shore(t)
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
                                                   height=height, seed=seed, water_available=bool(shore))
     placed_sites, site_fairness = capturable_sites.place_sites_fair_retrying(
         m, starts, site_counts, width, height, border, rivers=(), shore=shore,
-        lair_positions=[(x, y) for _, x, y, _ in placed_lairs], seed=seed, fairness=fairness, accept=accept)
+        lair_positions=[(x, y) for _, x, y, _ in placed_lairs], seed=seed, fairness=fairness, accept=accept,
+        clear_from_starts=SITE_CLEAR, local_band=1100)
     for kind, x, y, *_ in placed_lairs + placed_sites:
         if kind != 'ShipWright':          # a port stands at the waterline; levelling would fill the lake edge
             t.flatten_pad(x, y, 110, 210)

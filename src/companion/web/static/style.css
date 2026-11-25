@@ -115,6 +115,8 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem; }
 .tag { font-size: .74rem; padding: .18rem .55rem; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.name-row { margin-top: .9rem; max-width: 560px; }
+.name-row input { font-family: var(--serif); font-size: 1.05rem; }
 .toast { margin: .6rem 0 0; padding: .55rem .8rem; border-radius: 8px; border: 1px solid #3e5a32; background: #1d2618; color: #b8d9a6; font-size: .85rem; }
 .toast.err { border-color: #6a3328; background: #2a1712; color: #f0b1a3; }
 .result-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 1.2rem; margin-top: 1rem; }
