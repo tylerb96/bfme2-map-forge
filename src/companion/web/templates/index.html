@@ -39,11 +39,13 @@
   <section class="card where">
     <div class="card-head">
       <h2><span class="step">1</span> Choose the land</h2>
-      <p class="muted">Outline part of Middle-earth, or pick a region below. The land, trees, water, settlements and creatures come from what the shape covers.</p>
+      <p class="muted">Click one spot, outline an area (the map is drawn from a random spot inside it), or pick a region below. The land, trees, water, settlements and creatures come from there.</p>
     </div>
+    <div class="seg pick-mode" data-name="pick" data-options="point:Pick a spot,area:Draw an area"></div>
     <div class="canvas-wrap">
       <canvas id="map-canvas" width="1000" height="700"></canvas>
       <div class="canvas-tools">
+        <button id="random-spot" class="tool" title="Pick a random spot somewhere in Middle-earth (R)">Random spot</button>
         <button id="undo-point" class="tool" title="Remove the last point (Backspace)">Undo</button>
         <button id="close-shape" class="tool" title="Close the shape (Enter)">Close shape</button>
         <button id="clear-polygon" class="tool" title="Start over (Esc)">Clear</button>
@@ -107,7 +109,7 @@
       <div class="field">
         <div class="field-label">Fairness <output id="fairness-out">85</output></div>
         <input type="range" id="fairness" min="0" max="100" value="85">
-        <p class="help">How hard lairs and capturable sites are balanced between players. In free-for-all the ground itself is always mirrored, so every base gets the same terrain.</p>
+        <p class="help">How evenly the map treats every player. At 95 and above, free-for-all ground is mirrored so every base gets identical terrain; lower values blend in more natural, unmirrored land (and below 20 none is mirrored). It also sets how hard lairs and capturable sites are balanced.</p>
       </div>
       <div class="field">
         <div class="field-label">Map size</div>
@@ -118,7 +120,7 @@
     <div class="tab-panel" data-panel="land">
       <div class="field">
         <div class="field-label">Landform</div>
-        <div class="seg wrap" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,basin:Basin,ridges:Ridges &amp; passes,terraces:Terraces"></div>
+        <div class="seg wrap" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
         <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
       </div>
       <div class="field">
@@ -127,7 +129,7 @@
       </div>
       <div class="field">
         <div class="field-label">Water</div>
-        <div class="seg wrap" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,lakes:Rivers &amp; lakes"></div>
+        <div class="seg wrap" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,pools:Scattered pools,marsh:Marshland"></div>
         <p class="help">Ports (ShipWrights) only appear on lake shores.</p>
       </div>
       <div class="field">

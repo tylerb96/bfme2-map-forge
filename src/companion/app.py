@@ -178,7 +178,7 @@ class GenerateRequest(BaseModel):
     # Landscape controls ("auto" = decided by the region under the sampled point).
     map_size: Literal['auto', 'small', 'medium', 'large', 'huge'] = 'auto'
     relief: Literal['auto', 'flat', 'rolling', 'hilly', 'mountainous'] = 'auto'
-    water: Literal['auto', 'none', 'streams', 'rivers', 'lakes'] = 'auto'
+    water: Literal['auto', 'none', 'streams', 'rivers', 'braided', 'lakes', 'pools', 'marsh'] = 'auto'
     forest: int | None = None
     settlements: int = 100
     ruins: int = 100
@@ -187,7 +187,8 @@ class GenerateRequest(BaseModel):
     realm: Literal['auto', 'surface', 'underground'] = 'auto'
     cave: Literal['auto', 'abyss', 'lake', 'halls'] = 'auto'
     atmosphere: Literal['auto', 'clear', 'haze', 'rain', 'snow', 'dusk', 'shadow'] = 'auto'
-    landform: Literal['auto', 'open', 'hill', 'basin', 'ridges', 'terraces'] = 'auto'
+    landform: Literal['auto', 'open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon',
+                      'crater', 'vales', 'dunes', 'drumlins', 'badlands'] = 'auto'
 
 
 @app.post('/api/generate')
@@ -243,7 +244,8 @@ def _stats(result):
     for kind, *_ in result.placed_sites:
         site_mix[kind] = site_mix.get(kind, 0) + 1
     per_base = [sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))]
-    features = {k: v for k, v in result.features.items() if v and k not in ('houses', 'atmosphere', 'realm', 'landform')}
+    features = {k: v for k, v in result.features.items()
+                if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces')}
     water = ', '.join(f"{r['kind']} ({round(r['width'])} wide)" for r in result.placed_rivers) or 'none'
     checks = result.checks
     veg = result.vegetation
@@ -280,7 +282,7 @@ def _summary(result):
     for kind, *_ in result.placed_sites:
         site_mix[kind] = site_mix.get(kind, 0) + 1
     feats = {k: v for k, v in result.features.items()
-             if isinstance(v, int) and v and k not in ('houses',)}
+             if isinstance(v, int) and v and k not in ('houses', 'set_pieces')}
     veg = result.vegetation
     amb = veg.get('ambience') or {}
     return dict(
@@ -291,6 +293,7 @@ def _summary(result):
         farms_per_base=[sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))],
         lairs=lair_mix, sites=site_mix, features=feats, houses=result.features.get('houses', 0),
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
+        waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
         atmosphere=result.features.get('atmosphere', 'clear'),
         water=[dict(kind=r['kind'], width=round(r['width'])) for r in result.placed_rivers],
         lakes=len(getattr(result, 'lakes', []) or []),

@@ -27,11 +27,18 @@ def _texture_color(name):
 
 def render(t, palette, labels, objects, size=900):
     z = t.z
-    dy, dx = np.gradient(z, 10.0)
+    # Exaggerated relief so the map's big shapes read at a glance: hill
+    # shading with 2.4x vertical exaggeration, plus a gentle elevation tint
+    # (high ground lighter, low ground darker).
+    dy, dx = np.gradient(z * 2.4, 10.0)
     norm = np.sqrt(dx * dx + dy * dy + 1)
-    light = np.clip((-.5 * dx + .55 * dy + .75) / norm, .15, 1.15)
+    light = np.clip((-.5 * dx + .55 * dy + .75) / norm, .1, 1.2)
+    b0 = t.border
+    inner = z[b0:-b0, b0:-b0] if b0 else z
+    lo, hi = np.percentile(inner, 3), np.percentile(inner, 97)
+    tint = .8 + .35 * np.clip((z - lo) / max(hi - lo, 1.0), 0, 1)
     colors = np.array([_texture_color(n) for n in palette])
-    rgb = colors[labels] * (.45 + .6 * light[..., None])
+    rgb = colors[labels] * ((.4 + .62 * light) * tint)[..., None]
     if t.water_level is not None:
         depth = np.clip(t.water_level - z, 0, 30)
         wet = depth > 0

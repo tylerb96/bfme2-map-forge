@@ -25,9 +25,25 @@ from companion.biomes.model import BlendedProfile, HeightStyle
 NEUTRAL_HEIGHT = HeightStyle(roughness=0.3, ridge=0.1, billow=0.3, elevation_bias=100.0, water_frequency=0.3)
 
 
+def _aspect():
+    """Image height / width: normalized y spans fewer pixels than x, so a
+    region's circle (radius in image-width units) is taller in y."""
+    global _ASPECT
+    if _ASPECT is None:
+        from PIL import Image
+        from companion.biomes.schematic import MAP_IMAGE
+        with Image.open(MAP_IMAGE) as im:
+            _ASPECT = im.height / im.width
+    return _ASPECT
+
+
+_ASPECT = None
+
+
 def reference_polygon(region) -> Polygon:
     cx, cy = region.center
-    return Polygon([(cx + region.radius * math.cos(a), cy + region.radius * math.sin(a))
+    k = 1.0 / _aspect()
+    return Polygon([(cx + region.radius * math.cos(a), cy + region.radius * k * math.sin(a))
                     for a in [i * 0.4487989505 for i in range(14)]])  # 14-gon approximation of a circle
 
 
@@ -43,38 +59,56 @@ def sample_point(drawn: Polygon, rng: random.Random, max_tries=1000) -> tuple[fl
     raise ValueError('Could not sample a point inside the drawn polygon - is it degenerate (zero area)?')
 
 
+REACH = 0.10        # every region's influence scale (image-width units), so each gets a fair share
+SHARPNESS = 3.0     # higher = crisper borders between neighbouring regions
+WILD_FROM, WILD_TO = 1.5, 2.6   # remote ground (in REACH units from every pin) fades to the wilds
+
+
 def weights_at_point(point: tuple[float, float]) -> dict[str, float]:
-    """region id -> weight, for whichever regions' circles contain `point`,
-    falling off linearly from 1.0 at the region's center to 0.0 at its
-    radius. Only normalized down (never up) when a point sits in overlapping
-    circles' shared ground sums to over 1.0 - an uncovered remainder is left
-    as the implicit neutral/wilderness share, same as the area-based blend."""
+    """region id -> weight at `point`. Every point belongs to the regions
+    whose pins are nearest it - weighted by a soft nearest-neighbour rule,
+    so a point near one pin is that region, and a point between two pins is
+    a mix of both. Each region gets the same influence (REACH, nudged a
+    little by its own radius), so a big region can't swamp a small
+    neighbour; the wilds only take ground far from every pin."""
     regions = load_regions()
     px, py = point
-    raw = {}
+    scores = {}
     for region_id, region in regions.items():
         cx, cy = region.center
-        distance = math.hypot(px - cx, py - cy)
-        if distance <= region.radius:
-            raw[region_id] = 1.0 - distance / region.radius
+        distance = math.hypot(px - cx, (py - cy) * _aspect())
+        scale = .75 * REACH + .25 * region.radius
+        scores[region_id] = distance / scale
+    nearest = min(scores.values())
+    raw = {k: math.exp(-SHARPNESS * (v * v - nearest * nearest)) for k, v in scores.items()}
+    raw = {k: w for k, w in raw.items() if w > .02}
     total = sum(raw.values())
-    if total > 1.0:
-        raw = {region_id: w / total for region_id, w in raw.items()}
-    return raw
+    u = min(1.0, max(0.0, (nearest - WILD_FROM) / (WILD_TO - WILD_FROM)))
+    wild = u * u * (3 - 2 * u)
+    return {k: w / total * (1 - wild) for k, w in raw.items() if w / total * (1 - wild) > .01}
 
 
 def overlap_weights(drawn: Polygon) -> dict[str, float]:
-    """region id -> area(drawn ∩ region) / area(drawn), for blend_by_area()."""
-    regions = load_regions()
-    drawn_area = drawn.area
-    if drawn_area <= 0:
+    """region id -> average weight over the drawn shape (sampled on a grid),
+    the same rule blend() applies at its one sampled point."""
+    if drawn.area <= 0:
         raise ValueError('Drawn polygon has zero area')
-    weights = {}
-    for region_id, region in regions.items():
-        overlap = drawn.intersection(reference_polygon(region)).area
-        if overlap > 0:
-            weights[region_id] = overlap / drawn_area
-    return weights
+    minx, miny, maxx, maxy = drawn.bounds
+    totals, count = {}, 0
+    steps = 24
+    for i in range(steps):
+        for j in range(steps):
+            x = minx + (i + .5) / steps * (maxx - minx)
+            y = miny + (j + .5) / steps * (maxy - miny)
+            if not drawn.contains(Point(x, y)):
+                continue
+            count += 1
+            for k, w in weights_at_point((x, y)).items():
+                totals[k] = totals.get(k, 0.0) + w
+    if not count:
+        c = drawn.representative_point()
+        return weights_at_point((c.x, c.y))
+    return {k: v / count for k, v in totals.items()}
 
 
 def _build_profile(weights: dict[str, float], origin=None) -> BlendedProfile:

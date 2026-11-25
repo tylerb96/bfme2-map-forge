@@ -21,6 +21,24 @@ the layout. Each fades out around the bases (start plateaus stay level).
             pass where the road between them crosses
   terraces  mesa country: the land between the bases is stepped into flat
             terraces with cliff risers; roads grade ramps through them
+  plateau   a raised table in the middle, walled by cliffs, climbed by ramps
+  highground every base sits on raised country; the land between
+            territories falls away into valleys where streams gather
+  canyon    a gorge with steep walls winds between the territories, open at
+            the centre and the edge, crossed where the roads ramp into it
+  crater    a ring wall round a sunken middle (a caldera), breached by a
+            pass facing every base
+  vales     every base lies in its own valley that opens towards the
+            centre, walled from its neighbours by broad high shoulders
+  dunes     wind-built sand ridges in long parallel waves (Harad, Rhun)
+  drumlins  a field of smooth, elongated hills all aligned one way, as if
+            an old glacier had passed over (the north)
+  badlands  ground cut by a branching network of dry gullies, with rock
+            spires standing among them
+
+On top of the archetype come set pieces (set_pieces): lone buttes, rocky
+outcrops and hollows scattered through the open ground - repeated in every
+player's wedge when the terrain is mirrored, placed freely otherwise.
 """
 import math
 import random
@@ -29,26 +47,27 @@ import numpy as np
 
 from mapworkshop.mapkit.earth import fbm
 
-FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces')
+FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon', 'crater', 'vales',
+         'dunes', 'drumlins', 'badlands')
 CHOICES = ('auto',) + FORMS
 
 # Regional leanings, on top of what the relief suggests.
 REGION_BIAS = {
-    'rohan': dict(open=2.0, hill=1.5),
-    'shire': dict(open=1.5, hill=1.2, basin=1.0),
-    'gondor': dict(hill=1.6, terraces=1.3),
-    'isengard': dict(basin=1.6, terraces=1.3),
-    'mordor': dict(terraces=1.8, ridges=1.4, basin=1.0),
-    'ettenmoors': dict(ridges=2.0, terraces=1.2),
-    'erebor': dict(ridges=1.6, terraces=1.4),
+    'rohan': dict(open=2.0, hill=1.5, highground=1.4, drumlins=1.5),
+    'shire': dict(open=1.5, hill=1.3, highground=1.2),
+    'gondor': dict(hill=1.6, terraces=1.3, plateau=1.5, highground=1.2, vales=1.3),
+    'isengard': dict(basin=1.6, terraces=1.3, canyon=1.3, crater=1.6),
+    'mordor': dict(terraces=1.8, ridges=1.4, basin=1.0, canyon=1.6, plateau=1.4, crater=2.5, badlands=2.2),
+    'ettenmoors': dict(ridges=2.0, terraces=1.2, canyon=1.5, highground=1.3, drumlins=2.0, vales=1.5),
+    'erebor': dict(ridges=1.6, terraces=1.4, plateau=1.4, canyon=1.3, vales=1.8, crater=1.3),
     'moria': dict(ridges=1.4, terraces=1.4),
-    'harad': dict(terraces=1.6, open=1.2),
-    'rhun': dict(open=1.6, basin=1.2),
-    'lothlorien': dict(open=1.3, basin=1.2),
-    'mirkwood': dict(open=1.2, basin=1.2, hill=1.0),
-    'fangorn': dict(hill=1.2, ridges=1.1),
-    'fornost': dict(hill=1.5, ridges=1.0),
-    'dale': dict(open=1.3, hill=1.1),
+    'harad': dict(terraces=1.6, open=1.2, canyon=1.8, plateau=1.5, dunes=40.0, badlands=2.5),
+    'rhun': dict(open=1.6, canyon=1.2, plateau=1.1, dunes=12.0, drumlins=1.3),
+    'lothlorien': dict(open=1.3, highground=1.2, hill=1.1),
+    'mirkwood': dict(open=1.2, ridges=1.1, highground=1.2),
+    'fangorn': dict(hill=1.2, ridges=1.1, vales=1.6),
+    'fornost': dict(hill=1.5, ridges=1.0, highground=1.5, plateau=1.2, drumlins=2.0),
+    'dale': dict(open=1.3, hill=1.1, vales=1.4, drumlins=1.3),
 }
 
 
@@ -62,13 +81,37 @@ def choose(weights, roughness, option, seed):
         return option
     rng = random.Random(seed + 1500)
     rough = float(np.clip(roughness, 0, 1))
-    pool = dict(open=1.4 - rough, hill=.8, basin=.6 + .2 * (1 - rough), ridges=.15 + 1.1 * rough,
-                terraces=.1 + .9 * rough)
+    pool = dict(open=1.0 - .6 * rough, hill=.8, basin=.35 + .1 * (1 - rough), ridges=.15 + 1.1 * rough,
+                terraces=.1 + .9 * rough, plateau=.35 + .6 * rough, highground=.5 + .3 * rough,
+                canyon=.25 + .7 * rough, crater=.2 + .6 * rough, vales=.4 + .4 * rough, dunes=.05,
+                drumlins=.3 + .2 * (1 - rough), badlands=.1 + .6 * rough)
     for region, share in weights.items():
         for form, factor in REGION_BIAS.get(region, {}).items():
             pool[form] *= 1 + (factor - 1) * share
     forms = list(pool)
     return rng.choices(forms, weights=[max(pool[f], .01) for f in forms])[0]
+
+
+WATER_BIAS = {
+    'fornost': dict(marsh=3.0, pools=1.5), 'mirkwood': dict(marsh=2.0, pools=1.5), 'neutral': dict(marsh=1.3),
+    'rohan': dict(braided=2.5), 'rhun': dict(braided=2.0), 'dale': dict(braided=1.5, pools=1.5),
+    'shire': dict(pools=2.0), 'lothlorien': dict(pools=1.8), 'gondor': dict(braided=1.3),
+    'mordor': dict(marsh=.3), 'harad': dict(marsh=.2),
+}
+
+
+def choose_water(weights, water_frequency, seed):
+    """The map's water character when Water is Auto: the usual rivers and
+    ponds ('auto'), or a braided river, scattered pools or marshland -
+    leaning on the region (the Fornost fens, Rohan's braided rivers)."""
+    rng = random.Random(seed + 1650)
+    wf = float(np.clip(water_frequency, 0, 1))
+    pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf)
+    for region, share in weights.items():
+        for kind, factor in WATER_BIAS.get(region, {}).items():
+            pool[kind] *= 1 + (factor - 1) * share
+    kinds = list(pool)
+    return rng.choices(kinds, weights=[max(pool[k], .001) for k in kinds])[0]
 
 
 def terrace(u, steps, riser=.28):
@@ -93,12 +136,19 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     # Every archetype leaves the bases and their first farm ring alone.
     keep = smoothstep(start_blend * .85, start_blend + 450, start_dist)
 
+    def calm(radius, amount=.7):
+        # A big shaped feature quiets the noise across its footprint, so
+        # rough country can't drown out the crater rim or the hill's steps.
+        zone = (1 - smoothstep(radius * .9, radius * 1.5, r)) * keep
+        return level + (z - level) * (1 - amount * zone)
+
     if form == 'hill':
         radius = ex * rng.uniform(.15, .2)
         height = 95 + 80 * rough + rng.uniform(0, 30)
         wob = 1 + .14 * fbm(sx, sy, scale=600, seed=seed + 1510, octaves=2)
         u = np.clip(1 - r / (radius * wob), 0, 1)
         u = smoothstep(0, .75, u)                        # a flat summit over the last quarter
+        z = calm(radius)
         steps = 2 if height < 110 else 3
         shape = terrace(u, steps, riser=.32) * .75 + u * .25
         z = z + height * shape * keep
@@ -114,6 +164,79 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         info.update(central_lake=True, lake_radius=radius * rng.uniform(.42, .55))
     elif form == 'ridges':
         z = z + _ridges(x, y, sx, sy, starts, center, ex, rough, seed, rng) * keep
+    elif form == 'plateau':
+        radius = ex * rng.uniform(.17, .24)
+        height = 60 + 60 * rough + rng.uniform(0, 25)
+        wob = 1 + .2 * fbm(sx, sy, scale=520, seed=seed + 1550, octaves=3)
+        z = calm(radius)
+        edge = r / (radius * wob)
+        table = 1 - smoothstep(.86, 1.0, edge)           # a cliff band at the rim
+        crown = .1 * (1 - np.clip(edge, 0, 1))           # a gentle crown on top
+        z = z + height * (table + crown) * keep
+        info.update(summit=(cx, cy), summit_radius=radius * .6)
+    elif form == 'highground':
+        pts = np.asarray(starts, float)
+        d = np.sort(np.stack([np.hypot(x - px, y - py) for px, py in pts]), axis=0)
+        gap = d[1] - d[0] if len(pts) > 1 else np.full_like(z, 1e4)
+        drop = 55 + 60 * rough + rng.uniform(0, 25)
+        # Each base's country stays high; the ground between territories
+        # falls into valleys (streams and rivers find them on their own).
+        valley = 1 - smoothstep(120, 700 + 200 * fbm(sx, sy, scale=800, seed=seed + 1560, octaves=2), gap)
+        z = z - drop * valley * smoothstep(start_blend * .7, start_blend + 200, start_dist)
+    elif form == 'canyon':
+        z = z - _canyon(x, y, sx, sy, starts, center, ex, rough, seed, rng) * keep
+        info.update(canyon=True)
+    elif form == 'crater':
+        # Sized from the start ring, so the walls stand clear of every base.
+        radius = min(math.dist(starts[0], center) * rng.uniform(.42, .55), ex * .22)
+        wall = 70 + 60 * rough + rng.uniform(0, 25)
+        width = radius * rng.uniform(.13, .2)
+        z = calm(radius * 1.15, .75)
+        wob = 1 + .08 * fbm(sx, sy, scale=500, seed=seed + 1580, octaves=2)
+        ring = np.exp(-((r - radius * wob) / width) ** 2)
+        # A breach facing every base (fair), so each can march in.
+        ang = np.arctan2(y - cy, x - cx)
+        arc = np.full_like(z, 1e9)
+        for px, py in starts:
+            a = math.atan2(py - cy, px - cx)
+            arc = np.minimum(arc, np.abs(np.angle(np.exp(1j * (ang - a)))) * r)
+        gap = smoothstep(140, 360, arc)
+        floor = (30 + 25 * rough) * (1 - smoothstep(radius * .55, radius * .95, r))
+        z = z + (wall * ring * gap * (.85 + .3 * fbm(sx, sy, scale=260, seed=seed + 1581, octaves=2)) - floor) * keep
+        info.update(summit=(cx, cy), summit_radius=radius * .4)
+    elif form == 'vales':
+        pts = np.asarray(starts, float)
+        d = np.stack([np.hypot(x - px, y - py) for px, py in pts])
+        own = np.argmin(d, axis=0)
+        across = np.zeros_like(z)
+        for i, (px, py) in enumerate(pts):
+            ux, uy = cx - px, cy - py
+            length = math.hypot(ux, uy) or 1.0
+            ux, uy = ux / length, uy / length
+            dist_line = np.abs((x - px) * uy - (y - py) * ux)
+            across = np.where(own == i, dist_line, across)
+        half = (520 + 160 * fbm(sx, sy, scale=900, seed=seed + 1590, octaves=2)) * rng.uniform(.85, 1.15)
+        shoulder = (60 + 70 * rough + rng.uniform(0, 25)) * smoothstep(half, half + 520, across)
+        z = z + shoulder * smoothstep(ex * .1, ex * .2, r) * keep
+    elif form == 'dunes':
+        heading = rng.uniform(0, math.pi)
+        wave = rng.uniform(240, 420)
+        u = sx * math.cos(heading) + sy * math.sin(heading)
+        u = u + 120 * fbm(sx, sy, scale=900, seed=seed + 1595, octaves=2)
+        crest = np.abs(np.sin(u / wave * math.pi)) ** .7
+        field = smoothstep(-.3, .25, fbm(sx, sy, scale=1400, seed=seed + 1596, octaves=2))
+        z = z + (20 + 14 * rough) * rng.uniform(.9, 1.4) * crest * field * keep
+    elif form == 'drumlins':
+        heading = rng.uniform(0, math.pi)
+        u = sx * math.cos(heading) + sy * math.sin(heading)
+        v = -sx * math.sin(heading) + sy * math.cos(heading)
+        hills = np.clip(2 * fbm(u / 3.2, v, scale=rng.uniform(220, 330), seed=seed + 1597, octaves=2), 0, 1.2) ** 1.3
+        z = z + (45 + 35 * rough) * rng.uniform(.9, 1.3) * hills * keep
+    elif form == 'badlands':
+        gullies = (1 - np.abs(fbm(sx, sy, scale=rng.uniform(420, 650), seed=seed + 1598, octaves=4))) ** 5
+        z = z - (28 + 25 * rough) * gullies * keep
+        z = z + 14 * np.clip(fbm(sx, sy, scale=160, seed=seed + 1599, octaves=2), 0, None) * keep
+        info.update(extra_pieces=('spire', 4))
     elif form == 'terraces':
         step = rng.uniform(34, 46) + 14 * rough
         mask = smoothstep(-.15, .3, fbm(sx, sy, scale=1100, seed=seed + 1530, octaves=3))
@@ -130,6 +253,101 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         lift = (35 + 40 * rough) * mask
         z = z * (1 - mask) + (stepped + lift) * mask
     return z, info
+
+
+def _canyon(x, y, sx, sy, starts, center, ex, rough, seed, rng):
+    """A gorge along the boundaries between territories, meandering, with
+    walls steep enough to read as cliffs. Open at the centre and the map
+    edge, so it reads as a gorge rather than a moat."""
+    pts = np.asarray(starts, float)
+    d = np.sort(np.stack([np.hypot(x - px, y - py) for px, py in pts]), axis=0)
+    gap = (d[1] - d[0]) if len(pts) > 1 else np.full_like(x, 1e4)
+    gap = np.abs(gap - 90 * fbm(sx, sy, scale=650, seed=seed + 1571, octaves=2))
+    width = rng.uniform(110, 170) * (.8 + .4 * (fbm(sx, sy, scale=900, seed=seed + 1572, octaves=2) + 1) / 2)
+    depth = 55 + 45 * rough + rng.uniform(0, 20)
+    floor = 1 - smoothstep(width * .55, width, gap)
+    cx, cy = center
+    rc = np.hypot(x - cx, y - cy)
+    reach = smoothstep(ex * .09, ex * .16, rc) * (1 - smoothstep(ex * .43, ex * .5, rc))
+    return depth * floor * reach
+
+
+def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, start_blend, extra=None):
+    """Scatter buttes, outcrops and hollows through the open ground. In a
+    mirrored layout each piece is repeated in every player's wedge (so it
+    stays fair); otherwise each is placed freely. Returns (z, pieces)."""
+    rng = random.Random(seed + 1600)
+    ex, ey = extent
+    cx, cy = center
+    n = len(starts)
+    count = rng.randint(1, 3) + int(rough * 3)
+    forced = list(extra or [])   # e.g. badlands: ('spire', 4) -> four extra spires
+    pieces = []
+    kinds = ['butte', 'outcrop', 'hollow', 'spire', 'mesa', 'gully', 'knolls', 'dell']
+    kind_w = [1 + rough, 1 + rough, 1.2 - rough * .6, .5 + rough, .4 + .6 * rough, .4 + .8 * rough, 1.0, .8]
+    free = mirror < .5 or n < 2
+    a0 = math.atan2(starts[0][1] - cy, starts[0][0] - cx)
+    if forced:
+        forced = [forced[0]] * forced[1]
+        count += len(forced)
+    for k in range(count):
+        kind = forced.pop() if forced else rng.choices(kinds, weights=kind_w)[0]
+        found = False
+        for _ in range(40):
+            if free:
+                px, py = rng.uniform(600, ex - 600), rng.uniform(600, ey - 600)
+            else:
+                ang = a0 + rng.uniform(.25, .75) * 2 * math.pi / n
+                rr = rng.uniform(.15, .45) * min(ex, ey)
+                px, py = cx + rr * math.cos(ang), cy + rr * math.sin(ang)
+            if (min(math.dist((px, py), s) for s in starts) > start_blend + 450
+                    and 400 < px < ex - 400 and 400 < py < ey - 400):
+                found = True
+                break
+        if not found:
+            continue
+        size = dict(spire=rng.uniform(45, 75), mesa=rng.uniform(280, 400), gully=rng.uniform(50, 80),
+                    knolls=rng.uniform(70, 110), dell=rng.uniform(200, 300)).get(kind, rng.uniform(130, 260))
+        height = dict(spire=rng.uniform(70, 120), mesa=rng.uniform(40, 60), gully=-rng.uniform(25, 40),
+                      knolls=rng.uniform(20, 35), dell=-rng.uniform(18, 30)).get(kind, rng.uniform(35, 75)) * (.7 + .6 * rough)
+        turn = rng.uniform(0, math.pi)
+        stretch = dict(outcrop=rng.uniform(1.4, 2.8), gully=rng.uniform(4.0, 7.0)).get(kind, rng.uniform(1.0, 1.5))
+        offsets = [(0.0, 0.0)]
+        if kind == 'knolls':
+            offsets += [(rng.uniform(-2.6, 2.6) * size, rng.uniform(-2.6, 2.6) * size) for _ in range(rng.randint(2, 4))]
+        if free:
+            spots = [(px, py, 0.0)]
+        else:
+            spots = []
+            for i in range(n):
+                a = 2 * math.pi * i / n
+                spots.append((cx + (px - cx) * math.cos(a) - (py - cy) * math.sin(a),
+                              cy + (px - cx) * math.sin(a) + (py - cy) * math.cos(a), a))
+        for (qx0, qy0, a), (ox, oy) in [(sp, o) for sp in spots for o in offsets]:
+            rot = turn + a
+            qx = qx0 + ox * math.cos(a) - oy * math.sin(a)
+            qy = qy0 + ox * math.sin(a) + oy * math.cos(a)
+            dx, dy = x - qx, y - qy
+            u = (dx * math.cos(rot) + dy * math.sin(rot)) / (size * stretch)
+            w = (-dx * math.sin(rot) + dy * math.cos(rot)) / size
+            rr = np.hypot(u, w) * (1 + .18 * fbm(sx, sy, scale=180, seed=seed + 1610 + k, octaves=2))
+            if kind in ('butte', 'mesa'):
+                shape = 1 - smoothstep(.8 if kind == 'butte' else .88, 1.0, rr)   # cliff-sided, flat-topped
+            elif kind == 'spire':
+                shape = (1 - smoothstep(.0, 1.0, rr)) ** .6           # a steep rock needle
+            elif kind == 'gully':
+                shape = (1 - smoothstep(.2, 1.0, rr)) ** 1.2         # a narrow ravine (height is negative)
+            elif kind == 'knolls':
+                shape = (1 - smoothstep(.0, 1.0, rr)) ** 1.6
+            elif kind == 'dell':
+                shape = (1 - smoothstep(.3, 1.0, rr)) ** 1.5         # a sheltered hollow (negative)
+            elif kind == 'outcrop':
+                shape = (1 - smoothstep(.3, 1.0, rr)) ** 1.5          # a rocky spine
+            else:
+                shape = -(1 - smoothstep(.2, 1.0, rr)) ** 2 * .6      # a soft hollow
+            z = z + height * shape
+            pieces.append((kind, qx, qy, size * stretch))
+    return z, pieces
 
 
 def _ridges(x, y, sx, sy, starts, center, ex, rough, seed, rng):

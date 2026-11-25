@@ -6,6 +6,7 @@ const mapImage = new Image();
 
 let points = [];
 let closed = false;
+let spot = null;             // single-point mode: the chosen [x, y]
 let regions = [];
 let hoverFirst = false;
 let current = null;          // the result being shown
@@ -19,14 +20,88 @@ const LANDFORM_HELP = {
   basin: 'The middle sinks into a bowl, holding a lake if the map has water, with ports on its shore.',
   ridges: 'A ridge walls off each pair of neighbours, broken by a pass where the road crosses.',
   terraces: 'Mesa country: flat terraces between cliff steps, with ramps cut where the roads climb.',
+  plateau: 'A raised table walled by cliffs in the middle of the map, climbed by ramps where the roads reach it.',
+  highground: 'Every base sits on raised country; the land between territories falls away into valleys.',
+  canyon: 'A gorge with steep walls winds between the territories, crossed where the roads ramp down into it.',
+  crater: 'A ring wall round a sunken middle, like a caldera, breached by a pass facing every base.',
+  vales: 'Every base lies in its own valley opening towards the centre, walled from its neighbours by high shoulders.',
+  badlands: 'Ground cut by a branching network of dry gullies, with rock spires standing among them.',
+  drumlins: 'A field of smooth, elongated hills all running one way, as if an old glacier had passed.',
+  dunes: 'Long parallel waves of wind-built sand ridges.',
 };
 
 // ---------------------------------------------------------------- drawing
+const SPOT = 0.004;
+function spotPolygon([x, y]) {
+  const dy = SPOT * (canvas.width / canvas.height);
+  return [[x - SPOT, y - dy], [x + SPOT, y - dy], [x + SPOT, y + dy], [x - SPOT, y + dy]];
+}
+function setSpot(p) {
+  spot = p;
+  points = spotPolygon(p);
+  closed = true;
+  shapeChanged();
+}
+
+// Random spot: every region gets an equal chance, then a random spot near
+// its heart, highlighted with a pulse so it's easy to see where it landed.
+let pulseStart = 0;
+function randomSpot() {
+  if (!regions.length) return;
+  const r = regions[Math.floor(Math.random() * regions.length)];
+  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.06;
+  const p = [Math.min(.98, Math.max(.02, r.center[0] + Math.cos(a) * d)),
+    Math.min(.98, Math.max(.02, r.center[1] + Math.sin(a) * d * (canvas.width / canvas.height)))];
+  if (state.pick !== 'point') setSeg('pick', 'point');
+  markRegionChip(null);
+  setSpot(p);
+  pulseStart = performance.now();
+  requestAnimationFrame(pulse);
+}
+function pulse(now) {
+  const t = (now - pulseStart) / 1600;
+  redraw();
+  if (t >= 1 || !spot) return;
+  const [px, py] = toCanvas(spot);
+  ctx.save();
+  for (let k = 0; k < 2; k++) {
+    const f = (t * 2 + k * .5) % 1;
+    ctx.beginPath();
+    ctx.arc(px, py, 8 + f * 70, 0, 2 * Math.PI);
+    ctx.strokeStyle = `rgba(255, 224, 120, ${(1 - f) * .9})`;
+    ctx.lineWidth = 4 * (1 - f) + 1;
+    ctx.stroke();
+  }
+  ctx.restore();
+  requestAnimationFrame(pulse);
+}
+
 function toCanvas([x, y]) { return [x * canvas.width, (1 - y) * canvas.height]; }
 
 function redraw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (mapImage.complete && mapImage.naturalWidth) ctx.drawImage(mapImage, 0, 0, canvas.width, canvas.height);
+  if (spot) {
+    const [px, py] = toCanvas(spot);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.6)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#f0c75a';
+    ctx.strokeStyle = '#2a2010';
+    ctx.lineWidth = 2;
+    ctx.beginPath();                                   // a map pin
+    ctx.moveTo(px, py);
+    ctx.bezierCurveTo(px - 14, py - 18, px - 10, py - 34, px, py - 34);
+    ctx.bezierCurveTo(px + 10, py - 34, px + 14, py - 18, px, py);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py - 24, 4.5, 0, 2 * Math.PI);
+    ctx.fillStyle = '#2a2010';
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   if (!points.length) return;
   ctx.save();
   ctx.lineWidth = 3;
@@ -65,6 +140,7 @@ function nearFirst([x, y]) {
 }
 
 canvas.addEventListener('click', (event) => {
+  if (state.pick === 'point') { markRegionChip(null); setSpot(canvasPoint(event)); return; }
   if (closed) return;
   const p = canvasPoint(event);
   if (nearFirst(p)) { closeShape(); return; }
@@ -81,10 +157,15 @@ function closeShape() {
   closed = true;
   shapeChanged();
 }
-function clearShape() { points = []; closed = false; markRegionChip(null); shapeChanged(); }
-function undoPoint() { if (closed) closed = false; else points.pop(); shapeChanged(); }
+function clearShape() { points = []; closed = false; spot = null; markRegionChip(null); shapeChanged(); }
+function undoPoint() {
+  if (spot) { clearShape(); return; }
+  if (closed) closed = false; else points.pop();
+  shapeChanged();
+}
 
 $('clear-polygon').onclick = clearShape;
+$('random-spot').onclick = randomSpot;
 $('undo-point').onclick = undoPoint;
 $('close-shape').onclick = closeShape;
 
@@ -93,6 +174,7 @@ document.addEventListener('keydown', (e) => {
   if (typing) return;
   if (e.key === 'Enter' && !closed && points.length >= 3) closeShape();
   else if (e.key === 'Backspace') { e.preventDefault(); undoPoint(); }
+  else if (e.key === 'r' || e.key === 'R') randomSpot();
   else if (e.key === 'Escape') {
     if (!$('settings').classList.contains('hidden')) $('settings').classList.add('hidden'); else clearShape();
   }
@@ -103,12 +185,17 @@ function shapeChanged() {
   redraw();
   const ready = closed && points.length >= 3;
   $('create-btn').disabled = !ready;
+  const pointMode = state.pick === 'point';
+  $('close-shape').classList.toggle('hidden', pointMode);
   $('close-shape').disabled = closed || points.length < 3;
   $('undo-point').disabled = !points.length;
-  $('canvas-hint').textContent = closed ? `Shape closed - ${points.length} points`
-    : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click the first point or press Enter to close`
-      : 'Click to place points · click the first point or press Enter to close';
-  $('ready-note').textContent = ready ? 'Ready when you are.' : 'Draw a shape or pick a region to begin.';
+  $('canvas-hint').textContent = spot ? 'Map will be drawn from this spot - click elsewhere to move it'
+    : pointMode ? 'Click anywhere to choose the spot the map is drawn from'
+      : closed ? `Shape closed - ${points.length} points`
+        : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click the first point or press Enter to close`
+          : 'Click to place points · click the first point or press Enter to close';
+  $('ready-note').textContent = ready ? 'Ready when you are.'
+    : pointMode ? 'Click a spot on the map, or pick a region, to begin.' : 'Draw a shape or pick a region to begin.';
   clearTimeout(coverageTimer);
   if (ready) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
 }
@@ -121,6 +208,7 @@ async function updateCoverage() {
       $('coverage-bar').innerHTML = '';
       $('coverage-legend').innerHTML = '<span>Outside the known regions: the wilds (neutral country).</span>';
     } else renderMix(mix, 'coverage-bar', 'coverage-legend');
+    $('coverage').querySelector('.label').textContent = spot ? 'This spot is' : 'This shape covers';
     $('coverage').classList.remove('hidden');
   } catch (_) { /* coverage is a nicety */ }
 }
@@ -148,6 +236,8 @@ function markRegionChip(id) {
 function pickRegion(id) {
   const r = regions.find((x) => x.id === id);
   if (!r) return;
+  if (state.pick === 'point') { setSpot([r.center[0], r.center[1]]); markRegionChip(id); return; }
+  spot = null;
   points = regionPolygon(r);
   closed = true;
   markRegionChip(id);
@@ -177,6 +267,11 @@ function setSeg(name, value) {
   if (name === 'layout') { $('team-row').classList.toggle('hidden', value !== 'team'); syncTeams(); }
   if (name === 'landform') $('landform-help').textContent = LANDFORM_HELP[value] || LANDFORM_HELP.auto;
   if (name === 'realm') $('cave-row').classList.toggle('hidden', value === 'surface');
+  if (name === 'pick' && typeof shapeChanged === 'function' && canvas) {
+    if (value === 'point' && points.length && !spot) clearShape();
+    else if (value === 'area' && spot) clearShape();
+    else shapeChanged();
+  }
 }
 
 function bindRange(id, outId, fmt) {
@@ -365,7 +460,8 @@ function show(result) {
   $('action-status').classList.add('hidden');
   $('result-title').textContent = result.title;
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
-  const tags = [`${s.players} players`, cap(s.landform), cap(s.realm), cap(String(s.atmosphere).replace('sun:', 'sun: ')), `seed ${s.seed}`];
+  const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', cave: null }[s.waterform];
+  const tags = [`${s.players} players`, cap(s.landform), ...(water ? [water] : []), cap(s.realm), cap(String(s.atmosphere).replace('sun:', 'sun: ')), `seed ${s.seed}`];
   $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${t}</span>`).join('');
 
   const bust = `?${Date.now()}`;
@@ -396,6 +492,8 @@ function show(result) {
   if (s.lakes) feats.lakes = s.lakes;
   if (s.road_segments) feats[s.road ? 'road pieces' : 'road'] = s.road_segments;
   if (s.trail_segments) feats['trail pieces'] = s.trail_segments;
+  $('feature-list').innerHTML = listItems(feats, 'None');
+  if (s.set_pieces) feats['terrain set pieces'] = s.set_pieces;
   $('feature-list').innerHTML = listItems(feats, 'None');
   $('life-list').innerHTML = listItems({ trees: s.trees, shrubs: s.shrubs, 'ambient sounds': s.sounds, crows: s.crows }, 'None');
   if (s.sound_bed) $('life-list').innerHTML += `<li><span>Sound bed</span><b>${pretty(s.sound_bed.replace('AmbStream_', ''))}</b></li>`;

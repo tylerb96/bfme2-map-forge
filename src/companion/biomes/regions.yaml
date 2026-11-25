@@ -1,4 +1,7 @@
 # Region -> biome profile dataset. `center`/`radius` are normalized [0,1]
+# (calibrated 2026-11-24 against landmarks on biomes/assets/middle_earth_map.jpg:
+# Mount Doom, the Sea of Rhun, the Misty Mountains, Erebor, Lake Evendim...;
+# radius is in image-width units - blend.py corrects for the image's aspect)
 # image-space coordinates (x: west->east, y: south->north) calibrated against
 # the user-provided map image (biomes/assets/middle_earth_map.jpg - personal
 # use only, see biomes/schematic.py's docstring for the licensing note).
@@ -26,8 +29,8 @@
 mordor:
   display: Mordor
   color: "#4a1810"
-  center: [0.7, 0.03]
-  radius: 0.14
+  center: [0.755, 0.275]
+  radius: 0.15
   lore: Volcanic plateau ringed by the Ash Mountains and the Mountains of Shadow, dominated by Mount Doom and the plain of Gorgoroth.
   height: {roughness: 0.9, ridge: 0.7, billow: 0.1, elevation_bias: 160, water_frequency: 0.05}
   texture_keywords: [mordor]
@@ -40,8 +43,8 @@ mordor:
 shire:
   display: Shire
   color: "#8bc34a"
-  center: [0.21, 0.729]
-  radius: 0.10
+  center: [0.255, 0.725]
+  radius: 0.1
   lore: Gentle pastoral hills and farmland between the Brandywine river and the Far Downs, bordering the Old Forest.
   height: {roughness: 0.25, ridge: 0.0, billow: 0.5, elevation_bias: 90, water_frequency: 0.5}
   texture_keywords: [shire]
@@ -54,8 +57,8 @@ shire:
 gondor:
   display: Gondor / Minas Tirith
   color: "#d9c9a3"
-  center: [0.625, 0.11]
-  radius: 0.12
+  center: [0.54, 0.26]
+  radius: 0.14
   lore: The White City and the fertile Pelennor fields along the Anduin, with the White Mountains at its back.
   height: {roughness: 0.45, ridge: 0.3, billow: 0.3, elevation_bias: 110, water_frequency: 0.55}
   texture_keywords: [minas]
@@ -68,8 +71,8 @@ gondor:
 rohan:
   display: Rohan / Edoras
   color: "#c9a227"
-  center: [0.45, 0.288]
-  radius: 0.12
+  center: [0.52, 0.415]
+  radius: 0.11
   lore: Wide grass plains and rolling downs ridden by the horse-lords, between the White Mountains and the Fangorn eaves.
   height: {roughness: 0.2, ridge: 0.1, billow: 0.4, elevation_bias: 95, water_frequency: 0.3}
   texture_keywords: [rohan]
@@ -82,8 +85,8 @@ rohan:
 mirkwood:
   display: Mirkwood
   color: "#1b3b1f"
-  center: [0.6, 0.751]
-  radius: 0.12
+  center: [0.607, 0.7]
+  radius: 0.11
   lore: A dark, ancient forest grown over the once-Greenwood, haunted by giant spiders and shadow out of Dol Guldur.
   height: {roughness: 0.35, ridge: 0.1, billow: 0.3, elevation_bias: 105, water_frequency: 0.35}
   texture_keywords: [mirkwood]
@@ -96,8 +99,8 @@ mirkwood:
 moria:
   display: Moria
   color: "#4a4a52"
-  center: [0.475, 0.679]
-  radius: 0.10
+  center: [0.468, 0.615]
+  radius: 0.07
   lore: The vast delved halls of Khazad-dum under the Misty Mountains, abandoned to goblins and worse since the Balrog woke.
   height: {roughness: 0.95, ridge: 0.85, billow: 0.05, elevation_bias: 200, water_frequency: 0.1}
   texture_keywords: [cliffmediumtype, rockstype]
@@ -110,8 +113,8 @@ moria:
 lothlorien:
   display: Lothlorien
   color: "#d4af37"
-  center: [0.54, 0.444]
-  radius: 0.09
+  center: [0.52, 0.585]
+  radius: 0.06
   lore: The Golden Wood of the Galadhrim beside the Anduin and the Silverlode, lit by mallorn trees that never lose their leaves.
   height: {roughness: 0.3, ridge: 0.05, billow: 0.35, elevation_bias: 100, water_frequency: 0.6}
   texture_keywords: [lorien]
@@ -124,8 +127,8 @@ lothlorien:
 fangorn:
   display: Fangorn
   color: "#3e4a2e"
-  center: [0.51, 0.516]
-  radius: 0.08
+  center: [0.492, 0.505]
+  radius: 0.06
   lore: An old-growth forest at the southern foot of the Misty Mountains, home to the Ents and watered by the Entwash.
   height: {roughness: 0.4, ridge: 0.15, billow: 0.35, elevation_bias: 110, water_frequency: 0.45}
   texture_keywords: [cliffmediumtype]
@@ -138,8 +141,8 @@ fangorn:
 isengard:
   display: Isengard
   color: "#5a5a4a"
-  center: [0.575, 0.323]
-  radius: 0.08
+  center: [0.448, 0.44]
+  radius: 0.055
   lore: Saruman's industrial stronghold in the ring of Orthanc, its once-green circle stripped and pitted for war.
   height: {roughness: 0.5, ridge: 0.35, billow: 0.1, elevation_bias: 115, water_frequency: 0.25}
   texture_keywords: [isengard]
@@ -152,8 +155,8 @@ isengard:
 harad:
   display: Harad / Umbar / Easterlings
   color: "#c8893a"
-  center: [0.55, 0.01]
-  radius: 0.14
+  center: [0.68, 0.06]
+  radius: 0.17
   lore: The sun-scorched south beyond the Mountains of Shadow, home to the Haradrim and the corsair havens of Umbar.
   height: {roughness: 0.3, ridge: 0.1, billow: 0.25, elevation_bias: 95, water_frequency: 0.05}
   texture_keywords: [harad, sand, desert]
@@ -166,8 +169,8 @@ harad:
 rhun:
   display: Rhûn
   color: "#9a8c4a"
-  center: [0.95, 0.25]
-  radius: 0.12
+  center: [0.86, 0.585]
+  radius: 0.15
   lore: The wide eastern steppe around the inland sea of Nurnen, homeland of the Easterlings.
   height: {roughness: 0.2, ridge: 0.05, billow: 0.3, elevation_bias: 95, water_frequency: 0.2}
   texture_keywords: [rhun]
@@ -180,8 +183,8 @@ rhun:
 fornost:
   display: Fornost / Arnor
   color: "#6b5b73"
-  center: [0.24, 0.893]
-  radius: 0.10
+  center: [0.31, 0.8]
+  radius: 0.11
   lore: The ruined North Kingdom's old capital and the Barrow-downs beyond, haunted since Angmar's wars long ago.
   height: {roughness: 0.3, ridge: 0.1, billow: 0.3, elevation_bias: 100, water_frequency: 0.3}
   texture_keywords: [fornost]
@@ -194,8 +197,8 @@ fornost:
 erebor:
   display: Erebor
   color: "#7a5230"
-  center: [0.89, 0.587]
-  radius: 0.08
+  center: [0.652, 0.835]
+  radius: 0.06
   lore: The Lonely Mountain, the dwarves' reclaimed stronghold and treasure-hoard above the town of Dale.
   height: {roughness: 0.85, ridge: 0.75, billow: 0.1, elevation_bias: 180, water_frequency: 0.15}
   texture_keywords: [erebor]
@@ -208,8 +211,8 @@ erebor:
 dale:
   display: Dale / Lake-town
   color: "#6fa8c9"
-  center: [0.875, 0.551]
-  radius: 0.07
+  center: [0.665, 0.79]
+  radius: 0.065
   lore: A trading town rebuilt on the river below Erebor, its causeways and markets fed by the lake and the Celduin.
   height: {roughness: 0.35, ridge: 0.2, billow: 0.3, elevation_bias: 100, water_frequency: 0.6}
   texture_keywords: [dale]
@@ -222,8 +225,8 @@ dale:
 ettenmoors:
   display: Ettenmoors
   color: "#5b6b73"
-  center: [0.475, 0.893]
-  radius: 0.08
+  center: [0.43, 0.835]
+  radius: 0.09
   lore: A bleak, troll-haunted highland moor north of Rivendell, named for the stone-giants that wander it.
   height: {roughness: 0.6, ridge: 0.45, billow: 0.2, elevation_bias: 140, water_frequency: 0.2}
   texture_keywords: [ettenmoor]

@@ -31,7 +31,7 @@ class Options:
     """User-driven landscape settings; None / 'auto' means "from the region"."""
     map_size: str = 'auto'          # auto | small | medium | large | huge
     relief: str = 'auto'            # auto | flat | rolling | hilly | mountainous
-    water: str = 'auto'             # auto | none | streams | rivers | lakes
+    water: str = 'auto'             # auto | none | streams | rivers | braided | lakes | pools | marsh
     forest: int | None = None       # 0-100 % canopy cover, None = region
     settlements: int = 100          # % of the region's usual number of hamlets/camps
     ruins: int = 100                # % of the region's usual ruins/monuments/battlefields
@@ -39,7 +39,7 @@ class Options:
     realm: str = 'auto'             # auto | surface | underground
     cave: str = 'auto'              # underground variant: auto | abyss | lake | halls
     atmosphere: str = 'auto'        # auto | clear | haze | rain | snow | dusk | shadow
-    landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces
+    landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
     camera_height: float = DEFAULT_CAMERA_HEIGHT
 
 
@@ -83,7 +83,8 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     Retries once with a perturbed seed if territory or reachability is
     lopsided, keeping the better attempt."""
     options = options or Options()
-    seed = seed if seed is not None else random.randrange(2 ** 31)
+    if seed is None:
+        seed = _fresh_seed(drawn_polygon, options)
     result, score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests,
                                    fairness, seed, options)
     if balance_retry and score > 0:
@@ -93,6 +94,29 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
         if alt_score < score:
             result, score = alt, alt_score
     return result
+
+
+_RECENT_FORMS = []
+
+
+def _fresh_seed(drawn_polygon, options):
+    """A random seed whose landform differs from the last two maps made in
+    this session, so pressing New seed doesn't give the same shape twice.
+    Reproducibility is untouched: the chosen seed alone still decides
+    everything (the history only influences which seed gets drawn)."""
+    seed = random.randrange(2 ** 31)
+    if options.landform not in ('auto', None):
+        return seed
+    for _ in range(12):
+        profile = blend.blend(drawn_polygon, seed=seed)
+        rough = RELIEF[options.relief][0] if options.relief in RELIEF else profile.height.roughness
+        form = landforms.choose(profile.weights, rough, 'auto', seed)
+        if form not in _RECENT_FORMS[-2:]:
+            break
+        seed = random.randrange(2 ** 31)
+    _RECENT_FORMS.append(form)
+    del _RECENT_FORMS[:-6]
+    return seed
 
 
 def _apply_options(profile, eco, options, rng):
@@ -109,6 +133,11 @@ def _apply_options(profile, eco, options, rng):
         eco.numbers['stream_bias'] = 0.0
     elif options.water == 'lakes':
         h.water_frequency = 1.0
+    elif options.water == 'braided':
+        h.water_frequency = max(h.water_frequency, .75)
+        eco.numbers['stream_bias'] = 0.0
+    elif options.water in ('pools', 'marsh'):
+        h.water_frequency = max(h.water_frequency, .5)
     profile = profile.model_copy(update=dict(height=h))
     if options.forest is not None:
         eco.numbers['forest_cover'] = float(np.clip(options.forest, 0, 100)) / 100 * .75
@@ -140,8 +169,12 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                          description=f'Delved beneath {_origin_text(profile)}.')
         ex, ey = width * 10.0, height * 10.0
         center = (ex / 2, ey / 2)
-    radius = min(ex, ey) * (underground.START_RADIUS if below else (0.34 if player_count <= 4 else 0.36))
-    start_angle = -math.pi / 2
+    lay = random.Random(seed + 3)
+    radius = min(ex, ey) * (underground.START_RADIUS if below else
+                            (lay.uniform(.32, .36) if player_count <= 4 else lay.uniform(.345, .37)))
+    # The layout turns with the seed, so bases aren't always at the same
+    # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
+    start_angle = lay.uniform(-math.pi, math.pi)
     if teams:
         if sum(teams) != player_count:
             raise ValueError(f'teams {teams} must sum to player_count {player_count}')
@@ -149,20 +182,34 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     else:
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     symmetric = not teams
+    mirror = terrain.mirror_strength(fairness) if symmetric else 0.0
+    if symmetric and mirror < .95 and not below:
+        # Less than strict fairness: bases needn't sit on a perfect ring.
+        loose = 1 - mirror
+        wob = random.Random(seed + 4)
+        moved = []
+        for sx_, sy_ in starts:
+            a = math.atan2(sy_ - center[1], sx_ - center[0]) + wob.uniform(-1, 1) * loose * .45 * math.pi / player_count
+            rr = math.dist((sx_, sy_), center) * (1 + wob.uniform(-1, 1) * loose * .12)
+            moved.append((center[0] + rr * math.cos(a), center[1] + rr * math.sin(a)))
+        starts = moved
 
     # Landscape ---------------------------------------------------------------------------
     if below:
-        t = underground.build(profile, eco, starts, width, height, border, seed, symmetric=symmetric,
+        t = underground.build(profile, eco, starts, width, height, border, seed, symmetric=symmetric and mirror >= .5,
                               start_angle=start_angle, variant=options.cave, warnings=warnings)
         eco = underground.palette(eco)
     else:
         form = landforms.choose(profile.weights, profile.height.roughness, options.landform, seed)
+        waterform = options.water if options.water in ('braided', 'pools', 'marsh') else (
+            landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
+            if options.water == 'auto' else 'auto')
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=(player_count if symmetric else 1), start_angle=start_angle, warnings=warnings,
-                          landform=form)
+                          landform=form, mirror=mirror, waterform=waterform)
 
     # AI economy: farm markers claim level ground first ---------------------------------
-    farms = economy.plan(t, starts, center, symmetric, seed,
+    farms = economy.plan(t, starts, center, symmetric and mirror >= .95, seed,
                          rings=underground.FARM_RINGS if below else economy.FARM_RINGS,
                          gap=underground.FARM_GAP if below else economy.FARM_GAP)
     economy.level_pads(t, farms)
@@ -259,6 +306,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         def height_at(px, py):
             return float(t.z[t.cell(px, py)])
         for river in t.rivers:
+            if river['kind'] == 'braided':
+                continue          # its strands are carved channels under the water plane, no single strip
             try:
                 add_river(m, river['name'], river['line'], bank_width(river['line'], height_at, L + 1), L + 1)
             except ValueError:
@@ -278,6 +327,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         veg['ambience'] = ambience.populate(m, t, profile.weights, forest, places, mood, seed)
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
+    feature_report['waterform'] = 'cave' if below else waterform
+    feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', []))
 
     # Playability checks ----------------------------------------------------------------------------
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings)
