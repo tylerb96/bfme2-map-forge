@@ -62,7 +62,9 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     remaining = max(0, total_budget - explicit_total)
 
     random_pool = [t for t in LAIRS if t not in explicit and t not in profile.climate_forbidden]
-    weights = [max(profile.lair_affinity.get(t, 1.0), 0.0) for t in random_pool]
+    # Squared, so a region's signature creatures clearly dominate (Mirkwood's
+    # spiders, the Barrow-downs' wights) instead of every lair turning up evenly.
+    weights = [max(profile.lair_affinity.get(t, 1.0), 0.0) ** 2 for t in random_pool]
 
     resolved = {t: 0 for t in LAIRS}
     resolved.update(explicit)

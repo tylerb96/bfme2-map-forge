@@ -20,15 +20,24 @@ def mirrored_positions(center, radius, teams, start_angle=-math.pi / 2):
     cx, cy = center
     n = len(teams)
     positions = []
-    cluster_spread = radius * 0.12
+    # Teammates stand side by side along the start circle, about as far apart
+    # as on the stock team maps (~900-1,200): close enough to help each other,
+    # far enough that each has its own ring of farm ground for the AI.
+    spread = min(max(radius * .5, 900.0), 1200.0) * (1.18 if max(teams) >= 3 else 1.0)
     for t, size in enumerate(teams):
         base_angle = start_angle + 2 * math.pi * t / n
-        bx = cx + radius * math.cos(base_angle)
-        by = cy + radius * math.sin(base_angle)
+        step = spread / radius
+        # Never let one team's wing reach into the next team's sector.
+        step = min(step, (2 * math.pi / n) * .7 / max(1, size - 1)) if size > 1 else step
+        mid = (size - 1) / 2
         for i in range(size):
-            offset = (i - (size - 1) / 2) * cluster_spread
-            angle = base_angle + math.pi / 2
-            positions.append((bx + offset * math.cos(angle), by + offset * math.sin(angle)))
+            a = base_angle + (i - mid) * step
+            # Inner teammates step towards the centre (a shallow V): flanked
+            # by allies on both sides and the map's rim behind, they need the
+            # extra room for their farms.
+            inner = 1 - abs(i - mid) / mid if mid else 0.0
+            r = radius * (1 - .16 * inner)
+            positions.append((cx + r * math.cos(a), cy + r * math.sin(a)))
     return positions
 
 

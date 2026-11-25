@@ -174,7 +174,7 @@ rhun:
   vegetation_keywords: []
   faction_affinity: [Mordor]
   lair_affinity: {WargLair: 1.0, FireDrakeLair: 0.8, CaveTrollLair: 0.4, MoriarGoblinLair: 0.4, SpiderLair: 0.3, BarrowWightLair: 0.3}
-  climate_forbidden: []
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
   naming: {adjectives: [Far, Wide, Nomad, Easterly, Open], nouns: [Steppe, Plains, Frontier, Reach, Expanse]}
 
 fornost:

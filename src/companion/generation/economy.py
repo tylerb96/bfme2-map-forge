@@ -80,6 +80,11 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP):
         return sx + r * math.cos(a), sy + r * math.sin(a)
 
     chosen = []                       # (x, y, start)
+    # The most hemmed-in bases (inner teammates, flanked by allies) choose
+    # first, so the bases with open ground around them can't take theirs.
+    def crowding(i):
+        return min((math.dist(starts[i], q) for k, q in enumerate(starts) if k != i), default=1e9)
+    by_need = sorted(range(len(starts)), key=crowding)
 
     def spaced(points):
         return all(math.dist(p, (cx, cy)) >= gap for p in points for cx, cy, _ in chosen) and \
@@ -95,7 +100,7 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP):
                     score = abs(theta) / math.pi + rng.uniform(0, .35)
                     candidates.append((score, float(r), theta))
             candidates.sort(reverse=True)
-            groups = [list(range(len(starts)))] if symmetric else [[i] for i in range(len(starts))]
+            groups = [list(range(len(starts)))] if symmetric else [[i] for i in by_need]
             for group in groups:
                 have = {i: sum(1 for *_, s in chosen if s == i) for i in group}
                 target = {i: sum(w for *_, w in rings[:rings.index((inner, outer, want)) + 1]) for i in group}
@@ -116,7 +121,7 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP):
     # Fill pass: any base still short of the stock ~9 takes the best remaining
     # spots anywhere from 480 to 1,550 out, with relaxed ground rules.
     want = 9
-    for i in range(len(starts)):
+    for i in by_need:
         have = sum(1 for *_, s in chosen if s == i)
         if have >= want:
             continue
