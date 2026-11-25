@@ -24,6 +24,11 @@ from companion.generation import capturable_sites as sites_module
 from companion.generation import pipeline
 
 app = FastAPI(title='BFME2 Map Forge')
+# The app serves only this PC: answer only requests addressed to it, so a web
+# page elsewhere can't reach the local server by pointing its own domain name
+# at 127.0.0.1 (DNS rebinding) to change settings or install maps.
+from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost'])
 
 
 @app.on_event('startup')
@@ -60,7 +65,7 @@ def index(request: Request):
 class Settings(BaseModel):
     game_dir_override: str | None = None
     user_maps_override: str | None = None
-    camera_height: float = 560.0
+    camera_height: float | None = None
 
 
 GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
@@ -121,7 +126,7 @@ def status():
         'ready': ready,
         'game_dir_error': error_message,
         'user_maps_dir': str(config.user_maps_dir()),
-        'camera_height': config.load().get('camera_height', 560.0),
+        'camera_height': config.load().get('camera_height'),
     }
 
 
@@ -203,7 +208,8 @@ class GenerateRequest(BaseModel):
     base_symmetry: int | None = None
     lair_symmetry: int | None = None
     site_symmetry: int | None = None
-    look: Literal['auto', 'mirrored', 'varied'] = 'auto'   # fair map: exact copies, or each share dressed its own way
+    look: Literal['auto', 'mirrored', 'varied'] = 'auto'
+    rock: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # impassable rock composing the map   # fair map: exact copies, or each share dressed its own way
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -235,13 +241,13 @@ def generate(req: GenerateRequest):
         drawn = Polygon(req.polygon)
         if not drawn.is_valid or drawn.area <= 0:
             drawn = drawn.buffer(0)
-        camera = req.camera_height if req.camera_height else config.load().get('camera_height', 560.0)
+        camera = req.camera_height or config.load().get('camera_height')
         options = pipeline.Options(map_size=req.map_size, relief=req.relief, water=req.water,
                                    forest=req.forest, settlements=max(0, min(300, req.settlements)),
                                    ruins=max(0, min(300, req.ruins)), roads=req.roads,
                                    realm=req.realm, cave=req.cave, atmosphere=req.atmosphere,
-                                   landform=req.landform, look=req.look,
-                                   camera_height=float(max(200.0, min(2000.0, camera))))
+                                   landform=req.landform, look=req.look, rock=req.rock,
+                                   camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,
             lair_requests=req.lair_requests, site_requests=req.site_requests,
@@ -281,7 +287,8 @@ def _stats(result):
         site_mix[kind] = site_mix.get(kind, 0) + 1
     per_base = [sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))]
     features = {k: v for k, v in result.features.items()
-                if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces', 'planned')}
+                if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces', 'planned',
+                                   'rock')}
     water = ', '.join(f"{r['kind']} ({round(r['width'])} wide)" for r in result.placed_rivers) or 'none'
     checks = result.checks
     veg = result.vegetation
@@ -294,6 +301,7 @@ def _stats(result):
         'Features: ' + (', '.join(f'{k} x{v}' for k, v in features.items()) or 'none')
         + (f" ({result.features.get('houses')} houses)" if result.features.get('houses') else ''),
         f"Realm: {result.features.get('realm', 'surface')}, landform: {result.features.get('landform', 'open')}, "
+        f"rock: {result.features.get('rock', 'none')}, "
         f"atmosphere: {result.features.get('atmosphere', 'clear')}",
         f"Roads: {result.roads.get('road') or 'footpaths'} - {result.roads.get('road_segments', 0)} road and "
         f"{result.roads.get('trail_segments', 0)} trail segments",
@@ -331,6 +339,7 @@ def _summary(result):
         planned=result.features.get('planned', {}),
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
         waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
+        rock=result.features.get('rock', 'none'),
         atmosphere=result.features.get('atmosphere', 'clear'),
         water=[dict(kind=r['kind'], width=round(r['width'])) for r in result.placed_rivers],
         lakes=len(getattr(result, 'lakes', []) or []),

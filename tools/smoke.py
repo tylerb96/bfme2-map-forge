@@ -56,6 +56,18 @@ def check(r, players, fairness):
     from mapworkshop.formats.map import Map
     from companion.bridge.refpack import pack_map
     Map(pack_map(r.map.encode()))           # writes and reads back like an install would
+    # The files an install carries: the in-game minimap drawing (_art.tga, as
+    # every stock map has - without it the game draws its own radar picture,
+    # only the water readable), the lobby .tga and the loading picture.
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as tmp:
+        pipeline.save(r, Path(tmp))
+        name = next(Path(tmp).glob('*.map')).stem
+        sizes = {sfx: (Path(tmp) / f'{name}{sfx}').stat().st_size if (Path(tmp) / f'{name}{sfx}').exists() else None
+                 for sfx in ('.tga', '_art.tga', '_pic.tga')}
+        if sizes != {'.tga': 65580, '_art.tga': 65580, '_pic.tga': 145244}:
+            problems.append(f'minimap files {sizes}')
     return problems, per
 
 

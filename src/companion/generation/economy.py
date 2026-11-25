@@ -60,14 +60,14 @@ def _valid(t, starts, own, x, y, strict=True):
     rock = getattr(t, 'rock', None)
     # Underground the halls are small and tunnels leave each one on several
     # sides, so a farm may stand closer to a tunnel's line (it is wide).
-    if t.corridor_dist[r, c] < ((175 if strict else 120) if rock is None else 105):
+    if t.corridor_dist[r, c] < ((175 if strict else 120) if not getattr(t, 'below', False) else 105):
         return False
     if t.water_dist[r, c] < (230 if strict else 170):
         return False
     if rock is not None:
         (rs, cs), d = t.window(x, y, 150)
         if rock[rs, cs][d < 150].any():
-            return False              # underground: the pad must lie on the hall floor
+            return False              # off the rock (underground: on the hall floor)
     (rs, cs), d = t.window(x, y, PAD_FLAT)
     patch = t.z[rs, cs][d < PAD_FLAT]
     relief = float(np.ptp(patch)) if patch.size else 999.0

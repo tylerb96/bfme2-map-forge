@@ -49,9 +49,24 @@ def choose(weights, option, seed):
     return rng.choices(moods, weights=[pool[k] for k in moods])[0]
 
 
+def _light_rain():
+    """Rain a player can fight in. The toolkit's preset (snow-system drops
+    every 14 units, 8-40 across, under light dimmed to 55-70%) buried an
+    8-player map and darkened its in-game minimap - the game draws that from
+    the lit terrain - until only the water showed. No stock map rains at all;
+    their snow falls every 30-60 units at 3-15 across. So: a light shower,
+    near-normal light, rare lightning."""
+    from mapworkshop.mapkit import weather
+    weather.PRESETS['rain'] = dict(
+        weather.PRESETS['rain'], fog=((118, 125, 136), 3200, 11000), light=(.84, .88, .95, 1.0),
+        particles=dict(texture='EXRainDrop.tga', box=1600, spacing=48, amplitude=0, quad=6, speed=700.0,
+                       point=(3, 10)), lightning=0.04)
+
+
 def apply(m, t, mood):
     """Apply the mood to the map; returns the map.ini text it needs."""
     from mapworkshop.mapkit import weather
+    _light_rain()
     if mood.startswith('sun:'):
         sun = mood[4:]
         weather.apply_weather(m, 'clear')

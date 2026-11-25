@@ -10,15 +10,25 @@ It runs locally as a small web app (FastAPI) on top of the
 [bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio) toolkit, which reads
 the game's own data from your install. No game files are included in this repository.
 
+## Download
+
+**[Download the latest release](https://github.com/tylerb96/bfme2-map-forge/releases/latest)** -
+take `BFME2MapForge-Setup.exe` from the release's *Assets*, run it, and launch
+**BFME2 Map Forge**. No coding, Python or Git needed. Windows may say "Windows protected
+your PC" because the app isn't code-signed: click *More info*, then *Run anyway*. It
+installs for your Windows user only (no admin rights) and needs BFME2 installed on the
+same PC.
+
+Every release is listed on the [releases page](https://github.com/tylerb96/bfme2-map-forge/releases),
+with what changed.
+
 ## For players
 
 **[The user guide](docs/USER_GUIDE.md)** explains every setting, the symmetry dials, water,
 installing, and playing online with friends (it's also the **Guide** button in the app).
 
-Grab the installer from the releases (or build it, below), run it, and launch
-**BFME2 Map Forge**: the app opens in its own window (F11 for full screen; no
-browser, no console). It finds your BFME2 install
-and reads its data on first run.
+The app opens in its own window (F11 for full screen; no browser, no console). It finds
+your BFME2 install and reads its data on first run.
 
 ## For developers
 

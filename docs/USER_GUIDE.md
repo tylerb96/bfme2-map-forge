@@ -80,6 +80,7 @@ as they are unless the preset sets them.
 | Setting | What it does |
 |---|---|
 | **Landform** | The map's one big shape. *Open country*; *Central hill*; *Plateau* (a raised table with a cliff rim); *Crater* (a ring wall breached towards every base); *Basin & lake*; *Ridges & passes*; *Vales* (each base in its own valley); *High ground* (each base on a rise, valleys between); *Canyon*; *Terraces*; *Badlands* (gullies and rock spires); *Drumlin hills*; *Dunes*. *Auto* picks one that suits the region - dunes in Harad, ridges in the mountains. |
+| **Impassable rock** | Mountain rock no army can cross, composing the map into rooms and passes the way the official maps do (on those, a median 23% of the ground is cliff). Each map draws its own shapes: *spurs* reaching in from the edge between the bases, *outcrops* round the middle, a *crown* (an inner ring of heights, open where each base's road comes in), a *divide* (one long ridge between the two sides of a 1v1 or a two-team map, with two or three gaps), or a ragged mountain *rim* - or a mix. *Auto* lets the map choose (about one map in eight stays open); *None*, *Some* or *Lots* choose the amount. The rock keeps off every base's level ground and first farm ring, on a fair map every share gets the same rock, and a road always cuts a pass where it must cross. The result lists which kind was drawn. |
 | **Relief** | How rough the ground is: *Flat*, *Rolling*, *Hilly*, *Mountainous*. It changes only the roughness, never which landform you get. |
 | **Water** | See [Water](#water). |
 | **Forest** | How much of the open land is wooded, 0-100%; far left is *Auto* (the region decides - Mirkwood is dense, Rohan is open). The game draws at most about 1,200 trees, so past about 50% the woods keep spreading but their trees stand further apart (and a little larger). At 0% only a handful of lone trees remain. |
@@ -90,7 +91,7 @@ as they are unless the preset sets them.
 |---|---|
 | **Realm** | *Surface*, or *Underground halls* - a Moria-style delving of great halls and tunnels carved from rock. *Auto* may go underground under Moria (and rarely Erebor). Underground maps ignore the surface settings (they're greyed out). |
 | **Caverns** | Shown when a map is or may be underground: *Chasms* (cracks in the floor, crossed by rock bridges), *Underground lake* (a deep lake in the central hall with causeways), or plain *Halls*. |
-| **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain*, *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
+| **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain* (a light shower that keeps the land and minimap readable), *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
 | **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands. |
 | **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |
 | **Ruins, monuments & old battlefields** | Ruins, monuments, battlefield wreckage, and the central landmark - likewise. 0 means none, landmark included. |
@@ -112,7 +113,7 @@ the bases (780-1,050 units depending on how crowded the map is, like the stock m
 | Setting | What it does |
 |---|---|
 | **Seed** | The same seed, settings and spot give the same map again. Blank picks a new one each time (and avoids repeating the last two landforms). **Roll** fills in a random seed; **Keep this seed** on a result copies its seed here. |
-| **Camera zoom-out height** | How far the in-game camera can zoom out. Stock maps use 300; most community maps 560 (the default, also set in Settings). |
+| **Camera zoom-out height** | How far the in-game camera can zoom out. Empty means 650, what the community maps use. Type a number to choose your own (stock maps use 300); Settings can make your number the default. |
 
 ---
 

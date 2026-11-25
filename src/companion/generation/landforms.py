@@ -356,7 +356,11 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
         height = dict(spire=rng.uniform(70, 120), mesa=rng.uniform(40, 60), gully=-rng.uniform(25, 40),
                       knolls=rng.uniform(20, 35), dell=-rng.uniform(18, 30)).get(kind, rng.uniform(35, 75)) * (.7 + .6 * rough)
         turn = rng.uniform(0, math.pi)
-        stretch = dict(outcrop=rng.uniform(1.4, 2.8), gully=rng.uniform(4.0, 7.0)).get(kind, rng.uniform(1.0, 1.5))
+        # Soft hollows and rises are never round: a near-circle with a raised
+        # lip reads as a crater stamped into the ground.
+        stretch = dict(outcrop=rng.uniform(1.4, 2.8), gully=rng.uniform(4.0, 7.0),
+                       hollow=rng.uniform(1.3, 2.0), dell=rng.uniform(1.3, 2.0),
+                       knolls=rng.uniform(1.2, 1.9)).get(kind, rng.uniform(1.0, 1.5))
         offsets = [(0.0, 0.0)]
         if kind == 'knolls':
             offsets += [(rng.uniform(-2.6, 2.6) * size, rng.uniform(-2.6, 2.6) * size) for _ in range(rng.randint(2, 4))]
@@ -384,7 +388,7 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
             dx, dy = x - qx, y - qy
             u = (dx * math.cos(rot) + dy * math.sin(rot)) / (size * stretch)
             w = (-dx * math.sin(rot) + dy * math.cos(rot)) / size
-            rr = np.hypot(u, w) * (1 + .18 * fbm(sx if look == kind else x, sy if look == kind else y,
+            rr = np.hypot(u, w) * (1 + (.38 if kind in ('hollow', 'dell', 'knolls') else .18) * fbm(sx if look == kind else x, sy if look == kind else y,
                                                    scale=180, seed=seed + 1610 + k, octaves=2))
             h_ = height
             if look != kind:
@@ -480,3 +484,172 @@ def hero(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirro
     keep = smoothstep(start_blend, start_blend + 500, start_dist)
     z = z + height * body * (.65 + .5 * crags) * keep
     return z, dict(kind='massif', at=(px, py))
+
+
+# Impassable rock that composes the map, as the stock maps' cliffs do: on the
+# official skirmish maps a median 23% of the ground is cliff (5-45%), against
+# ~2% on ours before this (measured: local/wip/OFFICIAL_NOTES.md). The stock
+# maps compose with a few deliberate shapes, not noise: spurs reaching in from
+# the edge between the bases (Grey Mountains, Buckland, Minhiriath), a ring of
+# outcrops round the middle (Tournament Hills), a long ridge between two
+# sides with gaps (Weather Hills), an inner ring of heights broken where the
+# roads come in. The kinds are drawn per map, and some maps stay open
+# (Tournament Udun), so maps stay unalike.
+MASSIF_KINDS = {            # kind: weight when the amount is left to the map
+    'none': .12,
+    'spurs': .26,
+    'outcrops': .16,
+    'crown': .10,
+    'divide': .10,          # two-sided maps only (a 1v1, two teams); else spurs
+    'rim': .08,             # a ragged mountain border, nothing inside
+    'spurs+outcrops': .12,
+    'crown+spurs': .06,
+}
+MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.85, 1.15)}
+
+
+def _gap_angles(starts, center, fold, start_angle, fair):
+    """Directions from the centre that run between neighbouring bases (or
+    teams): on a fair map the ideal ones, so every share gets the same."""
+    if fair and fold > 1:
+        return [start_angle + 2 * math.pi * (k + .5) / fold for k in range(fold)]
+    a = sorted(math.atan2(y - center[1], x - center[0]) for x, y in starts)
+    if len(a) < 2:
+        return [a[0] + math.pi] if a else [0.0]
+    return [(p + (q if q > p else q + 2 * math.pi)) / 2 for p, q in zip(a, a[1:] + a[:1])]
+
+
+def _local(x, y, center, angle):
+    """Coordinates along (from the centre outwards) and across a direction."""
+    c, s_ = math.cos(angle), math.sin(angle)
+    dx, dy = x - center[0], y - center[1]
+    return dx * c + dy * s_, -dx * s_ + dy * c
+
+
+def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, fold=1,
+            start_angle=0.0, choice='auto'):
+    """Raise impassable rock masses. Returns (z, rock mask, lift, info).
+    Kept off every base's level ground (its farm sites are found round the
+    rock afterwards); on a fair map (mirror >= .5) every share gets the same
+    rock - the same shapes turned, their outlines from folded noise. Roads
+    later cut passes where they must cross (terrain._corridors)."""
+    rng = random.Random(seed + 5100)
+    none = (z, np.zeros(z.shape, bool), np.zeros(z.shape), dict(kind='none', amount=0.0))
+    if choice == 'none':
+        return none
+    kinds = list(MASSIF_KINDS)
+    weights = list(MASSIF_KINDS.values())
+    kind = rng.choices(kinds, weights=weights)[0]
+    if choice.startswith('kind:'):                 # a test hook: one kind, a middling amount
+        kind, choice = choice[5:], 'some'
+    if choice in ('some', 'lots') and kind == 'none':
+        kind = rng.choices(kinds[1:], weights=weights[1:])[0]
+    lo, hi = MASSIF_AMOUNT.get(choice) or (.3, 1.05)
+    amount = rng.uniform(lo, hi)
+    if kind == 'none':
+        return none
+    fair = mirror >= .5 and fold > 1
+    gaps = _gap_angles(starts, center, fold, start_angle, fair)
+    parts = kind.split('+')
+    if 'divide' in parts and len(gaps) != 2:
+        parts = ['spurs' if p_ == 'divide' else p_ for p_ in parts]
+    nx, ny = (sx, sy) if fair else (x, y)
+    ex, ey = extent
+    R = min(ex, ey) / 2
+    rho = np.hypot(x - center[0], y - center[1])
+    base_r = float(np.mean([math.dist(s_, center) for s_ in starts]))
+    wob = fbm(nx, ny, scale=rng.uniform(260, 420), seed=seed + 5101, octaves=3)      # outline roughness
+    field = np.full(z.shape, -1e9)
+
+    def jit():
+        return 1.0 if fair else rng.uniform(.75, 1.25)
+    pieces = []
+
+    if 'rim' in parts or 'spurs' in parts:
+        # A ragged border: the map's edge rises into mountains, deeper here, shallower there.
+        edge = R - rho if fair else np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
+        depth = (150 + 300 * amount) * (1 + .9 * fbm(nx, ny, scale=900, seed=seed + 5102, octaves=2))
+        field = np.maximum(field, depth - edge + 90 * wob)
+    if 'spurs' in parts:
+        # From the edge towards the middle, between neighbouring bases.
+        length = (.3 + .32 * amount) * R
+        width = rng.uniform(260, 420) * (.8 + .4 * amount)
+        bend = rng.uniform(-.25, .25)
+        for g in gaps:
+            L_, w_ = length * jit(), width * jit()
+            u, v = _local(x, y, center, g + (0 if fair else rng.uniform(-.2, .2)))
+            inward = R * 1.05 - u                        # 0 at the rim, growing towards the middle
+            t_ = np.clip(inward / max(L_, 1), 0, 1)
+            half = w_ * (1 - .75 * t_ ** 1.5)            # tapering to a point
+            off = bend * inward * t_                     # curving a little, all the same way
+            spur = np.where((inward > -400) & (inward < L_) & (u > 0), half - np.abs(v - off), -1e9)
+            field = np.maximum(field, spur + 110 * wob)
+            pieces.append(('spur', g))
+    if 'outcrops' in parts:
+        # Big outcrops on a ring round the middle (Tournament Hills).
+        ring = base_r * rng.uniform(.42, .62)
+        size = rng.uniform(220, 330) * (.8 + .45 * amount)
+        per = 1 if amount < .5 else 2
+        offs = [rng.uniform(-.5, .5) for _ in range(per)]
+        turn = rng.uniform(0, math.pi)
+        for g in gaps:
+            for o in offs:
+                a = g + o * math.pi / max(len(gaps), 2) + (0 if fair else rng.uniform(-.25, .25))
+                rr = ring * jit()
+                px, py = center[0] + rr * math.cos(a), center[1] + rr * math.sin(a)
+                u, v = _local(x, y, (px, py), a + (turn if fair else rng.uniform(0, math.pi)))
+                field = np.maximum(field, size * jit() - np.hypot(u / 1.5, v) + 120 * wob)
+                pieces.append(('outcrop', a))
+    if 'crown' in parts:
+        # An inner ring of heights round the middle, open where each base's road comes in.
+        cr = base_r * rng.uniform(.38, .5)
+        thick = rng.uniform(140, 210) * (.8 + .4 * amount)
+        ang = np.arctan2(y - center[1], x - center[0])
+        if fair:
+            heads = [g - math.pi / len(gaps) for g in gaps]
+        else:
+            heads = [math.atan2(sy_ - center[1], sx_ - center[0]) for sx_, sy_ in starts]
+        opening = rng.uniform(.28, .42) * 2 * math.pi / max(len(heads), 2)
+        near = np.full(z.shape, np.inf)
+        for b in heads:
+            near = np.minimum(near, np.abs((ang - b + math.pi) % (2 * math.pi) - math.pi))
+        field = np.maximum(field, np.where(near > opening / 2, thick - np.abs(rho - cr), -1e9) + 90 * wob)
+        pieces.append(('crown', cr))
+    if 'divide' in parts:
+        # A long ridge between the two sides, with two or three gaps.
+        u, v = _local(x, y, center, gaps[0])           # u runs along the ridge line
+        thick = rng.uniform(120, 190) * (.8 + .4 * amount)
+        bend = 0.0 if fair else fbm(nx, ny, scale=1400, seed=seed + 5103, octaves=2) * 260
+        ridge = thick - np.abs(v - bend)
+        cuts = rng.choice((2, 3))
+        span = R * .95
+        holes = np.zeros(z.shape, bool)
+        for k in range(cuts):
+            at = -span + 2 * span * (k + .5) / cuts
+            wide = rng.uniform(180, 280)
+            if fair:
+                holes |= np.abs(np.abs(u) - abs(at)) < wide     # the same gaps either side of the middle
+            else:
+                holes |= np.abs(u - at - rng.uniform(-200, 200)) < wide
+        field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
+        pieces.append(('divide', gaps[0]))
+
+    # Never on a base's level ground and its first farm ring.
+    keep = smoothstep(1050, 1350, start_dist)
+    field = np.where(keep > 0, field * keep - 60 * (1 - keep), -1e9)
+    # Leave room for the lairs, sites and hamlets: the rock takes at most a
+    # share of the open ground beyond the farm rings (a crown with spurs on a
+    # 4-player map took a third of the whole map and left room for 3 of 6
+    # lairs). Over that, the thinnest rock goes first.
+    inside = (x > 0) & (y > 0) & (x < ex) & (y < ey)
+    free = inside & (start_dist > 1350)
+    cap = {'some': .35, 'lots': .6}.get(choice, .45) * float(free.sum())
+    thr = 30.0
+    if float(((field > thr) & inside).sum()) > cap:
+        vals = field[inside & (field > thr)]
+        thr = float(np.quantile(vals, 1 - cap / len(vals)))
+        field = field - (thr - 30.0)
+    core = field > 30
+    height = (100 + 110 * rough) * (.85 + .3 * (fbm(nx, ny, scale=260, seed=seed + 5105, octaves=3) + .5))
+    lift = height * smoothstep(0, 80, field)
+    return z + lift, core, lift, dict(kind='+'.join(parts), amount=round(amount, 2), pieces=len(pieces))

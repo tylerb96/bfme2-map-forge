@@ -24,7 +24,7 @@ from companion.generation import (ambience, atmosphere, landforms, capturable_si
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
-DEFAULT_CAMERA_HEIGHT = 560.0  # what this install's community maps store (Eastemnet, Trollshaws, Eastfarthing...); stock stores 300
+DEFAULT_CAMERA_HEIGHT = 650.0  # what this install's community maps store (Eastemnet, Trollshaws, Eastfarthing...); stock stores 300
 
 
 @dataclass
@@ -41,9 +41,10 @@ class Options:
     cave: str = 'auto'              # underground variant: auto | abyss | lake | halls
     atmosphere: str = 'auto'        # auto | clear | haze | rain | snow | dusk | shadow
     landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
+    rock: str = 'auto'              # auto | none | some | lots: impassable rock composing the map (landforms.massifs)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
-    camera_height: float = DEFAULT_CAMERA_HEIGHT
+    camera_height: float | None = None  # None: by map size (auto_camera)
 
 
 @dataclass
@@ -180,6 +181,12 @@ def _apply_options(profile, eco, options, rng):
     return profile
 
 
+def auto_camera(width, height):
+    """The default zoom-out limit: 650, what the community maps here use
+    (560 felt cramped on an 8-player map). Stock maps store 300."""
+    return DEFAULT_CAMERA_HEIGHT
+
+
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
                    options):
     warnings = []
@@ -271,7 +278,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
-                          varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100))
+                          varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100),
+                          rock=options.rock)
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -467,7 +475,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             except ValueError:
                 pass
         ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = No\nEnd\n'
-    blank.set_world(m, cameraMaxHeight=float(options.camera_height))
+    camera = float(options.camera_height or auto_camera(width, height))
+    blank.set_world(m, cameraMaxHeight=camera)
     if below:
         low, high = underground.camera_ground()
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
@@ -482,6 +491,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
+    feature_report['rock'] = 'cavern walls' if below else t.form.get('massif', {}).get('kind', 'none')
     feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
 
     # Playability checks ----------------------------------------------------------------------------
@@ -596,7 +606,7 @@ def save(result: GenerationResult, store_dir: Path) -> Path:
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
     out_dir = Path(store_dir)
     map_file = build.write_map(result.map, out_dir, native_name, result.title, ini=result.ini)
-    build.write_minimap(out_dir, native_name, result.minimap_image)
+    build.write_minimap(out_dir, native_name, result.minimap_image, picture=result.preview_image)
     result.minimap_image.save(out_dir / 'minimap.png')
     result.schematic_image.convert('RGB').save(out_dir / 'origin.jpg', quality=85)
     result.preview_image.convert('RGB').save(out_dir / 'preview.png')

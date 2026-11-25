@@ -157,7 +157,7 @@ def main():
                 page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
 
             wrong = []
-            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'relief', 'water'],
+            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'rock', 'relief', 'water'],
                     'world': ['atmosphere', 'roads', 'realm', 'cave']}
             for tab, names in segs.items():
                 for name in names:
@@ -222,7 +222,7 @@ def main():
             if body.get('seed') != 4242 or body.get('camera_height') != 900:
                 wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
             page.fill('#seed-input', '')
-            page.fill('#camera-height', '560')
+            page.fill('#camera-height', '')
             check('every slider, count, seed and camera value is sent as set', not wrong, '; '.join(wrong[:4]))
             page.unroute('**/api/generate')
             page.click('#preset-chips .chip >> text=Reset all')

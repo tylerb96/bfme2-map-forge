@@ -35,25 +35,39 @@ def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', min
     return map_file
 
 
-def write_minimap(out_dir: Path, native_name: str, image) -> None:
-    """Write the lobby preview exactly as the community maps that transfer
-    reliably in multiplayer do: one <name>.tga, 128x128, 32-bit,
-    uncompressed, bottom-left origin, TGA 2.0 footer (65,580 bytes - every
-    such map in the install measures the same). No _art/_pic copies: fewer
-    files for the game's fragile map transfer to send.
+def write_minimap(out_dir: Path, native_name: str, image, picture=None) -> None:
+    """Write the map's pictures as the official maps carry them:
 
-    The game reads a preview's rows top-first whatever the origin flag says
-    (measured: a north-up image stored bottom-up showed upside down), so the
-    file's first row is the image's top (north) row."""
+    - <name>_art.tga: the parchment ink drawing (ink on alpha) that BFME2
+      shows as the in-game minimap and in the lobby - 128x128, 32-bit,
+      uncompressed, 8 alpha bits (65,580 bytes, as every stock _art.tga).
+      Without it the game falls back to a radar picture of its own, oddly
+      coloured with only the water readable (what dropping it on
+      2026-11-25 caused).
+    - <name>.tga: the same drawing, as World Builder writes beside a map.
+    - <name>_pic.tga: the loading-screen picture, 220x220 24-bit (`picture`,
+      else the drawing on parchment).
+
+    The game reads these rows top-first whatever the origin flag says
+    (measured: a north-up image stored bottom-up showed upside down; the
+    stock _art.tga files are stored the same way), so each file's first row
+    is the image's top (north) row."""
     import numpy as np
     from PIL import Image
     image = image.convert('RGBA').resize((128, 128), Image.Resampling.LANCZOS)
     for stale in out_dir.glob(f'{native_name}*.tga'):
         stale.unlink()
-    pixels = np.asarray(image)[:, :, [2, 1, 0, 3]]          # BGRA, north row first
-    header = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 128, 0, 32, 0])
+    pixels = np.asarray(image)[:, :, [2, 1, 0, 3]].tobytes()          # BGRA, north row first
     footer = bytes(8) + b'TRUEVISION-XFILE.' + bytes(1)
-    (out_dir / f'{native_name}.tga').write_bytes(header + pixels.tobytes() + footer)
+    for suffix, descriptor in (('.tga', 0), ('_art.tga', 8)):
+        header = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 128, 0, 32, descriptor])
+        (out_dir / f'{native_name}{suffix}').write_bytes(header + pixels + footer)
+    if picture is None:
+        picture = Image.new('RGBA', image.size, (232, 216, 172, 255))
+        picture.alpha_composite(image)
+    pic = np.asarray(picture.convert('RGB').resize((220, 220), Image.Resampling.LANCZOS))[:, :, ::-1]
+    header = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 220, 0, 220, 0, 24, 0])
+    (out_dir / f'{native_name}_pic.tga').write_bytes(header + pic.tobytes() + footer)
 
 
 def install(out_dir: Path, native_name: str, target_dir: Path = None):

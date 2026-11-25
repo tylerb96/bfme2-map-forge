@@ -231,13 +231,21 @@ class Terrain:
         self.slope = np.hypot(dx, dy)
 
     def flatten_pad(self, x, y, flat, blend, target=None):
-        """Level a disc (fully within `flat`, easing back by `blend`), never
-        filling water: used for farm sites, lairs and capturable sites."""
+        """Level a pad (fully within ~70% of `flat`, easing back by `blend`),
+        never filling water: used for farm sites, lairs and capturable sites.
+        Not a perfect disc: its outline wanders by direction and its outer
+        ring keeps a little of the ground's own rise and fall - a ring of
+        perfect circles round every farm read as stamped on."""
         (rs, cs), d = self.window(x, y, blend)
         patch = self.z[rs, cs]
         if target is None:
             target = float(np.median(patch[d < max(flat * .6, 40)]))
-        wgt = 1 - smoothstep(flat, blend, d)
+        shape = _wobble(self.x[rs, cs] - x, self.y[rs, cs] - y, random.Random(int(x * 7.3 + y * 13.1)))
+        # The edge wanders by up to ~half the easing band (a pad cut into a
+        # rise otherwise leaves a perfectly round wall); the core stays level.
+        reach = d - ((blend - flat) * .5 + flat * .15) * np.clip(shape, -1, 1) * smoothstep(flat * .7, flat, d)
+        wgt = 1 - smoothstep(flat, blend, reach)
+        wgt = wgt * (1 - .3 * smoothstep(flat * .75, flat * 1.1, d) * (shape * .5 + .5))
         if self.water_level is not None:
             target = max(target, self.water_level + 2.0)
             # Never fill water the blend reaches: a pad near a stream would
@@ -248,6 +256,16 @@ class Terrain:
                 near_water = distance_to(wet) * CELL
                 wgt = wgt * smoothstep(0, 60, near_water) * ~wet
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
+
+
+def _wobble(dx, dy, rng, turn=0.0):
+    """-1..1 by direction round a point: a few low lobes with random phases,
+    for outlines that aren't perfect circles."""
+    a = np.arctan2(dy, dx) - turn
+    w = np.zeros(np.shape(dx))
+    for k, amp in ((2, .45), (3, .35), (5, .2)):
+        w = w + amp * np.sin(k * a + rng.uniform(0, math.tau))
+    return w
 
 
 def _sampling_coords(x, y, center, symmetry, start_angle):
@@ -290,7 +308,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
-          varied=False):
+          varied=False, rock='auto'):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -352,7 +370,18 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     level = float(np.mean(levels))
     calm = smoothstep(START_BLEND * .8, START_CALM, start_dist)
     z = level + (z - level) * (.3 + .7 * calm)
-    flat = 1 - smoothstep(START_FLAT, START_BLEND, start_dist)
+    # The level ground's edge wanders (between ~560 and ~770 from the base)
+    # rather than ending in a perfect circle; at least 560 stays level for
+    # the fortress and its buildings. On a fair map every base gets the same
+    # outline, turned to face the middle.
+    plateau = np.full((H, W), np.inf)
+    fair_edge = mirror >= .5 and symmetry > 1
+    for i, (px, py) in enumerate(starts):
+        heading = math.atan2(center[1] - py, center[0] - px)
+        rng_ = random.Random(seed + 2200 + (0 if fair_edge else 17 * i))
+        shift = 45 + 105 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
+        plateau = np.minimum(plateau, np.hypot(x - px, y - py) - shift * smoothstep(START_FLAT * .8, START_FLAT, np.hypot(x - px, y - py) + 150))
+    flat = 1 - smoothstep(START_FLAT, START_BLEND, plateau)
     z = z * (1 - flat) + level * flat
 
     # 3b. The landform archetype (landforms.py): the map's one big idea.
@@ -397,6 +426,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         z = z + (300 * crags * frame + climb) * min(1.0, .2 + (mirror - .5) * 4)
         form['frame'] = True
 
+    # 3d. Impassable rock that composes the map (landforms.massifs): spurs
+    # from the edge, crags, broken ridges - or none. Roads cut passes later.
+    z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
+                                                        seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
+                                                        start_angle=start_angle, choice=rock)
+    form['massif'] = massif
+
     # Keep the lowest ground well above zero: a landform that digs deep (the
     # valleys of 'highground', a canyon floor) would otherwise be clipped
     # flat at 0 and sit under the water plane, flooding the map.
@@ -412,6 +448,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.frame = frame                 # where the mountain frame rises (0..1), or None
     t.start_angle = start_angle     # the regular layout's angle: first base, or the first team's middle
     t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
+    t.rock = rock_mask              # impassable rock (landforms.massifs); passes cut by _corridors
+    t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
 
     # 4. Water ----------------------------------------------------------------------
     # The water's dice depend on the landform too, so the same seed under
@@ -509,6 +547,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.water_level = None
     t.z = np.clip(t.z, 0, 2500)
     t.refresh()
+    if t.water_level is not None:
+        t.rock &= t.z > t.water_level + 1.0
 
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
@@ -753,7 +793,7 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
 
 
 LAKE_SHAPES = ('round', 'long', 'lobed', 'twin', 'crescent', 'branched')
-COMPACT_SHAPES = ('round', 'long', 'lobed')
+COMPACT_SHAPES = ('lobed', 'long', 'lobed', 'round')   # round rarest: a round pond reads as a crater
 
 
 def _lake_kind(radius, rng):
@@ -771,7 +811,7 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
     if kind is None:
         # A pond is too small for narrow arms or a neck: they would be all
         # wadeable shelf. It takes one of the compact shapes.
-        kind = drawn if radius >= 300 or drawn in COMPACT_SHAPES else COMPACT_SHAPES[shape_rng.randrange(3)]
+        kind = drawn if radius >= 300 or drawn in COMPACT_SHAPES else COMPACT_SHAPES[shape_rng.randrange(len(COMPACT_SHAPES))]
     theta = shape_rng.uniform(0, math.pi) + turn
     dx, dy = t.x - px, t.y - py
     u = dx * math.cos(theta) + dy * math.sin(theta)
@@ -806,7 +846,8 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
             d = np.minimum(d, arm)
     else:
         d = np.hypot(u, v) / radius
-    detail = 1 + .1 * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
+    # A small pond gets a more broken shore than a big lake (relative to its size).
+    detail = 1 + (.18 if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
     return d / detail, kind
 
 
@@ -863,7 +904,11 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     # The walkable shelf is narrow on any lake: in proportion on a pond, so
     # even a small one is deep water except at its very edge.
     bed = _bed(L, np.clip(1 - d, 0, 1) * radius, depth, shelf=min(30.0, radius * .12), drop=min(70.0, radius * .18))
-    bank = L + 1.0 + np.maximum(d - 1, 0) * radius * shape_rng.uniform(.15, .3)
+    # The bank's slope changes round the shore: one steady cone cut into a
+    # slope leaves a perfectly circular crest - a crater rim.
+    steep = shape_rng.uniform(.15, .3) * (1 + .55 * fbm(t.x, t.y, scale=max(90.0, radius * .45), seed=shape_seed + 7,
+                                                       octaves=2))
+    bank = L + 1.0 + np.maximum(d - 1, 0) * radius * np.clip(steep, .05, .5)
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
     t.z = t.z + (carved - t.z) * reach
@@ -1271,6 +1316,10 @@ def _corridors(t, center, seed):
             lake_water |= np.hypot(t.x - lx, t.y - ly) < lake['radius'] * 1.6
         lake_water &= t.water
         cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 600 * _coarse(t, lake_water)
+    rock = getattr(t, 'rock_lift', None)
+    if rock is not None:
+        # Round the rock where there's a way round; through it (a cut pass) where not.
+        cost += 250 * _coarse(t, getattr(t, 'rock').astype(float))
     # Keep routes off the very edge of the map.
     edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
     if fair:            # the same for every wedge: measured from a circle, not the square's sides
@@ -1305,6 +1354,13 @@ def _corridors(t, center, seed):
         return center
     for s in (t.starts if style != 'ring' else []):
         pairs.append((s, landfall(s)))
+    if len(order) > 2 and style != 'ring' and any(b != center for _, b in pairs[-len(t.starts):]):
+        # The middle is water (a confluence pool, a lake): spokes stop at its
+        # shore, so nothing would cross the rivers that meet there and the
+        # bases could be cut apart. Neighbour roads cross them - with fords.
+        if style == 'star':
+            pairs += [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
+        t.network = style + '+ring'
     lines = []
     if fair:
         # On a mirrored map one base's roads are routed and then turned to
@@ -1347,6 +1403,13 @@ def _corridors(t, center, seed):
 
     mask = _rasterize(t, lines)
     t.corridor_dist = distance_to(mask) * CELL
+    if rock is not None and t.rock.any():
+        # A pass: where a road must cross the rock, the rock is cut down to the
+        # ground it stood on, with steep walls either side.
+        cut = 1 - smoothstep(CORRIDOR_HALF * 1.2, CORRIDOR_HALF * 2.4, t.corridor_dist)
+        t.z = t.z - t.rock_lift * cut
+        t.rock &= t.corridor_dist > CORRIDOR_HALF * 1.9
+        t.refresh()
 
     # Fords: where a route crosses water too deep to wade, raise the bed.
     if t.water_level is not None:

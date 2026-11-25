@@ -279,6 +279,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.fords = fords
     t.corridor_dist = tunnel_core
     t.rock = rock | abyss
+    t.below = True
     t.abyss = abyss
     t.chambers = chambers
     t.variant = variant

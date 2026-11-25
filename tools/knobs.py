@@ -62,6 +62,8 @@ def _make(job):
         mirror=_rotation_score(t, players if not teams else len(teams)),
         starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0), **water_facts,
         walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
+        cliff=_cliff_share(r), rock=r.features.get('rock'), ini=r.ini,
+        rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -94,8 +96,10 @@ def _water_facts(r, t):
 
 
 def _walk_spread(r):
-    """Spread of the walkable share of each base's land (its nearest-base
-    cells), on the game's own walk grid: 0 when every base has as much."""
+    """Spread of the walkable ground each base has (its nearest-base cells
+    the game's walk grid lets an army cross), relative to the mean: 0 when
+    every base has as much. Counted, not as a share of each base's cells -
+    on a map with a mountain frame those include unequal square corners."""
     import numpy as np
     from mapworkshop.mapkit import pathing
     if len(r.starts) < 2:
@@ -104,8 +108,44 @@ def _walk_spread(r):
     walk = (g == 0) | (g == 1)
     yy, xx = np.indices(g.shape)
     owner = np.stack([np.hypot(xx * 10 + 5 - x, yy * 10 + 5 - y) for x, y in r.starts]).argmin(0)
-    shares = [float(walk[owner == i].mean()) for i in range(len(r.starts))]
-    return max(shares) - min(shares)
+    counts = [float((walk & (owner == i)).sum()) for i in range(len(r.starts))]
+    return (max(counts) - min(counts)) / (sum(counts) / len(counts))
+
+
+def _rock_mirror(t, n):
+    """How much of the impassable rock lands on rock again when the map is
+    turned by each multiple of 2pi/n about the centre (lowest of them):
+    1 when every share has the same rock."""
+    import numpy as np
+    rock = getattr(t, 'rock', None)
+    if rock is None or n < 2 or not rock.any() or getattr(t, 'below', False):
+        return None
+    h, w = rock.shape
+    cx, cy = w / 2, h / 2
+    ys, xs = np.nonzero(rock)
+    # Only inside the playing circle: beyond it a square's corners are rock
+    # however the map is shared, and a corner turned lands mid-edge.
+    inner = np.hypot(xs - cx, ys - cy) < min(h, w) / 2 - t.border - 30
+    ys, xs = ys[inner], xs[inner]
+    scores = []
+    for k in range(1, n):
+        a = 2 * math.pi * k / n
+        rx = np.rint(cx + (xs - cx) * math.cos(a) - (ys - cy) * math.sin(a)).astype(int)
+        ry = np.rint(cy + (xs - cx) * math.sin(a) + (ys - cy) * math.cos(a)).astype(int)
+        ok = (rx >= 0) & (ry >= 0) & (rx < w) & (ry < h)
+        near = np.zeros(rock.shape, bool)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                near |= np.roll(np.roll(rock, dy, 0), dx, 1)
+        if ok.any():
+            scores.append(float(near[ry[ok], rx[ok]].mean()))
+    return min(scores) if scores else None
+
+
+def _cliff_share(r):
+    """Share of the map the game's walk grid marks as cliff (impassable terrain)."""
+    from mapworkshop.mapkit import pathing
+    return float((pathing.terrain_grid(r.map) == 2).mean())
 
 
 def _camera(m):
@@ -198,7 +238,7 @@ CHECKS = [
                        ('8p', dict(players=8, landform='canyon')))],
      lambda m: _water_matrix(m)),
     ('fairness: mirrored ground for every player count at 100',
-     [job(f'mirror-{n}', players=n, fairness=100) for n in (2, 3, 4, 5, 6, 7, 8)],
+     [job(f'mirror-{n}', players=n, fairness=100, rock='none') for n in (2, 3, 4, 5, 6, 7, 8)],
      lambda m: next((f'{k}: {m[k]["mirror"]:.2f}' for k in m if m[k]['mirror'] < .9), None)),
     ('fairness: lower fairness is less mirrored',
      [job('f0', fairness=0, landform='open', water='none'), job('f60', fairness=60, landform='open', water='none'),
@@ -243,8 +283,8 @@ CHECKS = [
      else next((f'{k}: {v["realm"]}' for k, v in m.items() if k != 'ug-surface' and k[3:] not in str(v['realm'])), None)
      or (None if m['ug-lake']['water'] > .01 else f"underground lake covers {m['ug-lake']['water']:.1%}")),
     ('symmetry: terrain dial mirrors the ground (free-for-all and teams)',
-     [job(f'st-{v}', symmetry=dict(terrain=v), landform='open', water='none') for v in (0, 50, 100)]
-     + [job(f'st-teams-{v}', teams=[2, 2], symmetry=dict(terrain=v)) for v in (0, 100)],
+     [job(f'st-{v}', symmetry=dict(terrain=v), landform='open', water='none', rock='none') for v in (0, 50, 100)]
+     + [job(f'st-teams-{v}', teams=[2, 2], symmetry=dict(terrain=v), rock='none') for v in (0, 100)],
      lambda m: None if (m['st-0']['mirror'] < m['st-50']['mirror'] < m['st-100']['mirror'] and m['st-100']['mirror'] > .85
                         and m['st-teams-100']['mirror'] > .85 and m['st-teams-0']['mirror'] < .6)
      else 'mirror scores ' + str({k: round(v['mirror'], 2) for k, v in m.items()})),
@@ -252,6 +292,14 @@ CHECKS = [
      [job(f'look-{lk}-{n}', players=n, landform=lf, symmetry=dict(terrain=85, bases=100, lairs=100, sites=100), look=lk)
       for n, lf in ((3, 'auto'), (4, 'ridges'), (6, 'auto'), (8, 'open')) for lk in ('mirrored', 'varied')],
      lambda m: _varied(m)),
+    ('rock: none, some and lots compose the map, fair and connected',
+     [job(f'rock-{v}-{k}', rock=v, landform='open', water='none', seed=900 + k) for v in ('none', 'some', 'lots')
+      for k in range(3)]
+     + [job(f'rock-fair-{n}', players=n, rock='lots', fairness=100, seed=950 + n, water='none') for n in (3, 4, 6)],
+     lambda m: _rock(m)),
+    ('weather: rain is a light shower; the camera defaults to 650',
+     [job('rain', atmosphere='rain'), job('cam-default')],
+     lambda m: _rain(m)),
     ('symmetry: fortress dial scatters the bases',
      [job(f'sb-{v}', symmetry=dict(bases=v)) for v in (0, 50, 100)],
      lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
@@ -285,6 +333,36 @@ def _varied(m):
             return f'{n}p varied: walkable land per base differs by {b["walk_spread"]:.3f} (mirrored {a["walk_spread"]:.3f})'
         if not b['mirror'] < a['mirror']:
             return f'{n}p varied is no less alike than mirrored ({b["mirror"]:.3f} vs {a["mirror"]:.3f})'
+    return None
+
+
+def _rock(m):
+    for k in range(3):
+        none, some, lots = (m[f'rock-{v}-{k}'] for v in ('none', 'some', 'lots'))
+        if none['cliff'] > .03:
+            return f'rock none still has {none["cliff"]:.1%} cliff'
+        if some['cliff'] < none['cliff'] + .01 or lots['cliff'] < none['cliff'] + .01:
+            return f'rock some/lots add no cliff: {none["cliff"]:.3f} {some["cliff"]:.3f} {lots["cliff"]:.3f} ({some["rock"]}, {lots["rock"]})'
+    for key, r in m.items():
+        if not r['connected']:
+            return f'{key}: bases cut off'
+        if min(r['farms']) < 8:
+            return f'{key}: farms {r["farms"]}'
+        if key.startswith('rock-fair') and (r['spread'] is None or r['spread'] > .1 or r['walk_spread'] > .06):
+            return f'{key}: territory {r["spread"]}, walkable share differs by {r["walk_spread"]:.3f}'
+        if key.startswith('rock-fair') and r['rock_mirror'] is not None and r['rock_mirror'] < .95:
+            return f'{key}: only {r["rock_mirror"]:.0%} of the rock is the same in every share'
+    return None
+
+
+def _rain(m):
+    import re
+    ini = m['rain']['ini']
+    spacing = re.search(r'SnowSpacing = (\d+)', ini)
+    if not spacing or int(spacing.group(1)) < 30:
+        return f'rain spacing {spacing.group(1) if spacing else None} (stock snow uses 30-60)'
+    if m['cam-default']['camera'] != 650.0:
+        return f"default camera {m['cam-default']['camera']}"
     return None
 
 

@@ -150,6 +150,10 @@
         <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
       </div>
       <div class="field surface-only">
+        <div class="field-label"><span>Impassable rock <button type="button" class="tip" aria-label="What is this?" data-tip="Mountain rock no army can cross, shaping the map into rooms and passes as the official maps do: spurs from the edge between the bases, outcrops round the middle, a broken inner ring, a dividing ridge with gaps, or a ragged mountain border. Auto: each map draws its own (some stay open). Roads always cut a pass through.">?</button></span></div>
+        <div class="seg" data-name="rock" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
+      </div>
+      <div class="field surface-only">
         <div class="field-label"><span>Relief <button type="button" class="tip" aria-label="What is this?" data-tip="How rough the ground is, from Flat to Mountainous. It doesn&#x27;t change the landform.">?</button></span></div>
         <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
       </div>
@@ -209,8 +213,8 @@
         </div>
       </div>
       <div class="field">
-        <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Stock maps use 300; most community maps 560.">?</button></span></div>
-        <input type="number" id="camera-height" min="200" max="2000" step="20" value="560">
+        <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Empty: 650, as the community maps use. Stock maps use 300.">?</button></span></div>
+        <input type="number" id="camera-height" min="200" max="2000" step="20" placeholder="650">
       </div>
     </div>
 
@@ -316,7 +320,7 @@
   </div>
   <div class="field">
     <div class="field-label">Default camera height</div>
-    <input type="number" id="set-camera" min="200" max="2000" step="20">
+    <input type="number" id="set-camera" min="200" max="2000" step="20" placeholder="650">
   </div>
   <button id="settings-save" class="primary">Save settings</button>
   <div id="settings-status" class="muted"></div>

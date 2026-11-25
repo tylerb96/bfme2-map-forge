@@ -376,7 +376,7 @@ const PRESETS = {
   delve: { realm: 'underground', cave: 'auto', region: 'moria' },
 };
 function resetAll() {
-  ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+  ['layout', 'map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
     const first = document.querySelector(`.seg[data-name="${n}"] button`);
     if (first) setSeg(n, first.dataset.value);
   });
@@ -398,7 +398,7 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
     // A preset starts from a clean slate for the landscape, so one preset's
     // lake or ridges don't linger into the next. Players and fairness stay
     // unless the preset sets them.
-    ['map_size', 'landform', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSeg(n, first.dataset.value);
     });
@@ -445,7 +445,7 @@ function requestBody(seedOverride) {
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
     map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads,
-    landform: state.landform, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
+    landform: state.landform, rock: state.rock, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
     forest: forest < 0 ? null : forest,
     settlements: parseInt($('settlements').value, 10),
     ruins: parseInt($('ruins').value, 10),
@@ -633,7 +633,7 @@ $('settings-btn').onclick = async () => {
   $('set-maps').value = s.user_maps_override || '';
   $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
   $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
-  $('set-camera').value = s.camera_height || 560;
+  $('set-camera').value = s.camera_height || '';
   $('settings').classList.remove('hidden');
 };
 $('settings-close').onclick = () => $('settings').classList.add('hidden');
@@ -647,11 +647,11 @@ $('settings-save').onclick = async () => {
   const body = {
     game_dir_override: $('set-game').value.trim() || null,
     user_maps_override: $('set-maps').value.trim() || null,
-    camera_height: parseFloat($('set-camera').value) || 560,
+    camera_height: parseFloat($('set-camera').value) || null,
   };
   const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
-  if (res.ok) { $('camera-height').value = body.camera_height; refreshStatus(); }
+  if (res.ok) { $('camera-height').value = body.camera_height || ''; refreshStatus(); }
 };
 
 $('setup-btn').onclick = async () => {

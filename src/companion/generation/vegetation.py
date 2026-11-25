@@ -61,6 +61,8 @@ def masks(t, farms, objectives):
     # Trees may stand at the verge of a road (as on the stock maps), so the
     # solid-object exclusion is narrower than the graded corridor itself.
     hard = (t.start_dist < START_FLAT + 40) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
+    if getattr(t, 'rock', None) is not None:
+        hard = hard | t.rock          # impassable rock: no trees, hamlets or ruins on it
     soft = (t.start_dist < START_FLAT - 120) | (t.track > .35)
     if t.water_level is not None:
         hard |= t.z < t.water_level + .8

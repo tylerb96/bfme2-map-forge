@@ -17,9 +17,9 @@ DEFAULTS = {
     'game_dir_override': None,
     # None means "detect the Maps folder the game is actually using" (user_maps_dir).
     'user_maps_override': None,
-    # The camera's zoom-out limit written into each map (WorldInfo cameraMaxHeight).
-    # Stock maps store 300, which feels cramped; this install's community maps use 560.
-    'camera_height': 560.0,
+    # The camera's zoom-out limit written into each map (WorldInfo cameraMaxHeight);
+    # None: 650 (pipeline.DEFAULT_CAMERA_HEIGHT). Stock maps store 300.
+    'camera_height': None,
 }
 
 # BFME2 has shipped under both of these user-data folder names; which one the

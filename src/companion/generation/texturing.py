@@ -68,6 +68,8 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         labels[(t.water_dist < 24 + 16 * fine) & (slope < .65)] = ri['shore']
         labels[z < t.water_level - .4] = ri['bed']
 
+    if getattr(t, 'rock', None) is not None and not getattr(t, 'below', False):
+        labels[t.rock] = ri['rock']             # impassable rock (landforms.massifs): bare
     labels[slope > CLIFF_SLOPE] = ri['cliff']
     return _commit(m, t, eco, labels)
 
