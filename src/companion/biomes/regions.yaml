@@ -1,0 +1,234 @@
+# Region -> biome profile dataset. `center`/`radius` are normalized [0,1]
+# image-space coordinates (x: west->east, y: south->north) calibrated against
+# the user-provided map image (biomes/assets/middle_earth_map.jpg - personal
+# use only, see biomes/schematic.py's docstring for the licensing note).
+# Calibration is best-effort against recognizable terrain features (the
+# unlabeled image has no text); Mordor/Harad/Rhun fall outside the image's
+# visible extent and are extrapolated past its edge.
+#
+# height: feeds generation/heightmap.py's ridge/billow blend.
+#   roughness: overall noise amplitude (0-1)
+#   ridge: weight of sharp ridged-mountain noise (0-1)
+#   billow: weight of rolling-hill billow noise (0-1)
+#   elevation_bias: base elevation added, world units
+#   water_frequency: river/lake density bias for later milestones + vegetation moisture
+#
+# texture_keywords/vegetation_keywords: substrings resolved at runtime against
+# this install's real GameAssets/catalog (biomes/library.py) - never hardcoded
+# asset names, so a renamed/modded template (as Milestone 1 found can happen
+# on this AIO install) just falls through to the generic fallback instead of
+# silently breaking.
+#
+# lair_affinity: soft multiplier per mapkit.sites.LAIRS template (1.0 neutral).
+# climate_forbidden: hard override - never place regardless of affinity
+# (e.g. snow lair variants in a desert/volcanic region).
+
+mordor:
+  display: Mordor
+  color: "#4a1810"
+  center: [0.7, 0.03]
+  radius: 0.14
+  lore: Volcanic plateau ringed by the Ash Mountains and the Mountains of Shadow, dominated by Mount Doom and the plain of Gorgoroth.
+  height: {roughness: 0.9, ridge: 0.7, billow: 0.1, elevation_bias: 160, water_frequency: 0.05}
+  texture_keywords: [mordor]
+  vegetation_keywords: [mordor]
+  faction_affinity: [Mordor]
+  lair_affinity: {FireDrakeLair: 1.4, WargLair: 1.2, CaveTrollLair: 0.6, MoriarGoblinLair: 0.6, SpiderLair: 0.5, BarrowWightLair: 0.3}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Ashen, Black, Scorched, Shadowed, Smoldering, Bleak], nouns: [Wastes, Gate, Plateau, Ruin, March, Fissure]}
+
+shire:
+  display: Shire
+  color: "#8bc34a"
+  center: [0.21, 0.729]
+  radius: 0.10
+  lore: Gentle pastoral hills and farmland between the Brandywine river and the Far Downs, bordering the Old Forest.
+  height: {roughness: 0.25, ridge: 0.0, billow: 0.5, elevation_bias: 90, water_frequency: 0.5}
+  texture_keywords: [shire]
+  vegetation_keywords: [shire, oldforest]
+  faction_affinity: [Men]
+  lair_affinity: {BarrowWightLair: 1.3, WargLair: 0.5, CaveTrollLair: 0.3, SpiderLair: 0.3, FireDrakeLair: 0.2, MoriarGoblinLair: 0.3}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Green, Rolling, Quiet, Golden, Sleepy], nouns: [Downs, Meadow, Hollow, Fields, Brookside]}
+
+gondor:
+  display: Gondor / Minas Tirith
+  color: "#d9c9a3"
+  center: [0.625, 0.11]
+  radius: 0.12
+  lore: The White City and the fertile Pelennor fields along the Anduin, with the White Mountains at its back.
+  height: {roughness: 0.45, ridge: 0.3, billow: 0.3, elevation_bias: 110, water_frequency: 0.55}
+  texture_keywords: [minas]
+  vegetation_keywords: [gondor]
+  faction_affinity: [Men]
+  lair_affinity: {WargLair: 0.8, FireDrakeLair: 0.6, CaveTrollLair: 0.5, MoriarGoblinLair: 0.4, SpiderLair: 0.4, BarrowWightLair: 0.4}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [White, Fallen, Proud, Guarded, Silver], nouns: [City, Citadel, Pelennor, Watch, Rampart]}
+
+rohan:
+  display: Rohan / Edoras
+  color: "#c9a227"
+  center: [0.45, 0.288]
+  radius: 0.12
+  lore: Wide grass plains and rolling downs ridden by the horse-lords, between the White Mountains and the Fangorn eaves.
+  height: {roughness: 0.2, ridge: 0.1, billow: 0.4, elevation_bias: 95, water_frequency: 0.3}
+  texture_keywords: [rohan]
+  vegetation_keywords: [rohan]
+  faction_affinity: [Men]
+  lair_affinity: {WargLair: 1.3, CaveTrollLair: 0.8, FireDrakeLair: 0.4, MoriarGoblinLair: 0.5, SpiderLair: 0.3, BarrowWightLair: 0.5}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Golden, Windswept, Wild, Open, Grassy], nouns: [Plains, Riders, Steppe, Fold, Downs]}
+
+mirkwood:
+  display: Mirkwood
+  color: "#1b3b1f"
+  center: [0.6, 0.751]
+  radius: 0.12
+  lore: A dark, ancient forest grown over the once-Greenwood, haunted by giant spiders and shadow out of Dol Guldur.
+  height: {roughness: 0.35, ridge: 0.1, billow: 0.3, elevation_bias: 105, water_frequency: 0.35}
+  texture_keywords: [mirkwood]
+  vegetation_keywords: [mirkwood]
+  faction_affinity: [Elves]
+  lair_affinity: {SpiderLair: 1.6, MoriarGoblinLair: 1.1, WargLair: 0.6, CaveTrollLair: 0.6, FireDrakeLair: 0.4, BarrowWightLair: 0.3}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Dark, Tangled, Shadowed, Ancient, Webbed], nouns: [Wood, Thicket, Hollow, Canopy, Gloom]}
+
+moria:
+  display: Moria
+  color: "#4a4a52"
+  center: [0.475, 0.679]
+  radius: 0.10
+  lore: The vast delved halls of Khazad-dum under the Misty Mountains, abandoned to goblins and worse since the Balrog woke.
+  height: {roughness: 0.95, ridge: 0.85, billow: 0.05, elevation_bias: 200, water_frequency: 0.1}
+  texture_keywords: [cliffmediumtype, rockstype]
+  vegetation_keywords: []
+  faction_affinity: [Dwarves, Goblins]
+  lair_affinity: {MoriarGoblinLair: 1.6, CaveTrollLair: 1.4, MoriarGoblinLairSnow: 1.0, CaveTrollLairSnow: 1.0, SpiderLair: 0.6, BarrowWightLair: 0.3, WargLair: 0.5, FireDrakeLair: 0.5}
+  climate_forbidden: []
+  naming: {adjectives: [Deep, Sunken, Forgotten, Echoing, Dwarven], nouns: [Halls, Delving, Chasm, Pass, Depths]}
+
+lothlorien:
+  display: Lothlorien
+  color: "#d4af37"
+  center: [0.54, 0.444]
+  radius: 0.09
+  lore: The Golden Wood of the Galadhrim beside the Anduin and the Silverlode, lit by mallorn trees that never lose their leaves.
+  height: {roughness: 0.3, ridge: 0.05, billow: 0.35, elevation_bias: 100, water_frequency: 0.6}
+  texture_keywords: [lorien]
+  vegetation_keywords: [lorien]
+  faction_affinity: [Elves]
+  lair_affinity: {SpiderLair: 0.7, WargLair: 0.3, CaveTrollLair: 0.3, MoriarGoblinLair: 0.3, FireDrakeLair: 0.2, BarrowWightLair: 0.2}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Golden, Hidden, Luminous, Silver, Enchanted], nouns: [Wood, Glade, Boughs, Grove, Veil]}
+
+fangorn:
+  display: Fangorn
+  color: "#3e4a2e"
+  center: [0.51, 0.516]
+  radius: 0.08
+  lore: An old-growth forest at the southern foot of the Misty Mountains, home to the Ents and watered by the Entwash.
+  height: {roughness: 0.4, ridge: 0.15, billow: 0.35, elevation_bias: 110, water_frequency: 0.45}
+  texture_keywords: [cliffmediumtype]
+  vegetation_keywords: [fangorn]
+  faction_affinity: [Elves]
+  lair_affinity: {CaveTrollLair: 1.0, SpiderLair: 0.8, WargLair: 0.8, MoriarGoblinLair: 0.6, FireDrakeLair: 0.3, BarrowWightLair: 0.3}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Old, Tangled, Mossy, Ancient, Whispering], nouns: [Forest, Roots, Grove, Hollow, Thicket]}
+
+isengard:
+  display: Isengard
+  color: "#5a5a4a"
+  center: [0.575, 0.323]
+  radius: 0.08
+  lore: Saruman's industrial stronghold in the ring of Orthanc, its once-green circle stripped and pitted for war.
+  height: {roughness: 0.5, ridge: 0.35, billow: 0.1, elevation_bias: 115, water_frequency: 0.25}
+  texture_keywords: [isengard]
+  vegetation_keywords: []
+  faction_affinity: [Isengard]
+  lair_affinity: {WargLair: 1.5, CaveTrollLair: 0.9, MoriarGoblinLair: 0.6, SpiderLair: 0.3, FireDrakeLair: 0.3, BarrowWightLair: 0.2}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Scarred, Iron, Smoking, Hollowed, Forged], nouns: [Ring, Foundry, Pit, Works, Excavation]}
+
+harad:
+  display: Harad / Umbar / Easterlings
+  color: "#c8893a"
+  center: [0.55, 0.01]
+  radius: 0.14
+  lore: The sun-scorched south beyond the Mountains of Shadow, home to the Haradrim and the corsair havens of Umbar.
+  height: {roughness: 0.3, ridge: 0.1, billow: 0.25, elevation_bias: 95, water_frequency: 0.05}
+  texture_keywords: [harad, sand, desert]
+  vegetation_keywords: []
+  faction_affinity: [Mordor]
+  lair_affinity: {FireDrakeLair: 1.0, WargLair: 0.7, CaveTrollLair: 0.3, MoriarGoblinLair: 0.3, SpiderLair: 0.3, BarrowWightLair: 0.2}
+  climate_forbidden: [MoriarGoblinLairSnow, CaveTrollLairSnow]
+  naming: {adjectives: [Sun-scorched, Dusty, Burning, Golden, Shifting], nouns: [Dunes, Oasis, Expanse, Flats, Wastes]}
+
+rhun:
+  display: Rhûn
+  color: "#9a8c4a"
+  center: [0.95, 0.25]
+  radius: 0.12
+  lore: The wide eastern steppe around the inland sea of Nurnen, homeland of the Easterlings.
+  height: {roughness: 0.2, ridge: 0.05, billow: 0.3, elevation_bias: 95, water_frequency: 0.2}
+  texture_keywords: [rhun]
+  vegetation_keywords: []
+  faction_affinity: [Mordor]
+  lair_affinity: {WargLair: 1.0, FireDrakeLair: 0.8, CaveTrollLair: 0.4, MoriarGoblinLair: 0.4, SpiderLair: 0.3, BarrowWightLair: 0.3}
+  climate_forbidden: []
+  naming: {adjectives: [Far, Wide, Nomad, Easterly, Open], nouns: [Steppe, Plains, Frontier, Reach, Expanse]}
+
+fornost:
+  display: Fornost / Arnor
+  color: "#6b5b73"
+  center: [0.24, 0.893]
+  radius: 0.10
+  lore: The ruined North Kingdom's old capital and the Barrow-downs beyond, haunted since Angmar's wars long ago.
+  height: {roughness: 0.3, ridge: 0.1, billow: 0.3, elevation_bias: 100, water_frequency: 0.3}
+  texture_keywords: [fornost]
+  vegetation_keywords: [fornost]
+  faction_affinity: [Men]
+  lair_affinity: {BarrowWightLair: 1.8, WargLair: 0.5, CaveTrollLair: 0.4, MoriarGoblinLair: 0.4, SpiderLair: 0.2, FireDrakeLair: 0.2}
+  climate_forbidden: []
+  naming: {adjectives: [Fallen, Ruined, Haunted, Forgotten, Sunken], nouns: [Downs, Barrow, Ruins, Crown, Hollow]}
+
+erebor:
+  display: Erebor
+  color: "#7a5230"
+  center: [0.89, 0.587]
+  radius: 0.08
+  lore: The Lonely Mountain, the dwarves' reclaimed stronghold and treasure-hoard above the town of Dale.
+  height: {roughness: 0.85, ridge: 0.75, billow: 0.1, elevation_bias: 180, water_frequency: 0.15}
+  texture_keywords: [erebor]
+  vegetation_keywords: []
+  faction_affinity: [Dwarves]
+  lair_affinity: {FireDrakeLair: 1.3, CaveTrollLairSnow: 1.2, MoriarGoblinLair: 1.1, CaveTrollLair: 1.0, SpiderLair: 0.3, WargLair: 0.5, BarrowWightLair: 0.2}
+  climate_forbidden: []
+  naming: {adjectives: [Lonely, Golden, Deep, Dragon-touched, Ancient], nouns: [Mountain, Hold, Vault, Gate, Hall]}
+
+dale:
+  display: Dale / Lake-town
+  color: "#6fa8c9"
+  center: [0.875, 0.551]
+  radius: 0.07
+  lore: A trading town rebuilt on the river below Erebor, its causeways and markets fed by the lake and the Celduin.
+  height: {roughness: 0.35, ridge: 0.2, billow: 0.3, elevation_bias: 100, water_frequency: 0.6}
+  texture_keywords: [dale]
+  vegetation_keywords: []
+  faction_affinity: [Men]
+  lair_affinity: {WargLair: 0.8, FireDrakeLair: 0.6, CaveTrollLair: 0.4, MoriarGoblinLair: 0.4, SpiderLair: 0.3, BarrowWightLair: 0.3}
+  climate_forbidden: []
+  naming: {adjectives: [Riverside, Bright, Trading, Rebuilt, Bustling], nouns: [Crossing, Market, Landing, Harbor, Causeway]}
+
+ettenmoors:
+  display: Ettenmoors
+  color: "#5b6b73"
+  center: [0.475, 0.893]
+  radius: 0.08
+  lore: A bleak, troll-haunted highland moor north of Rivendell, named for the stone-giants that wander it.
+  height: {roughness: 0.6, ridge: 0.45, billow: 0.2, elevation_bias: 140, water_frequency: 0.2}
+  texture_keywords: [ettenmoor]
+  vegetation_keywords: [ettenmoor]
+  faction_affinity: [Goblins]
+  lair_affinity: {CaveTrollLairSnow: 1.5, MoriarGoblinLairSnow: 1.2, CaveTrollLair: 1.0, WargLair: 0.9, MoriarGoblinLair: 0.8, SpiderLair: 0.3, FireDrakeLair: 0.3, BarrowWightLair: 0.3}
+  climate_forbidden: []
+  naming: {adjectives: [Frozen, Troll-haunted, Bleak, Windswept, Grim], nouns: [Moor, Highlands, Crags, Wastes, Reach]}

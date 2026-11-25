@@ -1,0 +1,415 @@
+"""Vegetation, rocks and life, placed the way a landscape grows rather than
+scattered uniformly.
+
+The old pass dropped every tree and rock at an independent uniform-random
+point, with one spacing for the whole map: no stands, no glades, no edges,
+nothing following water or slope. Forests in nature (and in the stock and
+community maps, and in city builders like Foundation that paint
+resource "forests" as density fields) have structure, and this module
+builds it in layers:
+
+- A canopy density field: warped low-frequency noise, raised by moisture
+  near water and in sheltered hollows, lowered on steep ground, cut away
+  from bases, farm sites, travel corridors and objectives (with a soft
+  edge). It is thresholded to the region's forest cover, then trimmed until
+  the trees it implies fit the game's 1,200-tree draw buffer, so a forest
+  stays dense where it exists instead of thinning everywhere.
+- Species stands: a second, very low-frequency field picks which of the
+  region's canopy stands grows where, so trees of a kind cluster together
+  and change gradually across the map, as real woods do. Pioneer/margin
+  species take the forest edges and the open-ground copses.
+- Spacing that follows density: trees pack closely at a forest's core and
+  open out at its margin (core/edge spacing per region), core trees are
+  larger. A few full-model giant trees mark the deepest groves.
+- Ecotones: a dense shrub thicket where forest meets open ground, sparse
+  shrubs and fern/flower clumps under the canopy, deadwood inside it, lone
+  trees and small copses in the meadows (more of them near the forest, as
+  seed would carry), grass and flower drifts in the open.
+- Water: rushes in clumps along gentle waterlines, a few stones at steep
+  banks; streams naturally gather gallery woodland via the moisture term.
+- Rocks: boulder groups anchored on hillsides with smaller fragments
+  scattered downhill of them (as rockfall settles), scree on steep slopes.
+- Life: a few animals in the region's kit, kept away from bases.
+
+Gameplay rules are hard constraints, not afterthoughts: nothing solid on
+start plateaus, farm-marker pads, the travel corridors or objectives; soft
+ground cover (which never blocks movement) may sit beside a corridor but
+not on the worn track.
+"""
+import math
+import random
+from collections import Counter
+
+import numpy as np
+
+from mapworkshop.mapkit.blank import add_object
+from mapworkshop.mapkit.earth import fbm
+from mapworkshop.mapkit.relief import distance_to
+from mapworkshop.mapkit.variety import spot_random
+
+from companion.biomes.ecology import kind
+from companion.generation.terrain import CORRIDOR_HALF, START_FLAT, gaussian, smoothstep
+
+TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
+SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
+SCALE = dict(core=(.95, 1.3, 1.1), edge=(.75, 1.05, .9), shrub=(.8, 1.2, 1.0))
+
+
+def masks(t, farms, objectives):
+    """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]."""
+    from companion.generation.economy import PAD_CLEAR
+    # Trees may stand at the verge of a road (as on the stock maps), so the
+    # solid-object exclusion is narrower than the graded corridor itself.
+    hard = (t.start_dist < START_FLAT + 40) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
+    soft = (t.start_dist < START_FLAT - 120) | (t.track > .35)
+    if t.water_level is not None:
+        hard |= t.z < t.water_level + .8
+    ex, ey = t.extent
+    outside = (t.x < 60) | (t.y < 60) | (t.x > ex - 60) | (t.y > ey - 60)
+    hard |= outside
+    soft |= outside
+    for x, y, _ in farms:
+        (rs, cs), d = t.window(x, y, PAD_CLEAR)
+        hard[rs, cs] |= d < PAD_CLEAR * .85
+        soft[rs, cs] |= d < PAD_CLEAR * .7
+    for x, y, clear in objectives:
+        (rs, cs), d = t.window(x, y, clear)
+        hard[rs, cs] |= d < clear
+        soft[rs, cs] |= d < clear * .6
+    return hard, soft
+
+
+def forest_field(t, eco, hard, seed):
+    """Canopy density 0..1 per cell (see the module docstring)."""
+    sx, sy = t.sx, t.sy
+    wx = sx + 300 * fbm(sx, sy, scale=1400, seed=seed + 201, octaves=2)
+    wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
+    s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)
+    s = s + .45 * np.exp(-t.water_dist / 500.0)
+    s = s + .006 * np.clip(gaussian(t.z, 10) - t.z, -25, 25)
+    s = s - .8 * np.clip((t.slope - .35) / .4, 0, 1)
+    clear = distance_to(hard) * 10.0
+    soften = smoothstep(0, 170, clear)
+    available = ~hard
+    if not available.any():
+        return np.zeros(t.z.shape)
+    core_gap, edge_gap = eco.tree_gap
+    budget = TREE_CAP * .86
+
+    values = s[available]
+
+    def field(cover):
+        # Normalised against the forest's own spread: roughly the inner 45% of
+        # each wood reaches full (core) density and the rest grades to its edge.
+        threshold = np.quantile(values, 1 - cover)
+        core = np.quantile(values, 1 - cover * .45)
+        return np.clip((s - threshold) / max(core - threshold, 1e-3), 0, 1) * soften * available
+
+    def expected_trees(f):
+        gap = edge_gap + (core_gap - edge_gap) * f
+        return float((100.0 / (1.5 * gap * gap) * f ** .6)[f > .02].sum())
+
+    cover = float(np.clip(eco.numbers['forest_cover'], .0, .8))
+    if cover <= .005:
+        return np.zeros(t.z.shape)
+    lo, hi = .0, cover
+    f = field(hi)
+    if cover >= .25 and expected_trees(f) < budget * .8:
+        # A forest region whose nominal cover leaves the tree budget unused (the
+        # bases, farm pads and roads take a lot of the map): let the woods grow
+        # onto more of the free land instead of leaving the forest thin.
+        lo, hi = cover, min(.8, cover * 2.0)
+        for _ in range(10):
+            mid = (lo + hi) / 2
+            if expected_trees(field(mid)) < budget * .9:
+                lo = mid
+            else:
+                hi = mid
+        return field(lo)
+    if expected_trees(f) > budget:
+        for _ in range(14):
+            mid = (lo + hi) / 2
+            if expected_trees(field(mid)) > budget:
+                hi = mid
+            else:
+                lo = mid
+        f = field(lo if lo > 0 else hi * .5)
+    return f
+
+
+class _Placer:
+    """Spacing, exclusion and the game's draw-buffer caps, in one place."""
+
+    def __init__(self, m, t, hard, soft, seed):
+        self.m, self.t, self.hard, self.soft, self.seed = m, t, hard, soft, seed
+        self.grids = {'solid': {}, 'small': {}}
+        self.largest = {'solid': 0.0, 'small': 0.0}
+        self.counts = Counter()
+        self.kinds = Counter()
+
+    def _near(self, grid, x, y, gap):
+        cells = self.grids[grid]
+        reach = math.ceil(max(gap, self.largest[grid]) / 100.0)
+        cx, cy = int(x // 100), int(y // 100)
+        for i in range(cx - reach, cx + reach + 1):
+            for j in range(cy - reach, cy + reach + 1):
+                for px, py, g in cells.get((i, j), ()):
+                    if (x - px) ** 2 + (y - py) ** 2 < ((gap + g) / 2) ** 2:
+                        return True
+        return False
+
+    def put(self, template, x, y, layer, gap, solid=True, scale=None, allow=None, max_slope=.75):
+        t = self.t
+        ex, ey = t.extent
+        if not (40 < x < ex - 40 and 40 < y < ey - 40):
+            return False
+        r, c = t.cell(x, y)
+        if allow is None:
+            if (self.hard if solid else self.soft)[r, c]:
+                return False
+        elif not allow[r, c]:
+            return False
+        if t.slope[r, c] > max_slope:
+            return False
+        k = kind(template)
+        if k == 'tree' and self.kinds['tree'] >= TREE_CAP:
+            return False
+        if k == 'shrub' and self.kinds['shrub'] >= SHRUB_CAP:
+            return False
+        grid = 'solid' if solid else 'small'
+        if self._near(grid, x, y, gap):
+            return False
+        local = spot_random(self.seed, template, x, y)
+        extra = []
+        if k:
+            lo, hi, mode = scale or (SCALE['shrub'] if k == 'shrub' else SCALE['core'])
+            extra = [('objectPrototypeScale', 2, round(local.triangular(lo, hi, mode), 3))]
+        add_object(self.m, template, x, y, angle=local.random() * math.tau, layer=layer, extra=extra)
+        self.grids[grid].setdefault((int(x // 100), int(y // 100)), []).append((x, y, gap))
+        self.largest[grid] = max(self.largest[grid], gap)
+        self.counts[layer] += 1
+        if k:
+            self.kinds[k] += 1
+        return True
+
+
+def _weighted(rng, items):
+    names = [n for n, _ in items]
+    return rng.choices(names, weights=[w for _, w in items], k=1)[0] if names else None
+
+
+def _sample_cells(rng_np, weight, n):
+    """n random world points, cells drawn in proportion to `weight`, jittered within the cell."""
+    flat = weight.ravel()
+    total = flat.sum()
+    if total <= 0 or n <= 0:
+        return []
+    idx = rng_np.choice(flat.size, size=n, p=flat / total)
+    rows, cols = np.divmod(idx, weight.shape[1])
+    return [(float(r), float(c), float(a), float(b)) for r, c, a, b in
+            zip(rows, cols, rng_np.uniform(-5, 5, n), rng_np.uniform(-5, 5, n))]
+
+
+def populate(m, t, eco, forest, hard, soft, lairs, seed):
+    """Place everything; returns {layer: count} plus buffer usage."""
+    rng = random.Random(seed + 300)
+    rng_np = np.random.default_rng(seed + 300)
+    p = _Placer(m, t, hard, soft, seed)
+    lists = eco.lists
+    core_gap, edge_gap = eco.tree_gap
+    area_factor = (t.width * t.height) / (500.0 * 500.0)
+
+    def world(r, c, jx=0.0, jy=0.0):
+        return float(t.x[int(r), int(c)]) + jx, float(t.y[int(r), int(c)]) + jy
+
+    # Species stands ----------------------------------------------------------------
+    stands = eco.canopy
+    species = fbm(t.sx, t.sy, scale=1900, seed=seed + 210, octaves=3)
+    in_forest = forest > .02
+    cuts = []
+    if in_forest.any() and len(stands) > 1:
+        weights = np.array([w for w, _ in stands], float)
+        cumulative = np.cumsum(weights / weights.sum())[:-1]
+        cuts = list(np.quantile(species[in_forest], cumulative))
+
+    def tree_for(r, c, f):
+        if f < .3 and lists['margin_trees'] and rng.random() < .55:
+            return _weighted(rng, lists['margin_trees'])
+        i = int(np.searchsorted(cuts, species[r, c])) if cuts else 0
+        if cuts and rng.random() < .12:
+            i = max(0, min(len(stands) - 1, i + rng.choice((-1, 1))))
+        return rng.choice(stands[i][1])
+
+    # Giant feature trees at the deepest groves ----------------------------------------
+    if lists['feature_trees'] and (forest > .85).any():
+        picks = []
+        for r, c, jx, jy in _sample_cells(rng_np, (forest > .85).astype(float), 400):
+            x, y = world(r, c, jx, jy)
+            if all(math.hypot(x - a, y - b) > 520 for a, b in picks) and \
+                    p.put(_weighted(rng, lists['feature_trees']), x, y, 'FeatureTrees', gap=95):
+                picks.append((x, y))
+            if len(picks) >= max(4, int(10 * area_factor)):
+                break
+
+    # Forest canopy ----------------------------------------------------------------------
+    forest_budget = int(TREE_CAP * (.5 if eco.numbers['forest_cover'] < .12 else .88))
+    for r, c, jx, jy in _sample_cells(rng_np, forest ** 1.3, forest_budget * 12):
+        if p.kinds['tree'] >= forest_budget:
+            break
+        f = float(forest[int(r), int(c)])
+        if f <= .02:
+            continue
+        x, y = world(r, c, jx, jy)
+        gap = (edge_gap + (core_gap - edge_gap) * f) * rng.uniform(.85, 1.15)
+        template = tree_for(int(r), int(c), f)
+        p.put(template, x, y, 'ForestCore' if f > .55 else 'ForestEdge', gap=gap,
+              scale=SCALE['core'] if f > .55 else SCALE['edge'])
+
+    # Copses and lone trees in open ground, more of them near the forest --------------------
+    forest_dist = distance_to(forest > .2) * 10.0 if (forest > .2).any() else np.full(t.z.shape, 5000.0)
+    open_ground = (~hard) & (forest < .02) & (t.slope < .32)
+    copse_weight = open_ground * (.2 + np.exp(-forest_dist / 450.0))
+    copses = []
+    for r, c, jx, jy in _sample_cells(rng_np, copse_weight, 3000):
+        if p.kinds['tree'] >= TREE_CAP - 20:
+            break
+        x, y = world(r, c, jx, jy)
+        if any(math.hypot(x - a, y - b) < 380 for a, b in copses):
+            continue
+        n = rng.choice((1, 1, 1, 2, 2, 3, 4, 5))
+        added = 0
+        for k in range(n * 3):
+            if added >= n:
+                break
+            a, d = rng.random() * math.tau, (0 if added == 0 else abs(rng.gauss(0, 42)))
+            if p.put(tree_for(int(r), int(c), .2), x + d * math.cos(a), y + d * math.sin(a), 'Copses',
+                     gap=edge_gap * .75, scale=SCALE['edge']):
+                added += 1
+        if added:
+            copses.append((x, y))
+
+    # Shrubs: forest edge thicket, under-canopy, riparian, meadow drifts ---------------------
+    def clumps(weight, layer, pool, budget, spacing, size, spread, gap, centre_pool=None, allow=None):
+        seeds = []
+        placed = 0
+        for r, c, jx, jy in _sample_cells(rng_np, weight, max(200, budget * 3)):
+            if placed >= budget or p.kinds['shrub'] >= SHRUB_CAP:
+                break
+            x, y = world(r, c, jx, jy)
+            if any(math.hypot(x - a, y - b) < spacing for a, b in seeds[-150:]):
+                continue
+            seeds.append((x, y))
+            if centre_pool and rng.random() < .3 and p.put(_weighted(rng, centre_pool), x, y, layer, gap=gap * 2.2,
+                                                          solid=False, allow=allow):
+                placed += 1
+            for _ in range(rng.randint(*size)):
+                a, d = rng.random() * math.tau, abs(rng.gauss(0, spread))
+                if p.put(_weighted(rng, pool), x + d * math.cos(a), y + d * math.sin(a), layer, gap=gap,
+                         solid=False, allow=allow):
+                    placed += 1
+        return placed
+
+    edge_band = ((forest > .02) & (forest < .4)) | ((forest <= .02) & (forest_dist < 70))
+    edge_band &= ~soft
+    clumps(edge_band.astype(float), 'ForestEdgeShrubs', lists['edge_shrubs'], int(SHRUB_CAP * .36), 105, (3, 7), 30, 22)
+    clumps(((forest > .45) & ~soft).astype(float), 'Understory', lists['under_shrubs'], int(SHRUB_CAP * .12), 150, (1, 3), 40, 45)
+    if t.water_level is not None:
+        shore = (t.water_dist < 40) & (t.z > t.water_level - 1.8) & (t.slope < .45) & ~(soft & ~t.water)
+        shore &= t.start_dist > START_FLAT - 120
+        clumps(shore.astype(float), 'Rushes', lists['riparian'], int(SHRUB_CAP * .2), 150, (4, 9), 24, 14, allow=shore)
+    drift = fbm(t.x - 1700, t.y + 900, scale=300, seed=seed + 220, octaves=3)
+    meadow = (forest <= .02) & ~soft & (t.slope < .3) & (drift > .08 - .25 * (eco.numbers['meadow_density'] - .5))
+    meadow_budget = int(SHRUB_CAP * (.25 + .75 * np.clip(eco.numbers['meadow_density'], 0, 1)))
+    clumps(meadow.astype(float), 'MeadowDrifts', lists['meadow'], meadow_budget, 170, (4, 10), 45, 20,
+           centre_pool=lists['edge_shrubs'])
+
+    # Ground cover and deadwood inside the forest (full models: no draw buffer) -----------------
+    forest_area_cells = int((forest > .3).sum())
+    if lists['ground_cover'] and forest_area_cells:
+        n = min(520, forest_area_cells // 55)
+        seeds = []
+        for r, c, jx, jy in _sample_cells(rng_np, ((forest > .3) & ~soft).astype(float), n):
+            x, y = world(r, c, jx, jy)
+            if any(math.hypot(x - a, y - b) < 120 for a, b in seeds[-120:]):
+                continue
+            seeds.append((x, y))
+            for _ in range(rng.randint(2, 5)):
+                a, d = rng.random() * math.tau, abs(rng.gauss(0, 28))
+                p.put(_weighted(rng, lists['ground_cover']), x + d * math.cos(a), y + d * math.sin(a), 'GroundCover',
+                      gap=18, solid=False)
+    if lists['deadwood'] and forest_area_cells:
+        n = int(np.clip(forest_area_cells / 220, 10, 120))
+        for r, c, jx, jy in _sample_cells(rng_np, (forest > .25).astype(float), n * 4):
+            if p.counts['Deadwood'] >= n:
+                break
+            x, y = world(r, c, jx, jy)
+            p.put(_weighted(rng, lists['deadwood']), x, y, 'Deadwood', gap=110)
+
+    # Rocks: boulder groups with downhill fragments, scree, bank stones ------------------------------
+    rockiness = eco.numbers['rockiness']
+    dzy, dzx = np.gradient(t.z, 10.0)
+    hillside = (~hard) & (t.slope > .14) & (t.slope < .6)
+    flats = (~hard) & (t.slope <= .14)
+    groups_wanted = int((10 + 75 * rockiness) * area_factor)
+    groups = 0
+    rock_weight = hillside * 1.0 + flats * .12 + (forest > .4) * .15
+    for r, c, jx, jy in _sample_cells(rng_np, rock_weight.astype(float), groups_wanted * 6):
+        if groups >= groups_wanted or not lists['rocks_large']:
+            break
+        x, y = world(r, c, jx, jy)
+        if not p.put(_weighted(rng, lists['rocks_large']), x, y, 'BoulderGroups', gap=150, max_slope=.8):
+            continue
+        groups += 1
+        downhill = math.atan2(-dzy[int(r), int(c)], -dzx[int(r), int(c)])
+        for _ in range(rng.randint(2, 5)):
+            a, d = downhill + rng.uniform(-1.1, 1.1), rng.uniform(45, 170)
+            p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
+                  max_slope=.85)
+    steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > START_FLAT + 90) & (t.corridor_dist > CORRIDOR_HALF)
+    if t.water_level is not None:
+        steep &= t.z > t.water_level + .8
+    if lists['rocks_small'] and steep.any():
+        n = int((15 + 60 * rockiness) * area_factor)
+        for r, c, jx, jy in _sample_cells(rng_np, steep.astype(float), n * 3):
+            if p.counts['SteepScree'] >= n:
+                break
+            x, y = world(r, c, jx, jy)
+            p.put(_weighted(rng, lists['rocks_small']), x, y, 'SteepScree', gap=70, allow=steep, max_slope=.95)
+    if t.water_level is not None and lists['rocks_small']:
+        banks = (t.water_dist < 30) & (t.water_dist > 0) & (t.slope > .12) & ~hard
+        for r, c, jx, jy in _sample_cells(rng_np, banks.astype(float), 90):
+            if p.counts['BankStones'] >= 30:
+                break
+            x, y = world(r, c, jx, jy)
+            p.put(_weighted(rng, lists['rocks_small']), x, y, 'BankStones', gap=130, allow=banks, max_slope=.9)
+
+    # Remains at creep lairs, animals in the open ------------------------------------------------
+    for lx, ly in lairs:
+        for _ in range(rng.randint(3, 5)):
+            a, d = rng.random() * math.tau, rng.uniform(90, 190)
+            if lists['remains']:
+                p.put(_weighted(rng, lists['remains']), lx + d * math.cos(a), ly + d * math.sin(a), 'LairRemains',
+                      gap=40, solid=False, allow=~(t.water if t.water is not None else np.zeros(t.z.shape, bool)))
+    if lists['critters']:
+        # Small herds and pairs in the open and at woodland edges, well away from bases.
+        wild = (~hard) & (t.start_dist > 1300) & (forest < .6) & (t.slope < .35)
+        herds = int(np.clip(5 * area_factor, 4, 14))
+        spots = []
+        for r, c, jx, jy in _sample_cells(rng_np, wild.astype(float), herds * 20):
+            if len(spots) >= herds:
+                break
+            x, y = world(r, c, jx, jy)
+            if any(math.hypot(x - a, y - b) < 700 for a, b in spots):
+                continue
+            animal = _weighted(rng, lists['critters'])
+            added = 0
+            for _ in range(rng.randint(1, 4)):
+                a, d = rng.random() * math.tau, abs(rng.gauss(0, 35))
+                added += p.put(animal, x + d * math.cos(a), y + d * math.sin(a), 'Wildlife', gap=14, solid=False)
+            if added:
+                spots.append((x, y))
+
+    result = dict(p.counts)
+    result['tree_buffer'] = p.kinds['tree']
+    result['shrub_buffer'] = p.kinds['shrub']
+    return result

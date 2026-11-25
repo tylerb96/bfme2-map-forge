@@ -1,0 +1,3 @@
+[submodule "vendor/bfme2-map-studio"]
+	path = vendor/bfme2-map-studio
+	url = https://github.com/NotNBR/bfme2-map-studio

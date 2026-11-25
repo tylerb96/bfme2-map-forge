@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BFME2 Map Forge</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="sigil" aria-hidden="true">✦</span>
+    <div>
+      <h1>Map Forge</h1>
+      <p>Procedural skirmish maps for The Battle for Middle-earth II</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span id="status-pill" class="pill">Checking game…</span>
+    <button id="settings-btn" class="ghost" title="Settings">Settings</button>
+  </div>
+</header>
+
+<!-- First-run setup -->
+<section id="setup-pane" class="banner hidden">
+  <div>
+    <strong>Point me at your BFME2 install once.</strong>
+    <span class="muted">The folder with lotrbfme2.exe and INI.big. Only reads your local files; nothing is sent anywhere.</span>
+  </div>
+  <div class="inline">
+    <input type="text" id="setup-path" placeholder="C:\path\to\BFME2">
+    <button id="setup-btn" class="primary">Set up</button>
+  </div>
+  <div id="setup-status" class="muted"></div>
+</section>
+
+<main class="workspace">
+  <!-- 1. Where -->
+  <section class="card where">
+    <div class="card-head">
+      <h2><span class="step">1</span> Choose the land</h2>
+      <p class="muted">Outline part of Middle-earth, or pick a region below. The land, trees, water, settlements and creatures come from what the shape covers.</p>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="map-canvas" width="1000" height="700"></canvas>
+      <div class="canvas-tools">
+        <button id="undo-point" class="tool" title="Remove the last point (Backspace)">Undo</button>
+        <button id="close-shape" class="tool" title="Close the shape (Enter)">Close shape</button>
+        <button id="clear-polygon" class="tool" title="Start over (Esc)">Clear</button>
+      </div>
+      <div id="canvas-hint" class="canvas-hint">Click to place points · click the first point or press Enter to close</div>
+    </div>
+    <div class="regions">
+      <span class="label">Quick pick</span>
+      <div id="region-chips" class="chips"></div>
+    </div>
+    <div id="coverage" class="coverage hidden">
+      <div class="label">This shape covers</div>
+      <div id="coverage-bar" class="stack-bar"></div>
+      <div id="coverage-legend" class="legend"></div>
+    </div>
+  </section>
+
+  <!-- 2. Shape -->
+  <section class="card shape">
+    <div class="card-head">
+      <h2><span class="step">2</span> Shape the map</h2>
+      <p class="muted">Everything defaults to <em>Auto</em>, letting the region decide. Change only what you care about.</p>
+    </div>
+
+    <div class="presets">
+      <span class="label">Presets</span>
+      <div class="chips" id="preset-chips">
+        <button class="chip" data-preset="duel">1v1 duel</button>
+        <button class="chip" data-preset="ffa4">4-way free-for-all</button>
+        <button class="chip" data-preset="teams">2v2 teams</button>
+        <button class="chip" data-preset="lake">Lake &amp; ports</button>
+        <button class="chip" data-preset="highlands">Highland passes</button>
+        <button class="chip" data-preset="delve">Moria delving</button>
+        <button class="chip" data-preset="reset">Reset all</button>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="players">Players</button>
+      <button class="tab" data-tab="land">Land</button>
+      <button class="tab" data-tab="world">World</button>
+      <button class="tab" data-tab="objectives">Objectives</button>
+      <button class="tab" data-tab="advanced">Advanced</button>
+    </nav>
+
+    <div class="tab-panel active" data-panel="players">
+      <div class="field">
+        <div class="field-label">Players <output id="players-out">4</output></div>
+        <input type="range" id="player-count" min="2" max="8" value="4">
+      </div>
+      <div class="field">
+        <div class="field-label">Layout</div>
+        <div class="seg" data-name="layout" data-options="ffa:Free-for-all,team:Teams"></div>
+      </div>
+      <div class="field hidden" id="team-row">
+        <div class="field-label">Team sizes</div>
+        <div class="chips" id="team-presets"></div>
+        <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 2,2,2">
+        <p class="help">Players per team, comma separated. Teammates start side by side.</p>
+      </div>
+      <div class="field">
+        <div class="field-label">Fairness <output id="fairness-out">85</output></div>
+        <input type="range" id="fairness" min="0" max="100" value="85">
+        <p class="help">How hard lairs and capturable sites are balanced between players. In free-for-all the ground itself is always mirrored, so every base gets the same terrain.</p>
+      </div>
+      <div class="field">
+        <div class="field-label">Map size</div>
+        <div class="seg" data-name="map_size" data-options="auto:Auto,small:Small,medium:Medium,large:Large,huge:Huge"></div>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="land">
+      <div class="field">
+        <div class="field-label">Landform</div>
+        <div class="seg wrap" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,basin:Basin,ridges:Ridges &amp; passes,terraces:Terraces"></div>
+        <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
+      </div>
+      <div class="field">
+        <div class="field-label">Relief</div>
+        <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">Water</div>
+        <div class="seg wrap" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,lakes:Rivers &amp; lakes"></div>
+        <p class="help">Ports (ShipWrights) only appear on lake shores.</p>
+      </div>
+      <div class="field">
+        <div class="field-label">Forest <output id="forest-out">Auto</output></div>
+        <input type="range" id="forest" min="-1" max="100" value="-1">
+        <p class="help">Far left is Auto. The game draws at most 1,200 trees, so dense forests are budgeted carefully.</p>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="world">
+      <div class="field">
+        <div class="field-label">Realm</div>
+        <div class="seg" data-name="realm" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
+        <p class="help">Auto may delve underground under Moria (and rarely Erebor).</p>
+      </div>
+      <div class="field" id="cave-row">
+        <div class="field-label">Caverns</div>
+        <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">Atmosphere</div>
+        <div class="seg wrap" data-name="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">Roads</div>
+        <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
+      </div>
+      <div class="field">
+        <div class="field-label">Settlements &amp; camps <output id="settlements-out">100%</output></div>
+        <input type="range" id="settlements" min="0" max="300" value="100" step="10">
+      </div>
+      <div class="field">
+        <div class="field-label">Ruins, monuments &amp; old battlefields <output id="ruins-out">100%</output></div>
+        <input type="range" id="ruins" min="0" max="300" value="100" step="10">
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="objectives">
+      <p class="help">Leave a count blank for Random; 0 means none.</p>
+      <h3>Creep lairs <span class="muted">(max 15)</span></h3>
+      <div id="lair-inputs" class="counter-grid"></div>
+      <h3>Capturable sites <span class="muted">(max 10)</span></h3>
+      <div id="site-inputs" class="counter-grid"></div>
+    </div>
+
+    <div class="tab-panel" data-panel="advanced">
+      <div class="field">
+        <div class="field-label">Seed</div>
+        <div class="inline">
+          <input type="number" id="seed-input" placeholder="Random each time">
+          <button id="dice-btn" class="ghost" title="Pick a random seed">Roll</button>
+        </div>
+        <p class="help">The same seed with the same settings and shape gives the same map.</p>
+      </div>
+      <div class="field">
+        <div class="field-label">Camera zoom-out height</div>
+        <input type="number" id="camera-height" min="200" max="2000" step="20" value="560">
+        <p class="help">Stock maps use 300; most community maps use 560. Higher lets you zoom further out.</p>
+      </div>
+    </div>
+
+    <div class="forge-bar">
+      <div id="ready-note" class="muted">Draw a shape or pick a region to begin.</div>
+      <button id="create-btn" class="primary big" disabled>Forge map</button>
+    </div>
+  </section>
+
+  <!-- 3. Result -->
+  <section id="result-pane" class="card result hidden">
+    <div class="card-head row-between">
+      <div>
+        <h2><span class="step">3</span> <span id="result-title"></span></h2>
+        <div id="result-tags" class="tags"></div>
+      </div>
+      <div class="actions">
+        <button id="save-btn" class="primary">Install into BFME2</button>
+        <button id="run-btn">Install &amp; launch</button>
+        <button id="reroll-btn">New seed</button>
+        <button id="keep-seed-btn" class="ghost">Keep this seed</button>
+        <button id="discard-btn" class="ghost danger">Discard</button>
+      </div>
+    </div>
+    <div id="action-status" class="toast hidden"></div>
+
+    <div class="result-grid">
+      <div class="viewer">
+        <nav class="tabs small">
+          <button class="vtab active" data-view="preview">Plan</button>
+          <button class="vtab" data-view="minimap">Lobby minimap</button>
+          <button class="vtab" data-view="origin">Where it's from</button>
+        </nav>
+        <div class="viewer-frame">
+          <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
+          <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
+          <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
+        </div>
+        <div class="legend key" id="plan-key">
+          <span><i class="k farm"></i>AI farm site</span>
+          <span><i class="k lair"></i>Lair</span>
+          <span><i class="k site"></i>Capturable site</span>
+          <span><i class="k place"></i>Settlement / ruin</span>
+        </div>
+      </div>
+
+      <div class="facts">
+        <div class="fact-card">
+          <div class="label">Region mix</div>
+          <div id="mix-bar" class="stack-bar"></div>
+          <div id="mix-legend" class="legend"></div>
+        </div>
+        <div class="fact-card">
+          <div class="label">Playability</div>
+          <div id="badges" class="badges"></div>
+        </div>
+        <div class="fact-card">
+          <div class="label">AI farm sites per base</div>
+          <div id="farm-bars" class="farm-bars"></div>
+        </div>
+        <div class="fact-grid">
+          <div class="fact-card"><div class="label">Lairs</div><ul id="lair-list" class="plain"></ul></div>
+          <div class="fact-card"><div class="label">Capturable sites</div><ul id="site-list" class="plain"></ul></div>
+          <div class="fact-card"><div class="label">Features</div><ul id="feature-list" class="plain"></ul></div>
+          <div class="fact-card"><div class="label">Life &amp; scenery</div><ul id="life-list" class="plain"></ul></div>
+        </div>
+        <ul id="result-warnings" class="warnings"></ul>
+        <details class="raw">
+          <summary>All details</summary>
+          <ul id="result-stats"></ul>
+        </details>
+      </div>
+    </div>
+
+    <div class="history-wrap hidden" id="history-wrap">
+      <div class="label">This session</div>
+      <div id="history" class="history"></div>
+    </div>
+  </section>
+</main>
+
+<!-- Settings drawer -->
+<aside id="settings" class="drawer hidden" aria-label="Settings">
+  <div class="drawer-head"><h2>Settings</h2><button id="settings-close" class="ghost">Close</button></div>
+  <div class="field">
+    <div class="field-label">Game folder</div>
+    <input type="text" id="set-game" placeholder="Detected automatically">
+  </div>
+  <div class="field">
+    <div class="field-label">Maps folder (where maps install)</div>
+    <input type="text" id="set-maps" placeholder="Detected automatically">
+    <p class="help" id="set-maps-help"></p>
+  </div>
+  <div class="field">
+    <div class="field-label">Default camera height</div>
+    <input type="number" id="set-camera" min="200" max="2000" step="20">
+  </div>
+  <button id="settings-save" class="primary">Save settings</button>
+  <div id="settings-status" class="muted"></div>
+</aside>
+
+<!-- Working overlay -->
+<div id="busy" class="busy hidden">
+  <div class="busy-box">
+    <div class="spinner"></div>
+    <div id="busy-stage">Raising the land…</div>
+    <div class="muted small">Usually 10–40 seconds</div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

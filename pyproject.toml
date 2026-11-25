@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bfme2-companion"
+version = "0.1.0"
+description = "Procedural BFME2 skirmish map generator (standalone companion app)"
+requires-python = ">=3.11"
+license = {text = "GPL-3.0-only"}
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "shapely",
+    "pyyaml",
+    "jinja2",
+    "numpy",
+    "Pillow",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["companion*"]

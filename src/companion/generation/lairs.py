@@ -1,0 +1,175 @@
+"""Creep-lair placement: candidate pool (grid sample, inset from the map
+border) filtered by distance from starts and each other, chosen with
+sites.spread() for even coverage, then placed with sites.creep_lair().
+Guardrail 3 (template existence) runs before anything is placed - a BT2DC/AIO
+install can rename templates (Milestone 1 found exactly one case of this), so
+a missing template must fail loudly, not place nothing silently.
+
+Per-type counts: the user picks an exact count for any lair type, or leaves it
+"Random" (resolve_counts below). Explicit counts are honored even against a
+region's climate_forbidden list (that's a thematic default for *random*
+rolls, not a hard technical rule - the user asking for a snow lair in Mordor
+is a creative choice, not a guardrail violation like an unknown template).
+
+Fair placement (place_lairs_fair/place_lairs_fair_retrying) is a thin wrapper
+around generation/fair_placement.py, shared with capturable_sites.py so a fix
+to the placement algorithm (two real bugs were caught here) benefits both.
+"""
+import random
+
+from mapworkshop.mapkit.sites import LAIRS, creep_lair, spread
+
+from companion.generation import fair_placement, guardrails
+
+RANDOM = 'random'  # sentinel for "resolve this type's count automatically"
+
+BASE_LAIRS_PER_PLAYER = 1.5
+REFERENCE_AREA = 400 * 400  # the map size resolve_counts' density target was tuned against
+
+MIN_TOTAL_LAIRS = 0
+MAX_TOTAL_LAIRS = 15  # hard cap across every type combined, explicit or random
+
+
+def is_random(value) -> bool:
+    return value is None or (isinstance(value, str) and value.lower() == RANDOM)
+
+
+def resolve_counts(requested: dict, profile, player_count: int, width: int, height: int,
+                    seed=None, base_lairs_per_player=BASE_LAIRS_PER_PLAYER,
+                    reference_area=REFERENCE_AREA) -> dict:
+    """requested: {template: int} for an explicit count, or omitted/None/"random"
+    for auto-resolved types - any of the 8 LAIRS templates not mentioned at
+    all defaults to "random" too. Returns a fully-resolved {template: count}
+    covering every LAIRS template (0 where neither requested nor rolled).
+
+    Auto-resolved types share one map-size/player-count-scaled budget (after
+    subtracting whatever the explicit counts already used), distributed one
+    lair at a time by the blended profile's lair_affinity weights (climate-
+    forbidden types get zero weight and are excluded from the random roll,
+    but are still placeable if the user gave them an explicit count above).
+    """
+    rng = random.Random(seed)
+    explicit = {t: int(requested[t]) for t in LAIRS if t in requested and not is_random(requested[t])}
+    guardrails.check_templates_exist(explicit.keys())
+    if any(v < 0 for v in explicit.values()):
+        raise ValueError('Lair counts cannot be negative')
+    explicit_total = sum(explicit.values())
+    if explicit_total > MAX_TOTAL_LAIRS:
+        raise ValueError(f'Explicit lair counts total {explicit_total}, over the {MAX_TOTAL_LAIRS}-lair map maximum')
+
+    total_budget = round(base_lairs_per_player * player_count * (width * height) / reference_area)
+    total_budget = min(max(total_budget, MIN_TOTAL_LAIRS), MAX_TOTAL_LAIRS)
+    remaining = max(0, total_budget - explicit_total)
+
+    random_pool = [t for t in LAIRS if t not in explicit and t not in profile.climate_forbidden]
+    weights = [max(profile.lair_affinity.get(t, 1.0), 0.0) for t in random_pool]
+
+    resolved = {t: 0 for t in LAIRS}
+    resolved.update(explicit)
+    if remaining > 0 and random_pool and sum(weights) > 0:
+        for template in rng.choices(random_pool, weights=weights, k=remaining):
+            resolved[template] += 1
+    return resolved
+
+
+def candidate_grid(width, height, border, spacing, inset):
+    """Grid of candidate points in map units, inset from the playable
+    border, for spread() to choose evenly-covering lair sites from."""
+    lo = inset
+    hi_x, hi_y = (width - 2 * border) * 10 - inset, (height - 2 * border) * 10 - inset
+    xs = range(int(lo), int(hi_x), int(spacing))
+    ys = range(int(lo), int(hi_y), int(spacing))
+    return [(x, y) for x in xs for y in ys]
+
+
+def place_lairs(m, starts, counts, width, height, border, clear_from_starts=400, apart=250, spacing=100):
+    """counts: dict of {template: how many}, already resolved from "Random".
+    starts: [(x, y), ...] in map units. Raises GuardrailViolation if any
+    requested template doesn't exist in this install.
+
+    Global farthest-point placement - no fairness guarantee across starts.
+    Use place_lairs_fair() for any map with more than one player; this is
+    kept for single-start or non-competitive uses where fairness is moot."""
+    guardrails.check_templates_exist(counts.keys())
+    candidates = candidate_grid(width, height, border, spacing, inset=max(clear_from_starts, 300))
+    placed = []
+    avoid = list(starts)
+    for template, count in counts.items():
+        if count <= 0:
+            continue
+        chosen = spread(candidates, count, avoid=avoid, clear=clear_from_starts, apart=apart)
+        for x, y in chosen:
+            creep_lair(m, template, x, y, angle=0.0)
+            placed.append((template, x, y))
+        avoid += chosen
+    return placed
+
+
+# mapkit.sites.LAIRS -> gamedata.ini TIER_{1,2,3}_LAIR_GUARDMAXRANGE, grouped by
+# that file's own comments ("BARROWS WIGHTS, GOBLINS" / "WARGS, TROLLS, SPIDERS"
+# / "DRAKES"): how far a lair's guards will travel from it to engage a target.
+GUARD_RANGE = {
+    'BarrowWightLair': 200, 'MoriarGoblinLair': 200, 'MoriarGoblinLairSnow': 200,
+    'WargLair': 250, 'CaveTrollLair': 250, 'CaveTrollLairSnow': 250, 'SpiderLair': 250,
+    'FireDrakeLair': 300,
+}
+
+
+def min_separation(template_a, template_b):
+    """Distance at which two lairs' own guarded areas stop overlapping, so
+    their guards don't wander into each other's territory and fight - sum of
+    both guard ranges, not just one, since both lairs defend out to their own
+    range."""
+    return GUARD_RANGE.get(template_a, 250) + GUARD_RANGE.get(template_b, 250)
+
+
+def _candidates_near(width, height, border, clear_from_starts, local_band, spacing=100, accept=None):
+    """candidates_fn for fair_placement: every border-inset grid point within
+    [clear_from_starts, clear_from_starts+local_band] of the given start.
+    accept(x, y) -> bool, if given, drops points on unusable ground (water,
+    steep slopes, farm pads, travel corridors) before fairness ever sees them,
+    so a "fair" placement is never fair only on paper."""
+    all_candidates = candidate_grid(width, height, border, spacing, inset=max(clear_from_starts, 300))
+    if accept is not None:
+        all_candidates = [(x, y) for x, y in all_candidates if accept(x, y)]
+
+    def candidates_fn(sx, sy):
+        import math
+        return [(x, y) for x, y in all_candidates
+                if clear_from_starts <= math.dist((x, y), (sx, sy)) <= clear_from_starts + local_band]
+    return candidates_fn
+
+
+def place_lairs_fair(m, starts, counts, width, height, border, clear_from_starts=400,
+                      spacing=100, local_band=900, seed=None, fairness=85):
+    """Place lairs so no single player ends up disproportionately more
+    threatened (or more favored) than any other, by fortress spawn position -
+    see generation/fair_placement.py for the algorithm and the `fairness`
+    (0-100) dial. min_separation() is guard-range-aware, so lairs' own
+    guards never end up close enough to wander over and fight each other."""
+    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
+    items = [t for t, c in counts.items() for _ in range(c)]
+    candidates_fn = _candidates_near(width, height, border, clear_from_starts, local_band, spacing)
+    return fair_placement.place_fair(
+        items, starts, candidates_fn,
+        place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
+        min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed, fairness=fairness)
+
+
+def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_from_starts=400,
+                               spacing=100, local_band=900, seed=None, fairness=85, tolerance=None, attempts=None,
+                               accept=None):
+    """place_lairs_fair(), retried until the fairness dial's tolerance is
+    met - see fair_placement.place_fair_retrying()."""
+    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
+    items = [t for t, c in counts.items() for _ in range(c)]
+    candidates_fn = _candidates_near(width, height, border, clear_from_starts, local_band, spacing, accept)
+    return fair_placement.place_fair_retrying(
+        items, starts, candidates_fn,
+        place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
+        min_separation_fn=min_separation, get_objects=m.objects, set_objects=m.set_objects,
+        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts)
+
+
+fairness_report = fair_placement.fairness_report
+check_fairness = fair_placement.check_fairness

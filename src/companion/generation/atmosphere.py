@@ -1,0 +1,79 @@
+"""Weather, sky and light: the mood of the map, seeded from its regions.
+
+Uses the vendored toolkit's presets (mapkit.weather: the map.ini Weather
+block for fog and falling rain/snow, the WorldInfo weather code, the
+GlobalLighting rig, and a retail WaterReflectionSkydome sky), chosen by
+weighted chance per region - the Shire is mostly clear or golden at dusk,
+Fangorn and Mirkwood often hazy or wet, the northern heights snowy, and
+Mordor under one of its ash-and-ember suns - so two maps from the same
+region can still feel different, and the seed makes it repeatable.
+"""
+import random
+
+# region -> [(preset or 'sun:<name>', weight)]
+MOODS = {
+    'shire': [('clear', 5), ('dusk', 3), ('haze', 2), ('rain', 1)],
+    'lothlorien': [('clear', 4), ('haze', 4), ('dusk', 2)],
+    'mirkwood': [('haze', 4), ('rain', 3), ('dusk', 2)],
+    'fangorn': [('haze', 4), ('rain', 4), ('clear', 1)],
+    'rohan': [('clear', 4), ('dusk', 3), ('haze', 2), ('rain', 1)],
+    'gondor': [('clear', 4), ('dusk', 3), ('haze', 3)],
+    'isengard': [('haze', 3), ('rain', 3), ('sun:ash', 3)],
+    'mordor': [('sun:ember', 3), ('sun:ash', 3), ('sun:sulphur', 2), ('sun:copper', 2), ('sun:blood', 1), ('sun:violet', 1)],
+    'moria': [('snow', 5), ('haze', 3), ('clear', 1)],
+    'erebor': [('snow', 3), ('clear', 3), ('haze', 2)],
+    'ettenmoors': [('snow', 6), ('haze', 2)],
+    'dale': [('clear', 5), ('haze', 2), ('dusk', 2)],
+    'fornost': [('haze', 4), ('rain', 3), ('dusk', 2)],
+    'harad': [('clear', 5), ('dusk', 4)],
+    'rhun': [('dusk', 4), ('clear', 4), ('haze', 2)],
+    'neutral': [('clear', 4), ('haze', 3), ('dusk', 2), ('rain', 1)],
+}
+CHOICES = ('auto', 'clear', 'haze', 'rain', 'snow', 'dusk', 'shadow')
+
+
+def choose(weights, option, seed):
+    """The mood: a preset name, or 'sun:<name>' for a Mordor sun."""
+    if option and option != 'auto':
+        return 'sun:ember' if option == 'shadow' else option
+    rng = random.Random(seed + 1300)
+    pool = {}
+    for region, share in weights.items():
+        for mood, w in MOODS.get(region, MOODS['neutral']):
+            pool[mood] = pool.get(mood, 0.0) + share * w
+    moods = list(pool)
+    return rng.choices(moods, weights=[pool[k] for k in moods])[0]
+
+
+def apply(m, t, mood):
+    """Apply the mood to the map; returns the map.ini text it needs."""
+    from mapworkshop.mapkit import weather
+    if mood.startswith('sun:'):
+        sun = mood[4:]
+        weather.apply_weather(m, 'clear')
+        weather.apply_sun_to_map(m, sun)
+        sky = weather.SUNS[sun].get('sky')
+        _sky(m, t, sky)
+        return weather.sun_ini(sun)
+    weather.apply_weather(m, mood)
+    _sky(m, t, weather.PRESETS[mood].get('sky'))
+    return weather.ini_block(mood)
+
+
+def _sky(m, t, sky):
+    if not sky:
+        return
+    from companion.biomes.ecology import _installed
+    from mapworkshop.mapkit.blank import add_object
+    from mapworkshop.mapkit.weather import SKYDOME_BASE, SKYDOME_RADIUS, skydome_template
+    import math
+    template = skydome_template(sky)
+    if not _installed([template]):
+        return
+    ex, ey = t.extent
+    reach = math.hypot(ex / 2 + t.border * 10, ey / 2 + t.border * 10) * 1.1
+    scale = max(1.0, math.ceil(reach / SKYDOME_RADIUS * 20) / 20)
+    centre_z = float(t.z[t.cell(ex / 2, ey / 2)])
+    drop = max(0.0, centre_z - float(t.z.min()))
+    add_object(m, template, ex / 2, ey / 2, 0.0, layer='Sky', extra=[('objectPrototypeScale', 2, scale)],
+               z=-(SKYDOME_BASE * scale + drop + 10.0))

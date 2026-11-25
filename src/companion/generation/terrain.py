@@ -1,0 +1,615 @@
+"""The landscape: relief, water and the travel network, as one height array.
+
+How it is built, and why each step is there:
+
+1. Landforms. Domain-warped fractal noise (mapkit.earth.fbm, vectorized)
+   at three scales - broad swells, hills, and a ridged or billowed
+   component the region's profile weights - instead of one fractal sum,
+   which reads as the same bumpiness everywhere. Warping bends the
+   features so ridges and valleys curve like eroded country rather than
+   following noise-lattice directions. A light talus pass rounds what is
+   left. In free-for-all layouts the noise is sampled through a mirror
+   fold around the map centre (symmetry.mirror_fold) so every player's
+   wedge is the same ground, seamlessly.
+2. A rim. Real skirmish maps are bowls: hills and ridges rise towards the
+   edge, framing the play area instead of stopping at a flat cut-off.
+3. Start plateaus. Every start sits on level ground at one shared height
+   (fair), fully flat out to START_FLAT and easing back into the land; the
+   relief is also calmed out to START_CALM so the farm rings around the
+   base have buildable ground.
+4. Water. One standing-water plane covers the map (the Greywater Marches
+   method in the vendored toolkit); every dry cell stays above it and only
+   carved channels hold water. Rivers are routed edge to edge with A* over
+   a cost that prefers low ground and stays well clear of bases, entering
+   and leaving through the gaps between starts. They are smoothed, given a
+   meander, and carved with a bed and gentle banks whose slope stays
+   walkable. Streams are shallow enough to wade (FORD_DEPTH) along their
+   whole length; rivers are deep, with fords where travel routes cross.
+5. Travel corridors. A* routes between neighbouring starts and from each
+   start to the centre, graded smooth and later kept clear of trees and
+   rocks and painted as worn tracks. These are what guarantee every base
+   can reach every other - for the AI as much as for players.
+
+Coordinates: arrays are [row, col] over the whole stored grid (border
+included); world x = (col - border) * 10, world y = (row - border) * 10.
+"""
+import heapq
+import math
+import random
+from dataclasses import dataclass, field
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from mapworkshop.mapkit.earth import fbm, gradient_noise, thermal_erosion
+from mapworkshop.mapkit.relief import distance_to
+
+from companion.generation import landforms
+from companion.generation.symmetry import mirror_fold
+
+CELL = 10.0
+MAX_BUILD_SLOPE = 0.55          # mapkit/author.py's own max slope for valid building placement
+FORD_DEPTH = 3.0                # wadeable: BFME2 AIData's water limits are 5 (shallow) and 6 (deep)
+START_FLAT = 620.0              # fully level radius around each start (the fortress and first ring of buildings)
+START_BLEND = 1100.0            # level ground eases back into the land by here
+START_CALM = 1900.0             # relief is softened out to here, for the farm rings
+RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
+CORRIDOR_HALF = 130.0           # half-width of the graded, obstacle-free travel corridors
+
+
+def default_extent(player_count):
+    """Cell grid size (width = height; world units = cells * 10). Measured off
+    the install's stock and community maps: 320-650 cells, scaling with player
+    count, every 8-player map 560 or larger."""
+    return int(min(620, max(480, 460 + 20 * player_count)))
+
+
+def smoothstep(a, b, v):
+    t = np.clip((v - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def gaussian(a, sigma):
+    """Separable Gaussian blur with edge padding (float-preserving)."""
+    radius = max(1, math.ceil(sigma * 3))
+    offsets = np.arange(-radius, radius + 1)
+    weights = np.exp(-.5 * (offsets / sigma) ** 2)
+    weights /= weights.sum()
+    result = a.astype(float)
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (radius, radius)
+        padded = np.pad(result, pad, mode='edge')
+        out = np.zeros_like(result)
+        for i, wgt in enumerate(weights):
+            sl = [slice(None), slice(None)]
+            sl[axis] = slice(i, i + result.shape[axis])
+            out += padded[tuple(sl)] * wgt
+        result = out
+    return result
+
+
+def chaikin(points, rounds):
+    for _ in range(rounds):
+        if len(points) < 3:
+            return points
+        out = [points[0]]
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            out += [(.75 * ax + .25 * bx, .75 * ay + .25 * by), (.25 * ax + .75 * bx, .25 * ay + .75 * by)]
+        out.append(points[-1])
+        points = out
+    return points
+
+
+def resample(points, step):
+    """Points every `step` world units along a polyline (ends included)."""
+    if len(points) < 2:
+        return list(points)
+    out = [points[0]]
+    carry = 0.0
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        seg = math.hypot(bx - ax, by - ay)
+        s = step - carry
+        while s <= seg:
+            f = s / seg
+            out.append((ax + (bx - ax) * f, ay + (by - ay) * f))
+            s += step
+        carry = seg - (s - step)
+    if math.dist(out[-1], points[-1]) > step * .3:
+        out.append(points[-1])
+    return out
+
+
+def astar(cost, start, goals):
+    """Cheapest 8-connected path over `cost` (>= 1 per cell) from `start` to
+    any cell in `goals` (a set of (row, col)). Returns [(row, col), ...]."""
+    h, w = cost.shape
+    goals = set(goals)
+    single = next(iter(goals)) if len(goals) == 1 else None
+    best = np.full(cost.shape, np.inf)
+    prev = np.full(cost.shape, -1, dtype=np.int64)
+    best[start] = 0.0
+    queue = [(0.0, 0.0, start)]
+    steps = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+             (-1, -1, 1.4142), (-1, 1, 1.4142), (1, -1, 1.4142), (1, 1, 1.4142)]
+    while queue:
+        _, g, (r, c) = heapq.heappop(queue)
+        if g > best[r, c]:
+            continue
+        if (r, c) in goals:
+            path = [(r, c)]
+            while prev[r, c] >= 0:
+                r, c = divmod(int(prev[r, c]), w)
+                path.append((r, c))
+            return path[::-1]
+        for dr, dc, length in steps:
+            rr, cc = r + dr, c + dc
+            if not (0 <= rr < h and 0 <= cc < w):
+                continue
+            ng = g + .5 * (cost[r, c] + cost[rr, cc]) * length
+            if ng < best[rr, cc]:
+                best[rr, cc] = ng
+                prev[rr, cc] = r * w + c
+                if single is not None:
+                    dy, dx = abs(rr - single[0]), abs(cc - single[1])
+                    heuristic = max(dy, dx) + .4142 * min(dy, dx)
+                else:
+                    heuristic = 0.0
+                heapq.heappush(queue, (ng + heuristic, ng, (rr, cc)))
+    return []
+
+
+@dataclass
+class Terrain:
+    z: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    sx: np.ndarray                  # noise sampling coordinates (mirror-folded in FFA)
+    sy: np.ndarray
+    border: int
+    width: int                      # playable cells
+    height: int
+    starts: list
+    start_level: float
+    water_level: float | None = None
+    rivers: list = field(default_factory=list)
+    lakes: list = field(default_factory=list)
+    corridors: list = field(default_factory=list)   # world polylines
+    fords: list = field(default_factory=list)       # world points
+    slope: np.ndarray = None
+    water: np.ndarray = None        # bool: under the water plane
+    deep: np.ndarray = None         # bool: too deep to wade
+    water_dist: np.ndarray = None   # world units to the nearest water cell (large if none)
+    corridor_dist: np.ndarray = None
+    start_dist: np.ndarray = None
+    track: np.ndarray = None        # 0..1 worn-track intensity along corridors
+
+    @property
+    def extent(self):
+        return self.width * CELL, self.height * CELL
+
+    def cell(self, x, y):
+        """(row, col) of a world point, clamped to the array."""
+        h, w = self.z.shape
+        return (int(np.clip(round(y / CELL) + self.border, 0, h - 1)),
+                int(np.clip(round(x / CELL) + self.border, 0, w - 1)))
+
+    def window(self, x, y, radius):
+        """Array slices covering a disc of `radius` world units, plus its local distance field."""
+        h, w = self.z.shape
+        r, c = self.cell(x, y)
+        k = int(math.ceil(radius / CELL)) + 1
+        rs, cs = slice(max(0, r - k), min(h, r + k + 1)), slice(max(0, c - k), min(w, c + k + 1))
+        d = np.hypot(self.x[rs, cs] - x, self.y[rs, cs] - y)
+        return (rs, cs), d
+
+    def refresh(self):
+        dy, dx = np.gradient(self.z, CELL)
+        self.slope = np.hypot(dx, dy)
+        if self.water_level is not None:
+            self.water = self.z < self.water_level
+            self.deep = self.z < self.water_level - FORD_DEPTH - .5
+            self.water_dist = distance_to(self.water) * CELL if self.water.any() else np.full(self.z.shape, 1e6)
+        else:
+            self.water = np.zeros(self.z.shape, bool)
+            self.deep = self.water
+            self.water_dist = np.full(self.z.shape, 1e6)
+        return self
+
+    def regrade(self):
+        """Recompute slope only (cheap) after local edits such as pads."""
+        dy, dx = np.gradient(self.z, CELL)
+        self.slope = np.hypot(dx, dy)
+
+    def flatten_pad(self, x, y, flat, blend, target=None):
+        """Level a disc (fully within `flat`, easing back by `blend`), never
+        filling water: used for farm sites, lairs and capturable sites."""
+        (rs, cs), d = self.window(x, y, blend)
+        patch = self.z[rs, cs]
+        if target is None:
+            target = float(np.median(patch[d < max(flat * .6, 40)]))
+        if self.water_level is not None:
+            target = max(target, self.water_level + 2.0)
+        wgt = 1 - smoothstep(flat, blend, d)
+        self.z[rs, cs] = patch * (1 - wgt) + target * wgt
+
+
+def _sampling_coords(x, y, center, symmetry, start_angle):
+    if symmetry > 1:
+        return mirror_fold(x, y, center, symmetry, start_angle)
+    return x, y
+
+
+def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
+          landform='open'):
+    """The whole landscape for one map. `profile` is the blended biome profile
+    (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
+    points. Returns a refreshed Terrain."""
+    warnings = warnings if warnings is not None else []
+    rng = random.Random(seed)
+    H, W = height + 2 * border, width + 2 * border
+    yy, xx = np.indices((H, W))
+    x = (xx - border) * CELL
+    y = (yy - border) * CELL
+    ex, ey = width * CELL, height * CELL
+    center = (ex / 2, ey / 2)
+    sx, sy = _sampling_coords(x, y, center, symmetry, start_angle)
+
+    hs = profile.height
+    rough = float(np.clip(hs.roughness, .05, .95))
+    ridge_w = float(np.clip(hs.ridge, 0, 1))
+    billow_w = float(np.clip(hs.billow, 0, 1))
+    base_w = max(.2, 1 - ridge_w - billow_w)
+
+    # 1. Landforms ------------------------------------------------------------
+    warp = 380.0
+    wx = sx + warp * fbm(sx, sy, scale=1700, seed=seed + 11, octaves=3)
+    wy = sy + warp * fbm(sx + 7919, sy - 3343, scale=1700, seed=seed + 12, octaves=3)
+    broad = fbm(wx, wy, scale=2600, seed=seed + 21, octaves=3)
+    hills = fbm(wx, wy, scale=950, seed=seed + 22, octaves=4)
+    ridged = (1 - np.abs(fbm(wx, wy, scale=1300, seed=seed + 23, octaves=4))) ** 2 * 2 - 1
+    billow = np.abs(fbm(wx, wy, scale=720, seed=seed + 24, octaves=3)) * 2 - 1
+    detail = (base_w * hills + ridge_w * ridged + billow_w * billow) / (base_w + ridge_w + billow_w)
+    combined = .5 * broad + detail
+    combined = np.sign(combined) * np.abs(combined) ** 1.45   # flat valleys, defined hills
+    amplitude = 45 + 160 * rough + 110 * ridge_w
+    z = hs.elevation_bias + combined * amplitude
+
+    # 2. Rim ----------------------------------------------------------------------
+    edge = np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
+    rim_width = 850 + 250 * fbm(sx, sy, scale=1200, seed=seed + 31, octaves=2)
+    crest = .55 + .45 * (fbm(x, y, scale=600, seed=seed + 32, octaves=3) + 1) / 2 + .25 * np.clip(ridged, 0, 1)
+    rim = smoothstep(0, 1, 1 - edge / rim_width) ** 1.5
+    z = z + (70 + 170 * rough + 90 * ridge_w) * rim * crest
+
+    z = thermal_erosion(np.clip(z, 0, 2400), iterations=14, spacing=CELL, talus=.55)
+
+    # 3. Start plateaus ---------------------------------------------------------------
+    start_dist = np.full((H, W), np.inf)
+    for px, py in starts:
+        start_dist = np.minimum(start_dist, np.hypot(x - px, y - py))
+    levels = []
+    for px, py in starts:
+        near = np.hypot(x - px, y - py) < 450
+        levels.append(float(np.median(z[near])))
+    level = float(np.mean(levels))
+    calm = smoothstep(START_BLEND * .8, START_CALM, start_dist)
+    z = level + (z - level) * (.3 + .7 * calm)
+    flat = 1 - smoothstep(START_FLAT, START_BLEND, start_dist)
+    z = z * (1 - flat) + level * flat
+
+    # 3b. The landform archetype (landforms.py): the map's one big idea.
+    z, form = landforms.apply(landform, z, x, y, sx, sy, starts, center, (ex, ey), start_dist, level, rough, seed,
+                              START_BLEND)
+
+    t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
+                start_level=level)
+    t.start_dist = start_dist
+    t.form = form
+
+    # 4. Water ----------------------------------------------------------------------
+    river_count = _river_count(hs.water_frequency, rng)
+    central = form.get('central_lake') and hs.water_frequency > .15
+    if central:
+        river_count = min(river_count, 1)
+    if central or river_count or (hs.water_frequency > .45 and rng.random() < hs.water_frequency):
+        t.water_level = float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6))
+        t.water_level = max(t.water_level, 8.0)
+        _rivers(t, eco, river_count, center, seed, rng)
+        if central:
+            _lake(t, seed, rng, at=center, radius=form['lake_radius'])
+        elif hs.water_frequency > .45 and rng.random() < hs.water_frequency * .8:
+            _lake(t, seed, rng)
+        if not t.rivers and not t.lakes:
+            t.water_level = None
+    t.z = np.clip(t.z, 0, 2500)
+    t.refresh()
+
+    # 5. Corridors --------------------------------------------------------------------
+    _corridors(t, center, seed)
+    t.refresh()
+    return t
+
+
+def _river_count(water_frequency, rng):
+    expected = water_frequency * 2.2
+    return int(max(0, min(2, math.floor(expected + rng.random() * .8 - .3))))
+
+
+def _edge_point(angle, center, t):
+    """Where a ray from the centre at `angle` leaves the stored grid (world units)."""
+    h, w = t.z.shape
+    lo_x, hi_x = -t.border * CELL + CELL, (w - t.border - 2) * CELL
+    lo_y, hi_y = -t.border * CELL + CELL, (h - t.border - 2) * CELL
+    dx, dy = math.cos(angle), math.sin(angle)
+    hits = []
+    for bound, d, c in ((lo_x, dx, center[0]), (hi_x, dx, center[0])):
+        if abs(d) > 1e-9 and (bound - c) / d > 0:
+            hits.append((bound - c) / d)
+    for bound, d, c in ((lo_y, dy, center[1]), (hi_y, dy, center[1])):
+        if abs(d) > 1e-9 and (bound - c) / d > 0:
+            hits.append((bound - c) / d)
+    s = min(hits)
+    return center[0] + dx * s, center[1] + dy * s
+
+
+def _gap_angles(starts, center):
+    angles = sorted(math.atan2(py - center[1], px - center[0]) for px, py in starts)
+    if len(angles) == 1:
+        return [angles[0] + math.pi]
+    gaps = []
+    for a, b in zip(angles, angles[1:] + [angles[0] + 2 * math.pi]):
+        gaps.append((a + b) / 2)
+    return gaps
+
+
+STRIDE = 4  # coarse routing grid: 40 world units
+
+
+def _coarse(t, a):
+    return a[::STRIDE, ::STRIDE]
+
+
+def _to_coarse(t, px, py):
+    r, c = t.cell(px, py)
+    h, w = _coarse(t, t.z).shape
+    return min(r // STRIDE, h - 1), min(c // STRIDE, w - 1)
+
+
+def _from_coarse(t, r, c):
+    return (c * STRIDE - t.border) * CELL, (r * STRIDE - t.border) * CELL
+
+
+def _rasterize(t, lines, width_cells=1):
+    h, w = t.z.shape
+    img = Image.new('L', (w, h), 0)
+    draw = ImageDraw.Draw(img)
+    for line in lines:
+        pts = [(px / CELL + t.border, py / CELL + t.border) for px, py in line]
+        if len(pts) >= 2:
+            draw.line(pts, fill=255, width=width_cells)
+    return np.asarray(img) > 0
+
+
+def _rivers(t, eco, count, center, seed, rng):
+    if count <= 0:
+        return
+    zc = _coarse(t, t.z)
+    low = (zc - zc.min()) / (np.ptp(zc) + 1e-6)
+    sdc = _coarse(t, t.start_dist)
+    wander = _coarse(t, fbm(t.x, t.y, scale=700, seed=seed + 41, octaves=3))
+    cost = 1 + 7 * low + 2.2 * (wander + 1)
+    cost += 80 * (1 - smoothstep(RIVER_CLEAR_OF_STARTS, RIVER_CLEAR_OF_STARTS + 700, sdc))
+    cost[sdc < RIVER_CLEAR_OF_STARTS] = 5000
+    gaps = _gap_angles(t.starts, center)
+    rng.shuffle(gaps)
+    stream = rng.random() < eco.numbers.get('stream_bias', 0.0)
+    first_path = None
+    for i in range(count):
+        if not gaps:
+            break
+        a = gaps.pop()
+        source = _to_coarse(t, *_edge_point(a, center, t))
+        if first_path is None:
+            # Leave through the gap most nearly opposite.
+            remaining = gaps or [a + math.pi]
+            b = min(remaining, key=lambda g: abs(math.remainder(g - (a + math.pi), 2 * math.pi)))
+            if b in gaps:
+                gaps.remove(b)
+            goal = {_to_coarse(t, *_edge_point(b, center, t))}
+        else:
+            goal = set(first_path[len(first_path) // 5: -len(first_path) // 5 or None])   # a tributary joins mid-river
+        path = astar(cost, source, goal)
+        if len(path) < 8:
+            continue
+        if first_path is None:
+            first_path = path
+        kind = 'stream' if (stream or i > 0) else 'river'
+        line = [_from_coarse(t, r, c) for r, c in path]
+        line = chaikin(line[::2] + [line[-1]], 3)
+        width_ = rng.uniform(70, 110) if kind == 'stream' else rng.uniform(150, 240)
+        line = _meander(line, amplitude=1.1 * width_ + 150, seed=seed + 50 + i)
+        _carve_channel(t, line, width_, FORD_DEPTH if kind == 'stream' else rng.uniform(18, 26), seed + 60 + i)
+        t.rivers.append(dict(name=f'{"Stream" if kind == "stream" else "River"}{i + 1}', kind=kind, line=line,
+                             width=width_))
+        # Later routes avoid crossing water twice.
+        river_cells = _coarse(t, _rasterize(t, [line], 3))
+        cost = np.where(river_cells, cost + 40, cost)
+
+
+def _meander(line, amplitude, seed):
+    pts = resample(line, 40.0)
+    if len(pts) < 4:
+        return line
+    s = np.arange(len(pts)) * 40.0
+    off = amplitude * gradient_noise(s, np.full_like(s, .37), 900.0, seed)
+    off += .35 * amplitude * gradient_noise(s, np.full_like(s, 2.71), 230.0, seed + 1)
+    taper = np.minimum(1, np.minimum(s, s[-1] - s) / 300.0)
+    out = []
+    for i, (px, py) in enumerate(pts):
+        ax, ay = pts[max(0, i - 1)]
+        bx, by = pts[min(len(pts) - 1, i + 1)]
+        length = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = -(by - ay) / length, (bx - ax) / length
+        out.append((px + nx * off[i] * taper[i], py + ny * off[i] * taper[i]))
+    return chaikin(out[::2] + [out[-1]], 2)
+
+
+def _carve_channel(t, line, width_, depth, seed):
+    """A bed below the water plane and banks rising at a walkable slope."""
+    L = t.water_level
+    dist = distance_to(_rasterize(t, [line])) * CELL
+    half = width_ / 2 * (1 + .22 * fbm(t.x, t.y, scale=500, seed=seed, octaves=2))
+    bank_slope = .2 + .1 * (fbm(t.x, t.y, scale=420, seed=seed + 1, octaves=2) + 1) / 2
+    u = np.clip(dist / half, 0, 1)
+    bed = L - .5 - depth * (1 - u ** 2) ** 1.2
+    bank = L + 1.0 + np.maximum(dist - half, 0) * bank_slope
+    t.z = np.minimum(t.z, np.where(dist < half, bed, bank))
+
+
+def _lake(t, seed, rng, at=None, radius=None):
+    """One lake: in a basin's centre (`at`), else a pond in low ground well
+    away from the bases. A shallow shelf, a deep middle."""
+    h, w = t.z.shape
+    best = None
+    if at is not None:
+        r, c = t.cell(*at)
+        best = (0, r, c)
+    for _ in range(0 if at is not None else 400):
+        r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
+        if t.start_dist[r, c] < 1900:
+            continue
+        score = -t.z[r, c] + rng.uniform(0, 25)
+        if best is None or score > best[0]:
+            best = (score, r, c)
+    if best is None:
+        return
+    _, r, c = best
+    px, py = float(t.x[r, c]), float(t.y[r, c])
+    radius = radius or rng.uniform(260, 420)
+    L = t.water_level
+    angle = np.arctan2(t.y - py, t.x - px)
+    # A smooth, irregular shoreline: low-frequency lobes plus a little detail.
+    wobble = (1 + .2 * gradient_noise(np.cos(angle) * 1.1 + 11, np.sin(angle) * 1.1 + 7, 1.0, seed + 71)
+              + .05 * gradient_noise(np.cos(angle) * 3 + 5, np.sin(angle) * 3 + 2, 1.0, seed + 72))
+    d = np.hypot(t.x - px, t.y - py) / (radius * wobble)
+    depth = 10 if radius < 450 else 16
+    bed = L - .5 - depth * np.clip(1 - d, 0, 1) ** 1.3
+    bank = L + 1.0 + np.maximum(d - 1, 0) * radius * .22
+    t.z = np.minimum(t.z, np.where(d < 1, bed, bank))
+    t.lakes.append(dict(center=(px, py), radius=radius, central=at is not None))
+
+
+def _corridors(t, center, seed):
+    """Graded travel routes between neighbouring starts and to the centre."""
+    zc = _coarse(t, t.z)
+    dy, dx = np.gradient(zc, CELL * STRIDE)
+    slope = np.hypot(dx, dy)
+    # Old roads wander: they bend round rises and soft ground rather than run
+    # ruler-straight, so the cost carries a broad meander field as well as slope.
+    wander = _coarse(t, fbm(t.x, t.y, scale=900, seed=seed + 81, octaves=3))
+    cost = 1 + 12 * slope + 3.5 * (wander + 1) ** 2 + 60 * (slope > .7)
+    if t.water_level is not None:
+        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep)
+    # Keep routes off the very edge of the map.
+    edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
+    cost += 30 * (1 - smoothstep(150, 600, edge))
+
+    order = sorted(range(len(t.starts)), key=lambda i: math.atan2(t.starts[i][1] - center[1], t.starts[i][0] - center[0]))
+    pairs = []
+    if len(order) > 2:
+        pairs += [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
+    elif len(order) == 2:
+        pairs.append((t.starts[order[0]], t.starts[order[1]]))
+    hub = [lk for lk in t.lakes if lk.get('central')]
+    for s in t.starts:
+        if hub:
+            # Roads to the middle end on the lake shore, not in the water.
+            lx, ly = hub[0]['center']
+            reach = hub[0]['radius'] * 1.45 + 120
+            d = math.hypot(s[0] - lx, s[1] - ly) or 1.0
+            pairs.append((s, (lx + (s[0] - lx) / d * reach, ly + (s[1] - ly) / d * reach)))
+        else:
+            pairs.append((s, center))
+    lines = []
+    for a, b in pairs:
+        path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
+        if len(path) < 2:
+            continue
+        line = [_from_coarse(t, r, c) for r, c in path]
+        line = chaikin(line[::3] + [line[-1]], 3)
+        lines.append(line)
+        # Encourage later routes to share an existing road instead of running parallel.
+        on_route = _coarse(t, _rasterize(t, [line], 2))
+        cost = np.where(on_route, np.maximum(cost * .6, 1.0), cost)
+    t.corridors = lines
+
+    mask = _rasterize(t, lines)
+    t.corridor_dist = distance_to(mask) * CELL
+
+    # Fords: where a route crosses water too deep to wade, raise the bed.
+    if t.water_level is not None:
+        L = t.water_level
+        crossing = mask & (t.z < L - FORD_DEPTH)
+        if crossing.any():
+            ys, xs = np.nonzero(crossing)
+            pts = []
+            for r, c in zip(ys, xs):
+                p = (float(t.x[r, c]), float(t.y[r, c]))
+                if all(math.dist(p, q) > 120 for q in pts):
+                    pts.append(p)
+            for px, py in pts:
+                (rs, cs), d = t.window(px, py, 260)
+                lift = 1 - smoothstep(110, 260, d)
+                patch = t.z[rs, cs]
+                ford = np.maximum(patch, L - FORD_DEPTH + .3)
+                t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + ford * lift, patch)
+            t.fords = pts
+
+    # Grade: blend the corridor band towards a smoothed surface (dry land only).
+    soft = gaussian(t.z, 5)
+    # Ramps: where a route climbs a riser or cliff, grade a long slope through it.
+    ramp = gaussian(t.z, 13)
+    steep = gaussian((t.slope > .45).astype(float), 4)
+    soft = soft * (1 - np.clip(steep * 3, 0, 1)) + ramp * np.clip(steep * 3, 0, 1)
+    band = 1 - smoothstep(CORRIDOR_HALF * .5, CORRIDOR_HALF * 1.6, t.corridor_dist)
+    dry = np.ones(t.z.shape, bool) if t.water_level is None else (t.z > t.water_level + .8) & (soft > t.water_level + .8)
+    t.z = np.where(dry, t.z * (1 - band) + soft * band, t.z)
+
+    grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
+    gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
+    worn = 1 - smoothstep(10, 34 + 14 * grain, t.corridor_dist)
+    worn *= np.clip(1.05 + gaps, .35, 1.0)
+    worn *= smoothstep(START_FLAT * .55, START_FLAT * .8, t.start_dist) * .7 + .3
+    t.track = worn
+
+
+def lake_shore(t, offset=14.0, step_deg=5):
+    """ShipWright candidates round every lake: (x, y, angle facing the water),
+    just above the waterline where the shore is gentle enough to stand on."""
+    if t.water_level is None:
+        return []
+    out = []
+    for lake in t.lakes:
+        lx, ly = lake['center']
+        for k in range(0, 360, step_deg):
+            a = math.radians(k)
+            ca, sa = math.cos(a), math.sin(a)
+            rr = lake['radius'] * .5
+            while rr < lake['radius'] * 2.2:
+                px, py = lx + ca * rr, ly + sa * rr
+                if not t.water[t.cell(px, py)]:
+                    break
+                rr += 5.0
+            else:
+                continue
+            px, py = lx + ca * (rr + offset), ly + sa * (rr + offset)
+            r, c = t.cell(px, py)
+            # Facing open (deep) water, on ground a port can stand on.
+            wx, wy = lx + ca * (rr - 60), ly + sa * (rr - 60)
+            if t.slope[r, c] > .35 or t.z[r, c] > t.water_level + 6 or not t.water[t.cell(wx, wy)]:
+                continue
+            if t.corridor_dist[r, c] < 60:
+                continue
+            out.append((px, py, math.atan2(-sa, -ca)))
+    return out

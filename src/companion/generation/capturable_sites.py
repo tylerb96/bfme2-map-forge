@@ -1,0 +1,157 @@
+"""Neutral capturable sites: outposts, inns, signal fires and shipwrights
+(mapkit.sites.LINKED) - placed with the same per-type explicit-or-"random"
+counts and fairness-by-construction placement as creep lairs
+(generation/lairs.py), since the user wants them configured and placed the
+same way: pick an exact count per type, or leave it "Random", with roughly
+equidistant placement across player starts.
+
+Density is grounded in a real stock map, not guessed: the 8-player official
+"map mp tournament hills" places exactly 4 Outposts (0.5/player) and no
+Inn/SignalFire/ShipWright - used as the random-roll density baseline.
+
+ShipWright needs an actual waterline (mapkit.sites.shipwright's docstring:
+stood "within about 5 of the water level", facing open water). Ports belong
+on lakes only: a river is too narrow for ships to be any use, so candidates
+come from generated lake shores (terrain.lake_shore), each facing the lake.
+A map without a lake has no ShipWright candidates; an explicit request is
+then reported as placed fewer than requested, not a hard error.
+"""
+import math
+import random
+
+from mapworkshop.mapkit.sites import LINKED, neutral_site, shipwright
+
+from companion.generation import fair_placement, guardrails, lairs
+
+RANDOM = 'random'
+CAPTURABLE_TYPES = tuple(LINKED)  # ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
+
+BASE_SITES_PER_PLAYER = 0.5  # grounded in the real stock map count above
+REFERENCE_AREA = 400 * 400
+
+MIN_TOTAL_SITES = 0
+MAX_TOTAL_SITES = 10  # smaller than lairs' 15 - these are rarer on real maps
+
+SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag distance (~145) plus footprint
+LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
+
+
+def is_random(value) -> bool:
+    return value is None or (isinstance(value, str) and value.lower() == RANDOM)
+
+
+def resolve_counts(requested: dict, player_count: int, width: int, height: int, seed=None,
+                    base_sites_per_player=BASE_SITES_PER_PLAYER, reference_area=REFERENCE_AREA,
+                    water_available=True) -> dict:
+    """Same shape as lairs.resolve_counts: explicit counts honored as-is
+    (capped at MAX_TOTAL_SITES combined), the rest rolled from a map-size/
+    player-count-scaled budget, split evenly across eligible types (no lore
+    affinity for these - they're civilian/neutral, not creature-specific).
+    water_available=False excludes ShipWright from the random roll (explicit
+    requests still attempt it; see module docstring for what happens then)."""
+    rng = random.Random(seed)
+    explicit = {t: int(requested[t]) for t in CAPTURABLE_TYPES if t in requested and not is_random(requested[t])}
+    guardrails.check_templates_exist(explicit.keys())
+    if any(v < 0 for v in explicit.values()):
+        raise ValueError('Site counts cannot be negative')
+    explicit_total = sum(explicit.values())
+    if explicit_total > MAX_TOTAL_SITES:
+        raise ValueError(f'Explicit site counts total {explicit_total}, over the {MAX_TOTAL_SITES}-site map maximum')
+
+    total_budget = round(base_sites_per_player * player_count * (width * height) / reference_area)
+    total_budget = min(max(total_budget, MIN_TOTAL_SITES), MAX_TOTAL_SITES)
+    remaining = max(0, total_budget - explicit_total)
+
+    random_pool = [t for t in CAPTURABLE_TYPES if t not in explicit and (water_available or t != 'ShipWright')]
+
+    resolved = {t: 0 for t in CAPTURABLE_TYPES}
+    resolved.update(explicit)
+    if remaining > 0 and random_pool:
+        for template in rng.choices(random_pool, k=remaining):  # uniform - no lore affinity for civilian sites
+            resolved[template] += 1
+    return resolved
+
+
+def min_separation(kind_a, kind_b):
+    return SITE_SEPARATION
+
+
+def _river_bank_candidates(rivers, spacing=80, offset=12):
+    """Points just off a river's bank (offset to the side, not in the water),
+    each carrying the angle back toward the river - shipwright()'s `water`
+    parameter. Only source of ShipWright candidates."""
+    candidates = []
+    for river in rivers:
+        line = river['line']
+        for i in range(0, len(line) - 1, max(1, spacing // 10)):
+            (x0, y0), (x1, y1) = line[i], line[min(i + 1, len(line) - 1)]
+            dx, dy = x1 - x0, y1 - y0
+            length = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / length, dx / length  # perpendicular to the flow
+            bank_dist = river['width'] / 2 + offset
+            for side in (1, -1):
+                bx, by = x0 + nx * bank_dist * side, y0 + ny * bank_dist * side
+                angle = math.atan2(-ny * side, -nx * side)  # facing back toward the water
+                candidates.append((bx, by, angle))
+    return candidates
+
+
+def _site_candidates_and_placer(m, width, height, border, clear_from_starts, local_band, spacing, rivers, accept=None,
+                                shore=None):
+    land_candidates_fn = lairs._candidates_near(width, height, border, clear_from_starts, local_band, spacing, accept)
+    water_candidates = list(shore) if shore is not None else (_river_bank_candidates(rivers) if rivers else [])
+    angle_for = {}  # (x, y) -> angle, filled in for ShipWright candidates as they're offered
+
+    def candidates_fn(sx, sy, kind=None):
+        if kind == 'ShipWright':
+            # Any stretch of lake shore will do (the lake is wherever it is);
+            # the fair placer still picks the shore point best for this start.
+            water = []
+            for x, y, angle in water_candidates:
+                if math.dist((x, y), (sx, sy)) >= clear_from_starts:
+                    angle_for[(x, y)] = angle
+                    water.append((x, y))
+            water.sort(key=lambda p: math.dist(p, (sx, sy)))
+            return water[:12]
+        return list(land_candidates_fn(sx, sy))
+    candidates_fn.by_kind = True
+
+    def place_fn(kind, x, y):
+        if kind == 'ShipWright':
+            shipwright(m, x, y, water=angle_for.get((x, y), 0.0))
+        else:
+            neutral_site(m, kind, x, y, angle=0.0)
+
+    return candidates_fn, place_fn
+
+
+def place_sites_fair(m, starts, counts, width, height, border, rivers=(), lair_positions=(),
+                      clear_from_starts=350, local_band=1100, spacing=100, seed=None, fairness=85):
+    """Same algorithm as lairs.place_lairs_fair, generalized for the four
+    neutral site types. Returns (placed, report)."""
+    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
+    items = [t for t, c in counts.items() for _ in range(c)]
+    candidates_fn, place_fn = _site_candidates_and_placer(m, width, height, border, clear_from_starts,
+                                                           local_band, spacing, rivers)
+    return fair_placement.place_fair(
+        items, starts, candidates_fn, place_fn, min_separation,
+        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness,
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
+
+
+def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(), lair_positions=(),
+                               clear_from_starts=350, local_band=1100, spacing=100, seed=None,
+                               fairness=85, tolerance=None, attempts=None, accept=None, shore=None):
+    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
+    items = [t for t, c in counts.items() for _ in range(c)]
+    candidates_fn, place_fn = _site_candidates_and_placer(m, width, height, border, clear_from_starts,
+                                                           local_band, spacing, rivers, accept, shore)
+    return fair_placement.place_fair_retrying(
+        items, starts, candidates_fn, place_fn, min_separation,
+        get_objects=m.objects, set_objects=m.set_objects,
+        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
+
+
+fairness_report = fair_placement.fairness_report
+check_fairness = fair_placement.check_fairness

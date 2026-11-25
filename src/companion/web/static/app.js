@@ -1,0 +1,528 @@
+// Map Forge GUI. Points are normalised [0,1] map-space, y south->north (canvas y flipped).
+const $ = (id) => document.getElementById(id);
+const canvas = $('map-canvas');
+const ctx = canvas.getContext('2d');
+const mapImage = new Image();
+
+let points = [];
+let closed = false;
+let regions = [];
+let hoverFirst = false;
+let current = null;          // the result being shown
+const history = [];          // results generated this session
+const state = {};            // segmented-control values
+
+const LANDFORM_HELP = {
+  auto: "The map's big shape. Auto picks one that suits the region.",
+  open: 'Rolling country with no single dominant feature.',
+  hill: 'A stepped hill rises in the middle: high ground worth fighting for, reached by graded ramps.',
+  basin: 'The middle sinks into a bowl, holding a lake if the map has water, with ports on its shore.',
+  ridges: 'A ridge walls off each pair of neighbours, broken by a pass where the road crosses.',
+  terraces: 'Mesa country: flat terraces between cliff steps, with ramps cut where the roads climb.',
+};
+
+// ---------------------------------------------------------------- drawing
+function toCanvas([x, y]) { return [x * canvas.width, (1 - y) * canvas.height]; }
+
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (mapImage.complete && mapImage.naturalWidth) ctx.drawImage(mapImage, 0, 0, canvas.width, canvas.height);
+  if (!points.length) return;
+  ctx.save();
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#f0c75a';
+  ctx.fillStyle = 'rgba(240, 199, 90, 0.22)';
+  ctx.shadowColor = 'rgba(0,0,0,.6)';
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  points.forEach((p, i) => { const [px, py] = toCanvas(p); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  if (closed) { ctx.closePath(); ctx.fill(); }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  points.forEach((p, i) => {
+    const [px, py] = toCanvas(p);
+    ctx.beginPath();
+    ctx.arc(px, py, i === 0 && !closed && hoverFirst ? 9 : 5, 0, 2 * Math.PI);
+    ctx.fillStyle = i === 0 ? '#fff4cf' : '#f0c75a';
+    ctx.fill();
+    ctx.strokeStyle = '#2a2010';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return [(event.clientX - rect.left) / rect.width, 1 - (event.clientY - rect.top) / rect.height];
+}
+
+function nearFirst([x, y]) {
+  if (points.length < 3) return false;
+  const [fx, fy] = points[0];
+  return Math.hypot((x - fx) * canvas.width, (y - fy) * canvas.height) < 16;
+}
+
+canvas.addEventListener('click', (event) => {
+  if (closed) return;
+  const p = canvasPoint(event);
+  if (nearFirst(p)) { closeShape(); return; }
+  points.push(p);
+  shapeChanged();
+});
+canvas.addEventListener('mousemove', (event) => {
+  const h = !closed && nearFirst(canvasPoint(event));
+  if (h !== hoverFirst) { hoverFirst = h; redraw(); }
+});
+
+function closeShape() {
+  if (points.length < 3) return;
+  closed = true;
+  shapeChanged();
+}
+function clearShape() { points = []; closed = false; markRegionChip(null); shapeChanged(); }
+function undoPoint() { if (closed) closed = false; else points.pop(); shapeChanged(); }
+
+$('clear-polygon').onclick = clearShape;
+$('undo-point').onclick = undoPoint;
+$('close-shape').onclick = closeShape;
+
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  if (typing) return;
+  if (e.key === 'Enter' && !closed && points.length >= 3) closeShape();
+  else if (e.key === 'Backspace') { e.preventDefault(); undoPoint(); }
+  else if (e.key === 'Escape') {
+    if (!$('settings').classList.contains('hidden')) $('settings').classList.add('hidden'); else clearShape();
+  }
+});
+
+let coverageTimer = null;
+function shapeChanged() {
+  redraw();
+  const ready = closed && points.length >= 3;
+  $('create-btn').disabled = !ready;
+  $('close-shape').disabled = closed || points.length < 3;
+  $('undo-point').disabled = !points.length;
+  $('canvas-hint').textContent = closed ? `Shape closed - ${points.length} points`
+    : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click the first point or press Enter to close`
+      : 'Click to place points · click the first point or press Enter to close';
+  $('ready-note').textContent = ready ? 'Ready when you are.' : 'Draw a shape or pick a region to begin.';
+  clearTimeout(coverageTimer);
+  if (ready) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
+}
+
+async function updateCoverage() {
+  try {
+    const res = await fetch('/api/coverage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ polygon: points }) });
+    const mix = await res.json();
+    if (!mix.length) {
+      $('coverage-bar').innerHTML = '';
+      $('coverage-legend').innerHTML = '<span>Outside the known regions: the wilds (neutral country).</span>';
+    } else renderMix(mix, 'coverage-bar', 'coverage-legend');
+    $('coverage').classList.remove('hidden');
+  } catch (_) { /* coverage is a nicety */ }
+}
+
+function renderMix(mix, barId, legendId) {
+  $(barId).innerHTML = mix.map((r) => `<i style="width:${(r.share * 100).toFixed(1)}%;background:${r.color}" title="${r.name}"></i>`).join('');
+  $(legendId).innerHTML = mix.filter((r) => r.share >= 0.02)
+    .map((r) => `<span><i class="sw" style="background:${r.color}"></i><b>${r.name}</b> ${Math.round(r.share * 100)}%</span>`).join('');
+}
+
+// --------------------------------------------------------------- regions
+function regionPolygon(r) {
+  const rad = r.radius * 0.5, out = [];
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * 2 * Math.PI;
+    const wob = 1 + 0.12 * Math.sin(a * 3 + r.center[0] * 10);
+    out.push([Math.min(1, Math.max(0, r.center[0] + Math.cos(a) * rad * wob)),
+      Math.min(1, Math.max(0, r.center[1] + Math.sin(a) * rad * wob))]);
+  }
+  return out;
+}
+function markRegionChip(id) {
+  document.querySelectorAll('#region-chips .chip').forEach((c) => c.classList.toggle('on', c.dataset.id === id));
+}
+function pickRegion(id) {
+  const r = regions.find((x) => x.id === id);
+  if (!r) return;
+  points = regionPolygon(r);
+  closed = true;
+  markRegionChip(id);
+  shapeChanged();
+}
+
+// --------------------------------------------------------------- controls
+function buildSegs() {
+  document.querySelectorAll('.seg').forEach((seg) => {
+    const name = seg.dataset.name;
+    const opts = seg.dataset.options.split(',').map((o) => o.split(':'));
+    seg.innerHTML = '';
+    opts.forEach(([value, label]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.dataset.value = value;
+      b.onclick = () => setSeg(name, value);
+      seg.appendChild(b);
+    });
+    setSeg(name, opts[0][0]);
+  });
+}
+function setSeg(name, value) {
+  state[name] = value;
+  document.querySelectorAll(`.seg[data-name="${name}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.value === value));
+  if (name === 'layout') { $('team-row').classList.toggle('hidden', value !== 'team'); syncTeams(); }
+  if (name === 'landform') $('landform-help').textContent = LANDFORM_HELP[value] || LANDFORM_HELP.auto;
+  if (name === 'realm') $('cave-row').classList.toggle('hidden', value === 'surface');
+}
+
+function bindRange(id, outId, fmt) {
+  const input = $(id), out = $(outId);
+  const update = () => { out.textContent = fmt(parseInt(input.value, 10)); };
+  input.addEventListener('input', update);
+  update();
+  return update;
+}
+const refreshPlayers = bindRange('player-count', 'players-out', (v) => v);
+bindRange('fairness', 'fairness-out', (v) => v);
+const refreshForest = bindRange('forest', 'forest-out', (v) => (v < 0 ? 'Auto' : `${v}%`));
+const refreshSettlements = bindRange('settlements', 'settlements-out', (v) => `${v}%`);
+const refreshRuins = bindRange('ruins', 'ruins-out', (v) => `${v}%`);
+$('player-count').addEventListener('input', syncTeams);
+
+function teamOptions(n) {
+  const out = [];
+  if (n % 2 === 0) out.push(`${n / 2},${n / 2}`);
+  if (n % 3 === 0 && n >= 6) out.push(Array(3).fill(n / 3).join(','));
+  if (n % 4 === 0 && n >= 8) out.push('2,2,2,2');
+  if (n >= 3) out.push(`${n - 1},1`);
+  if (n >= 5 && n % 2 === 1) out.push(`${Math.ceil(n / 2)},${Math.floor(n / 2)}`);
+  return [...new Set(out)];
+}
+function syncTeams() {
+  const n = parseInt($('player-count').value, 10);
+  const opts = teamOptions(n);
+  const sum = $('team-sizes').value.split(',').map((s) => parseInt(s, 10) || 0).reduce((a, b) => a + b, 0);
+  if (sum !== n && opts.length) $('team-sizes').value = opts[0];
+  $('team-presets').innerHTML = opts.map((o) => `<button type="button" class="chip" data-teams="${o}">${o.split(',').join(' v ')}</button>`).join('');
+  $('team-presets').querySelectorAll('.chip').forEach((c) => { c.onclick = () => { $('team-sizes').value = c.dataset.teams; }; });
+}
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab.dataset.tab));
+  };
+});
+
+function buildCounters(containerId, types) {
+  const container = $(containerId);
+  container.innerHTML = '';
+  types.forEach((t) => {
+    const row = document.createElement('label');
+    row.className = 'counter';
+    const pretty = t.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Lair', ' lair').replace('  ', ' ');
+    row.innerHTML = `<span title="${t}">${pretty}</span>`;
+    const input = document.createElement('input');
+    input.type = 'number'; input.min = '0'; input.max = '15'; input.placeholder = '–';
+    input.dataset.type = t;
+    row.appendChild(input);
+    container.appendChild(row);
+  });
+}
+function collectCounts(containerId) {
+  const out = {};
+  document.querySelectorAll(`#${containerId} input`).forEach((i) => { if (i.value !== '') out[i.dataset.type] = parseInt(i.value, 10); });
+  return out;
+}
+
+$('dice-btn').onclick = () => { $('seed-input').value = Math.floor(Math.random() * 2 ** 31); };
+
+// --------------------------------------------------------------- presets
+const PRESETS = {
+  duel: { players: 2, layout: 'ffa', map_size: 'small' },
+  ffa4: { players: 4, layout: 'ffa', map_size: 'auto' },
+  teams: { players: 4, layout: 'team', teams: '2,2' },
+  lake: { water: 'lakes', landform: 'basin', realm: 'surface' },
+  highlands: { landform: 'ridges', relief: 'hilly', realm: 'surface' },
+  delve: { realm: 'underground', cave: 'auto', region: 'moria' },
+};
+function resetAll() {
+  ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    const first = document.querySelector(`.seg[data-name="${n}"] button`);
+    if (first) setSeg(n, first.dataset.value);
+  });
+  $('player-count').value = 4; refreshPlayers();
+  $('forest').value = -1; refreshForest();
+  $('settlements').value = 100; refreshSettlements();
+  $('ruins').value = 100; refreshRuins();
+  $('fairness').value = 85; $('fairness-out').textContent = 85;
+  $('seed-input').value = '';
+  document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
+  syncTeams();
+}
+document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
+  chip.onclick = () => {
+    const name = chip.dataset.preset;
+    if (name === 'reset') { resetAll(); return; }
+    const p = PRESETS[name];
+    if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
+    ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSeg(k, p[k]); });
+    if (p.teams) $('team-sizes').value = p.teams;
+    if (p.region && !closed) pickRegion(p.region);
+    chip.classList.add('on');
+    setTimeout(() => chip.classList.remove('on'), 600);
+  };
+});
+
+// --------------------------------------------------------------- generate
+const STAGES = ['Raising the land…', 'Cutting rivers and fords…', 'Marking farm sites for the AI…', 'Settling lairs and outposts…',
+  'Building hamlets and ruins…', 'Growing the woods…', 'Painting the ground…', 'Filling the air with birdsong…', 'Checking every base can reach the others…'];
+let stageTimer = null;
+function busy(on) {
+  $('busy').classList.toggle('hidden', !on);
+  clearInterval(stageTimer);
+  if (on) {
+    let k = 0;
+    $('busy-stage').textContent = STAGES[0];
+    stageTimer = setInterval(() => { k = Math.min(k + 1, STAGES.length - 1); $('busy-stage').textContent = STAGES[k]; }, 2600);
+  }
+}
+
+function requestBody(seedOverride) {
+  const layout = state.layout;
+  const forest = parseInt($('forest').value, 10);
+  const seedText = $('seed-input').value;
+  return {
+    polygon: points,
+    player_count: parseInt($('player-count').value, 10),
+    teams: layout === 'team' ? $('team-sizes').value.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => n > 0) : null,
+    fairness: parseInt($('fairness').value, 10),
+    lair_requests: collectCounts('lair-inputs'),
+    site_requests: collectCounts('site-inputs'),
+    seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
+    map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads,
+    landform: state.landform, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
+    forest: forest < 0 ? null : forest,
+    settlements: parseInt($('settlements').value, 10),
+    ruins: parseInt($('ruins').value, 10),
+    camera_height: parseFloat($('camera-height').value) || null,
+  };
+}
+
+async function create(seedOverride) {
+  if (!closed || points.length < 3) return;
+  const body = requestBody(seedOverride);
+  if (body.teams && body.teams.reduce((a, b) => a + b, 0) !== body.player_count) {
+    toast(`Team sizes must add up to ${body.player_count} players.`, true);
+    return;
+  }
+  busy(true);
+  $('create-btn').disabled = true;
+  try {
+    const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!response.ok) {
+      let msg = await response.text();
+      try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
+      showResultPane();
+      toast('Generation failed: ' + msg, true);
+      return;
+    }
+    const result = await response.json();
+    history.unshift(result);
+    show(result);
+  } finally {
+    busy(false);
+    $('create-btn').disabled = !closed;
+  }
+}
+$('create-btn').onclick = () => create();
+$('reroll-btn').onclick = () => create(null);
+$('keep-seed-btn').onclick = () => {
+  if (!current) return;
+  $('seed-input').value = current.seed;
+  toast(`Seed ${current.seed} kept - the next Forge with the same settings and shape gives this map again.`);
+};
+
+function showResultPane() {
+  $('result-pane').classList.remove('hidden');
+}
+
+const pretty = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2');
+function listItems(obj, empty) {
+  const entries = Object.entries(obj || {}).filter(([, v]) => v);
+  if (!entries.length) return `<li class="none">${empty}</li>`;
+  return entries.map(([k, v]) => `<li><span>${pretty(k)}</span><b>${v}</b></li>`).join('');
+}
+
+function show(result) {
+  current = result;
+  const s = result.summary;
+  showResultPane();
+  $('action-status').classList.add('hidden');
+  $('result-title').textContent = result.title;
+  const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+  const tags = [`${s.players} players`, cap(s.landform), cap(s.realm), cap(String(s.atmosphere).replace('sun:', 'sun: ')), `seed ${s.seed}`];
+  $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${t}</span>`).join('');
+
+  const bust = `?${Date.now()}`;
+  $('view-preview').src = result.preview_url + bust;
+  $('view-minimap').src = result.minimap_url + bust;
+  $('view-origin').src = result.origin_url + bust;
+
+  renderMix(s.regions, 'mix-bar', 'mix-legend');
+
+  const badges = [];
+  badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
+  badges.push(s.unreachable_farms ? ['warn', `${s.unreachable_farms} farm sites unreachable`] : ['ok', 'Every farm site reachable']);
+  badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
+  if (s.territory_spread !== null && s.territory_spread !== undefined) {
+    badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
+  }
+  $('badges').innerHTML = badges.map(([c, t]) => `<span class="badge ${c}">${t}</span>`).join('');
+
+  const maxFarms = Math.max(9, ...s.farms_per_base);
+  $('farm-bars').innerHTML = s.farms_per_base.map((n, i) =>
+    `<div class="bar ${n < 7 ? 'low' : ''}" title="Base ${i + 1}: ${n} farm sites"><i style="height:${(n / maxFarms) * 70}%"></i>${n}</div>`).join('');
+
+  $('lair-list').innerHTML = listItems(s.lairs, 'None');
+  $('site-list').innerHTML = listItems(s.sites, 'None');
+  const feats = { ...s.features };
+  if (s.houses) feats.houses = s.houses;
+  s.water.forEach((w) => { feats[w.kind + 's'] = (feats[w.kind + 's'] || 0) + 1; });
+  if (s.lakes) feats.lakes = s.lakes;
+  if (s.road_segments) feats[s.road ? 'road pieces' : 'road'] = s.road_segments;
+  if (s.trail_segments) feats['trail pieces'] = s.trail_segments;
+  $('feature-list').innerHTML = listItems(feats, 'None');
+  $('life-list').innerHTML = listItems({ trees: s.trees, shrubs: s.shrubs, 'ambient sounds': s.sounds, crows: s.crows }, 'None');
+  if (s.sound_bed) $('life-list').innerHTML += `<li><span>Sound bed</span><b>${pretty(s.sound_bed.replace('AmbStream_', ''))}</b></li>`;
+
+  $('result-warnings').innerHTML = result.warnings.map((w) => `<li>${w}</li>`).join('');
+  $('result-stats').innerHTML = result.stats.map((x) => `<li>${x}</li>`).join('');
+  renderHistory();
+  $('result-pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderHistory() {
+  $('history-wrap').classList.toggle('hidden', history.length < 2);
+  $('history').innerHTML = '';
+  history.forEach((r) => {
+    const b = document.createElement('button');
+    b.className = r === current ? 'current' : '';
+    b.innerHTML = `<img src="${r.preview_url}" alt=""><span>${r.title}</span>`;
+    b.onclick = () => show(r);
+    $('history').appendChild(b);
+  });
+}
+
+document.querySelectorAll('.vtab').forEach((t) => {
+  t.onclick = () => {
+    document.querySelectorAll('.vtab').forEach((x) => x.classList.toggle('active', x === t));
+    $('view-preview').classList.toggle('active', t.dataset.view === 'preview');
+    $('view-minimap-wrap').classList.toggle('active', t.dataset.view === 'minimap');
+    $('view-origin').classList.toggle('active', t.dataset.view === 'origin');
+    $('plan-key').classList.toggle('hidden', t.dataset.view !== 'preview');
+  };
+});
+
+function toast(text, isError) {
+  const el = $('action-status');
+  el.textContent = text;
+  el.classList.toggle('err', !!isError);
+  el.classList.remove('hidden');
+}
+
+async function projectAction(path, method, pending) {
+  if (!current) return false;
+  if (pending) toast(pending);
+  const response = await fetch(`/api/projects/${current.project_id}${path}`, { method });
+  const text = await response.text();
+  toast(response.ok ? text : 'Error: ' + text, !response.ok);
+  return response.ok;
+}
+$('save-btn').onclick = () => projectAction('/save', 'POST', 'Installing…');
+$('run-btn').onclick = () => projectAction('/run', 'POST', 'Installing and launching BFME2…');
+$('discard-btn').onclick = async () => {
+  if (!current) return;
+  if (await projectAction('', 'DELETE')) {
+    const i = history.indexOf(current);
+    if (i >= 0) history.splice(i, 1);
+    if (history.length) show(history[0]); else { $('result-pane').classList.add('hidden'); current = null; }
+  }
+};
+
+// --------------------------------------------------------------- settings & setup
+$('settings-btn').onclick = async () => {
+  const s = await (await fetch('/api/settings')).json();
+  const st = await (await fetch('/api/status')).json();
+  $('set-game').value = s.game_dir_override || '';
+  $('set-game').placeholder = st.game_dir || 'Detected automatically';
+  $('set-maps').value = s.user_maps_override || '';
+  $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
+  $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
+  $('set-camera').value = s.camera_height || 560;
+  $('settings').classList.remove('hidden');
+};
+$('settings-close').onclick = () => $('settings').classList.add('hidden');
+$('settings-save').onclick = async () => {
+  const body = {
+    game_dir_override: $('set-game').value.trim() || null,
+    user_maps_override: $('set-maps').value.trim() || null,
+    camera_height: parseFloat($('set-camera').value) || 560,
+  };
+  const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
+  if (res.ok) { $('camera-height').value = body.camera_height; refreshStatus(); }
+};
+
+$('setup-btn').onclick = async () => {
+  const path = $('setup-path').value.trim();
+  if (!path) { $('setup-status').textContent = 'Enter the BFME2 install folder first.'; return; }
+  $('setup-status').textContent = 'Reading the game data - this can take a minute the first time…';
+  const response = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_dir: path }) });
+  $('setup-status').textContent = await response.text();
+  if (response.ok) setTimeout(() => location.reload(), 1200);
+};
+
+async function refreshStatus() {
+  const status = await (await fetch('/api/status')).json();
+  const pill = $('status-pill');
+  if (status.ready) {
+    pill.textContent = `Installs to ${status.user_maps_dir}`;
+    pill.title = `Game: ${status.game_dir}\nMaps: ${status.user_maps_dir}`;
+    pill.className = 'pill ok';
+  } else {
+    pill.textContent = status.game_dir_error || 'Game not found';
+    pill.className = 'pill bad';
+  }
+  $('setup-pane').classList.toggle('hidden', !!status.ready);
+  if (status.game_dir) $('setup-path').value = status.game_dir;
+  return status;
+}
+
+async function init() {
+  buildSegs();
+  syncTeams();
+  shapeChanged();
+  const status = await refreshStatus();
+  if (status.camera_height) $('camera-height').value = status.camera_height;
+
+  const [types, regionList] = await Promise.all([
+    fetch('/api/types').then((r) => r.json()),
+    fetch('/api/regions').then((r) => r.json()),
+  ]);
+  buildCounters('lair-inputs', types.lairs);
+  buildCounters('site-inputs', types.sites);
+  regions = regionList;
+  $('region-chips').innerHTML = regions.map((r) =>
+    `<button type="button" class="chip" data-id="${r.id}" title="${(r.lore || '').replace(/"/g, '&quot;')}"><i class="dot" style="background:${r.color}"></i>${r.name}</button>`).join('');
+  $('region-chips').querySelectorAll('.chip').forEach((c) => { c.onclick = () => pickRegion(c.dataset.id); });
+
+  mapImage.onload = redraw;
+  mapImage.src = '/api/schematic.png?' + Date.now();
+}
+
+init();
