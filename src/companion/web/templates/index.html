@@ -247,12 +247,14 @@
           <button class="vtab active" data-view="preview">Plan</button>
           <button class="vtab" data-view="minimap">Lobby minimap</button>
           <button class="vtab" data-view="origin">Where it's from</button>
+          <button id="enlarge-btn" class="ghost enlarge" title="Open the plan nearly full screen (or click the plan)">&#x2922; Enlarge</button>
         </nav>
         <div class="viewer-frame">
           <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
           <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
           <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
         </div>
+        <p class="help hover-hint">Hover over anything on the plan for details.</p>
         <div class="legend key" id="plan-key">
           <span><i class="k farm"></i>AI farm site</span>
           <span><i class="k lair"></i>Lair</span>
@@ -325,6 +327,11 @@
   </div>
 </div>
 
+<div id="map-modal" class="map-modal hidden">
+  <div class="map-modal-bar"><strong>Plan</strong><span class="muted">Hover over anything on the map for details</span>
+    <button id="map-modal-close" class="ghost">Close</button></div>
+  <div class="map-modal-body"><img id="modal-preview" alt="The plan, enlarged"></div>
+</div>
 <div id="guide" class="guide hidden">
   <div class="guide-bar"><strong>Guide</strong><button id="guide-close" class="ghost">Close</button></div>
   <iframe id="guide-frame" title="Guide"></iframe>

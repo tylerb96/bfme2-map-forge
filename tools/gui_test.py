@@ -240,6 +240,34 @@ def main():
             check('the preview loads', page.eval_on_selector('#view-preview', 'i => i.complete && i.naturalWidth > 0'))
             check('the facts list lairs and farms', page.inner_text('#lair-list').strip() != '' and
                   len(page.query_selector_all('#farm-bars .bar')) == 2)
+            # The plan: small enough to see whole, details on hover, enlarge ------------------
+            frame_px = page.eval_on_selector('.viewer-frame', 'e => e.getBoundingClientRect().width')
+            check('the plan fits comfortably on screen (about half the old size)', frame_px <= 0.55 * 1000 + 2,
+                  f'{frame_px:.0f}px wide')
+            page.wait_for_function('() => current && current.markers && current.markers.length > 0', timeout=15000)
+
+            def hover(img_sel, kind):
+                spot = page.evaluate('''([sel, kind]) => {
+                    const m = current.markers.find((x) => x.kind === kind);
+                    const r = document.querySelector(sel).getBoundingClientRect();
+                    return m ? [r.left + m.at[0] * r.width, r.top + m.at[1] * r.height, m.name] : null; }''',
+                                     [img_sel, kind])
+                if not spot:
+                    return None, None
+                page.mouse.move(spot[0], spot[1])
+                page.wait_for_timeout(150)
+                shown = page.inner_text('.map-tip') if page.is_visible('.map-tip') else ''
+                return spot[2], shown
+            name, shown = hover('#view-preview', 'base')
+            check('hovering a fortress on the plan shows its details', name and name in shown and 'farm sites' in shown, shown)
+            page.click('#enlarge-btn')
+            big = page.eval_on_selector('#modal-preview', 'e => e.getBoundingClientRect().height')
+            check('Enlarge opens the plan nearly full screen', page.is_visible('#map-modal') and big > 0.8 * 1000, f'{big:.0f}px')
+            name, shown = hover('#modal-preview', 'lair')
+            check('hovering a lair on the enlarged plan shows its details', name and name in shown and 'fortress' in shown, shown)
+            page.keyboard.press('Escape')
+            check('Esc closes the enlarged plan and keeps the chosen spot',
+                  not page.is_visible('#map-modal') and page.is_enabled('#create-btn'))
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 

@@ -69,6 +69,9 @@ class GenerationResult:
     checks: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
     lakes: list = field(default_factory=list)
+    places: list = field(default_factory=list)     # (kind, x, y): hamlets, camps, ruins, monuments, battlefields
+    fords: list = field(default_factory=list)      # (x, y) where roads cross deep rivers
+    extent: tuple = (0.0, 0.0)                     # playable width, height in world units
 
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
@@ -265,7 +268,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
-                          relief_scale=RELIEF_SCALE.get(options.relief, 1.0))
+                          relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water)
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -492,7 +495,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         lair_fairness=lair_fairness, site_counts=site_counts, placed_sites=placed_sites, site_fairness=site_fairness,
         placed_rivers=t.rivers, farms=farms, features=feature_report, roads=road_report, vegetation=veg,
         schematic_image=image, preview_image=preview_image, minimap_image=minimap_image, seed=seed, ini=ini, checks=checks, warnings=warnings,
-        lakes=list(getattr(t, 'lakes', []) or []))
+        lakes=list(getattr(t, 'lakes', []) or []), places=list(places), fords=list(getattr(t, 'fords', []) or []),
+        extent=(width * 10.0, height * 10.0))
     return result, score
 
 

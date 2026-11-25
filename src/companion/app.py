@@ -400,6 +400,114 @@ def _apply_name(project, name):
     pipeline.save(result, project['dir'])
 
 
+LAIR_NAMES = {
+    'WargLair': 'Warg lair', 'CaveTrollLair': 'Cave-troll lair', 'CaveTrollLairSnow': 'Snow-troll lair',
+    'BarrowWightLair': 'Barrow-wight lair', 'SpiderLair': 'Spider lair', 'FireDrakeLair': 'Fire-drake lair',
+    'MoriarGoblinLair': 'Goblin lair', 'MoriarGoblinLairSnow': 'Snow-goblin lair',
+}
+SITE_NAMES = {
+    'Outpost': ('Outpost', 'A capturable outpost: send a unit to take it.'),
+    'Inn': ('Inn', 'A capturable inn: send a unit to take it.'),
+    'SignalFire': ('Signal fire', 'A capturable signal fire: send a unit to take it.'),
+    'ShipWright': ('Port (ShipWright)', 'A capturable port on the lake shore: take it to build ships.'),
+}
+PLACE_NAMES = {
+    'settlement': ('Hamlet', 'Houses and fields - scenery.'),
+    'camp': ('Camp', 'Tents and a campfire - scenery.'),
+    'ruin': ('Ruins', 'Old stonework on a rise - scenery.'),
+    'monument': ('Monument', 'A standing monument - scenery (the largest is the map\'s landmark).'),
+    'battlefield': ('Old battlefield', 'Wreckage of an old fight along the road - scenery.'),
+}
+PLAYER_NAMES = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Teal', 'Orange', 'White']
+
+
+def _markers(result):
+    """Everything on the plan a player may want to know about, for the
+    GUI's hover details: kind, name, a line of detail, and its position as
+    a fraction of the plan (0-1, top-left origin, as the image is drawn)."""
+    import math
+    ex, ey = result.extent if result.extent and result.extent[0] else (1.0, 1.0)
+    starts = result.starts
+
+    def pos(x, y):
+        return round(x / ex, 5), round(1 - y / ey, 5)
+
+    def nearest_base(x, y):
+        d, i = min((math.dist((x, y), s), i) for i, s in enumerate(starts))
+        return i, d
+
+    def who(i):
+        return f'Player {i + 1} ({PLAYER_NAMES[i % len(PLAYER_NAMES)].lower()} on the plan)'
+
+    out = []
+    farms = [sum(1 for *_, s in result.farms if s == i) for i in range(len(starts))]
+    for i, (x, y) in enumerate(starts):
+        others = [math.dist((x, y), s) for k, s in enumerate(starts) if k != i]
+        lairs_near = [math.dist((x, y), (lx, ly)) for _, lx, ly, _ in result.placed_lairs]
+        bits = [f'{farms[i]} AI farm sites']
+        if lairs_near:
+            bits.append(f'nearest lair {round(min(lairs_near)):,} away')
+        if others:
+            bits.append(f'nearest enemy fortress {round(min(others)):,} away')
+        out.append(dict(kind='base', name=f"{who(i)}'s fortress", detail=' · '.join(bits), at=pos(x, y), r=0))
+    for kind, x, y, _ in result.placed_lairs:
+        i, d = nearest_base(x, y)
+        out.append(dict(kind='lair', name=LAIR_NAMES.get(kind, kind),
+                        detail=f'Neutral creeps guard it. Closest fortress: {who(i)}, {round(d):,} away.',
+                        at=pos(x, y), r=0))
+    for kind, x, y, *_ in result.placed_sites:
+        name, what = SITE_NAMES.get(kind, (kind, 'A capturable site.'))
+        i, d = nearest_base(x, y)
+        out.append(dict(kind='site', name=name, detail=f'{what} Closest fortress: {who(i)}, {round(d):,} away.',
+                        at=pos(x, y), r=0))
+    for x, y, s in result.farms:
+        out.append(dict(kind='farm', name='AI farm site', detail=f'Where the computer player {who(s)} builds a farm.',
+                        at=pos(x, y), r=0))
+    for kind, x, y in result.places:
+        name, what = PLACE_NAMES.get(kind, (kind.title(), 'Scenery.'))
+        out.append(dict(kind='place', name=name, detail=what, at=pos(x, y), r=0))
+    for x, y in result.fords:
+        out.append(dict(kind='ford', name='Ford', detail='Shallow water where the road crosses: armies can wade here.',
+                        at=pos(x, y), r=0))
+    for lake in result.lakes:
+        x, y = lake['center']
+        if lake.get('moat'):
+            name, what = 'Moat', 'Deep water round the central hill; a causeway faces every fortress.'
+        elif lake.get('tarn'):
+            name, what = 'Tarn', 'A small deep pool where a stream rises or ends.'
+        else:
+            name, what = 'Lake', 'Deep water - only the narrow shore can be waded.'
+        mask = lake.get('mask')
+        if mask is not None:
+            # A lake shaped by the land: hover points over its real water.
+            import numpy as np
+            b = (mask.shape[0] - round(ey / 10)) // 2
+            rows, cols = np.nonzero(mask[::15, ::15])
+            name = 'Great lake' if 'great' in lake.get('shape', '') else 'Lake'
+            for rr, cc in zip(rows, cols):
+                wx, wy = (cc * 15 - b) * 10.0, (rr * 15 - b) * 10.0
+                out.append(dict(kind='water', name=name, detail=what, at=pos(wx, wy), r=round(110 / ex, 5)))
+            continue
+        out.append(dict(kind='water', name=name, detail=what, at=pos(x, y), r=round(lake['radius'] / ex, 5),
+                        ring=round(lake['scan_from'] / ex, 5) if lake.get('moat') else None))
+    for river in result.placed_rivers:
+        name, what = {
+            'stream': ('Stream', 'Shallow: armies can wade it anywhere.'),
+            'braided': ('Braided river', 'Shallow channels over gravel: wadeable almost anywhere.'),
+        }.get(river['kind'], ('River', 'Deep: armies cross only at the fords where the roads meet it.'))
+        line = river['line']
+        for k in range(0, len(line), max(1, len(line) // 40)):
+            x, y = line[k]
+            if 0 <= x <= ex and 0 <= y <= ey:
+                out.append(dict(kind='water', name=name, detail=what, at=pos(x, y), r=round(river['width'] / 2 / ex, 5)))
+    return out
+
+
+@app.get('/api/projects/{project_id}/markers')
+def project_markers(project_id: str):
+    return _markers(_get_project(project_id)['result'])
+
+
 @app.get('/api/projects/{project_id}/suggest-name')
 def suggest_name(project_id: str):
     """A fresh random title in the tongue of the map's own regions."""

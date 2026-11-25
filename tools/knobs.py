@@ -45,6 +45,7 @@ def _make(job):
     r = pipeline.generate(poly, player_count=players, teams=teams, fairness=fairness, seed=seed,
                           options=pipeline.Options(**opts), balance_retry=False, symmetry=symmetry)
     t = captured['t']
+    water_facts = _water_facts(r, t)
     b = t.border
     z = t.z[b:-b, b:-b]
     water = (z < t.water_level) if t.water_level is not None else np.zeros(z.shape, bool)
@@ -59,9 +60,36 @@ def _make(job):
         spread=r.checks.get('territory_spread'), connected=r.checks.get('starts_connected'),
         unreachable=r.checks.get('farm_sites_unreachable', 0), camera=_camera(r.map),
         mirror=_rotation_score(t, players if not teams else len(teams)),
-        starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0),
+        starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0), **water_facts,
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
+
+
+def _water_facts(r, t):
+    """What the water turned out to be, measured the way the game sees it."""
+    import numpy as np
+    from mapworkshop.mapkit import pathing
+    grid = pathing.terrain_grid(r.map)             # the game's own cells: 1 shallow water, 7 deep
+    ex = min(t.width, t.height) * 10.0
+    lakes = [dict(r=lk['radius'] / ex, tarn=bool(lk.get('tarn')), moat=bool(lk.get('moat'))) for lk in r.lakes]
+    deep_shares = []
+    for lk in r.lakes:
+        if lk.get('moat'):
+            continue
+        cx, cy = lk['center']
+        yy, xx = np.indices(grid.shape)
+        inside = np.hypot(xx * 10 + 5 - cx, yy * 10 + 5 - cy) < lk['radius'] * .75
+        wet = inside & ((grid == 1) | (grid == 7))
+        if wet.sum() > 30:
+            deep_shares.append(float((grid[wet] == 7).mean()))
+    road_deep = 0
+    if t.water_level is not None:
+        from companion.generation.terrain import resample
+        for line in t.corridors:
+            for px, py in resample(line, 20.0):
+                road_deep += bool(t.deep[t.cell(px, py)])
+    return dict(lake_list=lakes, lake_deep=min(deep_shares) if deep_shares else None,
+                marsh=bool(getattr(t, 'marsh', False)), road_deep=road_deep)
 
 
 def _camera(m):
@@ -147,6 +175,12 @@ CHECKS = [
      lambda m: 'water on a dry map' if m['w-none']['water'] > 0 else
      f"streams gave {m['w-streams']['rivers']}" if not m['w-streams']['rivers'] or set(m['w-streams']['rivers']) != {'stream'}
      else f"rivers gave {m['w-rivs']['rivers']}" if 'river' not in m['w-rivs']['rivers'] else None),
+    ('water: every choice delivers its feature on every kind of map',
+     [job(f'wm-{w}-{tag}', water=w, **cfg) for w in ('streams', 'rivers', 'braided', 'lakes', 'lake', 'pools', 'marsh')
+      for tag, cfg in (('2p', dict(players=2)), ('3p', dict(players=3)), ('4p', dict(fairness=100, landform='hills' if False else 'open')),
+                       ('3v3', dict(players=6, teams=[3, 3])), ('4v4', dict(players=8, teams=[4, 4], landform='ridges')),
+                       ('8p', dict(players=8, landform='canyon')))],
+     lambda m: _water_matrix(m)),
     ('fairness: mirrored ground for every player count at 100',
      [job(f'mirror-{n}', players=n, fairness=100) for n in (2, 3, 4, 5, 6, 7, 8)],
      lambda m: next((f'{k}: {m[k]["mirror"]:.2f}' for k in m if m[k]['mirror'] < .9), None)),
@@ -229,6 +263,28 @@ def _copies(m):
     if low is not None and low > .5:
         return f'lairs at 0 are still {low:.0%} mirrored'
     return None
+
+
+def _water_matrix(m):
+    problems = []
+    for key, r in m.items():
+        w = key.split('-')[1]
+        real = [lk for lk in r['lake_list'] if not lk['tarn']]
+        kinds = set(r['rivers'])
+        ok = {'streams': kinds == {'stream'},
+              'rivers': 'river' in kinds,
+              'braided': 'braided' in kinds,
+              'lakes': len(real) >= 1,
+              'lake': any(lk['r'] >= .08 or lk['moat'] for lk in real),
+              'pools': len(real) >= 3,
+              'marsh': r['marsh']}[w]
+        if not ok:
+            problems.append(f"{key}: rivers {sorted(kinds)}, lakes {[round(lk['r'], 3) for lk in real]}, marsh {r['marsh']}")
+        if r['lake_deep'] is not None and r['lake_deep'] < .8 and w != 'marsh':
+            problems.append(f"{key}: a lake only {r['lake_deep']:.0%} deep")
+        if r['road_deep'] > 3:
+            problems.append(f"{key}: a road crosses {r['road_deep']} deep-water points without a ford")
+    return '; '.join(problems[:6]) or None
 
 
 def _sliders(m):

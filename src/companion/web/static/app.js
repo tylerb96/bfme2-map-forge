@@ -505,6 +505,7 @@ function show(result) {
 
   const bust = `?${Date.now()}`;
   $('view-preview').src = result.preview_url + bust;
+  loadMarkers(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
 
@@ -740,3 +741,91 @@ init();
   window.addEventListener('resize', hide);
   document.addEventListener('scroll', place, true);     // the bubble follows its "?" as the page scrolls
 }());
+
+
+// --------------------------------------------------------------- plan: hover details and enlarge
+// The plan is a picture; the server lists what is where on it (bases, lairs,
+// sites, farm sites, hamlets and ruins, fords, lakes and rivers) as fractions
+// of the picture, and hovering finds the nearest one under the pointer.
+const mapTip = document.createElement('div');
+mapTip.className = 'map-tip hidden';
+document.body.appendChild(mapTip);
+const HIT_PX = { base: 16, lair: 11, site: 11, place: 11, ford: 9, farm: 7 };
+const PRIORITY = { base: 0, lair: 1, site: 2, place: 3, ford: 4, farm: 5 };
+
+async function loadMarkers(result) {
+  if (result.markers) return;
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/markers`);
+    if (res.ok) result.markers = await res.json();
+  } catch (_) { /* hover details are a nicety */ }
+}
+
+function markerAt(img, event) {
+  const markers = (current && current.markers) || [];
+  const r = img.getBoundingClientRect();
+  if (!r.width) return null;
+  const u = (event.clientX - r.left) / r.width;
+  const v = (event.clientY - r.top) / r.height;
+  let best = null;
+  markers.forEach((m) => {
+    if (m.kind === 'water') return;
+    const d = Math.hypot((m.at[0] - u) * r.width, (m.at[1] - v) * r.height);
+    if (d > (HIT_PX[m.kind] || 9)) return;
+    const rank = PRIORITY[m.kind] * 1000 + d;
+    if (!best || rank < best.rank) best = { m, rank };
+  });
+  if (best) return best.m;
+  // Water: inside a lake (or on a moat's ring), or on a river's course.
+  let water = null;
+  markers.forEach((m) => {
+    if (m.kind !== 'water') return;
+    const d = Math.hypot(m.at[0] - u, m.at[1] - v);
+    const pad = 3 / r.width;
+    const hit = m.ring ? Math.abs(d - m.ring) <= (m.r - m.ring) + pad : d <= m.r + pad;
+    if (hit && (!water || d < water.d)) water = { m, d };
+  });
+  return water && water.m;
+}
+
+function showMapTip(m, event) {
+  if (!m) { mapTip.classList.add('hidden'); return; }
+  mapTip.innerHTML = '';
+  const title = document.createElement('b');
+  title.textContent = m.name;
+  mapTip.appendChild(title);
+  mapTip.appendChild(document.createTextNode(m.detail));
+  mapTip.classList.remove('hidden');
+  const w = mapTip.offsetWidth, h = mapTip.offsetHeight;
+  let x = event.clientX + 16, y = event.clientY + 16;
+  if (x + w > window.innerWidth - 8) x = event.clientX - w - 16;
+  if (y + h > window.innerHeight - 8) y = event.clientY - h - 16;
+  mapTip.style.left = `${x}px`;
+  mapTip.style.top = `${y}px`;
+}
+
+['view-preview', 'modal-preview'].forEach((id) => {
+  const img = $(id);
+  img.addEventListener('mousemove', (e) => showMapTip(markerAt(img, e), e));
+  img.addEventListener('mouseleave', () => mapTip.classList.add('hidden'));
+});
+
+function openPlan() {
+  if (!current) return;
+  $('modal-preview').src = $('view-preview').src;
+  $('map-modal').classList.remove('hidden');
+}
+function closePlan() {
+  $('map-modal').classList.add('hidden');
+  mapTip.classList.add('hidden');
+}
+$('enlarge-btn').onclick = openPlan;
+$('view-preview').addEventListener('click', openPlan);
+$('map-modal-close').onclick = closePlan;
+$('map-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.classList.contains('map-modal-body')) closePlan(); });
+// Esc closes the enlarged plan - and only that (it would also clear the chosen spot).
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('map-modal').classList.contains('hidden')) {
+    closePlan(); e.stopImmediatePropagation(); e.preventDefault();
+  }
+}, true);
