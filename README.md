@@ -18,7 +18,16 @@ and reads its data on first run.
 
 ## For developers
 
-Requirements: Windows, BFME2 installed, Python 3.11+ (3.13 is what we use), Git.
+Requirements: Windows and BFME2 installed. Git and Python 3.11+ are installed for you
+if missing.
+
+**One step:** download [`Setup.bat`](Setup.bat) from this repo (open it on GitHub,
+then the download button) and double-click it. It installs Git and Python if they're
+missing (via winget, asking first), clones the repo, fetches the toolkit, builds the
+Python environment, reads your game data, and offers to start the app. Run it again any
+time to repair or update a checkout; inside a clone it just uses that copy.
+
+Or by hand:
 
 ```powershell
 git clone https://github.com/tylerb96/bfme2-map-forge.git

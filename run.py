@@ -3,7 +3,8 @@
 Used three ways:
 - `python run.py` from a checkout (Launch BFME2 Map Companion.bat does this);
 - as the PyInstaller target for BFME2MapCompanion.exe (packaging/companion.spec);
-- `python run.py --check` to verify the install without starting the server.
+- `python run.py --check` to verify the install without starting the server;
+- `python run.py --setup-only` to find the game and read its data, then exit (Setup.bat).
 
 The vendored toolkit (mapworkshop) finds its working folder by walking up
 from its own source to a checkout's pyproject.toml. Inside a frozen .exe
@@ -83,6 +84,14 @@ def main():
         print('OK: app imports; game', found, 'data ready' if found and game.extracted(found) else 'data NOT ready')
         return
     _auto_setup()
+    if '--setup-only' in sys.argv:
+        # Setup.bat: find the game and read its data, then stop. Exit code 0
+        # only if the data is ready, so the script knows to ask for the folder.
+        from mapworkshop import game
+        found = game.find()
+        ready = bool(found) and game.extracted(found)
+        print(f'Game: {found or "not found"}; data {"ready" if ready else "NOT ready"}', flush=True)
+        sys.exit(0 if ready else 3)
     import uvicorn
     from companion.app import app
 
