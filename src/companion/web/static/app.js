@@ -11,6 +11,10 @@ let regions = [];
 let hoverFirst = false;
 let current = null;          // the result being shown
 const history = [];          // results generated this session
+// Random mode: the spot stays hidden until the result - each map of a
+// Forge draws its own, so ten maps come from ten places.
+let randomMode = false;
+let stopRequested = false;   // "Stop after this map" during a run of variations
 const state = {};            // segmented-control values
 
 const LANDFORM_HELP = {
@@ -43,42 +47,29 @@ function setSpot(p) {
   shapeChanged();
 }
 
-// Random spot: every region gets an equal chance, then a random spot near
-// its heart, highlighted with a pulse so it's easy to see where it landed.
-let pulseStart = 0;
-function randomSpot() {
-  if (!regions.length) return;
+// A random spot: every region gets an equal chance, then a random spot
+// near its heart.
+function randomPoint() {
   const r = regions[Math.floor(Math.random() * regions.length)];
   const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.03;
-  const p = [Math.min(.98, Math.max(.02, r.center[0] + Math.cos(a) * d)),
+  return [Math.min(.98, Math.max(.02, r.center[0] + Math.cos(a) * d)),
     Math.min(.98, Math.max(.02, r.center[1] + Math.sin(a) * d * (canvas.width / canvas.height)))];
-  if (state.pick !== 'point') setSeg('pick', 'point');
+}
+// "Random spot" doesn't reveal where: the map says Random, and Forge draws
+// the spot (a new one for every map) - the result shows where it came from.
+function randomSpot() {
+  if (!regions.length) return;
+  points = []; closed = false; spot = null;
+  randomMode = true;
   markRegionChip(null);
-  setSpot(p);
-  pulseStart = performance.now();
-  requestAnimationFrame(pulse);
+  shapeChanged();
 }
-function pulse(now) {
-  const t = (now - pulseStart) / 1600;
-  redraw();
-  if (t >= 1 || !spot) return;
-  const [px, py] = toCanvas(spot);
-  ctx.save();
-  for (let k = 0; k < 2; k++) {
-    const f = (t * 2 + k * .5) % 1;
-    ctx.beginPath();
-    ctx.arc(px, py, 8 + f * 70, 0, 2 * Math.PI);
-    ctx.strokeStyle = `rgba(255, 224, 120, ${(1 - f) * .9})`;
-    ctx.lineWidth = 4 * (1 - f) + 1;
-    ctx.stroke();
-  }
-  ctx.restore();
-  requestAnimationFrame(pulse);
-}
+function leaveRandom() { randomMode = false; }
 
 function toCanvas([x, y]) { return [x * canvas.width, (1 - y) * canvas.height]; }
 
-function redraw() {
+function redraw() { drawMap(); drawRandomBadge(); }
+function drawMap() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (mapImage.complete && mapImage.naturalWidth) ctx.drawImage(mapImage, 0, 0, canvas.width, canvas.height);
   if (spot) {
@@ -140,6 +131,7 @@ function nearFirst([x, y]) {
 }
 
 canvas.addEventListener('click', (event) => {
+  leaveRandom();
   if (state.pick === 'point') { markRegionChip(null); setSpot(canvasPoint(event)); return; }
   if (closed) return;
   const p = canvasPoint(event);
@@ -157,7 +149,7 @@ function closeShape() {
   closed = true;
   shapeChanged();
 }
-function clearShape() { points = []; closed = false; spot = null; markRegionChip(null); shapeChanged(); }
+function clearShape() { points = []; closed = false; spot = null; leaveRandom(); markRegionChip(null); shapeChanged(); }
 function undoPoint() {
   if (spot) { clearShape(); return; }
   if (closed) closed = false; else points.pop();
@@ -181,23 +173,39 @@ document.addEventListener('keydown', (e) => {
 });
 
 let coverageTimer = null;
+const isReady = () => randomMode || (closed && points.length >= 3);
+function drawRandomBadge() {
+  if (!randomMode) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(12, 10, 8, .55)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = '600 56px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f0c75a';
+  ctx.fillText('Random', canvas.width / 2, canvas.height / 2);
+  ctx.font = '22px Georgia, serif';
+  ctx.fillStyle = '#e8dcc0';
+  ctx.fillText('a spot is drawn when you forge - a new one for every map', canvas.width / 2, canvas.height / 2 + 40);
+  ctx.restore();
+}
 function shapeChanged() {
   redraw();
-  const ready = closed && points.length >= 3;
+  const ready = isReady();
   $('create-btn').disabled = !ready;
   const pointMode = state.pick === 'point';
   $('close-shape').classList.toggle('hidden', pointMode);
   $('close-shape').disabled = closed || points.length < 3;
   $('undo-point').disabled = !points.length;
-  $('canvas-hint').textContent = spot ? 'Map will be drawn from this spot - click elsewhere to move it'
+  $('canvas-hint').textContent = randomMode ? 'Random spot - drawn when you forge. Click the map or a region to choose instead.'
+    : spot ? 'Map will be drawn from this spot - click elsewhere to move it'
     : pointMode ? 'Click anywhere to choose the spot the map is drawn from'
       : closed ? `Shape closed - ${points.length} points`
         : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click the first point or press Enter to close`
           : 'Click to place points · click the first point or press Enter to close';
-  $('ready-note').textContent = ready ? 'Ready when you are.'
+  $('ready-note').textContent = randomMode ? 'Ready: each map comes from a random spot.' : ready ? 'Ready when you are.'
     : pointMode ? 'Click a spot on the map, or pick a region, to begin.' : 'Draw a shape or pick a region to begin.';
   clearTimeout(coverageTimer);
-  if (ready) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
+  if (ready && !randomMode) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
 }
 
 // Underground maps ignore the surface settings: grey them out. The Caverns
@@ -255,6 +263,7 @@ function markRegionChip(id) {
 function pickRegion(id) {
   const r = regions.find((x) => x.id === id);
   if (!r) return;
+  leaveRandom();
   if (state.pick === 'point') { setSpot([r.center[0], r.center[1]]); markRegionChip(id); return; }
   spot = null;
   points = regionPolygon(r);
@@ -418,14 +427,20 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
 const STAGES = ['Raising the land…', 'Cutting rivers and fords…', 'Marking farm sites for the AI…', 'Settling lairs and outposts…',
   'Building hamlets and ruins…', 'Growing the woods…', 'Painting the ground…', 'Filling the air with birdsong…', 'Checking every base can reach the others…'];
 let stageTimer = null;
-function busy(on) {
+function busy(on, total) {
   $('busy').classList.toggle('hidden', !on);
   clearInterval(stageTimer);
-  if (on) {
-    let k = 0;
-    $('busy-stage').textContent = STAGES[0];
-    stageTimer = setInterval(() => { k = Math.min(k + 1, STAGES.length - 1); $('busy-stage').textContent = STAGES[k]; }, 2600);
-  }
+  $('busy-count').classList.toggle('hidden', !(on && total > 1));
+  $('busy-stop').classList.toggle('hidden', !(on && total > 1));
+  $('busy-stop').textContent = 'Stop after this map';
+}
+// One map of a run: restart the stage messages and say which map it is.
+function busyCount(k, total) {
+  clearInterval(stageTimer);
+  $('busy-count').textContent = `Map ${k} of ${total}`;
+  let s = 0;
+  $('busy-stage').textContent = STAGES[0];
+  stageTimer = setInterval(() => { s = Math.min(s + 1, STAGES.length - 1); $('busy-stage').textContent = STAGES[s]; }, 2600);
 }
 
 function requestBody(seedOverride) {
@@ -453,34 +468,50 @@ function requestBody(seedOverride) {
   };
 }
 
-async function create(seedOverride) {
-  if (!closed || points.length < 3) return;
-  const body = requestBody(seedOverride);
-  if (body.teams && body.teams.reduce((a, b) => a + b, 0) !== body.player_count) {
-    toast(`Team sizes must add up to ${body.player_count} players.`, true);
+// Forge `count` maps from the current settings, one after another (the
+// generator is busy for 10-40 s each). Each goes into the session strip as
+// it is made; the first stays on screen. With a seed typed in, map k uses
+// seed + k, so the set can be made again.
+async function create(seedOverride, count) {
+  if (!isReady()) return;
+  const total = count || Math.max(1, Math.min(10, parseInt($('variations').value, 10) || 1));
+  const first = requestBody(seedOverride);
+  if (first.teams && first.teams.reduce((a, b) => a + b, 0) !== first.player_count) {
+    toast(`Team sizes must add up to ${first.player_count} players.`, true);
     return;
   }
-  busy(true);
+  stopRequested = false;
+  busy(true, total);
   $('create-btn').disabled = true;
+  const made = [];
   try {
-    const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!response.ok) {
-      let msg = await response.text();
-      try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
-      showResultPane();
-      toast('Generation failed: ' + msg, true);
-      return;
+    for (let k = 0; k < total && !stopRequested; k++) {
+      const body = requestBody(seedOverride);
+      if (randomMode) body.polygon = spotPolygon(randomPoint());
+      if (body.seed !== null && body.seed !== undefined && k > 0) body.seed += k;
+      busyCount(k + 1, total);
+      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) {
+        let msg = await response.text();
+        try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
+        showResultPane();
+        toast('Generation failed: ' + msg, true);
+        break;
+      }
+      const result = await response.json();
+      made.push(result);
+      history.splice(made.length - 1, 0, result);     // this run's maps first, in the order made
+      if (made.length === 1) show(result); else renderHistory();
     }
-    const result = await response.json();
-    history.unshift(result);
-    show(result);
   } finally {
     busy(false);
-    $('create-btn').disabled = !closed;
+    $('create-btn').disabled = !isReady();
   }
+  if (made.length > 1) toast(`${made.length} maps forged - page through them below (or with the arrow keys).`);
 }
 $('create-btn').onclick = () => create();
-$('reroll-btn').onclick = () => create(null);
+$('reroll-btn').onclick = () => create(null, 1);
+$('busy-stop').onclick = () => { stopRequested = true; $('busy-stop').textContent = 'Stopping after this map…'; };
 $('keep-seed-btn').onclick = () => {
   if (!current) return;
   $('seed-input').value = current.seed;
@@ -498,7 +529,7 @@ function listItems(obj, empty) {
   return entries.map(([k, v]) => `<li><span>${pretty(k)}</span><b>${v}</b></li>`).join('');
 }
 
-function show(result) {
+function show(result, keepScroll) {
   current = result;
   const s = result.summary;
   showResultPane();
@@ -554,7 +585,7 @@ function show(result) {
   $('result-warnings').innerHTML = result.warnings.map((w) => `<li>${w}</li>`).join('');
   $('result-stats').innerHTML = result.stats.map((x) => `<li>${x}</li>`).join('');
   renderHistory();
-  $('result-pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!keepScroll) $('result-pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderHistory() {
@@ -567,7 +598,25 @@ function renderHistory() {
     b.onclick = () => show(r);
     $('history').appendChild(b);
   });
+  const i = history.indexOf(current);
+  $('history-pos').textContent = i >= 0 ? `${i + 1} of ${history.length}` : '';
+  $('hist-prev').disabled = i <= 0;
+  $('hist-next').disabled = i < 0 || i >= history.length - 1;
+  const on = $('history').querySelector('.current');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
+function stepHistory(d) {
+  const i = history.indexOf(current) + d;
+  if (i >= 0 && i < history.length) show(history[i], true);
+}
+$('hist-prev').onclick = () => stepHistory(-1);
+$('hist-next').onclick = () => stepHistory(1);
+document.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if ($('result-pane').classList.contains('hidden') || !$('map-modal').classList.contains('hidden')) return;
+  if (e.key === 'ArrowLeft') stepHistory(-1);
+  else if (e.key === 'ArrowRight') stepHistory(1);
+});
 
 document.querySelectorAll('.vtab').forEach((t) => {
   t.onclick = () => {
