@@ -49,6 +49,7 @@ local\winvenv\Scripts\python -m pip install -e . -e vendor\bfme2-map-studio
 local\winvenv\Scripts\python run.py            # the app (add --no-browser to stay quiet)
 local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
+local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
 ```
 
 `local\` (the environment, game data, scratch output) and `dist\` (builds) are not
@@ -89,6 +90,9 @@ lobby-preview orientation, map transfer) are noted in the docstrings where they'
 - Branch off `main`, keep commits focused, open a pull request.
 - Run `tools\smoke.py` before pushing changes to generation; it catches crashes and
   playability regressions (cut-off bases, missing farm sites, lopsided territory).
+- Run `tools\knobs.py` too when you touch a setting: it generates maps that differ in one
+  setting only and fails if that setting stops having its effect (water, forest, relief,
+  the four symmetry dials, ...). `tools\knobs.py water forest` runs just those checks.
 - Never commit game files, generated maps or anything under `local\` or `dist\`.
 
 ## License

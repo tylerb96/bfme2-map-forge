@@ -107,9 +107,34 @@
         <p class="help">Players per team, comma separated. Teammates start side by side.</p>
       </div>
       <div class="field">
-        <div class="field-label">Fairness <output id="fairness-out">85</output></div>
-        <input type="range" id="fairness" min="0" max="100" value="85">
-        <p class="help">How evenly the map treats every player. At 95 and above, free-for-all ground is mirrored so every base gets identical terrain; lower values blend in more natural, unmirrored land (and below 20 none is mirrored). It also sets how hard lairs and capturable sites are balanced.</p>
+        <div class="field-label">Symmetry</div>
+        <div class="chips" id="sym-presets">
+          <button type="button" class="chip" data-sym="100">Mirror match</button>
+          <button type="button" class="chip" data-sym="85">Balanced</button>
+          <button type="button" class="chip" data-sym="50">Natural</button>
+          <button type="button" class="chip" data-sym="10">Wild</button>
+        </div>
+        <p class="help">How alike every player's share of the map is. Set all four at once with a preset, or each on its own.</p>
+      </div>
+      <div class="field sym-field">
+        <div class="field-label">Terrain <output id="sym-terrain-out">85</output></div>
+        <input type="range" id="sym-terrain" min="0" max="100" value="85">
+        <p class="help">The ground, rivers, lakes and roads. 100: every share is the same land, turned. From about 60 the water and roads match for every base, and 3, 5, 6 or 7-player maps get a ring of mountains so every share of ground is equal. Low: natural land, with the map's centrepiece off-centre. Teams of equal size share the map between teams.</p>
+      </div>
+      <div class="field sym-field">
+        <div class="field-label">Fortress positions <output id="sym-bases-out">85</output></div>
+        <input type="range" id="sym-bases" min="0" max="100" value="85">
+        <p class="help">100: the bases stand on a perfect ring. Lower: scattered further and further, always with room for each base and its farms.</p>
+      </div>
+      <div class="field sym-field">
+        <div class="field-label">Creep lairs <output id="sym-lairs-out">85</output></div>
+        <input type="range" id="sym-lairs" min="0" max="100" value="85">
+        <p class="help">100: every base has the same lairs in the same places (counts round to what fits for all). Middle: balanced by distance. 0: anywhere on the map.</p>
+      </div>
+      <div class="field sym-field">
+        <div class="field-label">Capturable sites <output id="sym-sites-out">85</output></div>
+        <input type="range" id="sym-sites" min="0" max="100" value="85">
+        <p class="help">Outposts, inns and signal fires, the same way. Ports go wherever the lake shore is.</p>
       </div>
       <div class="field">
         <div class="field-label">Map size</div>
@@ -118,24 +143,25 @@
     </div>
 
     <div class="tab-panel" data-panel="land">
-      <div class="field">
+      <p class="help underground-note hidden">Underground halls are carved from rock: these surface settings don't apply while Realm is set to Underground halls.</p>
+      <div class="field surface-only">
         <div class="field-label">Landform</div>
         <div class="seg wrap" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
         <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Relief</div>
         <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Water</div>
         <div class="seg wrap" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
-        <p class="help">Ports (ShipWrights) only appear on lake shores.</p>
+        <p class="help">On fair maps the rivers run the same way past every base. A great lake circles a central hill or plateau as a moat, or fills a crater. Ports (ShipWrights) only appear on lake shores.</p>
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Forest <output id="forest-out">Auto</output></div>
         <input type="range" id="forest" min="-1" max="100" value="-1">
-        <p class="help">Far left is Auto. The game draws at most 1,200 trees, so dense forests are budgeted carefully.</p>
+        <p class="help">Far left is Auto. The game draws at most 1,200 trees, so past about 50% the woods spread wider with their trees further apart.</p>
       </div>
     </div>
 
@@ -148,20 +174,22 @@
       <div class="field" id="cave-row">
         <div class="field-label">Caverns</div>
         <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
+        <p class="help" id="cave-help">Used when the map goes underground.</p>
       </div>
-      <div class="field">
+      <p class="help underground-note hidden">Underground halls have no weather, roads, hamlets or surface ruins: the settings below don't apply.</p>
+      <div class="field surface-only">
         <div class="field-label">Atmosphere</div>
         <div class="seg wrap" data-name="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Roads</div>
         <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Settlements &amp; camps <output id="settlements-out">100%</output></div>
         <input type="range" id="settlements" min="0" max="300" value="100" step="10">
       </div>
-      <div class="field">
+      <div class="field surface-only">
         <div class="field-label">Ruins, monuments &amp; old battlefields <output id="ruins-out">100%</output></div>
         <input type="range" id="ruins" min="0" max="300" value="100" step="10">
       </div>
@@ -207,6 +235,7 @@
       <div class="actions">
         <button id="save-btn" class="primary">Install into BFME2</button>
         <button id="run-btn">Install &amp; launch</button>
+        <button id="download-btn" title="A .zip of the map to send to the other players before an online game, so the game doesn't have to transfer it">Download for friends</button>
         <button id="reroll-btn">New seed</button>
         <button id="keep-seed-btn" class="ghost">Keep this seed</button>
         <button id="discard-btn" class="ghost danger">Discard</button>

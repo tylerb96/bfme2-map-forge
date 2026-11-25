@@ -1,0 +1,271 @@
+"""Settings check: does every dial and knob do what the GUI says it does?
+
+Generates small sets of maps that differ in one setting only (same spot, same
+seed) and checks the setting had the effect it should - not just that the map
+was made. Run it after changing the generator, alongside tools/smoke.py:
+
+    local\\winvenv\\Scripts\\python tools\\knobs.py            # every check (~4 min on 8 cores)
+    local\\winvenv\\Scripts\\python tools\\knobs.py water forest # only checks whose name contains these
+
+Exits non-zero if any check fails. Needs the game data read once (start the
+app, or `python run.py --check`).
+"""
+import math
+import os
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for p in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'vendor', 'bfme2-map-studio', 'src')):
+    sys.path.insert(0, p)
+
+SPOTS = dict(rohan=(.52, .415), mirkwood=(.607, .70), moria=(.468, .615))
+
+
+def _make(job):
+    """One map in a worker process -> the numbers the checks look at."""
+    import companion  # noqa: F401  (sets the toolkit's cache mode)
+    import numpy as np
+    from shapely.geometry import Polygon
+    from companion.generation import pipeline, terrain, underground
+
+    key, spot, players, teams, fairness, seed, opts = job
+    symmetry = opts.pop('symmetry', None)
+    captured = {}
+    for mod in (terrain, underground):
+        original = mod.build
+
+        def wrap(*a, _original=original, **k):
+            captured['t'] = _original(*a, **k)
+            return captured['t']
+        mod.build = wrap
+    cx, cy = SPOTS[spot]
+    poly = Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006), (cx - .004, cy + .006)])
+    r = pipeline.generate(poly, player_count=players, teams=teams, fairness=fairness, seed=seed,
+                          options=pipeline.Options(**opts), balance_retry=False, symmetry=symmetry)
+    t = captured['t']
+    b = t.border
+    z = t.z[b:-b, b:-b]
+    water = (z < t.water_level) if t.water_level is not None else np.zeros(z.shape, bool)
+    return key, dict(
+        landform=r.features.get('landform'), atmosphere=r.features.get('atmosphere'),
+        realm=r.features.get('realm', 'surface'), lakes=len(r.lakes), rivers=[x['kind'] for x in r.placed_rivers],
+        water=float(water.mean()), zstd=float(z.std()), trees=r.vegetation.get('tree_buffer', 0),
+        planned=r.features.get('planned', {}), features=r.features, roads=r.roads,
+        lairs=len(r.placed_lairs), lairs_wanted=sum(r.lair_counts.values()),
+        farms=[sum(1 for *_, s in r.farms if s == i) for i in range(players)],
+        spread=r.checks.get('territory_spread'), connected=r.checks.get('starts_connected'),
+        unreachable=r.checks.get('farm_sites_unreachable', 0), camera=_camera(r.map),
+        mirror=_rotation_score(t, players if not teams else len(teams)),
+        starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0),
+        lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
+        site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
+
+
+def _camera(m):
+    from mapworkshop.formats import sections
+    value = sections.read(m, 'WorldInfo')
+    props = value['properties'] if isinstance(value, dict) and 'properties' in value else value
+    return next((v for k, _, v in props if k == 'cameraMaxHeight'), None)
+
+
+def _rotation_score(t, n):
+    """Lowest height correlation between the map and itself turned by each
+    multiple of 2pi/n about the centre: ~1 when every base's ground is the same."""
+    import numpy as np
+    if n < 2:
+        return None
+    h, w = t.z.shape
+    cx, cy = w * 5.0, h * 5.0
+    pts = np.random.default_rng(1).uniform(.2, .8, (4000, 2)) * [w * 10, h * 10]
+
+    def sample(x, y):
+        return t.z[np.clip((y / 10).astype(int), 0, h - 1), np.clip((x / 10).astype(int), 0, w - 1)]
+    scores = []
+    for k in range(1, n):
+        a = 2 * math.pi * k / n
+        rx = cx + (pts[:, 0] - cx) * math.cos(a) - (pts[:, 1] - cy) * math.sin(a)
+        ry = cy + (pts[:, 0] - cx) * math.sin(a) + (pts[:, 1] - cy) * math.cos(a)
+        inside = (rx > t.border * 10) & (ry > t.border * 10) & (rx < (w - t.border) * 10) & (ry < (h - t.border) * 10)
+        scores.append(float(np.corrcoef(sample(pts[inside, 0], pts[inside, 1]), sample(rx[inside], ry[inside]))[0, 1]))
+    return min(scores)
+
+
+def _ring_error(r):
+    """How far the bases are from a regular ring: spread of their distances
+    from the centre plus spread of the angles between neighbours (world units)."""
+    import statistics
+    cx, cy = r['center']
+    d = [math.dist(s, (cx, cy)) for s in r['starts']]
+    a = sorted(math.atan2(y - cy, x - cx) for x, y in r['starts'])
+    steps = [(b - a_) for a_, b in zip(a, a[1:] + [a[0] + 2 * math.pi])]
+    return statistics.pstdev(d) + statistics.pstdev(steps) * statistics.mean(d)
+
+
+def _mirrored_share(spots, starts, center, heads):
+    """Fraction of spots that have a copy, of the same kind, at the same
+    distance and angle from every other share's base (`heads`: the index of
+    each share's first base; angle measured from its heading to the middle)."""
+    if not spots:
+        return None
+    cx, cy = center
+    frames = [(starts[i], math.atan2(cy - starts[i][1], cx - starts[i][0])) for i in heads]
+
+    def copies_from(kind, x, y, source):
+        (ox, oy), h = frames[source]
+        for (bx, by), hk in frames:
+            a = hk - h
+            qx = bx + (x - ox) * math.cos(a) - (y - oy) * math.sin(a)
+            qy = by + (x - ox) * math.sin(a) + (y - oy) * math.cos(a)
+            if not any(k2 == kind and math.dist((qx, qy), (x2, y2)) < 40 for k2, x2, y2 in spots):
+                return False
+        return True
+    # A spot needn't be nearest the base it was copied from: try each as its source.
+    good = sum(any(copies_from(kind, x, y, k) for k in range(len(frames))) for kind, x, y in spots)
+    return good / len(spots)
+
+
+def job(key, spot='rohan', players=4, teams=None, fairness=85, seed=777, **opts):
+    return (key, spot, players, teams, fairness, seed, opts)
+
+
+# Each check: (name, [jobs], test(maps) -> problem text or None)
+CHECKS = [
+    ('water: great lake adds a lake on every landform',
+     [job(f'lake-{lf}', water='lake', landform=lf) for lf in ('hill', 'plateau', 'crater', 'open')]
+     + [job('lake-none', water='none')],
+     lambda m: next((f'{k}: no lake' for k in m if k.startswith('lake-') and k != 'lake-none' and m[k]['lakes'] == 0), None)),
+    ('water: rivers & lakes has more lakes than rivers & fords',
+     [job('w-rivers', water='rivers'), job('w-lakes', water='lakes')],
+     lambda m: None if m['w-lakes']['lakes'] > m['w-rivers']['lakes'] else
+     f"lakes {m['w-lakes']['lakes']} vs rivers {m['w-rivers']['lakes']}"),
+    ('water: none means dry; streams are streams, rivers include a river',
+     [job('w-none', water='none'), job('w-streams', water='streams'), job('w-rivs', water='rivers')],
+     lambda m: 'water on a dry map' if m['w-none']['water'] > 0 else
+     f"streams gave {m['w-streams']['rivers']}" if not m['w-streams']['rivers'] or set(m['w-streams']['rivers']) != {'stream'}
+     else f"rivers gave {m['w-rivs']['rivers']}" if 'river' not in m['w-rivs']['rivers'] else None),
+    ('fairness: mirrored ground for every player count at 100',
+     [job(f'mirror-{n}', players=n, fairness=100) for n in (2, 3, 4, 5, 6, 7, 8)],
+     lambda m: next((f'{k}: {m[k]["mirror"]:.2f}' for k in m if m[k]['mirror'] < .9), None)),
+    ('fairness: lower fairness is less mirrored',
+     [job('f0', fairness=0, landform='open', water='none'), job('f60', fairness=60, landform='open', water='none'),
+      job('f100', fairness=100, landform='open', water='none')],
+     lambda m: None if m['f0']['mirror'] < m['f60']['mirror'] < m['f100']['mirror'] else
+     f"f0 {m['f0']['mirror']:.2f}, f60 {m['f60']['mirror']:.2f}, f100 {m['f100']['mirror']:.2f}"),
+    ('fairness: territory within 10% for 3-7 players at 100',
+     [job(f'terr-{n}', players=n, fairness=100) for n in (3, 5, 6, 7)],
+     lambda m: next((f'{k}: {m[k]["spread"]}' for k in m if m[k]['spread'] is None or m[k]['spread'] > .1), None)),
+    ('forest: more forest, more trees; none means nearly none',
+     [job(f'forest-{v}', forest=v) for v in (0, 25, 50, 75, 100)],
+     lambda m: 'not rising: ' + str([m[f'forest-{v}']['trees'] for v in (0, 25, 50, 75, 100)])
+     if not all(m[f'forest-{a}']['trees'] < m[f'forest-{b}']['trees'] for a, b in ((0, 25), (25, 50), (50, 75), (75, 100)))
+     else (f"{m['forest-0']['trees']} trees at 0%" if m['forest-0']['trees'] > 60 else None)),
+    ('settlements & ruins: each slider only moves its own features, never down',
+     [job(f's{v}', settlements=v) for v in (0, 100, 200, 300)] + [job(f'r{v}', ruins=v) for v in (0, 300)],
+     lambda m: _sliders(m)),
+    ('relief: changes roughness, not the landform',
+     [job(f'relief-{v}', relief=v) for v in ('flat', 'rolling', 'hilly', 'mountainous')],
+     lambda m: ('landform changed: ' + str({k: v['landform'] for k, v in m.items()}))
+     if len({v['landform'] for v in m.values()}) > 1 else
+     (None if m['relief-flat']['zstd'] < m['relief-rolling']['zstd'] < m['relief-hilly']['zstd'] < m['relief-mountainous']['zstd']
+      else 'roughness not rising: ' + str({k: round(v['zstd']) for k, v in m.items()}))),
+    ('landform: every choice is honoured',
+     [job(f'lf-{lf}', landform=lf) for lf in ('basin', 'ridges', 'terraces', 'canyon', 'vales', 'dunes', 'drumlins',
+                                                'badlands', 'highground')],
+     lambda m: next((f'{k} gave {v["landform"]}' for k, v in m.items() if v['landform'] != k[3:]), None)
+     or next((f'{k}: {v["water"]:.0%} of the map flooded' for k, v in m.items() if v['water'] > .15), None)),
+    ('roads, atmosphere, camera',
+     [job('roads-none', roads='none'), job('roads-trails', roads='trails'), job('roads-roads', roads='roads'),
+      job('atmo-snow', atmosphere='snow'), job('atmo-shadow', atmosphere='shadow'), job('cam', camera_height=1200.0)],
+     lambda m: 'roads=none has roads' if m['roads-none']['roads'].get('road_segments') or m['roads-none']['roads'].get('trail_segments')
+     else 'trails has roads' if m['roads-trails']['roads'].get('road_segments')
+     else 'roads has none' if not m['roads-roads']['roads'].get('road_segments')
+     else 'snow not applied' if m['atmo-snow']['atmosphere'] != 'snow'
+     else 'shadow is not a Mordor sun' if not str(m['atmo-shadow']['atmosphere']).startswith('sun:')
+     else f"camera {m['cam']['camera']}" if m['cam']['camera'] != 1200.0 else None),
+    ('realm & caverns',
+     [job('ug-surface', spot='moria', realm='surface')] + [job(f'ug-{v}', spot='moria', realm='underground', cave=v)
+                                                           for v in ('abyss', 'lake', 'halls')],
+     lambda m: 'surface went underground' if 'underground' in str(m['ug-surface']['realm'])
+     else next((f'{k}: {v["realm"]}' for k, v in m.items() if k != 'ug-surface' and k[3:] not in str(v['realm'])), None)
+     or (None if m['ug-lake']['water'] > .01 else f"underground lake covers {m['ug-lake']['water']:.1%}")),
+    ('symmetry: terrain dial mirrors the ground (free-for-all and teams)',
+     [job(f'st-{v}', symmetry=dict(terrain=v), landform='open', water='none') for v in (0, 50, 100)]
+     + [job(f'st-teams-{v}', teams=[2, 2], symmetry=dict(terrain=v)) for v in (0, 100)],
+     lambda m: None if (m['st-0']['mirror'] < m['st-50']['mirror'] < m['st-100']['mirror'] and m['st-100']['mirror'] > .85
+                        and m['st-teams-100']['mirror'] > .85 and m['st-teams-0']['mirror'] < .6)
+     else 'mirror scores ' + str({k: round(v['mirror'], 2) for k, v in m.items()})),
+    ('symmetry: fortress dial scatters the bases',
+     [job(f'sb-{v}', symmetry=dict(bases=v)) for v in (0, 50, 100)],
+     lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
+                        and _ring_error(m['sb-0']) > _ring_error(m['sb-50']))
+     else 'ring error ' + str({k: round(_ring_error(v)) for k, v in m.items()})),
+    ('symmetry: lair and objective dials give identical copies at 100',
+     [job(f'sl-{v}', symmetry=dict(lairs=v, sites=v)) for v in (0, 100)]
+     + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
+        job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
+     lambda m: _copies(m)),
+    ('playability: connected, farms, lairs',
+     [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
+      job('play-mirk', spot='mirkwood')],
+     lambda m: next((f'{k}: cut off' for k, v in m.items() if not v['connected']), None)
+     or next((f'{k}: {v["unreachable"]} farm sites unreachable' for k, v in m.items() if v['unreachable']), None)
+     or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 8), None)
+     or next((f'{k}: {v["lairs"]}/{v["lairs_wanted"]} lairs' for k, v in m.items() if v['lairs'] < .8 * v['lairs_wanted']), None)),
+]
+
+
+def _copies(m):
+    for key, heads in (('sl-100', [0, 1, 2, 3]), ('sl-p3', [0, 1, 2]), ('sl-teams', [0, 2])):
+        for what in ('lair_spots', 'site_spots'):
+            r = m[key]
+            share = _mirrored_share(r[what], r['starts'], r['center'], heads)
+            if share is None or share < .99:
+                return f'{key} {what}: {share} of them have identical copies ({len(r[what])} placed)'
+    low = _mirrored_share(m['sl-0']['lair_spots'], m['sl-0']['starts'], m['sl-0']['center'], [0, 1, 2, 3])
+    if low is not None and low > .5:
+        return f'lairs at 0 are still {low:.0%} mirrored'
+    return None
+
+
+def _sliders(m):
+    living, ruins = ('settlement', 'camp'), ('ruin', 'monument', 'battlefield')
+    group = lambda r, keys: sum(r['planned'].get(k, 0) for k in keys)   # noqa: E731
+    order = [group(m[f's{v}'], living) for v in (0, 100, 200, 300)]
+    if order != sorted(order) or order[0] != 0:
+        return f'settlements planned {order}'
+    if len({group(m[f's{v}'], ruins) for v in (0, 100, 200, 300)}) > 1:
+        return 'the Settlements slider changed the ruins'
+    if group(m['r0'], ruins) != 0 or m['r0']['features'].get('landmark'):
+        return 'ruins at 0 still has ruins or a landmark'
+    if group(m['r300'], ruins) < group(m['s100'], ruins):
+        return 'ruins at 300 has fewer than at 100'
+    if group(m['r0'], living) != group(m['s100'], living):
+        return 'the Ruins slider changed the settlements'
+    return None
+
+
+def main():
+    wanted = [a.lower() for a in sys.argv[1:]]
+    checks = [c for c in CHECKS if not wanted or any(w in c[0].lower() for w in wanted)]
+    jobs = {j[0]: j for _, js, _ in checks for j in js}
+    t0 = time.time()
+    results = {}
+    with ProcessPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 1))) as pool:
+        for key, data in pool.map(_make, jobs.values()):
+            results[key] = data
+    failed = 0
+    for name, js, test in checks:
+        try:
+            problem = test({j[0]: results[j[0]] for j in js})
+        except Exception as error:      # a check that crashes is a failure too
+            problem = f'check crashed: {error!r}'
+        failed += bool(problem)
+        print(f"{'FAIL' if problem else 'ok  '} {name}" + (f'\n       - {problem}' if problem else ''))
+    print(f'\n{len(checks) - failed}/{len(checks)} checks passed ({len(jobs)} maps, {time.time() - t0:.0f}s)')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

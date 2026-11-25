@@ -52,6 +52,11 @@ def _valid(t, starts, own, x, y, strict=True):
     if others and (min(others) < d_own + (120 if strict else 40) or min(others) < 760):
         return False
     r, c = t.cell(x, y)
+    frame = getattr(t, 'frame', None)
+    if frame is not None:
+        (rs, cs), d = t.window(x, y, PAD_BLEND)
+        if frame[rs, cs][d < PAD_BLEND].max() > .02:
+            return False              # on or against the mountain frame (terrain.build 3c)
     rock = getattr(t, 'rock', None)
     # Underground the halls are small and tunnels leave each one on several
     # sides, so a farm may stand closer to a tunnel's line (it is wide).

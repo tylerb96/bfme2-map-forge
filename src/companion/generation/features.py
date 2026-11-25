@@ -219,28 +219,38 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
     rate['settlement'] *= 1 - .4 * contest
     rate['camp'] += .4 * contest
 
-    def roll(mean):
-        # A Poisson-like count around the mean, seeded.
-        n, p, limit = 0, rng.random(), math.exp(-mean)
-        while p > limit and n < 12:
-            p *= rng.random()
+    # Each kind of feature draws from its own dice, and a count is read off
+    # its Poisson distribution with one fixed draw (inverse CDF): so moving a
+    # slider up never gives fewer of anything, and moving one slider never
+    # reshuffles what the other gives.
+    seed = rng.randrange(1 << 30)
+
+    def roll(kind, mean):
+        u = random.Random(f'{seed}:{kind}').random()
+        n, p = 0, math.exp(-mean)
+        cdf = p
+        while cdf < u and n < 12:
             n += 1
+            p *= mean / n
+            cdf += p
         return n
     scale = 1.25 + .8 * area_factor
-    counts = dict(settlement=roll(rate['settlement'] * scale * settlements),
-                  camp=roll(rate['camp'] * scale * settlements * .8),
-                  ruin=roll(rate['ruin'] * scale * ruins),
-                  monument=roll(rate['monument'] * scale * ruins * .8),
-                  battlefield=roll(rate['battlefield'] * scale * ruins * .7))
-    # Every official map has at least something to discover: if the dice came
-    # up empty but the region and sliders allow features, place the likeliest one.
-    # Every official map has things to discover: top up to a few features,
-    # drawing extra ones in proportion to what the region favours.
-    weighted = {k: v * (settlements if k in ('settlement', 'camp') else ruins) for k, v in rate.items()}
-    floor = round(min(3 + area_factor, 5) * min(1.0, max(settlements, ruins)))
-    keys = [k for k, v in weighted.items() if v > .05]
-    while keys and sum(counts.values()) < floor:
-        counts[rng.choices(keys, weights=[weighted[k] for k in keys])[0]] += 1
+    counts = dict(settlement=roll('settlement', rate['settlement'] * scale * settlements),
+                  camp=roll('camp', rate['camp'] * scale * settlements * .8),
+                  ruin=roll('ruin', rate['ruin'] * scale * ruins),
+                  monument=roll('monument', rate['monument'] * scale * ruins * .8),
+                  battlefield=roll('battlefield', rate['battlefield'] * scale * ruins * .7))
+    # Every official map has things to discover: top each group up to a few,
+    # drawing extra ones in proportion to what the region favours - the
+    # settlements group by the Settlements slider, the ruins group by Ruins.
+    floor_size = min(3 + area_factor, 5) / 2
+    for group, keys, amount in (('living', ('settlement', 'camp'), settlements),
+                                ('ruins', ('ruin', 'monument', 'battlefield'), ruins)):
+        floor = round(floor_size * min(1.0, amount))
+        pool = [k for k in keys if rate[k] > .05]
+        top = random.Random(f'{seed}:{group}:top')
+        while pool and amount > 0 and sum(counts[k] for k in keys) < floor:
+            counts[top.choices(pool, weights=[rate[k] for k in pool])[0]] += 1
     return counts, shares
 
 
@@ -504,6 +514,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             report['monument'] += 1
             places.append(('monument', x0, y0))
 
+    fought = []
     for _ in range(counts.get('battlefield', 0)):
         options = [(r, w) for r, w in kits if _kit(r).get('battle')]
         if not options:
@@ -512,11 +523,21 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         debris = _installed(_kit(region).get('battle', []))
         if not debris or not t.corridors:
             continue
-        line = rng.choice(t.corridors)
-        pts = [p for p in resample(line, 50.0) if t.start_dist[t.cell(*p)] > 1500]
+        # The old fight was on the most contested stretch of a road: the part
+        # furthest from every base (between two neighbours, or the middle).
+        # Two old battles don't share a field: try the roads in turn.
+        pts = None
+        for line in rng.sample(t.corridors, len(t.corridors)):
+            along = [(p, float(t.start_dist[t.cell(*p)])) for p in resample(line, 50.0)]
+            far = max((d for _, d in along), default=0.0)
+            cand = [p for p, d in along if d >= max(1000.0, min(1500.0, far * .85))]
+            if cand and all(math.dist(cand[len(cand) // 2], q) > 900 for q in fought):
+                pts = cand
+                break
         if not pts:
             continue
         cx, cy = pts[len(pts) // 2]
+        fought.append((cx, cy))
         b = _Builder(m, t, blocked, rng, seed)
         for _ in range(rng.randint(10, 22)):
             p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + int(rng.gauss(0, 5))))]

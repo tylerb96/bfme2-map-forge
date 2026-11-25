@@ -200,10 +200,29 @@ function shapeChanged() {
   if (ready) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
 }
 
+// Underground maps ignore the surface settings: grey them out. The Caverns
+// row shows when the map is set underground, or could go underground (Auto
+// over Moria or Erebor).
+let lastMix = [];
+function syncRealm() {
+  const realm = state.realm;
+  const below = realm === 'underground';
+  const delvable = lastMix.some((r) => (r.id === 'moria' || r.id === 'erebor') && r.share > 0.02);
+  $('cave-row').classList.toggle('hidden', !(below || (realm === 'auto' && delvable)));
+  $('cave-help').textContent = below ? 'The heart of the delving.' : 'Used if Auto takes this map underground.';
+  document.querySelectorAll('.surface-only').forEach((f) => {
+    f.classList.toggle('inactive', below);
+    f.querySelectorAll('button, input').forEach((el) => { el.disabled = below; });
+  });
+  document.querySelectorAll('.underground-note').forEach((n) => n.classList.toggle('hidden', !below));
+}
+
 async function updateCoverage() {
   try {
     const res = await fetch('/api/coverage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ polygon: points }) });
     const mix = await res.json();
+    lastMix = mix;
+    syncRealm();
     if (!mix.length) {
       $('coverage-bar').innerHTML = '';
       $('coverage-legend').innerHTML = '<span>Outside the known regions: the wilds (neutral country).</span>';
@@ -266,7 +285,7 @@ function setSeg(name, value) {
   document.querySelectorAll(`.seg[data-name="${name}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.value === value));
   if (name === 'layout') { $('team-row').classList.toggle('hidden', value !== 'team'); syncTeams(); }
   if (name === 'landform') $('landform-help').textContent = LANDFORM_HELP[value] || LANDFORM_HELP.auto;
-  if (name === 'realm') $('cave-row').classList.toggle('hidden', value === 'surface');
+  if (name === 'realm') syncRealm();
   if (name === 'pick' && typeof shapeChanged === 'function' && canvas) {
     if (value === 'point' && points.length && !spot) clearShape();
     else if (value === 'area' && spot) clearShape();
@@ -282,7 +301,12 @@ function bindRange(id, outId, fmt) {
   return update;
 }
 const refreshPlayers = bindRange('player-count', 'players-out', (v) => v);
-bindRange('fairness', 'fairness-out', (v) => v);
+const SYM = ['terrain', 'bases', 'lairs', 'sites'];
+const refreshSym = SYM.map((k) => bindRange(`sym-${k}`, `sym-${k}-out`, (v) => v));
+function setSymmetry(v) {
+  SYM.forEach((k, i) => { $(`sym-${k}`).value = v; refreshSym[i](); });
+}
+document.querySelectorAll('#sym-presets .chip').forEach((c) => { c.onclick = () => setSymmetry(parseInt(c.dataset.sym, 10)); });
 const refreshForest = bindRange('forest', 'forest-out', (v) => (v < 0 ? 'Auto' : `${v}%`));
 const refreshSettlements = bindRange('settlements', 'settlements-out', (v) => `${v}%`);
 const refreshRuins = bindRange('ruins', 'ruins-out', (v) => `${v}%`);
@@ -354,7 +378,7 @@ function resetAll() {
   $('forest').value = -1; refreshForest();
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
-  $('fairness').value = 85; $('fairness-out').textContent = 85;
+  setSymmetry(85);
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -364,6 +388,16 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
     const name = chip.dataset.preset;
     if (name === 'reset') { resetAll(); return; }
     const p = PRESETS[name];
+    // A preset starts from a clean slate for the landscape, so one preset's
+    // lake or ridges don't linger into the next. Players and fairness stay
+    // unless the preset sets them.
+    ['map_size', 'landform', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+      const first = document.querySelector(`.seg[data-name="${n}"] button`);
+      if (first) setSeg(n, first.dataset.value);
+    });
+    $('forest').value = -1; refreshForest();
+    $('settlements').value = 100; refreshSettlements();
+    $('ruins').value = 100; refreshRuins();
     if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
     ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSeg(k, p[k]); });
     if (p.teams) $('team-sizes').value = p.teams;
@@ -395,7 +429,10 @@ function requestBody(seedOverride) {
     polygon: points,
     player_count: parseInt($('player-count').value, 10),
     teams: layout === 'team' ? $('team-sizes').value.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => n > 0) : null,
-    fairness: parseInt($('fairness').value, 10),
+    terrain_symmetry: parseInt($('sym-terrain').value, 10),
+    base_symmetry: parseInt($('sym-bases').value, 10),
+    lair_symmetry: parseInt($('sym-lairs').value, 10),
+    site_symmetry: parseInt($('sym-sites').value, 10),
     lair_requests: collectCounts('lair-inputs'),
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
@@ -461,8 +498,9 @@ function show(result) {
   $('result-title').textContent = result.title;
   $('map-name').value = result.name || result.title;
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
-  const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', cave: null }[s.waterform];
-  const tags = [`${s.players} players`, cap(s.landform), ...(water ? [water] : []), cap(s.realm), cap(String(s.atmosphere).replace('sun:', 'sun: ')), `seed ${s.seed}`];
+  const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
+  const atmo = String(s.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${s.atmosphere.slice(4)} sun)` : cap(s.atmosphere);
+  const tags = [`${s.players} players`, cap(s.landform), ...(water ? [water] : []), cap(s.realm), atmo, `seed ${s.seed}`];
   $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${t}</span>`).join('');
 
   const bust = `?${Date.now()}`;
@@ -488,6 +526,11 @@ function show(result) {
   $('lair-list').innerHTML = listItems(s.lairs, 'None');
   $('site-list').innerHTML = listItems(s.sites, 'None');
   const feats = { ...s.features };
+  // Where the map couldn't fit everything the sliders asked for, say so.
+  Object.entries(s.planned || {}).forEach(([k, want]) => {
+    const got = feats[k] || 0;
+    if (want > got) feats[k] = `${got} of ${want}`;
+  });
   if (s.houses) feats.houses = s.houses;
   s.water.forEach((w) => { feats[w.kind + 's'] = (feats[w.kind + 's'] || 0) + 1; });
   if (s.lakes) feats.lakes = s.lakes;
@@ -551,6 +594,12 @@ function chosenName() {
 }
 $('save-btn').onclick = () => projectAction('/save', 'POST', 'Installing…', chosenName());
 $('run-btn').onclick = () => projectAction('/run', 'POST', 'Installing and launching BFME2…', chosenName());
+$('download-btn').onclick = () => {
+  if (!current) return;
+  const { name } = chosenName();
+  window.location.href = `/api/projects/${current.project_id}/download${name ? `?name=${encodeURIComponent(name)}` : ''}`;
+  toast('Downloading a .zip of the map - send it to your friends to unzip into their Maps folder before you play online. That way the game never has to transfer it.');
+};
 $('name-dice').onclick = async () => {
   if (!current) return;
   const res = await fetch(`/api/projects/${current.project_id}/suggest-name`);

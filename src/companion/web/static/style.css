@@ -172,3 +172,5 @@ details.raw ul { font-size: .8rem; color: var(--muted); padding-left: 1.1rem; }
 #busy-stage { font-family: var(--serif); font-size: 1.1rem; color: var(--gold-2); }
 .spinner { width: 42px; height: 42px; border-radius: 50%; border: 3px solid #3a3428; border-top-color: var(--gold); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.field.inactive { opacity: .4; }
+.field.inactive .seg button, .field.inactive input { cursor: not-allowed; }

@@ -6,6 +6,7 @@ generator:
     local\\winvenv\\Scripts\\python tools\\smoke.py --quick  # 2 maps
 
 Needs the game data read once (start the app, or `python run.py --check`).
+See also tools/knobs.py, which checks every setting has its effect.
 Exits non-zero if any map crashes or fails a check: bases cut off from each
 other, farm sites unreachable or too few, lopsided territory at high
 fairness, lairs too close to a base, or a .map that doesn't read back.
@@ -32,6 +33,7 @@ CASES = [
     (0.607, 0.70, 4, [2, 2], 85, {}),                                 # Mirkwood teams
     (0.468, 0.615, 4, None, 85, {'realm': 'underground'}),           # Moria delving
     (0.86, 0.585, 8, None, 85, {}),                                   # Rhun, 8 players
+    (0.52, 0.415, 3, None, 100, {'water': 'lake'}),                   # 3-way, mountain frame, great lake
 ]
 
 

@@ -34,9 +34,13 @@ CHOICES = ('auto', 'clear', 'haze', 'rain', 'snow', 'dusk', 'shadow')
 
 def choose(weights, option, seed):
     """The mood: a preset name, or 'sun:<name>' for a Mordor sun."""
-    if option and option != 'auto':
-        return 'sun:ember' if option == 'shadow' else option
     rng = random.Random(seed + 1300)
+    if option == 'shadow':
+        # The Shadow of Mordor: one of Mordor's own suns, not always the same.
+        suns = MOODS['mordor']
+        return rng.choices([m for m, _ in suns], weights=[w for _, w in suns])[0]
+    if option and option != 'auto':
+        return option
     pool = {}
     for region, share in weights.items():
         for mood, w in MOODS.get(region, MOODS['neutral']):

@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm, gradient_noise
 from mapworkshop.mapkit.relief import distance_to
 
-from companion.generation.terrain import CELL, Terrain, chaikin, resample, smoothstep
+from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
 FLOOR = 100.0
 WALL_HEIGHT = 70.0
@@ -139,10 +139,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         out_tn.append((_wander(si, center, local, wander), tunnel_w))
         return out_ch, out_tn
 
+    spokes = []        # each base's tunnel into the middle
     for i in range(n):
         ch, tn = for_start(i)
         chambers += ch
         tunnels += tn
+        spokes.append(tn[-1][0])
     order = sorted(range(n), key=lambda i: math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]))
     ring_rng = random.Random(seed + 911)
     ring_state = ring_rng.getstate()
@@ -176,6 +178,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             p1 = (center[0] + reach * .75 * math.cos(a0 + .5), center[1] + reach * .75 * math.sin(a0 + .5))
             tunnels.append((_wander(p0, p1, r_, wander * .5), tunnel_w * .7))
             chambers.append((_blob(p1, r_.uniform(240, 320), r_, .25), 'guard'))
+    if variant == 'lake':
+        # The underground lake needs a big cavern to fill, whatever the layout.
+        lake_hall = max(great, reach * random.Random(seed + 960).uniform(.36, .44))
+        chambers.append((_blob(center, lake_hall, random.Random(seed + 961), .15, 36), 'great'))
+        great = lake_hall
 
     # --- Carve --------------------------------------------------------------------------------
     img = Image.new('L', (W, H), 0)
@@ -251,12 +258,16 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     elif variant == 'lake':
         water_level = FLOOR - 1.0
         d = np.hypot(x - center[0], y - center[1])
-        lake_r = great * .55
+        lake_r = great * .82
         warp = 1 + .25 * fbm(x, y, scale=300, seed=seed + 950, octaves=2)
         u = d / (lake_r * warp)
-        bed = water_level - .5 - 12 * np.clip(1 - u, 0, 1) ** 1.2
+        bed = _bed(water_level, np.clip(1 - u, 0, 1) * lake_r, 14.0, shelf=28.0, drop=60.0)
         # A causeway across the lake for each tunnel into the hall.
-        causeway = tunnel_core < 90
+        spoke_img = Image.new('L', (W, H), 0)
+        sdraw = ImageDraw.Draw(spoke_img)
+        for line in spokes:
+            sdraw.line([(px / CELL + border, py / CELL + border) for px, py in line], fill=255, width=1)
+        causeway = distance_to(np.asarray(spoke_img) > 0) * CELL < 80
         lake = (u < 1) & open_mask & ~causeway
         z = np.where(lake, bed, z)
         z = np.where(causeway & (u < 1.05), np.maximum(z, water_level + 2.0), z)

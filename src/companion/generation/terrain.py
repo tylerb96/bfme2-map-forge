@@ -36,6 +36,7 @@ included); world x = (col - border) * 10, world y = (row - border) * 10.
 import heapq
 import math
 import random
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -50,10 +51,18 @@ from companion.generation.symmetry import mirror_fold
 CELL = 10.0
 MAX_BUILD_SLOPE = 0.55          # mapkit/author.py's own max slope for valid building placement
 FORD_DEPTH = 3.0                # wadeable: BFME2 AIData's water limits are 5 (shallow) and 6 (deep)
+DEEP_WATER = 6.0                # the game's pathfinder: water more than 6 deep is impassable (mapkit.pathing)
+BEACH_DEPTH = 2.5               # the walkable shelf along a lake's or deep river's shore
 START_FLAT = 620.0              # fully level radius around each start (the fortress and first ring of buildings)
 START_BLEND = 1100.0            # level ground eases back into the land by here
 START_CALM = 1900.0             # relief is softened out to here, for the farm rings
 RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
+# On a mirrored map the rivers run down the gaps between the bases, which on
+# a crowded map are narrower than that: these are the closest a centreline
+# may come there (the outer farm ring is ~860 out; a stream's water ends ~50
+# either side of its line, a river's ~110).
+RADIAL_CLEAR = dict(stream=1000.0, river=1180.0, braided=1220.0)
+MIN_GROUND = 30.0               # the lowest playable ground is lifted to at least this height
 CORRIDOR_HALF = 130.0           # half-width of the graded, obstacle-free travel corridors
 
 
@@ -208,7 +217,7 @@ class Terrain:
         self.slope = np.hypot(dx, dy)
         if self.water_level is not None:
             self.water = self.z < self.water_level
-            self.deep = self.z < self.water_level - FORD_DEPTH - .5
+            self.deep = self.z < self.water_level - DEEP_WATER
             self.water_dist = distance_to(self.water) * CELL if self.water.any() else np.full(self.z.shape, 1e6)
         else:
             self.water = np.zeros(self.z.shape, bool)
@@ -228,9 +237,16 @@ class Terrain:
         patch = self.z[rs, cs]
         if target is None:
             target = float(np.median(patch[d < max(flat * .6, 40)]))
+        wgt = 1 - smoothstep(flat, blend, d)
         if self.water_level is not None:
             target = max(target, self.water_level + 2.0)
-        wgt = 1 - smoothstep(flat, blend, d)
+            # Never fill water the blend reaches: a pad near a stream would
+            # otherwise dam it. The bank within ~60 of the water eases back
+            # to its own height instead of being lifted.
+            wet = patch < self.water_level + .5
+            if wet.any():
+                near_water = distance_to(wet) * CELL
+                wgt = wgt * smoothstep(0, 60, near_water) * ~wet
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
 
 
@@ -273,7 +289,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
-          landform='open', mirror=1.0, waterform='auto'):
+          landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -303,6 +319,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
              ridges=vr.uniform(900, 1800), billow=vr.uniform(500, 1000), broad_w=vr.uniform(.3, .8),
              sharpen=vr.uniform(1.2, 1.75), amp=vr.uniform(.8, 1.3), rim=vr.uniform(650, 1100),
              rim_h=vr.uniform(.6, 1.35))
+    v['amp'] *= relief_scale
+    v['rim_h'] *= .5 + .5 * relief_scale
     style = (rough, ridge_w, billow_w, base_w, hs.elevation_bias, v)
 
     # 1-2. Landforms and rim: mirrored relief and free relief, blended by `mirror`.
@@ -337,63 +355,136 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z = z * (1 - flat) + level * flat
 
     # 3b. The landform archetype (landforms.py): the map's one big idea.
-    z, form = landforms.apply(landform, z, x, y, sx, sy, starts, center, (ex, ey), start_dist, level, rough, seed,
-                              START_BLEND)
+    # With little terrain symmetry the map's centrepiece needn't sit in the
+    # middle: up to ~16% of the map off it at 0, in a direction set by the seed.
+    lf_center = center
+    if mirror < .5:
+        push = (.5 - mirror) / .5 * min(ex, ey) * .16
+        turn = random.Random(seed + 1610).uniform(-math.pi, math.pi)
+        lf_center = (center[0] + push * math.cos(turn), center[1] + push * math.sin(turn))
+    z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
+                              START_BLEND, moat=waterform == 'lake' and mirror >= .5 and symmetry > 1)
+    form['center'] = lf_center
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
                                      START_BLEND, extra=form.get('extra_pieces'))
     form['pieces'] = pieces
     z, hero = landforms.hero(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror, START_BLEND)
     form['hero'] = hero
 
+    # 3c. A mountain frame. A square map can't be shared evenly between 3, 5,
+    # 6 or 7 players: the corners give some wedges more ground (up to ~15%
+    # more for 7). On a fair map the corners rise into impassable peaks, so
+    # the playing field is round and every base's share is the same.
+    frame = None
+    if mirror >= .5 and symmetry > 1 and symmetry not in (2, 4, 8):
+        rc = min(ex, ey) / 2 * .97
+        rr = np.hypot(x - center[0], y - center[1])
+        edge_r = rc * (1 + .03 * fbm(sx, sy, scale=420, seed=seed + 4490, octaves=3))
+        frame = smoothstep(edge_r, edge_r + 170, rr) * smoothstep(START_BLEND, START_BLEND + 300, start_dist)
+        crags = .8 + .4 * (fbm(sx, sy, scale=260, seed=seed + 4491, octaves=3) + 1) / 2
+        # ...and keep climbing towards the corners, so no flat shelf up there
+        # tempts a farm, a hamlet or a lair onto ground nobody can reach.
+        climb = np.maximum(rr - edge_r - 170, 0) * 1.1 * smoothstep(START_BLEND, START_BLEND + 300, start_dist)
+        z = z + (300 * crags * frame + climb) * min(1.0, .2 + (mirror - .5) * 4)
+        form['frame'] = True
+
+    # Keep the lowest ground well above zero: a landform that digs deep (the
+    # valleys of 'highground', a canyon floor) would otherwise be clipped
+    # flat at 0 and sit under the water plane, flooding the map.
+    low = float(np.percentile(z[border:-border, border:-border], .5))
+    if low < MIN_GROUND:
+        z = z + (MIN_GROUND - low)
+        level += MIN_GROUND - low
+
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
     t.start_dist = start_dist
     t.form = form
+    t.frame = frame                 # where the mountain frame rises (0..1), or None
 
     # 4. Water ----------------------------------------------------------------------
+    # The water's dice depend on the landform too, so the same seed under
+    # another landform doesn't repeat the same ponds and rivers.
+    rng = random.Random(seed * 31 + zlib.crc32(str(form.get('form')).encode()) % 100003)
+    wseed = rng.randrange(1 << 30)
+    fair = mirror >= .5 and symmetry > 1          # water must be the same for every share
+    n = symmetry if fair else len(starts)
     river_count = _river_count(hs.water_frequency, rng)
     if waterform == 'braided':
         river_count = max(river_count, 1)
-    elif waterform in ('pools', 'marsh', 'lake'):
+    elif waterform in ('pools', 'marsh', 'lake', 'lakes'):
         river_count = min(river_count, 1)
     central = form.get('central_lake') and hs.water_frequency > .15
     if central:
         river_count = min(river_count, 1)
-    great = waterform == 'lake' and not central and form.get('form') not in ('hill', 'plateau', 'crater')
-    if (central or great or river_count or waterform in ('pools', 'marsh')
+    great = waterform == 'lake' and not central
+    # On a fair map the great lake goes in the middle: round a central hill or
+    # plateau as a moat (the hill an island), or in a crater's sunken floor.
+    rise = form.get('form') in ('hill', 'plateau') and bool(form.get('radius'))
+    crater = form.get('form') == 'crater' and bool(form.get('radius'))
+    if (central or great or river_count or waterform in ('pools', 'marsh', 'lakes')
             or (hs.water_frequency > .45 and rng.random() < hs.water_frequency)):
-        t.water_level = float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6))
+        t.water_level = float(math.floor(np.percentile(t.z[border:-border, border:-border], 1) - 6))
         t.water_level = max(t.water_level, 8.0)
-        _rivers(t, eco, river_count, center, seed, rng, braided=waterform == 'braided')
+        moat = None
+        if great and fair and rise:
+            moat = _moat(t, wseed, rng, center, form['radius'] * (1.12 if form['form'] == 'plateau' else 1.0))
+            if moat is None:
+                warnings.append('The great lake did not fit round the central hill on this map - try another '
+                                'landform, or a larger map size.')
+        if fair:
+            # Rivers keep off a central hill or plateau (ending at its foot, or
+            # in its moat), and flow into a lake in the middle when there is one.
+            if moat is not None:
+                inner_min, mid_water = moat - 40.0, True
+            elif rise:
+                inner_min, mid_water = form['radius'] * (1.15 if form['form'] == 'plateau' else 1.05), False
+            else:
+                inner_min, mid_water = 0.0, bool(central or great)
+            # Where pools, marsh or lakes are the point, any river is a stream
+            # feeding them, so it doesn't steal the show.
+            done = _radial_rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided',
+                                  inner_min=inner_min, mid_water=mid_water,
+                                  streams=waterform in ('pools', 'marsh', 'lakes'), n=n, start_angle=start_angle)
+            if not done and river_count:
+                _rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided')
+        else:
+            _rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided')
         if waterform == 'marsh':
-            _marsh(t, seed, rng)
+            _marsh(t, wseed, rng)
         if waterform == 'pools':
-            if mirror >= .5:
-                _wedge_ponds(t, seed, rng, center, start_angle, len(starts), per_wedge=rng.randint(1, 2), small=True)
+            if fair:
+                _wedge_ponds(t, wseed, rng, center, start_angle, n, per_wedge=rng.randint(1, 2), small=True)
             else:
                 for k in range(rng.randint(3, 6)):
-                    _lake(t, seed + k, rng, avoid=center, radius=rng.uniform(110, 210))
+                    _lake(t, wseed + k, rng, avoid=center, radius=rng.uniform(110, 210))
         if central:
-            _lake(t, seed, rng, at=center, radius=form['lake_radius'])
+            _lake(t, wseed, rng, at=form.get('center', center), radius=form['lake_radius'], sym=n if fair else 0)
         elif great:
             # A great lake (the Sea of Rhun, the Long Lake): in the middle when
             # the map is mirrored (fair), anywhere low when it isn't.
             big = min(ex, ey) * rng.uniform(.1, .14)
-            if mirror >= .5:
-                _lake(t, seed, rng, at=center, radius=big, central=True)
+            if not fair:
+                _lake(t, wseed, rng, avoid=center, radius=big)
+            elif crater:
+                _lake(t, wseed, rng, at=center, radius=form['radius'] * rng.uniform(.5, .62), central=True, sym=n)
+            elif not rise:
+                _lake(t, wseed, rng, at=center, radius=big, central=True, sym=n)
+        elif waterform == 'lakes' or (hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
+            if fair:
+                _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
             else:
-                _lake(t, seed, rng, avoid=center, radius=big)
-        elif hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7:
-            if mirror >= .5:
-                _wedge_ponds(t, seed, rng, center, start_angle, len(starts), small=len(starts) > 4)
-            else:
-                _lake(t, seed, rng, avoid=center)
+                for k in range(rng.randint(2, 3) if waterform == 'lakes' else 1):
+                    _lake(t, wseed + 13 * k, rng, avoid=center)
         if not t.rivers and not t.lakes and not getattr(t, 'marsh', False):
             t.water_level = None
     t.z = np.clip(t.z, 0, 2500)
     t.refresh()
 
     # 5. Corridors --------------------------------------------------------------------
+    # Roads are turned from one base to the next only when every player has
+    # their own share and the bases stand on the regular ring.
+    t.fair = mirror >= .5 and symmetry > 1 and symmetry == len(starts) and exact_bases
     _corridors(t, center, seed)
     t.refresh()
     return t
@@ -534,16 +625,40 @@ def _meander(line, amplitude, seed):
     return chaikin(out[::2] + [out[-1]], 2)
 
 
-def _carve_channel(t, line, width_, depth, seed):
-    """A bed below the water plane and banks rising at a walkable slope."""
+def _bed(L, inward, depth, shelf, drop):
+    """The bed of deep water, from how far a point lies inside the shore
+    (world units): a narrow beach shelf that can be waded, then a quick
+    drop to full depth. Without it a lake shelves so gently that most of it
+    is shallow enough to walk through (the game blocks only water more than
+    6 deep), and looks it."""
+    beach = BEACH_DEPTH * smoothstep(0, shelf, inward)
+    return L - .6 - beach - max(depth - BEACH_DEPTH, 0) * smoothstep(shelf, shelf + drop, inward)
+
+
+def _carve_channel(t, line, width_, depth, seed, folded=False):
+    """A bed below the water plane and banks rising at a walkable slope.
+    `line` is one polyline, or (folded=True) a list of polylines that are
+    rotated copies of each other on a mirrored map: their width then varies
+    with the mirror-folded noise, so every copy is carved the same."""
     L = t.water_level
-    dist = distance_to(_rasterize(t, [line])) * CELL
-    half = width_ / 2 * (1 + .22 * fbm(t.x, t.y, scale=500, seed=seed, octaves=2))
-    bank_slope = .2 + .1 * (fbm(t.x, t.y, scale=420, seed=seed + 1, octaves=2) + 1) / 2
-    u = np.clip(dist / half, 0, 1)
-    bed = L - .5 - depth * (1 - u ** 2) ** 1.2
+    dist = distance_to(_rasterize(t, line if folded else [line])) * CELL
+    nx, ny = (t.sx, t.sy) if folded else (t.x, t.y)
+    half = width_ / 2 * (1 + .22 * fbm(nx, ny, scale=500, seed=seed, octaves=2))
+    bank_slope = .2 + .1 * (fbm(nx, ny, scale=420, seed=seed + 1, octaves=2) + 1) / 2
+    if depth > DEEP_WATER:
+        # A river too deep to wade is deep bank to bank: a short shelf, then
+        # the channel. (Fords are raised where the roads cross.)
+        bed = _bed(L, np.maximum(half - dist, 0), depth, shelf=14.0, drop=np.maximum(half * .35, 18.0))
+    else:
+        u = np.clip(dist / half, 0, 1)
+        bed = L - .5 - depth * (1 - u ** 2) ** 1.2
     bank = L + 1.0 + np.maximum(dist - half, 0) * bank_slope
-    t.z = np.minimum(t.z, np.where(dist < half, bed, bank))
+    carved = np.minimum(t.z, np.where(dist < half, bed, bank))
+    # The walkable bank slope shapes the river's own valley, not the whole
+    # map: far from the water (hills, the mountain frame) the land is left
+    # standing, fading back in from ~500 out.
+    reach = 1 - smoothstep(half + 500, half + 900, dist)
+    t.z = t.z + (carved - t.z) * reach
 
 
 def _marsh(t, seed, rng):
@@ -582,6 +697,12 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
             at = (center[0] + frac * min(ex, ey) * math.cos(a), center[1] + frac * min(ex, ey) * math.sin(a))
             if t.start_dist[t.cell(*at)] < (START_FLAT + 380 if small else START_BLEND) + radius or any(
                     math.dist(at, lk['center']) < lk['radius'] + radius + 150 for lk in t.lakes):
+                ok = False
+                break
+            # ...and clear of the rivers: a pond on a stream's course would
+            # put deep water across a stream that's meant to be waded.
+            (rs, cs), dd = t.window(*at, radius * 1.6 + 120)
+            if t.water_level is not None and (t.z[rs, cs][dd < radius * 1.6 + 120] < t.water_level).any():
                 ok = False
                 break
         if ok:
@@ -643,10 +764,15 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed):
     return d / detail, kind
 
 
-def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0, shape_rng=None):
+def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0, shape_rng=None, sym=0):
     """One lake: in a basin's centre (`at`), else in low ground well away
     from the bases. Its shape is drawn from _lake_field; a shallow shelf,
-    a deep middle, and on bigger lakes sometimes an island or two."""
+    a deep middle, and on bigger lakes sometimes an island or two.
+    sym=n: a lake in the middle of an n-player mirrored map, shaped with
+    n-fold symmetry (_sym_lake) so it sits the same way towards every base."""
+    if sym > 1 and at is not None:
+        return _sym_lake(t, seed, rng, at, radius or rng.uniform(260, 420), sym,
+                         central=True if central is None else central)
     h, w = t.z.shape
     best = None
     if at is not None:
@@ -670,10 +796,12 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     shape_seed = shape_rng.randrange(1 << 20)
     L = t.water_level
     d, kind = _lake_field(t, px, py, radius, shape_rng, turn, shape_seed)
-    depth = (10 if radius < 450 else 16) * shape_rng.uniform(.8, 1.3)
-    bed = L - .5 - depth * np.clip(1 - d, 0, 1) ** 1.3
+    depth = (13 if radius < 450 else 18) * shape_rng.uniform(.85, 1.3)
+    bed = _bed(L, np.clip(1 - d, 0, 1) * radius, depth, shelf=30.0, drop=min(70.0, radius * .3))
     bank = L + 1.0 + np.maximum(d - 1, 0) * radius * shape_rng.uniform(.15, .3)
-    t.z = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
+    t.z = t.z + (carved - t.z) * reach
     if radius >= 300 and kind in ('round', 'lobed', 'long') and shape_rng.random() < .45:
         for _ in range(shape_rng.randint(1, 2)):
             a, f = shape_rng.uniform(0, math.tau) + turn, shape_rng.uniform(.15, .45)
@@ -685,6 +813,234 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
                         central=(at is not None) if central is None else central))
 
 
+def _sym_lake(t, seed, rng, at, radius, n, central=True):
+    """A central lake with n-fold symmetry: a round or lobed outline (one
+    lobe per base, or one between each pair) with a shoreline roughened by
+    the mirror-folded noise, and sometimes a ring of n islets."""
+    px, py = at
+    L = t.water_level
+    shape_rng = random.Random(seed + 4410)
+    dx, dy = t.x - px, t.y - py
+    ang = np.arctan2(dy, dx)
+    start_a = math.atan2(t.starts[0][1] - py, t.starts[0][0] - px)
+    kind = shape_rng.choice(['round', 'lobed', 'lobed', 'star'])
+    if kind == 'round':
+        outline = 1.0
+    else:
+        amp = shape_rng.uniform(.12, .22) if kind == 'lobed' else shape_rng.uniform(.25, .38)
+        # Lobes towards the bases (bays they can reach) or between them.
+        phase = 0.0 if shape_rng.random() < .5 else math.pi
+        outline = 1 + amp * np.cos(n * (ang - start_a) + phase)
+    detail = 1 + .1 * fbm(t.sx, t.sy, scale=max(120.0, radius * .55), seed=seed + 4411, octaves=3)
+    d = np.hypot(dx, dy) / (radius * outline * detail)
+    depth = (13 if radius < 450 else 18) * shape_rng.uniform(.85, 1.3)
+    bed = _bed(L, np.clip(1 - d, 0, 1) * radius, depth, shelf=30.0, drop=min(70.0, radius * .3))
+    bank = L + 1.0 + np.maximum(d - 1, 0) * radius * shape_rng.uniform(.15, .3)
+    carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
+    t.z = t.z + (carved - t.z) * reach
+    if radius >= 300 and shape_rng.random() < .4:
+        f, ir = shape_rng.uniform(.4, .6), shape_rng.uniform(40, 70)
+        off = shape_rng.uniform(0, 2 * math.pi / n)
+        for i in range(n):
+            a = start_a + off + 2 * math.pi * i / n
+            ix, iy = px + math.cos(a) * radius * f, py + math.sin(a) * radius * f
+            isle = 1 - smoothstep(ir * .6, ir, np.hypot(t.x - ix, t.y - iy))
+            t.z = np.where(isle > 0, np.maximum(t.z, (L + 3.0) * isle + t.z * (1 - isle)), t.z)
+    t.lakes.append(dict(center=(px, py), radius=radius, shape=f'{kind} ({n}-fold)', central=central))
+
+
+def _moat(t, seed, rng, center, foot):
+    """A ring of water round the central hill or plateau, making it an
+    island in a great lake, with a causeway facing every base. The ring
+    keeps clear of the bases' level ground. Returns its outer radius, or
+    None if it doesn't fit."""
+    cx, cy = center
+    L = t.water_level
+    reach = min(math.dist(s, center) for s in t.starts)
+    outer = min(foot * 1.02, reach - START_BLEND * .9)
+    width_ = float(np.clip(foot * rng.uniform(.28, .38), 170, 340))
+    inner = outer - width_
+    if inner < foot * .45 or width_ < 150:
+        return None
+    r = np.hypot(t.x - cx, t.y - cy)
+    wob = 1 + .07 * fbm(t.sx, t.sy, scale=520, seed=seed + 4420, octaves=2)
+    mid, half = (inner + outer) / 2, width_ / 2
+    d = np.abs(r - mid * wob) / half
+    depth = rng.uniform(11, 16)
+    bed = _bed(L, np.clip(1 - d, 0, 1) * half, depth, shelf=24.0, drop=min(55.0, half * .45))
+    bank = L + 1.0 + np.maximum(d - 1, 0) * half * .35
+    carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * half)
+    carved = t.z + (carved - t.z) * reach
+    # A causeway towards each base, so every army can reach the island.
+    ang = np.arctan2(t.y - cy, t.x - cx)
+    arc = np.full(t.z.shape, 1e9)
+    for px, py in t.starts:
+        a = math.atan2(py - cy, px - cx)
+        arc = np.minimum(arc, np.abs(np.angle(np.exp(1j * (ang - a)))) * r)
+    road = 1 - smoothstep(70, 150, arc)
+    causeway = np.maximum(carved, L + 2.5)
+    t.z = np.where(d < 1.6, carved * (1 - road) + causeway * road, carved)
+    t.lakes.append(dict(center=(cx, cy), radius=outer, scan_from=mid, shape='moat', central=False, moat=True))
+    return outer
+
+
+def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.0, mid_water=False, streams=False,
+                   n=None, start_angle=None):
+    """Rivers on a mirrored (fair) map. A river routed edge to edge can't be
+    the same for every player, so instead the same channel, rotated, runs
+    down every gap between the bases:
+      through  from the map edge into the middle, meeting in a confluence
+               pool (or the lake or moat there; a 1v1 gets one river
+               straight across)
+      spring   from the edge to a spring-fed tarn partway in
+      star     when the bases are too crowded for a channel to pass between
+               them: arms out from a central pool, ending in tarns
+      outer    likewise: arms in from the edge, ending in tarns short of
+               the bases
+    inner_min keeps the arms off a central hill. Every base gets the same
+    water on the same sides."""
+    if count <= 0:
+        return False
+    # n shares (one per player, or per team), laid out from start_angle: the
+    # arms follow the regular layout even when the bases are scattered, and
+    # only go ahead if every base keeps its distance from them (else False,
+    # and the caller routes ordinary rivers).
+    n = n or len(t.starts)
+    ex, ey = t.extent
+    R = float(np.mean([math.dist(s, center) for s in t.starts]))
+    if start_angle is None:
+        gaps = sorted(_gap_angles(t.starts, center))
+    else:
+        gaps = [start_angle + math.pi / n + 2 * math.pi * k / n for k in range(n)]
+    stream = streams or n >= 6 or rng.random() < eco.numbers.get('stream_bias', 0.0)
+    kind = 'braided' if braided else ('stream' if stream else 'river')
+    width_ = dict(stream=rng.uniform(70, 110), river=rng.uniform(150, 220), braided=rng.uniform(240, 320))[kind]
+    clear = RADIAL_CLEAR[kind]
+    # Along a gap's bisector the nearest base is closest at R*cos(pi/n),
+    # R*sin(pi/n) away; where that is short of `clear`, a stretch is closed.
+    s_, c_ = math.sin(math.pi / n), math.cos(math.pi / n)
+    edge = min(math.dist(center, _edge_point(g, center, t)) for g in gaps)
+    if getattr(t, 'frame', None) is not None:
+        # Inside a mountain frame the rivers come down out of the mountains:
+        # a channel carved on through them would open a pass into one corner.
+        edge = min(edge, min(ex, ey) / 2 * .97 - 160)
+    if clear <= R * s_:
+        blocked = None
+    else:
+        k_ = math.sqrt(clear ** 2 - (R * s_) ** 2)
+        blocked = (R * c_ - k_, R * c_ + k_)
+    joined = n == 2 and not mid_water and not inner_min       # one river straight across a 1v1
+    pool = 0.0 if mid_water else max(width_ * 1.1 + 90, 200)
+    lo = max(inner_min, pool * .7)
+    pinch = R * c_                       # where an arm passes closest to the bases
+    styles = {}
+    if blocked is None:
+        if not (inner_min and not mid_water):     # never into the side of a central hill
+            styles['through'] = .4
+        styles['spring'] = .25
+        styles['outer'] = .15
+        if not inner_min:
+            styles['star'] = .2
+    else:
+        if blocked[0] - lo > 450 and not inner_min:
+            styles['star'] = .45
+        if edge - blocked[1] > 650:
+            styles['outer'] = .55
+    if not styles:
+        return False
+    style = rng.choices(list(styles), weights=list(styles.values()))[0]
+    joined = joined and style == 'through'
+    beyond = 0.0 if getattr(t, 'frame', None) is not None else 200.0
+    if style == 'through':
+        r_in, r_out = lo, edge + beyond
+    elif style == 'spring':
+        r_in, r_out = max(lo + (250 if inner_min else 0), min(ex, ey) * rng.uniform(.15, .24)), edge + beyond
+    elif style == 'star':
+        r_in = lo
+        r_out = blocked[0] - 60 if blocked else pinch * rng.uniform(.6, .85)
+    else:
+        r_in = (blocked[1] + 80) if blocked else pinch + rng.uniform(150, 450)
+        r_out = edge + beyond
+    if r_out - r_in < 400:
+        return False
+
+    # One arm along each gap's bisector, offset sideways by the same meander
+    # (and, sometimes, a pinwheel swirl) in every copy. The sideways offset is
+    # held within the room there is at each distance from the middle, so
+    # arms wind freely out in the open and straighten only where they pass
+    # between two bases.
+    rho = np.arange(r_in, r_out, 40.0)
+    if joined:
+        rho = np.arange(0.0, r_out, 40.0)
+    ends = np.minimum(1, (r_out - rho) / 400.0)
+    if not joined:
+        ends = ends * np.minimum(1, (rho - r_in) / 400.0)
+    else:
+        ends = ends * np.minimum(1, rho / 400.0)          # both halves meet in the middle
+    wiggle = gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430)
+    wiggle = wiggle + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431)
+    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4)
+    curl = 0.0 if rng.random() < .5 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
+    swirl = rho * np.tan(curl * (1 - smoothstep(0, pinch * .9, rho)))
+    room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
+    starts = np.asarray(t.starts, float)
+
+    def arms(scale):
+        want = (amp * wiggle + swirl) * ends * scale
+        lim = np.maximum(room, 1.0)
+        off = lim * np.tanh(want / lim)
+        out = []
+        for g in gaps:
+            px = center[0] + rho * math.cos(g) - off * math.sin(g)
+            py = center[1] + rho * math.sin(g) + off * math.cos(g)
+            out.append(np.stack([px, py], axis=1))
+        return out
+
+    scale = 1.0
+    for _ in range(8):
+        lines = arms(scale)
+        near = min(float(np.min(np.hypot(ln[:, None, 0] - starts[None, :, 0], ln[:, None, 1] - starts[None, :, 1])))
+                   for ln in lines)
+        if near >= clear - 40:
+            break
+        scale *= .6
+    else:
+        return False
+    lines = [[(float(px), float(py)) for px, py in ln] for ln in lines]
+    if joined:
+        lines = [lines[0][::-1] + lines[1]]
+    if kind == 'braided':
+        for k in range(rng.randint(3, 4)):
+            strands = [_meander(ln, amplitude=width_ * rng.uniform(.3, .5), seed=seed + 4440 + k) for ln in lines]
+            _carve_channel(t, strands, width_ * rng.uniform(.25, .4), FORD_DEPTH, seed + 4450 + k, folded=True)
+    else:
+        depth = FORD_DEPTH if kind == 'stream' else rng.uniform(18, 26)
+        _carve_channel(t, lines, width_, depth, seed + 4460, folded=True)
+    for i, ln in enumerate(lines):
+        t.rivers.append(dict(name=f'{"Stream" if kind == "stream" else "River"}{i + 1}', kind=kind, line=ln,
+                             width=width_, layout=style))
+
+    # Where the arms end: a confluence pool in the middle, else a tarn each.
+    if joined:
+        return True
+    if style in ('through', 'star') and pool > 0:
+        _sym_lake(t, seed + 4470, rng, center, pool, n, central=True)
+    if style in ('spring', 'outer'):
+        tarns = [ln[0] for ln in lines]
+    elif style == 'star':
+        tarns = [ln[-1] for ln in lines]
+    else:
+        tarns = []
+    tarn = max(width_ * .9 + 40, 130)
+    shape_seed = random.Random(seed + 4480).randrange(1 << 20)
+    for i, end in enumerate(tarns):
+        _lake(t, seed + 4481, random.Random(seed + 4482), at=end, radius=tarn, central=False,
+              turn=2 * math.pi * i / n, shape_rng=random.Random(shape_seed))
+    return True
+
+
 def _corridors(t, center, seed):
     """Graded travel routes between neighbouring starts and to the centre."""
     zc = _coarse(t, t.z)
@@ -692,12 +1048,15 @@ def _corridors(t, center, seed):
     slope = np.hypot(dx, dy)
     # Old roads wander: they bend round rises and soft ground rather than run
     # ruler-straight, so the cost carries a broad meander field as well as slope.
-    wander = _coarse(t, fbm(t.x, t.y, scale=900, seed=seed + 81, octaves=3))
+    fair = getattr(t, 'fair', False) and len(t.starts) > 1
+    wander = _coarse(t, fbm(*((t.sx, t.sy) if fair else (t.x, t.y)), scale=900, seed=seed + 81, octaves=3))
     cost = 1 + 12 * slope + 3.5 * (wander + 1) ** 2 + 60 * (slope > .7)
     if t.water_level is not None:
         cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep)
     # Keep routes off the very edge of the map.
     edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
+    if fair:            # the same for every wedge: measured from a circle, not the square's sides
+        edge = _coarse(t, min(t.extent) / 2 - np.hypot(t.x - center[0], t.y - center[1]))
     cost += 30 * (1 - smoothstep(150, 600, edge))
 
     order = sorted(range(len(t.starts)), key=lambda i: math.atan2(t.starts[i][1] - center[1], t.starts[i][0] - center[0]))
@@ -721,6 +1080,33 @@ def _corridors(t, center, seed):
         else:
             pairs.append((s, center))
     lines = []
+    if fair:
+        # On a mirrored map one base's roads are routed and then turned to
+        # every other base, so every side gets the same roads - and the same
+        # fords where they cross the rivers.
+        n = len(order)
+        first = t.starts[order[0]]
+        rep_pairs = [(a, b) for a, b in pairs if a == first]
+        for a, b in rep_pairs:
+            path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
+            if len(path) < 2:
+                continue
+            line = [_from_coarse(t, r, c) for r, c in path]
+            line = chaikin([a] + line[1::3] + [b], 3)
+            ring_pair = b in t.starts
+            copies = 1 if (n == 2 and ring_pair) else n
+            for k in range(copies):
+                ang = 2 * math.pi * k / n
+                ca, sa = math.cos(ang), math.sin(ang)
+                turned = [(center[0] + (px - center[0]) * ca - (py - center[1]) * sa,
+                           center[1] + (px - center[0]) * sa + (py - center[1]) * ca) for px, py in line]
+                # The bases may sit slightly off the ideal ring (Fairness
+                # under 95): end each copy on its own actual base.
+                turned[0] = t.starts[order[k % n]]
+                if ring_pair:
+                    turned[-1] = t.starts[order[(k + 1) % n]]
+                lines.append(turned)
+        pairs = []
     for a, b in pairs:
         path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
         if len(path) < 2:
@@ -784,7 +1170,7 @@ def lake_shore(t, offset=14.0, step_deg=5):
         for k in range(0, 360, step_deg):
             a = math.radians(k)
             ca, sa = math.cos(a), math.sin(a)
-            rr = lake['radius'] * .5
+            rr = lake.get('scan_from', lake['radius'] * .5)
             while rr < lake['radius'] * 2.2:
                 px, py = lx + ca * rr, ly + sa * rr
                 if not t.water[t.cell(px, py)]:

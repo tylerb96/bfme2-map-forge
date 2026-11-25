@@ -141,11 +141,13 @@ def terrace(u, steps, riser=.28):
     return (k + smoothstep(1 - riser, 1.0, frac)) / steps
 
 
-def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, rough, seed, start_blend):
+def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, rough, seed, start_blend, moat=False):
     """The landform laid over height array `z`. Returns (z, info): info
     carries what later steps need ('central_lake' for the basin). Noise is
     sampled at (sx, sy), the mirror-folded coordinates in free-for-all, so
-    every wedge gets the same shape."""
+    every wedge gets the same shape. moat: a great lake will ring the
+    central hill or plateau, so keep it small enough for the water to pass
+    between it and the bases' level ground."""
     info = dict(form=form)
     if form == 'open':
         return z, info
@@ -154,7 +156,10 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     ex = min(extent)
     r = np.hypot(x - cx, y - cy)
     # Every archetype leaves the bases and their first farm ring alone.
-    keep = smoothstep(start_blend * .85, start_blend + 450, start_dist)
+    # The bases and their farm rings (out to ~960) stay as they are; the shape
+    # comes in fully soon after, so a crater wall or a plateau's edge still
+    # stands where it passes between two bases on a crowded map.
+    keep = smoothstep(start_blend * .8, start_blend + 250, start_dist)
 
     def calm(radius, amount=.7):
         # A big shaped feature quiets the noise across its footprint, so
@@ -162,8 +167,9 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         zone = (1 - smoothstep(radius * .9, radius * 1.5, r)) * keep
         return level + (z - level) * (1 - amount * zone)
 
+    moat_cap = (min(math.dist(s, center) for s in starts) - start_blend * .9 - 30) if moat else 1e9
     if form == 'hill':
-        radius = ex * rng.uniform(.15, .2)
+        radius = min(ex * rng.uniform(.15, .2), moat_cap)
         height = 95 + 80 * rough + rng.uniform(0, 30)
         wob = 1 + .14 * fbm(sx, sy, scale=600, seed=seed + 1510, octaves=2)
         u = np.clip(1 - r / (radius * wob), 0, 1)
@@ -172,7 +178,7 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         steps = 2 if height < 110 else 3
         shape = terrace(u, steps, riser=.32) * .75 + u * .25
         z = z + height * shape * keep
-        info.update(summit=(cx, cy), summit_radius=radius * .25)
+        info.update(summit=(cx, cy), summit_radius=radius * .25, radius=radius)
     elif form == 'basin':
         radius = ex * rng.uniform(.2, .26)
         depth = 45 + 45 * rough
@@ -185,7 +191,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     elif form == 'ridges':
         z = z + _ridges(x, y, sx, sy, starts, center, ex, rough, seed, rng) * keep
     elif form == 'plateau':
-        radius = ex * rng.uniform(.17, .24)
+        reach = min(math.dist(s, center) for s in starts)
+        radius = min(ex * rng.uniform(.17, .24), reach * .58, moat_cap / 1.12)
         height = 60 + 60 * rough + rng.uniform(0, 25)
         wob = 1 + .2 * fbm(sx, sy, scale=520, seed=seed + 1550, octaves=3)
         z = calm(radius)
@@ -193,7 +200,7 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         table = 1 - smoothstep(.86, 1.0, edge)           # a cliff band at the rim
         crown = .1 * (1 - np.clip(edge, 0, 1))           # a gentle crown on top
         z = z + height * (table + crown) * keep
-        info.update(summit=(cx, cy), summit_radius=radius * .6)
+        info.update(summit=(cx, cy), summit_radius=radius * .6, radius=radius)
     elif form == 'highground':
         pts = np.asarray(starts, float)
         d = np.sort(np.stack([np.hypot(x - px, y - py) for px, py in pts]), axis=0)
@@ -223,7 +230,7 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         gap = smoothstep(140, 360, arc)
         floor = (30 + 25 * rough) * (1 - smoothstep(radius * .55, radius * .95, r))
         z = z + (wall * ring * gap * (.85 + .3 * fbm(sx, sy, scale=260, seed=seed + 1581, octaves=2)) - floor) * keep
-        info.update(summit=(cx, cy), summit_radius=radius * .4)
+        info.update(summit=(cx, cy), summit_radius=radius * .4, radius=radius)
     elif form == 'vales':
         pts = np.asarray(starts, float)
         d = np.stack([np.hypot(x - px, y - py) for px, py in pts])
@@ -245,13 +252,13 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         u = u + 120 * fbm(sx, sy, scale=900, seed=seed + 1595, octaves=2)
         crest = np.abs(np.sin(u / wave * math.pi)) ** .7
         field = smoothstep(-.3, .25, fbm(sx, sy, scale=1400, seed=seed + 1596, octaves=2))
-        z = z + (20 + 14 * rough) * rng.uniform(.9, 1.4) * crest * field * keep
+        z = z + (34 + 22 * rough) * rng.uniform(.9, 1.4) * crest * field * keep
     elif form == 'drumlins':
         heading = rng.uniform(0, math.pi)
         u = sx * math.cos(heading) + sy * math.sin(heading)
         v = -sx * math.sin(heading) + sy * math.cos(heading)
         hills = np.clip(2 * fbm(u / 3.2, v, scale=rng.uniform(220, 330), seed=seed + 1597, octaves=2), 0, 1.2) ** 1.3
-        z = z + (45 + 35 * rough) * rng.uniform(.9, 1.3) * hills * keep
+        z = z + (60 + 40 * rough) * rng.uniform(.9, 1.3) * hills * keep
     elif form == 'badlands':
         gullies = (1 - np.abs(fbm(sx, sy, scale=rng.uniform(420, 650), seed=seed + 1598, octaves=4))) ** 5
         z = z - (28 + 25 * rough) * gullies * keep

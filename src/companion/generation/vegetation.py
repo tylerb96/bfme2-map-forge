@@ -114,6 +114,13 @@ def forest_field(t, eco, hard, seed):
         return np.zeros(t.z.shape)
     lo, hi = .0, cover
     f = field(hi)
+    if eco.numbers.get('forest_user') is not None:
+        # The Forest slider was set: keep exactly the woodland area asked for.
+        # Past the game's tree limit the woods can't get denser, so instead
+        # their trees stand further apart (and a little larger) - more forest
+        # still looks like more forest, it just grows more open.
+        eco.numbers['gap_scale'] = max(1.0, math.sqrt(expected_trees(f) / budget))
+        return f
     if cover >= .25 and expected_trees(f) < budget * .8:
         # A forest region whose nominal cover leaves the tree budget unused (the
         # bases, farm pads and roads take a lot of the map): let the woods grow
@@ -253,6 +260,11 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
 
     # Forest canopy ----------------------------------------------------------------------
     forest_budget = int(TREE_CAP * (.5 if eco.numbers['forest_cover'] < .12 else .88))
+    spread = eco.numbers.get('gap_scale', 1.0)
+    grow = min(1.3, spread ** .5)
+    core_scale = tuple(v * grow for v in SCALE['core'])
+    edge_scale = tuple(v * grow for v in SCALE['edge'])
+
     for r, c, jx, jy in _sample_cells(rng_np, forest ** 1.3, forest_budget * 12):
         if p.kinds['tree'] >= forest_budget:
             break
@@ -260,18 +272,22 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
         if f <= .02:
             continue
         x, y = world(r, c, jx, jy)
-        gap = (edge_gap + (core_gap - edge_gap) * f) * rng.uniform(.85, 1.15)
+        gap = (edge_gap + (core_gap - edge_gap) * f) * rng.uniform(.85, 1.15) * spread
         template = tree_for(int(r), int(c), f)
         p.put(template, x, y, 'ForestCore' if f > .55 else 'ForestEdge', gap=gap,
-              scale=SCALE['core'] if f > .55 else SCALE['edge'])
+              scale=core_scale if f > .55 else edge_scale)
 
     # Copses and lone trees in open ground, more of them near the forest --------------------
     forest_dist = distance_to(forest > .2) * 10.0 if (forest > .2).any() else np.full(t.z.shape, 5000.0)
     open_ground = (~hard) & (forest < .02) & (t.slope < .32)
     copse_weight = open_ground * (.2 + np.exp(-forest_dist / 450.0))
     copses = []
+    # With the Forest slider set, copses and lone trees follow it too: at 0
+    # only a few lone trees stand in the open.
+    user = eco.numbers.get('forest_user')
+    copse_cap = TREE_CAP - 20 if user is None else min(TREE_CAP - 20, p.kinds['tree'] + 20 + int(900 * user))
     for r, c, jx, jy in _sample_cells(rng_np, copse_weight, 3000):
-        if p.kinds['tree'] >= TREE_CAP - 20:
+        if p.kinds['tree'] >= copse_cap:
             break
         x, y = world(r, c, jx, jy)
         if any(math.hypot(x - a, y - b) < 380 for a, b in copses):

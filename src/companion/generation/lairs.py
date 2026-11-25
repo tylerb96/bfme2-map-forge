@@ -179,3 +179,28 @@ def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_fr
 
 fairness_report = fair_placement.fairness_report
 check_fairness = fair_placement.check_fairness
+
+
+def share_candidates(width, height, border, starts, share, clear_from_starts, local_band, accept, spacing=100):
+    """Grid points on usable ground near the bases of the first share of the
+    map (`share`: their indices) - where place_mirrored picks positions that
+    it then turns into every other share."""
+    import math
+    grid = candidate_grid(width, height, border, spacing, inset=max(clear_from_starts, 300))
+    near = [(x, y) for x, y in grid
+            if any(clear_from_starts <= math.dist((x, y), starts[i]) <= clear_from_starts + local_band for i in share)]
+    return [p for p in near if accept is None or accept(*p)]
+
+
+def place_lairs_mirrored(m, starts, center, frames, share, counts, width, height, border, seed=None, accept=None,
+                         clear_from_starts=900, local_band=1500):
+    """Lair symmetry at 100: the same lairs in the same places for every
+    share of the map - see fair_placement.place_mirrored."""
+    guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
+    items = [t for t, c in counts.items() for _ in range(c)]
+    return fair_placement.place_mirrored(
+        items, starts, center, frames,
+        share_candidates(width, height, border, starts, share, clear_from_starts, local_band, accept),
+        accept or (lambda x, y: True),
+        place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
+        min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed)

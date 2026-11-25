@@ -147,9 +147,96 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
                                      avoid_points=avoid_points, avoid_clearance=avoid_clearance)
         spread = spread_of(report)
         result_objects = list(get_objects())
-        if best is None or spread < best[3]:
-            best = (placed, report, result_objects, spread)
-        if spread <= tolerance:
+        # Rank attempts by how many items they placed first, then by fairness:
+        # an attempt that drops most of the items is trivially "even" and
+        # must never beat one that places them all.
+        rank = (-len(placed), spread)
+        if best is None or rank < best[3]:
+            best = (placed, report, result_objects, rank)
+        if spread <= tolerance and len(placed) == len(items):
             return placed, report
     set_objects(best[2])
     return best[0], best[1]
+
+
+def place_mirrored(items, starts, center, frames, base_candidates, accept, place_fn, min_separation_fn,
+                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0):
+    """Perfect symmetry (the dial at 100): every share of the map gets the same
+    items in the same places relative to its base. `frames` holds one
+    (origin, heading) per share - a base and its direction to the middle;
+    items are taken in orbits of one per share, all of one kind. A position
+    is chosen among `base_candidates` (points near the first share's
+    base(s)) and carried into every other share's frame (same distance, same
+    angle off the heading), so it works whether or not the bases stand on a
+    regular ring. A position is used only if every copy is on acceptable ground
+    (`accept(x, y)`), clear of the bases, of each other and of everything
+    already placed. What doesn't make a whole orbit goes in the middle if one
+    item is left over and the middle is free, and is otherwise left out (a
+    lair or site for some bases but not others would not be symmetric).
+    Returns (placed, report, left_out)."""
+    rng = random.Random(seed)
+    cx, cy = center
+    order = len(frames)
+    counts = {}
+    for kind in items:
+        counts[kind] = counts.get(kind, 0) + 1
+    orbits, rest = [], {}
+    for kind, c in sorted(counts.items(), key=lambda kv: -kv[1]):
+        orbits += [kind] * (c // order)
+        if c % order:
+            rest[kind] = c % order
+    # Leftovers that add up to at least half an orbit become one more orbit
+    # of the commonest leftover kind; the leftover count is the same.
+    if rest and sum(rest.values()) * 2 >= order:
+        top = max(rest, key=rest.get)
+        orbits.append(top)
+        spare = order
+        for kind in sorted(rest, key=lambda k: -rest[k]):
+            used = min(rest[kind], spare)
+            rest[kind] -= used
+            spare -= used
+        rest = {k: v for k, v in rest.items() if v > 0}
+    rng.shuffle(orbits)
+    placed = []
+
+    (ox, oy), h0 = frames[0]
+
+    def turned(p, k):
+        (bx, by), hk = frames[k]
+        a = hk - h0
+        dx, dy = p[0] - ox, p[1] - oy
+        return bx + dx * math.cos(a) - dy * math.sin(a), by + dx * math.sin(a) + dy * math.cos(a)
+
+    def fits(kind, p, also=()):
+        if not accept(*p) or any(math.dist(p, s) < clear_from_starts for s in starts):
+            return False
+        if any(math.dist(p, q) < avoid_clearance for q in avoid_points):
+            return False
+        if any(math.dist(p, (px, py)) < min_separation_fn(kind, pk) for pk, px, py, _ in placed):
+            return False
+        return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
+
+    def owner(p):
+        return min(range(len(starts)), key=lambda i: math.dist(p, starts[i]))
+
+    left_out = []
+    pool = list(base_candidates)
+    for kind in orbits:
+        rng.shuffle(pool)
+        pool.sort(key=lambda p: -min((math.dist(p, (x, y)) for _, x, y, _ in placed), default=1e9))
+        for p in pool:
+            copies = [turned(p, k) for k in range(order)]
+            if all(fits(kind, q, copies[:i]) for i, q in enumerate(copies)):
+                for q in copies:
+                    place_fn(kind, *q)
+                    placed.append((kind, q[0], q[1], owner(q)))
+                break
+        else:
+            left_out += [kind] * order
+    leftover = [k for k, v in rest.items() for _ in range(v)]
+    if len(leftover) == 1 and fits(leftover[0], center):
+        place_fn(leftover[0], cx, cy)
+        placed.append((leftover[0], cx, cy, owner(center)))
+        leftover = []
+    left_out += leftover
+    return placed, fairness_report(starts, placed), left_out

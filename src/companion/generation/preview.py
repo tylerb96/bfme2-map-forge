@@ -25,7 +25,10 @@ def _texture_color(name):
         return (110.0, 120.0, 80.0)
 
 
-def render(t, palette, labels, objects, size=900):
+def render(t, palette, labels, objects, size=900, routes=(), route_kind=None):
+    """routes: the main travel routes (world polylines) drawn as roads
+    (route_kind 'road') or footpaths ('trail') - road pieces are only a
+    faint texture in the ground colours, too subtle to see at this scale."""
     z = t.z
     # Exaggerated relief so the map's big shapes read at a glance: hill
     # shading with 2.4x vertical exaggeration, plus a gentle elevation tint
@@ -54,6 +57,16 @@ def render(t, palette, labels, objects, size=900):
 
     def px(x, y):
         return x / 10 * scale, h_px - y / 10 * scale
+
+    for line in routes if route_kind else ():
+        pts = [px(x, y) for x, y in line]
+        if len(pts) < 2:
+            continue
+        if route_kind == 'road':
+            draw.line(pts, fill=(196, 170, 120, 150), width=max(2, round(size / 300)), joint='curve')
+        else:
+            for k in range(0, len(pts) - 1, 2):
+                draw.line(pts[k:k + 2], fill=(205, 185, 140, 120), width=max(1, round(size / 450)))
 
     starts = []
     for o in objects:

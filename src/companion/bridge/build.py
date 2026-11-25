@@ -15,9 +15,9 @@ from companion import config
 def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', minimap=None):
     """Write <native_name>.map, a minimal map.ini and the minimap TGAs into
     out_dir. Mirrors project.Build.save() (project.py:172) and
-    project._write_minimap() (project.py:197): 256x256, written as both
-    <name>.tga (the plain convention seen on real community maps) and
-    <name>_art.tga/_pic.tga (what the toolkit itself produces and what
+    project._write_minimap() (project.py:197) - written here as the single
+    <name>.tga the community maps carry (see write_minimap); the toolkit
+    itself also writes <name>_art.tga/_pic.tga (what
     game.install()'s prefix-match copy step will pick up either way)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     map_file = out_dir / f'{native_name}.map'
@@ -36,22 +36,24 @@ def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', min
 
 
 def write_minimap(out_dir: Path, native_name: str, image) -> None:
-    """Write the 256x256 thumbnail BFME2 shows in the skirmish map list, as
-    both <name>.tga (the plain convention seen on real community maps) and
-    <name>_art.tga/_pic.tga (what the toolkit itself produces) - game.install()'s
-    prefix-match copy step picks up either naming, so writing all three is
-    cheap insurance rather than guessing which one this install expects."""
+    """Write the lobby preview exactly as the community maps that transfer
+    reliably in multiplayer do: one <name>.tga, 128x128, 32-bit,
+    uncompressed, bottom-left origin, TGA 2.0 footer (65,580 bytes - every
+    such map in the install measures the same). No _art/_pic copies: fewer
+    files for the game's fragile map transfer to send.
+
+    The game reads a preview's rows top-first whatever the origin flag says
+    (measured: a north-up image stored bottom-up showed upside down), so the
+    file's first row is the image's top (north) row."""
+    import numpy as np
     from PIL import Image
-    image = image.resize((256, 256), Image.Resampling.LANCZOS) if image.size != (256, 256) else image
-    # The game reads a preview's rows top-first whatever the TGA origin flag
-    # says (measured: a north-up image saved bottom-up, the TGA default,
-    # showed in the lobby upside down). Keep the official files' header
-    # (bottom-left origin) and store the rows so the game shows north up.
-    flipped = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-    for suffix in ('.tga', '_art.tga', '_pic.tga'):
-        # Run-length encoded, as the game's own previews are: mostly
-        # transparent ink, so each is a few KB instead of 256 KB to transfer.
-        flipped.save(out_dir / f'{native_name}{suffix}', compression='tga_rle')
+    image = image.convert('RGBA').resize((128, 128), Image.Resampling.LANCZOS)
+    for stale in out_dir.glob(f'{native_name}*.tga'):
+        stale.unlink()
+    pixels = np.asarray(image)[:, :, [2, 1, 0, 3]]          # BGRA, north row first
+    header = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 128, 0, 32, 0])
+    footer = bytes(8) + b'TRUEVISION-XFILE.' + bytes(1)
+    (out_dir / f'{native_name}.tga').write_bytes(header + pixels.tobytes() + footer)
 
 
 def install(out_dir: Path, native_name: str, target_dir: Path = None):

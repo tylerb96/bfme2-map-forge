@@ -169,7 +169,11 @@ class GenerateRequest(BaseModel):
     polygon: list[tuple[float, float]]
     player_count: int = 4
     teams: list[int] | None = None
-    fairness: int = 85
+    fairness: int = 85              # sets all four symmetry dials, for anything that doesn't send them
+    terrain_symmetry: int | None = None
+    base_symmetry: int | None = None
+    lair_symmetry: int | None = None
+    site_symmetry: int | None = None
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -211,7 +215,9 @@ def generate(req: GenerateRequest):
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,
             lair_requests=req.lair_requests, site_requests=req.site_requests,
-            fairness=req.fairness, seed=req.seed, options=options)
+            fairness=req.fairness, seed=req.seed, options=options,
+            symmetry=dict(terrain=req.terrain_symmetry, bases=req.base_symmetry, lairs=req.lair_symmetry,
+                          sites=req.site_symmetry))
     except (ValueError, lairs_module.guardrails.GuardrailViolation) as error:
         raise HTTPException(400, str(error))
 
@@ -245,7 +251,7 @@ def _stats(result):
         site_mix[kind] = site_mix.get(kind, 0) + 1
     per_base = [sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))]
     features = {k: v for k, v in result.features.items()
-                if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces')}
+                if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces', 'planned')}
     water = ', '.join(f"{r['kind']} ({round(r['width'])} wide)" for r in result.placed_rivers) or 'none'
     checks = result.checks
     veg = result.vegetation
@@ -292,6 +298,7 @@ def _summary(result):
         players=len(result.starts),
         farms_per_base=[sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))],
         lairs=lair_mix, sites=site_mix, features=feats, houses=result.features.get('houses', 0),
+        planned=result.features.get('planned', {}),
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
         waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
         atmosphere=result.features.get('atmosphere', 'clear'),
@@ -410,6 +417,46 @@ def project_run(project_id: str, req: InstallRequest | None = None):
         return f'Installed to {target} and launched BFME2 - start a skirmish and select "{result.title}" from the map list.'
     except Exception as error:
         return f'Installed to {target}, but could not launch BFME2 automatically ({error}) - start it manually and select "{result.title}" from the skirmish map list.'
+
+
+SHARE_README = r"""{title}
+{line}
+
+A map made with BFME2 Map Forge.
+
+To install: unzip this file into your BFME2 Maps folder, so that you get
+
+    %APPDATA%\My Battle for Middle-earth II Files\Maps\{folder}\{folder}.map
+
+(paste %APPDATA% into the Explorer address bar to get there). It appears in
+the skirmish map list the next time the game scans its maps.
+
+Playing online: when every player already has the map, the game doesn't need
+to transfer it - BFME2's own map transfer often stalls for the player in the
+slot directly under the host. If you do rely on the transfer, put a CPU (or
+leave it closed) in the slot under the host and have the others join below it.
+"""
+
+
+@app.get('/api/projects/{project_id}/download')
+def project_download(project_id: str, name: str | None = None):
+    """The map's folder as a .zip to send to the other players, so nobody
+    depends on the game's map transfer (see SHARE_README)."""
+    import zipfile
+    project = _get_project(project_id)
+    _apply_name(project, name)
+    result = project['result']
+    native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(project['dir'].iterdir()):
+            if path.suffix.lower() in ('.map', '.tga', '.str') or path.name == 'map.ini':
+                archive.write(path, f'{native_name}/{path.name}')
+        readme = SHARE_README.format(title=result.title, line='=' * len(result.title), folder=native_name)
+        archive.writestr('README.txt', readme.replace(chr(10), chr(13) + chr(10)))    # Windows line endings
+    buffer.seek(0)
+    return StreamingResponse(buffer, media_type='application/zip',
+                             headers={'Content-Disposition': f'attachment; filename="{native_name}.zip"'})
 
 
 @app.delete('/api/projects/{project_id}', response_class=PlainTextResponse)

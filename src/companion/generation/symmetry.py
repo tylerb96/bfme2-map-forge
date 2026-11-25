@@ -23,7 +23,7 @@ def mirrored_positions(center, radius, teams, start_angle=-math.pi / 2):
     # Teammates stand side by side along the start circle, about as far apart
     # as on the stock team maps (~900-1,200): close enough to help each other,
     # far enough that each has its own ring of farm ground for the AI.
-    spread = min(max(radius * .5, 900.0), 1200.0) * (1.18 if max(teams) >= 3 else 1.0)
+    spread = min(max(radius * .5, 900.0), 1200.0) * (1.32 if max(teams) >= 3 else 1.0)
     for t, size in enumerate(teams):
         base_angle = start_angle + 2 * math.pi * t / n
         step = spread / radius
@@ -56,3 +56,68 @@ def mirror_fold(xs, ys, center, count, start_angle=-math.pi / 2):
     rel = np.mod(np.arctan2(dy, dx) - start_angle, wedge)
     folded = np.minimum(rel, wedge - rel) + start_angle
     return cx + radius * np.cos(folded), cy + radius * np.sin(folded)
+
+
+def scatter(starts, center, extent, loose, rng, min_gap=2300.0, strength=1.0):
+    """The bases moved off their regular layout by `loose` (0 = untouched, 1 =
+    as irregular as a map allows): each turned round the centre by up to most
+    of the gap to its neighbours and pushed in or out by up to ~30%, and the
+    whole layout shifted off-centre a little. Every base keeps `min_gap` from
+    the others (or as much as the regular layout had, for teammates) and
+    room for its farm rings inside the map; if a draw breaks that, the
+    scatter is redrawn a little gentler."""
+    if loose <= 0 or len(starts) < 2:
+        return list(starts)
+    ex, ey = extent
+    cx, cy = center
+    n = len(starts)
+    gap = min(min_gap, .92 * min(math.dist(a, b) for i, a in enumerate(starts) for b in starts[i + 1:]))
+    # A base's level ground and first farm ring stay inside the map - as far
+    # in as the regular layout already has them, or 1,300.
+    margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
+    k = loose * strength
+    for attempt in range(40):
+        # The whole layout a little off-centre, then each base in turn,
+        # redrawn until it keeps its distance from the ones already moved.
+        ox, oy = rng.uniform(-1, 1) * k * .07 * ex, rng.uniform(-1, 1) * k * .07 * ey
+        moved = []
+        for sx, sy in starts:
+            for _ in range(40):
+                a = math.atan2(sy - cy, sx - cx) + rng.uniform(-1, 1) * k * .85 * math.pi / max(n, 2)
+                r = math.dist((sx, sy), center) * (1 + rng.uniform(-1, 1) * k * .3)
+                p = (cx + ox + r * math.cos(a), cy + oy + r * math.sin(a))
+                if margin <= p[0] <= ex - margin and margin <= p[1] <= ey - margin and                         all(math.dist(p, q) >= gap for q in moved):
+                    moved.append(p)
+                    break
+            else:
+                break
+        if len(moved) == n:
+            return moved
+    return list(starts)
+
+
+def scatter_teams(starts, teams, center, extent, loose, rng, min_gap=2300.0):
+    """scatter() for team games: each team moves as a whole - its arc turned
+    and shifted together - so teammates keep the spacing their farms need."""
+    cx, cy = center
+    groups, i = [], 0
+    for size in teams:
+        groups.append(list(range(i, i + size)))
+        i += size
+    hubs = [(sum(starts[j][0] for j in g) / len(g), sum(starts[j][1] for j in g) / len(g)) for g in groups]
+    closest = min(math.dist(a, b) for k, a in enumerate(starts) for b in starts[k + 1:])
+    for _ in range(30):
+        new_hubs = scatter(hubs, center, extent, loose, rng, min_gap=min_gap)
+        out = list(starts)
+        for g, (hx, hy), (nx, ny) in zip(groups, hubs, new_hubs):
+            turn = math.atan2(ny - cy, nx - cx) - math.atan2(hy - cy, hx - cx)
+            ct, st = math.cos(turn), math.sin(turn)
+            for j in g:
+                dx, dy = starts[j][0] - hx, starts[j][1] - hy
+                out[j] = (nx + dx * ct - dy * st, ny + dx * st + dy * ct)
+        ex, ey = extent
+        margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
+        if all(margin <= x <= ex - margin and margin <= y <= ey - margin for x, y in out) and \
+                min(math.dist(a, b) for k, a in enumerate(out) for b in out[k + 1:]) >= closest * .98:
+            return out
+    return list(starts)

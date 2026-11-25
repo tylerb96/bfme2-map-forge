@@ -155,3 +155,20 @@ def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(
 
 fairness_report = fair_placement.fairness_report
 check_fairness = fair_placement.check_fairness
+
+
+def place_sites_mirrored(m, starts, center, frames, share, counts, width, height, border, lair_positions=(),
+                         seed=None, accept=None, clear_from_starts=350, local_band=1100):
+    """Objective symmetry at 100: the same sites in the same places for every
+    share of the map (fair_placement.place_mirrored). Ports are left to the
+    caller - they go wherever the lake shore is."""
+    land = {k: v for k, v in counts.items() if k != 'ShipWright'}
+    guardrails.check_templates_exist([t for t, c in land.items() if c > 0])
+    items = [t for t, c in land.items() for _ in range(c)]
+    return fair_placement.place_mirrored(
+        items, starts, center, frames,
+        lairs.share_candidates(width, height, border, starts, share, clear_from_starts, local_band, accept),
+        accept or (lambda x, y: True),
+        place_fn=lambda kind, x, y: neutral_site(m, kind, x, y, angle=0.0),
+        min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed,
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
