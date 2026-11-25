@@ -18,6 +18,7 @@
   </div>
   <div class="topbar-right">
     <span id="status-pill" class="pill">Checking game…</span>
+    <button id="maps-btn" class="ghost" title="Maps in your BFME2 Maps folder: import a friend's map, change camera or weather, forge again from one">Your maps</button>
     <button id="guide-btn" class="ghost" title="How everything works">Guide</button>
     <button id="settings-btn" class="ghost" title="Settings">Settings</button>
   </div>
@@ -346,6 +347,24 @@
     <button id="map-modal-close" class="ghost">Close</button></div>
   <div class="map-modal-body"><img id="modal-preview" alt="The plan, enlarged"></div>
 </div>
+<div id="maps" class="guide maps hidden">
+  <div class="guide-bar"><strong>Your maps</strong>
+    <span class="maps-tools">
+      <input type="search" id="maps-filter" placeholder="Filter by name">
+      <label class="ghost button-like" title="Install a map a friend sent you (the .zip from Download for friends)">Import a map (.zip)
+        <input type="file" id="maps-import" accept=".zip" hidden></label>
+      <button id="maps-close" class="ghost">Close</button>
+    </span>
+  </div>
+  <div class="maps-body">
+    <div id="maps-list" class="maps-list"></div>
+    <div id="map-detail" class="map-detail">
+      <p class="muted">Pick a map on the left.</p>
+    </div>
+  </div>
+  <div id="maps-status" class="maps-status muted"></div>
+</div>
+
 <div id="guide" class="guide hidden">
   <div class="guide-bar"><strong>Guide</strong><button id="guide-close" class="ghost">Close</button></div>
   <iframe id="guide-frame" title="Guide"></iframe>

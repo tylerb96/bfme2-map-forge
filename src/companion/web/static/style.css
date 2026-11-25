@@ -221,3 +221,20 @@ details.raw ul { font-size: .8rem; color: var(--muted); padding-left: 1.1rem; }
 .busy-count { font-weight: 600; color: var(--gold); }
 .history-head { display: flex; align-items: center; gap: .5rem; }
 .small-btn { padding: .1rem .5rem; font-size: .8rem; }
+
+/* Your maps: the installed maps, import, edit, forge again. */
+.maps-tools { display: flex; gap: .6rem; align-items: center; }
+.maps-tools input[type=search] { width: 14rem; }
+.button-like { cursor: pointer; border: 1px solid var(--line-2); border-radius: 8px; padding: .35rem .8rem; font-size: .85rem; }
+.maps-body { flex: 1; display: grid; grid-template-columns: minmax(260px, 34%) 1fr; min-height: 0; }
+.maps-list { overflow-y: auto; border-right: 1px solid var(--line); padding: .5rem; display: grid; gap: .35rem; align-content: start; }
+.maps-list button { display: grid; grid-template-columns: 56px 1fr; gap: .6rem; align-items: center; text-align: left; padding: .3rem; }
+.maps-list button img { width: 56px; height: 56px; object-fit: cover; border-radius: 4px; background: #e8d8ac; }
+.maps-list button.on { border-color: var(--gold); }
+.maps-list .forged { color: var(--gold-2); font-size: .72rem; }
+.map-detail { overflow-y: auto; padding: 1rem 1.4rem; }
+.map-detail img { width: min(100%, 320px); border-radius: 8px; background: #e8d8ac; }
+.map-detail .facts { margin: .6rem 0 1rem; }
+.map-detail .row { display: flex; gap: .6rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+.map-detail .row input { width: 6rem; }
+.maps-status { padding: .4rem 1rem; border-top: 1px solid var(--line); min-height: 1.6rem; }

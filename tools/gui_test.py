@@ -32,7 +32,22 @@ def main():
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
     port = free_port()
-    env = dict(os.environ, BFME2_COMPANION_PORT=str(port))
+    # Its own home and Maps folder, so importing and editing maps never
+    # touches the real ones: a copy of one installed map to edit.
+    import json
+    import shutil
+    import tempfile
+    sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'vendor' / 'bfme2-map-studio' / 'src')]
+    from companion import config as real_config
+    home = Path(tempfile.mkdtemp(prefix='forge-gui-'))
+    maps_dir = home / 'Maps'
+    maps_dir.mkdir()
+    real_maps = real_config.user_maps_dir()
+    sample = next((f for f in sorted(real_maps.iterdir()) if f.is_dir() and list(f.glob('*.map'))), None) if real_maps.is_dir() else None
+    if sample:
+        shutil.copytree(sample, maps_dir / sample.name)
+    (home / 'settings.json').write_text(json.dumps({'user_maps_override': str(maps_dir)}))
+    env = dict(os.environ, BFME2_COMPANION_PORT=str(port), BFME2_COMPANION_HOME=str(home))
     server = subprocess.Popen([PY, str(ROOT / 'run.py'), '--no-browser'], cwd=ROOT, env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f'http://127.0.0.1:{port}/'
@@ -286,6 +301,36 @@ def main():
             names = zipfile.ZipFile(path).namelist()
             check('Download for friends gives a zip with the map folder',
                   any(n.endswith('.map') for n in names) and 'README.txt' in names, str(names))
+            share_zip = home / 'shared.zip'
+            shutil.copy(path, share_zip)
+
+            # Your maps: import what a friend sent, edit, forge again from it --------------
+            page.click('#maps-btn')
+            page.wait_for_selector('#maps-list button', timeout=15000)
+            listed = page.eval_on_selector_all('#maps-list button', 'bs => bs.map(b => b.dataset.folder)')
+            check('Your maps lists the maps in the Maps folder', sample is None or sample.name in listed, str(listed))
+            page.set_input_files('#maps-import', str(share_zip))
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Installed')",
+                                   timeout=30000)
+            folder = page.inner_text('#maps-status').split('"')[1]
+            check("Import a map installs a friend's zip", (maps_dir / folder).is_dir() and
+                  list((maps_dir / folder).glob('*_art.tga')), folder)
+            page.wait_for_selector('#md-save', timeout=15000)
+            page.fill('#md-camera', '720')
+            page.select_option('#md-falling', 'snow')
+            page.click('#md-save')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Saved')",
+                                   timeout=30000)
+            d = page.evaluate(f"() => fetch('/api/maps/{folder}').then(r => r.json())")
+            check('Save changes sets the camera and the weather', d['camera_height'] == 720 and d['falling'] == 'snow',
+                  str({k: d[k] for k in ('camera_height', 'falling')}))
+            seed = d['settings']['seed'] if d.get('settings') else None
+            page.click('#md-use')
+            page.wait_for_timeout(500)
+            check('Use these settings loads the map into the forge (its seed, the panel closed)',
+                  seed is not None and page.input_value('#seed-input') == str(seed) and not page.is_visible('#maps'),
+                  f"seed {seed} vs {page.input_value('#seed-input')}")
+            page.eval_on_selector('#seed-input', 'e => { e.value = ""; }')
 
             # Name dice and New seed -----------------------------------------------------
             before = page.input_value('#map-name')
@@ -318,6 +363,8 @@ def main():
             browser.close()
     finally:
         server.terminate()
+        server.wait(timeout=20)
+        shutil.rmtree(home, ignore_errors=True)
     failed = sum(1 for _, ok, _ in results if not ok)
     print(f'\n{len(results) - failed}/{len(results)} GUI checks passed')
     return 1 if failed else 0
