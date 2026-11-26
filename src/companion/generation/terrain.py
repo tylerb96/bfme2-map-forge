@@ -983,7 +983,9 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     L = t.water_level
     zc = gaussian(t.z, 2)[::stride, ::stride]
     h, w = zc.shape
-    sd = t.start_dist[::stride, ::stride]
+    # The bases' keep-out, bent by noise (folded on a fair map): a plain
+    # distance traces circular arcs into the lake's shore round every base.
+    sd = (t.start_dist + 220 * fbm(t.sx, t.sy, scale=520, seed=seed + 4492, octaves=3))[::stride, ::stride]
     edge = np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y))[::stride, ::stride]
     # Hard limits a little inside the bases' keep-out, and a soft one beyond:
     # water grows ever more reluctant towards a base, so the shore doesn't
