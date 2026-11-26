@@ -9,7 +9,8 @@
 # (zipped, or via the installer packaging\installer.iss builds).
 #
 # Game data is never bundled: run.py gives the toolkit a per-user workshop
-# folder and the app reads the player's own BFME2 install on first run.
+# folder and the app reads the player's own BFME2 install on first run -
+# including the War of the Ring board it shows as the map of Middle-earth.
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
@@ -19,7 +20,6 @@ VENDOR = ROOT / 'vendor' / 'bfme2-map-studio'
 datas = [
     (str(ROOT / 'src' / 'companion' / 'web'), 'companion/web'),
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'regions.yaml'), 'companion/biomes'),
-    (str(ROOT / 'src' / 'companion' / 'biomes' / 'assets'), 'companion/biomes/assets'),
     (str(ROOT / 'docs' / 'USER_GUIDE.md'), 'docs'),
 ]
 datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**', '**/viewer/**'])

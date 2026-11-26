@@ -866,7 +866,11 @@ async function init() {
     `<button type="button" class="chip" data-id="${r.id}" title="${(r.lore || '').replace(/"/g, '&quot;')}"><i class="dot" style="background:${r.color}"></i>${r.name}</button>`).join('');
   $('region-chips').querySelectorAll('.chip').forEach((c) => { c.onclick = () => pickRegion(c.dataset.id); });
 
-  mapImage.onload = redraw;
+  mapImage.onload = () => {
+    // The canvas takes the picture's shape (the board is 5:4), so map space isn't stretched.
+    canvas.height = Math.round(canvas.width * mapImage.naturalHeight / mapImage.naturalWidth);
+    redraw();
+  };
   mapImage.src = '/api/schematic.png?' + Date.now();
 }
 
