@@ -24,6 +24,15 @@
   </div>
 </header>
 
+<!-- A newer release: filled in by app.js's update check -->
+<div id="update-bar" class="update-bar hidden" role="status">
+  <span id="update-text"></span>
+  <a id="update-notes" href="#" target="_blank" rel="noopener">What's new</a>
+  <button id="update-now" class="primary small-btn hidden">Update now</button>
+  <button id="update-cancel" class="ghost small-btn hidden">Cancel</button>
+  <button id="update-dismiss" class="ghost small-btn" title="Hide until next start" aria-label="Hide">×</button>
+</div>
+
 <!-- First-run setup -->
 <section id="setup-pane" class="banner hidden">
   <div>
@@ -340,6 +349,10 @@
   <div class="field">
     <div class="field-label">Default camera height</div>
     <input type="number" id="set-camera" min="200" max="2000" step="20" placeholder="650">
+  </div>
+  <div class="field">
+    <label class="check"><input type="checkbox" id="set-auto-update"> Update automatically</label>
+    <p class="help">When a new version is out, install it and restart (you can cancel). Needs internet; only asks GitHub for the latest version.</p>
   </div>
   <button id="settings-save" class="primary">Save settings</button>
   <div id="settings-status" class="muted"></div>

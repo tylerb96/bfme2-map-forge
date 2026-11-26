@@ -51,3 +51,6 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+; A silent install is the app updating itself (updates.py): the installer has
+; closed the running copy, so start the new one.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent

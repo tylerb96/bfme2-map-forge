@@ -18,6 +18,7 @@ two-sentence reminder of what it does. This guide is the long version.
 - [Installing and playing](#installing-and-playing)
 - [Playing online with friends](#playing-online-with-friends)
 - [Your maps](#your-maps)
+- [Updates](#updates)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -323,6 +324,24 @@ minimap drawing; type in the filter to find one.
   then makes the same map again, or clear the seed (Advanced) for a new one like it. It
   works on a map a friend made and sent you, too. Maps made before this version, or with
   other tools, have no settings to load.
+
+---
+
+## Updates
+
+When the app starts it asks GitHub, in the background, whether a newer version of Map
+Forge has been released. That is a single anonymous request for the latest release:
+nothing about you, your PC or your maps is sent. It needs an internet connection; without
+one (or if GitHub can't be reached) the app simply carries on and says nothing.
+
+If there is a newer version, a slim bar appears at the top: **What's new** opens the
+release page, **Update now** downloads the new installer, checks it is the published file,
+installs it and restarts Map Forge. Your settings and maps are kept. (Run from a source
+checkout instead of the installed app, the bar only links to the release.)
+
+With **Settings -> Update automatically** ticked (the default), the update starts by
+itself after a short countdown - press **Cancel** in the bar to skip it this time. Untick
+it to only be told about new versions. A map that is being forged is finished first.
 
 ---
 

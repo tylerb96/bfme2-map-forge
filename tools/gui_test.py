@@ -392,6 +392,65 @@ def main():
             check('the arrow keys page through the maps',
                   page.inner_text('#history-pos').lower().startswith('2 of'), page.inner_text('#history-pos'))
             page.fill('#variations', '1')
+
+            # Updates: the Settings checkbox, then the notice with GitHub's answer stubbed --
+            page.click('#settings-btn')
+            page.wait_for_selector('#settings:not(.hidden)')
+            was = page.is_checked('#set-auto-update')
+            page.set_checked('#set-auto-update', not was)
+            page.click('#settings-save')
+            page.wait_for_function("() => document.querySelector('#settings-status').textContent === 'Saved.'")
+            saved = page.evaluate("() => fetch('/api/settings').then(r => r.json())")['auto_update']
+            page.click('#settings-close')
+            page.click('#settings-btn')
+            page.wait_for_timeout(500)
+            shown_again = page.is_checked('#set-auto-update')
+            page.set_checked('#set-auto-update', was)
+            page.click('#settings-save')
+            page.wait_for_function("() => document.querySelector('#settings-status').textContent === 'Saved.'")
+            page.click('#settings-close')
+            check('the Update automatically setting saves and shows again',
+                  was is True and saved is (not was) and shown_again is (not was), f'{was} {saved} {shown_again}')
+
+            upage = browser.new_page(viewport={'width': 1600, 'height': 1000})
+            uerrors = []
+            upage.on('pageerror', lambda e: uerrors.append(str(e)))
+            notes = 'https://github.com/tylerb96/bfme2-map-forge/releases/tag/v9.9.9'
+            upage.route('**/api/update', lambda route: route.fulfill(content_type='application/json', body=json.dumps(
+                {'available': True, 'version': '9.9.9', 'current': __version__, 'notes_url': notes,
+                 'asset_url': 'https://example.invalid/x.exe', 'sha256': None, 'size': 1, 'can_install': True,
+                 'auto_update': True, 'releases_url': notes})))
+            installs = []
+
+            def fake_install(route):
+                installs.append(route.request.method)
+                if len(installs) == 1:
+                    route.fulfill(status=502, content_type='text/plain', body='Update refused: test')
+                else:
+                    route.fulfill(content_type='text/plain', body='Installing version 9.9.9 - Map Forge will close')
+            upage.route('**/api/update/install', fake_install)
+            upage.goto(url)
+            upage.wait_for_selector('#update-bar:not(.hidden)', timeout=15000)
+            check('a newer release shows the update bar with a countdown and Cancel',
+                  '9.9.9' in upage.inner_text('#update-text') and 'restart' in upage.inner_text('#update-text')
+                  and upage.is_visible('#update-cancel') and upage.is_visible('#update-now'),
+                  upage.inner_text('#update-text'))
+            check("What's new opens the release page in a new window",
+                  upage.get_attribute('#update-notes', 'href') == notes
+                  and upage.get_attribute('#update-notes', 'target') == '_blank')
+            upage.click('#update-cancel')
+            upage.wait_for_timeout(11500)
+            check('Cancel stops the automatic update', not installs and not upage.is_visible('#update-cancel')
+                  and 'cancelled' in upage.inner_text('#update-text'), f'{installs} {upage.inner_text("#update-text")!r}')
+            upage.click('#update-now')
+            upage.wait_for_function("() => document.querySelector('#update-text').textContent.includes('failed')")
+            check('a failed update shows in the bar and can be retried',
+                  'err' in (upage.get_attribute('#update-bar', 'class') or '') and upage.is_enabled('#update-now'))
+            upage.click('#update-now')
+            upage.wait_for_function("() => document.querySelector('#update-text').textContent.includes('Installing')")
+            check('Update now starts the install', installs == ['POST', 'POST'], str(installs))
+            check('the update bar raises no script errors', not uerrors, '; '.join(uerrors[:3]))
+            upage.close()
             check('no script errors along the way', not errors, '; '.join(errors[:3]))
             browser.close()
     finally:
