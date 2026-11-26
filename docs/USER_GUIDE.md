@@ -95,7 +95,7 @@ as they are unless the preset sets them.
 | Setting | What it does |
 |---|---|
 | **Realm** | *Surface*, or *Underground halls* - a Moria-style delving of great halls and tunnels carved from rock. *Auto* may go underground under Moria (and rarely Erebor). Underground maps ignore the surface settings (they're greyed out). |
-| **Caverns** | Shown when a map is or may be underground: *Chasms* (cracks in the floor, crossed by rock bridges), *Underground lake* (a deep lake in the central hall with causeways), or plain *Halls*. |
+| **Caverns** | Shown when a map is or may be underground: *Chasms* (cracks in the floor, crossed by rock bridges, with thin waterfalls pouring off their lips into the dark), *Underground lake* (a deep black lake in the central hall with causeways, arms of it reaching the cavern walls where falls pour in), or plain *Halls*. In a lake or halls delving the outer cavern of each base's share may be a *grotto*: a deep pool fed by a fall off its far wall, the way through it kept dry. Underground water is deep - not wadeable - except at its very edge. |
 | **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain* (a light shower that keeps the land and minimap readable), *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
 | **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands. |
 | **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |

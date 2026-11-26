@@ -94,7 +94,9 @@ def _water_facts(r, t):
         for line in t.corridors:
             for px, py in resample(line, 20.0):
                 road_deep += bool(t.deep[t.cell(px, py)])
+    wet = (grid == 1) | (grid == 7)
     return dict(lake_list=lakes, lake_deep=min(deep_shares) if deep_shares else None,
+                wet_deep=float((grid[wet] == 7).mean()) if wet.any() else None,
                 marsh=bool(getattr(t, 'marsh', False)), road_deep=road_deep)
 
 
@@ -314,6 +316,9 @@ CHECKS = [
       for a, b in ((3, 5), (2, 4), (1, 3))]
      + [job('pocket-wild', players=8, teams=[3, 5], landmass='continent', symmetry=dict(terrain=10), seed=1335)],
      lambda m: _pockets(m)),
+    ('underground water: deep lakes and pools, waterfalls into them and into the chasms',
+     [job(f'ugw-{c}-{k}', spot='moria', realm='underground', cave=c, seed=1400 + k) for c in ('lake', 'abyss') for k in range(2)],
+     lambda m: _underground_water(m)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
@@ -448,6 +453,18 @@ def _pockets(m):
             return f'{key}: the pocket is sealed - bases cut off'
     if m['pocket-wild']['pocket']:
         return 'a pocket at Terrain 10 (the dial should switch it off)'
+    return None
+
+
+def _underground_water(m):
+    for key, r in m.items():
+        falls = r['features'].get('waterfalls', 0)
+        if falls < (2 if '-lake-' in key else 1):
+            return f'{key}: {falls} waterfalls'
+        if '-lake-' in key and (r['wet_deep'] is None or r['wet_deep'] < .9):
+            return f'{key}: only {r["wet_deep"]} of the water is deep'
+        if not r['connected'] or r['unreachable']:
+            return f'{key}: cut off ({r["unreachable"]} farm sites unreachable)'
     return None
 
 
