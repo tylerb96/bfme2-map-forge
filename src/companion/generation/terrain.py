@@ -308,7 +308,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
-          varied=False, rock='auto', farm_min=6, landmass='continent', teams=None):
+          varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -432,6 +432,20 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                                         seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
                                                         start_angle=start_angle, choice=rock, farm_min=farm_min)
     form['massif'] = massif
+    # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
+    # rock with a few passes. Its passes clear any rock drawn above.
+    hard = np.zeros(z.shape, bool)
+    if pocket_strength > 0 and landmass not in ('islands', 'island_chain'):
+        from companion.generation import landmass as landmass_module, pocket as pocket_module
+        z, hard, wall_lift, gaps, pocket_info = pocket_module.build(
+            z, x, y, sx, sy, starts, teams, center, (ex, ey), start_dist, seed, pocket_strength,
+            landmass_module.farm_reach(farm_min), rough)
+        if pocket_info:
+            wall_z = z.copy()                     # the wall as built, restored after the water (below)
+            z = z - rock_lift * gaps
+            rock_lift = rock_lift * ~gaps + wall_lift
+            rock_mask = (rock_mask & ~gaps) | hard
+            form['pocket'] = pocket_info
 
     # Keep the lowest ground well above zero: a landform that digs deep (the
     # valleys of 'highground', a canyon floor) would otherwise be clipped
@@ -469,6 +483,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.rock = rock_mask              # impassable rock (landforms.massifs); passes cut by _corridors
     t.sea = sea_mask                # the sea (landmass.py), or all False on a continent
     t.bars = bars                   # an island chain's wadeable sandbars
+    t.hard = hard                   # rock no road cuts through (an uneven-teams pocket's wall)
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
 
     # 4. Water ----------------------------------------------------------------------
@@ -565,6 +580,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                     _lake(t, wseed + 13 * k, rng, avoid=center)
         if not t.rivers and not t.lakes and not getattr(t, 'marsh', False) and sea_level is None:
             t.water_level = None
+    if hard.any() and t.water_level is not None:
+        # Water through the pocket's wall mustn't open a way in: a river or a
+        # marsh runs on through it in a deep gorge, and the wall stands right
+        # to the water's edge.
+        wet = t.z < t.water_level
+        t.z = np.where(hard & wet, np.minimum(t.z, t.water_level - DEEP_WATER - 3), t.z)
+        t.z = np.where(hard & ~wet, np.maximum(t.z, wall_z), t.z)
     if sea_level is not None and bars.any():
         # Lakes and rivers carved since mustn't cut an island chain's sandbars:
         # any water on a bar's line comes up to wading depth (a causeway over
@@ -1347,6 +1369,8 @@ def _corridors(t, center, seed):
     if rock is not None:
         # Round the rock where there's a way round; through it (a cut pass) where not.
         cost += 250 * _coarse(t, getattr(t, 'rock').astype(float))
+        if getattr(t, 'hard', None) is not None:
+            cost += 6000 * _coarse(t, t.hard.astype(float))      # a pocket's wall: only through its passes
     # Keep routes off the very edge of the map.
     edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
     if fair:            # the same for every wedge: measured from a circle, not the square's sides
@@ -1445,8 +1469,11 @@ def _corridors(t, center, seed):
         # A pass: where a road must cross the rock, the rock is cut down to the
         # ground it stood on, with steep walls either side.
         cut = 1 - smoothstep(CORRIDOR_HALF * 1.2, CORRIDOR_HALF * 2.4, t.corridor_dist)
+        hard = getattr(t, 'hard', None)
+        if hard is not None:
+            cut = cut * ~hard                 # a pocket's wall keeps only the passes it was made with
         t.z = t.z - t.rock_lift * cut
-        t.rock &= t.corridor_dist > CORRIDOR_HALF * 1.9
+        t.rock &= (t.corridor_dist > CORRIDOR_HALF * 1.9) | (hard if hard is not None else False)
         t.refresh()
 
     # Fords: where a route crosses water too deep to wade, raise the bed.

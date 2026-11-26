@@ -66,6 +66,7 @@ def _make(job):
         rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
         ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
+        pocket=_pocket(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -308,6 +309,11 @@ CHECKS = [
                        ('6p', dict(players=6)))]
      + [job('sea-continent', landmass='continent')],
      lambda m: _seas(m)),
+    ('uneven teams: the smaller side gets a pocket with few passes, from the Terrain dial',
+     [job(f'pocket-{a}v{b}', players=a + b, teams=[a, b], landmass='continent', seed=1300 + a * 10 + b)
+      for a, b in ((3, 5), (2, 4), (1, 3))]
+     + [job('pocket-wild', players=8, teams=[3, 5], landmass='continent', symmetry=dict(terrain=10), seed=1335)],
+     lambda m: _pockets(m)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
@@ -385,7 +391,7 @@ def _ports_by_owner(r, t, teams):
     for size in (teams or [1] * len(r.starts)):
         groups.append(list(range(k, k + size)))
         k += size
-    walk = ~t.deep & (t.slope < .95)
+    walk = ~t.deep & (t.slope < .95) & ~t.rock
     ports = [(x, y) for kind, x, y, *_ in r.placed_sites if kind == 'ShipWright']
     out = []
     for g in groups:
@@ -414,6 +420,34 @@ def _seas(m):
             return f'{key}: the islands are joined by land'
         if min(r['farms']) < 6:
             return f'{key}: farms {r["farms"]}'
+    return None
+
+
+def _pocket(t):
+    """(passes planned, passes measured) for an uneven-teams pocket, or None."""
+    info = (getattr(t, 'form', None) or {}).get('pocket')
+    if not info:
+        return None
+    from companion.generation import pocket
+    walk = (t.slope < .95) & ~t.deep & ~t.rock
+    return info['passes'], pocket.count_passes(walk, info['band'])
+
+
+def _pockets(m):
+    for key in ('pocket-3v5', 'pocket-2v4', 'pocket-1v3'):
+        r = m[key]
+        a, b = (int(v) for v in key.split('-')[1].split('v'))
+        if not r['pocket']:
+            return f'{key}: no pocket'
+        planned, got = r['pocket']
+        if planned > math.ceil(b / a) + 1:
+            return f'{key}: {planned} passes planned for {a} v {b}'
+        if not 1 <= got <= planned + 1:
+            return f'{key}: {got} ways through the wall ({planned} planned)'
+        if not r['connected']:
+            return f'{key}: the pocket is sealed - bases cut off'
+    if m['pocket-wild']['pocket']:
+        return 'a pocket at Terrain 10 (the dial should switch it off)'
     return None
 
 
