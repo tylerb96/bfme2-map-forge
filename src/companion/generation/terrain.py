@@ -308,7 +308,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
-          varied=False, rock='auto'):
+          varied=False, rock='auto', farm_min=6):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -430,7 +430,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # from the edge, crags, broken ridges - or none. Roads cut passes later.
     z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
                                                         seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
-                                                        start_angle=start_angle, choice=rock)
+                                                        start_angle=start_angle, choice=rock, farm_min=farm_min)
     form['massif'] = massif
 
     # Keep the lowest ground well above zero: a landform that digs deep (the

@@ -42,6 +42,7 @@ class Options:
     atmosphere: str = 'auto'        # auto | clear | haze | rain | snow | dusk | shadow
     landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
     rock: str = 'auto'              # auto | none | some | lots: impassable rock composing the map (landforms.massifs)
+    farm_min: object = 6            # 1-10 or 'random': the fewest AI farm sites a base gets (economy.plan)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
@@ -207,7 +208,16 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     # Relief changes how rough the ground is, not which shape the map takes.
     region_rough = profile.height.roughness
     profile = _apply_options(profile, eco, options, rng)
+    # Farm sites: the fewest a base gets. Random draws 1-10 from the seed.
+    farm_min = options.farm_min
+    if farm_min in (None, 'random'):
+        farm_min = random.Random(seed + 6100).randint(1, 10)
+    farm_min = max(1, min(10, int(farm_min)))
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
+    if options.map_size == 'auto':
+        # Fewer farm sites need less room round each base: a map made for few
+        # is a little tighter (cramped maps, islands), one for ten a little roomier.
+        size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
     if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= .5:
         size = int(round(size * 1.1 / 10) * 10)    # the mountain frame takes the corners (terrain.build 3c)
     # A size picked by hand still has to seat everyone: each base needs its
@@ -279,12 +289,16 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100),
-                          rock=options.rock)
+                          rock=options.rock, farm_min=farm_min)
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
                          rings=underground.FARM_RINGS if below else economy.FARM_RINGS,
-                         gap=underground.FARM_GAP if below else economy.FARM_GAP)
+                         gap=underground.FARM_GAP if below else economy.FARM_GAP, minimum=farm_min)
+    per_base = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
+    if min(per_base) < farm_min:
+        warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
+                        f'map size, or less impassable rock, fits more.')
     economy.level_pads(t, farms)
     t.regrade()
     per_start = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
@@ -491,6 +505,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
+    feature_report['farm_min'] = farm_min
     feature_report['rock'] = 'cavern walls' if below else t.form.get('massif', {}).get('kind', 'none')
     feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
 

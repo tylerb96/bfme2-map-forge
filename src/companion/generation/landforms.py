@@ -525,7 +525,7 @@ def _local(x, y, center, angle):
 
 
 def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, fold=1,
-            start_angle=0.0, choice='auto'):
+            start_angle=0.0, choice='auto', farm_min=6):
     """Raise impassable rock masses. Returns (z, rock mask, lift, info).
     Kept off every base's level ground (its farm sites are found round the
     rock afterwards); on a fair map (mirror >= .5) every share gets the same
@@ -632,15 +632,18 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
         pieces.append(('divide', gaps[0]))
 
-    # Never on a base's level ground and its first farm ring.
-    keep = smoothstep(1050, 1350, start_dist)
+    # Never on a base's level ground, nor over the farm rings it needs: few
+    # farm sites let the rock crowd closer (cramped maps), ten keep the
+    # outer ring clear (economy.FARM_RINGS reach 700, 1,100 and 1,460).
+    near = 780.0 if farm_min <= 3 else 1050.0 if farm_min <= 7 else 1250.0
+    keep = smoothstep(near, near + 300, start_dist)
     field = np.where(keep > 0, field * keep - 60 * (1 - keep), -1e9)
     # Leave room for the lairs, sites and hamlets: the rock takes at most a
     # share of the open ground beyond the farm rings (a crown with spurs on a
     # 4-player map took a third of the whole map and left room for 3 of 6
     # lairs). Over that, the thinnest rock goes first.
     inside = (x > 0) & (y > 0) & (x < ex) & (y < ey)
-    free = inside & (start_dist > 1350)
+    free = inside & (start_dist > near + 300)
     cap = {'some': .35, 'lots': .6}.get(choice, .45) * float(free.sum())
     thr = 30.0
     if float(((field > thr) & inside).sum()) > cap:

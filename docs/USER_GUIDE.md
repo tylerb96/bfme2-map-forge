@@ -106,6 +106,16 @@ the other gives. On a crowded map not everything asked for may fit; the result t
 
 ### Objectives tab
 
+**Farm sites per base (at least)** - 1 to 10, or *Random* (drawn from the seed; the result
+says which). The computer players build farms *only* on these marked sites, so fewer
+sites means a weaker AI economy; you build wherever you like, so they don't limit you.
+Each base gets this many, plus two more where they fit (at most 10): the default 6 gives
+about 8 (the official maps have a median of 7, the stock ones about 9). A low number also
+needs less room round each base, so the impassable rock may crowd in closer and an Auto
+map is a little smaller - tighter, more cramped maps; 10 keeps the outer ring clear. If a
+base can't fit its minimum, the generator looks further out on rougher ground, and the
+result warns if it still falls short.
+
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
 box blank for *Random* (the region's own creatures, at a stock-map density), or type a

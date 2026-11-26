@@ -400,6 +400,7 @@ function resetAll() {
   $('ruins').value = 100; refreshRuins();
   setSymmetry(85);
   setSeg('look', 'auto');
+  $('farm-min').value = '6';
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -470,6 +471,7 @@ function requestBody(seedOverride) {
     settlements: parseInt($('settlements').value, 10),
     ruins: parseInt($('ruins').value, 10),
     camera_height: parseFloat($('camera-height').value) || null,
+    farm_min: $('farm-min').value === 'random' ? 'random' : parseInt($('farm-min').value, 10),
   };
 }
 
@@ -982,6 +984,7 @@ function useSettings(s) {
   });
   $('seed-input').value = s.seed ?? '';
   $('camera-height').value = s.camera_height || '';
+  $('farm-min').value = String(s.farm_min ?? 6);
   // The spot or area it came from.
   leaveRandom();
   const poly = s.polygon || [];
