@@ -464,6 +464,66 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
   };
 });
 
+// Your own presets, kept by the app (presets.json in its settings folder).
+// A preset is about settings, not place: it keeps what Forge sends minus the
+// spot and the seed, and loading one leaves both as they are.
+let userPresets = [];
+function presetSettings() {
+  const s = requestBody();
+  delete s.polygon; delete s.seed;
+  return s;
+}
+async function loadUserPresets() {
+  try {
+    const res = await fetch('/api/presets');
+    if (res.ok) userPresets = await res.json();
+  } catch (_) { /* the built-in presets still work */ }
+  renderUserPresets();
+}
+function renderUserPresets() {
+  $('user-presets').innerHTML = userPresets.map((p) => {
+    const n = escapeHtml(p.name);
+    return `<span class="chip user-preset"><button type="button" class="up-load" data-name="${n}" title="Load these settings (the spot and seed stay)">${n}</button>`
+      + `<button type="button" class="up-del" data-name="${n}" aria-label="Delete preset ${n}" title="Delete this preset">×</button></span>`;
+  }).join('') + '<button type="button" class="chip add" id="save-preset">Save as preset…</button>';
+}
+async function errorText(res) {
+  let m = await res.text();
+  try { m = JSON.parse(m).detail || m; } catch (_) { /* plain text */ }
+  return m;
+}
+async function savePreset() {
+  const name = (prompt('Name this preset (up to 40 characters):') || '').trim();
+  if (!name) return;
+  if (name.length > 40 || /[/\\:*?"<>|]/.test(name)) { alert('A preset name is up to 40 characters, without / \\ : * ? " < > |'); return; }
+  if (userPresets.some((p) => p.name === name) && !confirm(`You already have a preset called "${name}". Replace it with the current settings?`)) return;
+  const res = await fetch(`/api/presets/${encodeURIComponent(name)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: presetSettings() }) });
+  if (!res.ok) { alert(`Couldn't save the preset: ${await errorText(res)}`); return; }
+  await loadUserPresets();
+  toast(`Preset "${name}" saved.`);
+}
+async function deletePreset(name) {
+  if (!confirm(`Delete your preset "${name}"?`)) return;
+  const res = await fetch(`/api/presets/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  if (!res.ok && res.status !== 404) { alert(`Couldn't delete the preset: ${await errorText(res)}`); return; }
+  await loadUserPresets();
+}
+$('user-presets').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.id === 'save-preset') { savePreset(); return; }
+  const p = userPresets.find((x) => x.name === btn.dataset.name);
+  if (btn.classList.contains('up-del')) { deletePreset(btn.dataset.name); return; }
+  if (!p) return;
+  applySettings(p.settings);
+  const chip = btn.closest('.chip');
+  chip.classList.add('on');
+  setTimeout(() => chip.classList.remove('on'), 600);
+  toast(`Preset "${p.name}" loaded - the spot and seed are as they were.`);
+});
+loadUserPresets();
+
 // --------------------------------------------------------------- generate
 const STAGES = ['Raising the land…', 'Cutting rivers and fords…', 'Marking farm sites for the AI…', 'Settling lairs and outposts…',
   'Building hamlets and ruins…', 'Growing the woods…', 'Painting the ground…', 'Filling the air with birdsong…', 'Checking every base can reach the others…'];
@@ -1015,8 +1075,9 @@ async function saveMap(d) {
   mapsStatus(`Saved "${d.title}".`);
   showMap(d.folder, true);
 }
-// Put a map's recorded settings back into the forge.
-function useSettings(s) {
+// Put recorded settings back into the controls - everything Forge sends
+// except the spot and the seed, which stay as they are.
+function applySettings(s) {
   const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
   segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSeg(n, s[n]); });
   $('player-count').value = s.player_count; refreshPlayers();
@@ -1033,10 +1094,17 @@ function useSettings(s) {
     const v = (s.lair_requests || {})[i.dataset.type] ?? (s.site_requests || {})[i.dataset.type];
     i.value = v === undefined || v === null ? '' : v;
   });
-  $('seed-input').value = s.seed ?? '';
   $('camera-height').value = s.camera_height || '';
   $('farm-min').value = String(s.farm_min ?? 6);
-  // The spot or area it came from.
+  // setSeg('layout') re-syncs the team chips, which may reset the sizes.
+  syncTeams();
+  if (s.teams) $('team-sizes').value = s.teams.join(',');
+}
+// A map's recorded settings back into the forge, with its seed and the spot
+// or area it came from - Forge then makes the same map again.
+function useSettings(s) {
+  applySettings(s);
+  $('seed-input').value = s.seed ?? '';
   leaveRandom();
   const poly = s.polygon || [];
   const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
@@ -1048,8 +1116,6 @@ function useSettings(s) {
     if (state.pick !== 'area') setSeg('pick', 'area');
     spot = null; points = poly.map((p) => [p[0], p[1]]); closed = true; shapeChanged();
   }
-  syncTeams();
-  if (s.teams) $('team-sizes').value = s.teams.join(',');
   $('maps').classList.add('hidden');
   toast(`Settings loaded - Forge makes this map again (seed ${s.seed}); clear the seed in Advanced for a new one like it.`);
   showResultPane();

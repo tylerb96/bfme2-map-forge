@@ -682,6 +682,33 @@ async def map_import(request: Request, overwrite: bool = False):
     return {'folder': _maps_call(maps_library.import_zip, data, overwrite=overwrite)}
 
 
+class PresetBody(BaseModel):
+    settings: dict
+
+
+@app.get('/api/presets')
+def presets_list():
+    from companion import presets
+    return presets.list_presets()
+
+
+@app.put('/api/presets/{name}')
+def preset_save(name: str, req: PresetBody):
+    from companion import presets
+    try:
+        return presets.save(name, req.settings)
+    except presets.PresetError as error:
+        raise HTTPException(400, str(error))
+
+
+@app.delete('/api/presets/{name}', response_class=PlainTextResponse)
+def preset_delete(name: str):
+    from companion import presets
+    if not presets.delete(name):
+        raise HTTPException(404, 'No such preset')
+    return 'Deleted.'
+
+
 @app.delete('/api/projects/{project_id}', response_class=PlainTextResponse)
 def project_discard(project_id: str):
     project = _PROJECTS.pop(project_id, None)
