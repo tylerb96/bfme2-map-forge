@@ -75,7 +75,8 @@ def draw_case(rng, i):
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
     lair_requests = None
     if rng.random() < .25:
-        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 20])}      # resolved in the worker
+        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 15])}      # resolved in the worker (15 at most:
+        #                                                                     more is refused with a message)
     site_requests = None
     if rng.random() < .25:
         site_requests = {k: rng.choice([0, 1, 3, 'random']) for k in ('Outpost', 'Inn', 'SignalFire', 'ShipWright')}
@@ -122,7 +123,7 @@ def check(r, case, secs):
     from companion.generation import pipeline
     hard, soft = [], []
     players = case['players']
-    if not r.checks.get('starts_connected'):
+    if not r.checks.get('starts_connected') and not r.checks.get('by_sea'):     # islands: by ship, by design
         hard.append('bases cut off from each other')
     if r.checks.get('farm_sites_unreachable'):
         hard.append('farm sites unreachable')
