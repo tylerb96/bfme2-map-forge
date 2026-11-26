@@ -587,7 +587,8 @@ SHARE_README = r"""{title}
 
 A map made with BFME2 Map Forge.
 
-To install: unzip this file into your BFME2 Maps folder, so that you get
+To install: open BFME2 Map Forge, Your maps -> Import a map, and pick this
+file. Or unzip it into your BFME2 Maps folder, so that you get
 
     %APPDATA%\My Battle for Middle-earth II Files\Maps\{folder}\{folder}.map
 
@@ -601,10 +602,12 @@ leave it closed) in the slot under the host and have the others join below it.
 """
 
 
-@app.get('/api/projects/{project_id}/download')
-def project_download(project_id: str, name: str | None = None):
-    """The map's folder as a .zip to send to the other players, so nobody
-    depends on the game's map transfer (see SHARE_README)."""
+def export_zip(project_id: str, name: str | None = None):
+    """Export: the map's folder as a .zip to send to the other players, so
+    nobody depends on the game's map transfer (see SHARE_README). Returns
+    (file name, bytes). The app window saves it through a Save As dialog
+    (run.py's export_map - its web view doesn't download); a browser
+    downloads it from /api/projects/{id}/download."""
     import zipfile
     project = _get_project(project_id)
     _apply_name(project, name)
@@ -617,9 +620,14 @@ def project_download(project_id: str, name: str | None = None):
                 archive.write(path, f'{native_name}/{path.name}')
         readme = SHARE_README.format(title=result.title, line='=' * len(result.title), folder=native_name)
         archive.writestr('README.txt', readme.replace(chr(10), chr(13) + chr(10)))    # Windows line endings
-    buffer.seek(0)
-    return StreamingResponse(buffer, media_type='application/zip',
-                             headers={'Content-Disposition': f'attachment; filename="{native_name}.zip"'})
+    return f'{native_name}.zip', buffer.getvalue()
+
+
+@app.get('/api/projects/{project_id}/download')
+def project_download(project_id: str, name: str | None = None):
+    filename, data = export_zip(project_id, name)
+    return StreamingResponse(io.BytesIO(data), media_type='application/zip',
+                             headers={'Content-Disposition': f'attachment; filename="{filename}"'})
 
 
 # Your maps: the maps installed in the game's Maps folder ----------------------------------

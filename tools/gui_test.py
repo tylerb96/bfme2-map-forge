@@ -111,6 +111,20 @@ def main():
                   str(page.get_attribute('.seg[data-name="look"] button.on', 'data-value')))
             page.click('#sym-presets .chip >> text=Balanced')
 
+            # Random preset: draws every setting (two draws differ) from a secret spot ------
+            def drawn():
+                page.click('#preset-chips .chip >> text=Random')
+                page.wait_for_timeout(200)
+                return page.evaluate('''() => JSON.stringify([state.landform, state.water, state.landmass, state.rock,
+                    state.atmosphere, document.querySelector('#player-count').value,
+                    document.querySelector('#sym-terrain').value, document.querySelector('#forest').value,
+                    document.querySelector('#farm-min').value, randomMode])''')
+            draws = {drawn() for _ in range(4)}
+            check('Random preset draws the settings afresh, from a secret spot',
+                  len(draws) >= 3 and all(d.endswith('true]') for d in draws), str(list(draws)[:2]))
+            page.click('#preset-chips .chip >> text=Reset all')
+            page.click('#region-chips .chip >> text=Rohan')
+
             # Realm greys out the surface settings -----------------------------------------
             page.click('.tab[data-tab="world"]')
             page.click('.seg[data-name="realm"] button >> text=Underground halls')
@@ -303,14 +317,23 @@ def main():
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 
-            # Download for friends -----------------------------------------------------------
+            # Export (in a browser it downloads; the app window's Save As is checked below) --
             with page.expect_download(timeout=60000) as dl:
-                page.click('#download-btn')
+                page.click('#export-btn')
             path = dl.value.path()
             import zipfile
             names = zipfile.ZipFile(path).namelist()
-            check('Download for friends gives a zip with the map folder',
+            check('Export gives a zip with the map folder',
                   any(n.endswith('.map') for n in names) and 'README.txt' in names, str(names))
+            # In the app window Export goes through its Save As call: stand in for it.
+            page.evaluate("() => { window.pywebview = { api: { export_map: async () => ({ path: 'C:\\\\Maps\\\\Test.zip' }),"
+                          " show_in_folder: async () => null } }; }")
+            page.click('#export-btn')
+            page.wait_for_timeout(400)
+            check('Export in the app window says where the file went, with Show in folder',
+                  'Saved to' in page.inner_text('#action-status') and page.is_visible('#show-export'),
+                  page.inner_text('#action-status'))
+            page.evaluate('() => { delete window.pywebview; }')
             share_zip = home / 'shared.zip'
             shutil.copy(path, share_zip)
 
