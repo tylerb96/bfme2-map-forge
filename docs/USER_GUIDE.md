@@ -45,6 +45,9 @@ textures, trees and shrubs, how rough the land is, how much water there is, the
 creatures in the lairs, the hamlets and ruins, the weather and ambient sounds, and the
 language of its name.
 
+The map shown is the game's own War of the Ring board, read from your BFME2 install. If
+the game can't be read, a simple drawn map of the regions stands in for it.
+
 - **Pick a spot** - click one point. The map is drawn from there.
 - **Draw an area** - click the corners of a shape and close it; the map is drawn from a
   random point inside it (so each Forge can differ).

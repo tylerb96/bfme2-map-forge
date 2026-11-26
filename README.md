@@ -8,7 +8,9 @@ official-style lobby minimap, and the AI farm markers the computer players need.
 
 It runs locally as a small web app (FastAPI) on top of the
 [bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio) toolkit, which reads
-the game's own data from your install. No game files are included in this repository.
+the game's own data from your install. No game files are included in this repository:
+the map of Middle-earth you pick a spot on is the game's own War of the Ring board, read
+from your install when the app runs (or a simple drawn schematic if the game can't be read).
 
 ## Download
 
@@ -84,7 +86,7 @@ own module with a docstring explaining the why:
 
 | Step | Module | What it does |
 |---|---|---|
-| Region | `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the Middle-earth map) and its palette, trees and creatures |
+| Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures |
 | Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
 | Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps |
 | Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms |

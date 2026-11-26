@@ -26,17 +26,10 @@ NEUTRAL_HEIGHT = HeightStyle(roughness=0.3, ridge=0.1, billow=0.3, elevation_bia
 
 def _aspect():
     """Image height / width: normalized y spans fewer pixels than x, so a
-    region's circle (radius in image-width units) is taller in y."""
-    global _ASPECT
-    if _ASPECT is None:
-        from PIL import Image
-        from companion.biomes.schematic import MAP_IMAGE
-        with Image.open(MAP_IMAGE) as im:
-            _ASPECT = im.height / im.width
-    return _ASPECT
-
-
-_ASPECT = None
+    region's circle (radius in image-width units) is taller in y. The board
+    and its drawn fallback share one aspect, so no image needs loading."""
+    from companion.biomes.board import ASPECT
+    return ASPECT
 
 
 def sample_point(drawn: Polygon, rng: random.Random, max_tries=1000) -> tuple[float, float]:

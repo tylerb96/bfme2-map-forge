@@ -1,25 +1,15 @@
-"""The base map the user draws a polygon over: a real parchment-style map of
-(north)western Middle-earth, user-provided (biomes/assets/middle_earth_map.jpg).
+"""The base map the user draws a polygon over: the game's own War of the
+Ring board, read from the player's install (biomes/board.py), or an original
+drawn schematic when the game can't be read.
 
-Licensing note: provenance/license of this specific image is unverified - it
-looks like a downloaded fan/stock rendering, not confirmed original work or
-the official Tolkien-published map. Fine for this app's personal, local use;
-don't bundle it if this project is ever published/distributed publicly (swap
-back to a drawn schematic, or get a confirmed-licensed image, first).
-
-Region pins are deliberately subtle (small dot + label) rather than big
-filled circles, now that there's real map art to show through - the colored-
-circle rendering lived here before the image was provided and is gone, not
-kept as a fallback, since every region in regions.yaml is now calibrated
-against this specific image's geography.
+Region pins are deliberately subtle (small dot + label) so the board's own
+art shows through; every region in regions.yaml is calibrated against the
+board's geography.
 """
-from pathlib import Path
-
 from PIL import Image, ImageDraw, ImageFont
 
+from companion.biomes.board import board_image, label
 from companion.biomes.library import load_regions
-
-MAP_IMAGE = Path(__file__).parent / 'assets' / 'middle_earth_map.jpg'
 
 
 def _to_px(point, width, height):
@@ -27,11 +17,11 @@ def _to_px(point, width, height):
     return (x * width, (1 - y) * height)  # y=0 (south) at the bottom of the image
 
 
-DEFAULT_MAX_DIMENSION = 1400  # the full source image is ~3500px and several MB - too large to ship to a browser canvas
+DEFAULT_MAX_DIMENSION = 1400  # the full board is 5120px and several MB - too large to ship to a browser canvas
 
 
-def base_image() -> Image.Image:
-    return Image.open(MAP_IMAGE).convert('RGB')
+def base_image(max_dim=None) -> Image.Image:
+    return board_image(max_dim)
 
 
 def render_schematic(size=None, labels=True) -> Image.Image:
@@ -39,12 +29,10 @@ def render_schematic(size=None, labels=True) -> Image.Image:
     draw-a-polygon canvas background. size=None downscales to
     DEFAULT_MAX_DIMENSION on the long edge (a browser-reasonable size, not
     the multi-MB full source); pass an explicit size/0 to keep full res."""
-    image = base_image()
     if size:
-        image = image.resize((size, size) if isinstance(size, int) else size)
-    elif size is None and max(image.size) > DEFAULT_MAX_DIMENSION:
-        scale = DEFAULT_MAX_DIMENSION / max(image.size)
-        image = image.resize((round(image.width * scale), round(image.height * scale)))
+        image = base_image().resize((size, size) if isinstance(size, int) else size)
+    else:
+        image = base_image(DEFAULT_MAX_DIMENSION if size is None else None)
     width, height = image.size
     regions = load_regions()
     draw = ImageDraw.Draw(image, 'RGBA')
@@ -54,9 +42,10 @@ def render_schematic(size=None, labels=True) -> Image.Image:
         r = 6
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(180, 30, 30, 200), outline=(40, 10, 10, 255), width=1)
         if labels:
-            bbox = draw.textbbox((0, 0), region.display, font=font)
+            bbox = draw.textbbox((0, 0), label(region.display), font=font)
             w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-            draw.text((cx - w / 2, cy + r + 2), region.display, fill=(30, 20, 10, 255), font=font)
+            draw.text((cx - w / 2, cy + r + 2), label(region.display), fill=(245, 235, 210, 255), font=font,
+                      stroke_width=2, stroke_fill=(25, 18, 8, 255))  # light on dark: readable over the board's art
     return image
 
 

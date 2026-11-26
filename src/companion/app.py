@@ -193,10 +193,12 @@ def coverage(req: CoverageRequest):
 
 @app.get('/api/schematic.png')
 def schematic_png():
+    """The War of the Ring board from the player's install (or the drawn
+    fallback) with the region pins - the canvas the user picks a spot on."""
     from companion.biomes.schematic import render_schematic
     image = render_schematic()
     buffer = io.BytesIO()
-    image.save(buffer, format='JPEG', quality=85)  # photo-like parchment image - JPEG, not PNG, keeps this small
+    image.save(buffer, format='JPEG', quality=85)  # painted board art - JPEG, not PNG, keeps this small
     buffer.seek(0)
     return StreamingResponse(buffer, media_type='image/jpeg')
 

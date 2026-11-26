@@ -27,13 +27,13 @@ from companion.generation import pipeline  # noqa: E402
 
 # (region spot x, y, players, teams, fairness, options)
 CASES = [
-    (0.52, 0.415, 2, None, 85, {}),                                  # Rohan duel
-    (0.255, 0.725, 4, None, 100, {'water': 'lakes'}),                 # Shire, mirrored, lake
-    (0.755, 0.275, 3, None, 60, {'landform': 'crater'}),              # Mordor
-    (0.607, 0.70, 4, [2, 2], 85, {}),                                 # Mirkwood teams
-    (0.468, 0.615, 4, None, 85, {'realm': 'underground'}),           # Moria delving
-    (0.86, 0.585, 8, None, 85, {}),                                   # Rhun, 8 players
-    (0.52, 0.415, 3, None, 100, {'water': 'lake'}),                   # 3-way, mountain frame, great lake
+    (0.565, 0.37, 2, None, 85, {}),                                  # Rohan duel
+    (0.325, 0.615, 4, None, 100, {'water': 'lakes'}),                 # Shire, mirrored, lake
+    (0.83, 0.28, 3, None, 60, {'landform': 'crater'}),              # Mordor
+    (0.655, 0.58, 4, [2, 2], 85, {}),                                 # Mirkwood teams
+    (0.51, 0.545, 4, None, 85, {'realm': 'underground'}),           # Moria delving
+    (0.89, 0.57, 8, None, 85, {}),                                   # Rhun, 8 players
+    (0.565, 0.37, 3, None, 100, {'water': 'lake'}),                   # 3-way, mountain frame, great lake
 ]
 
 

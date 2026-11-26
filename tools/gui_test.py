@@ -81,6 +81,15 @@ def main():
                   _re.search(r'\d+\.\d+\.\d+', page.title() or ''), f'{shown!r}, title {page.title()!r}')
             check('status shows the game is ready', 'Installs to' in page.inner_text('#status-pill'),
                   page.inner_text('#status-pill'))
+            # The map picture: the War of the Ring board (or its drawn fallback), always 5:4.
+            import io
+            from PIL import Image
+            with urllib.request.urlopen(url + 'api/schematic.png', timeout=120) as resp:
+                status, picture = resp.status, Image.open(io.BytesIO(resp.read()))
+            check('the map picture is served at 5:4', status == 200 and abs(picture.width / picture.height - 1.25) < .01,
+                  f'{status} {picture.size}')
+            size = page.evaluate('() => mapImage.complete ? [mapImage.naturalWidth, mapImage.naturalHeight] : null')
+            check('the canvas draws the map picture', size and size[0] > 0 and abs(size[0] / size[1] - 1.25) < .01, str(size))
 
             # Location -------------------------------------------------------------------
             check('forge is disabled before a spot is chosen', page.is_disabled('#create-btn'))
