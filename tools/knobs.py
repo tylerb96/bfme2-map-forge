@@ -319,6 +319,13 @@ CHECKS = [
     ('underground water: deep lakes and pools, waterfalls into them and into the chasms',
      [job(f'ugw-{c}-{k}', spot='moria', realm='underground', cave=c, seed=1400 + k) for c in ('lake', 'abyss') for k in range(2)],
      lambda m: _underground_water(m)),
+    ('symmetry: fortress dial scatters team bases too (2v2, 3v3, 4v4 at 0)',
+     [job(f'tsb-{a}-{b}', players=2 * a, teams=[a, a], symmetry=dict(bases=b), seed=1500 + a) for a in (2, 3, 4)
+      for b in (0, 100)],
+     lambda m: next((f'{a}v{a}: bases moved only {moved:.0f} on average at 0' for a in (2, 3, 4)
+                     for moved in [sum(math.dist(p, q) for p, q in zip(m[f'tsb-{a}-0']['starts'], m[f'tsb-{a}-100']['starts']))
+                                   / (2 * a)] if moved < 400), None)
+     or next((f'{k}: cut off' for k, v in m.items() if not v['connected']), None)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),

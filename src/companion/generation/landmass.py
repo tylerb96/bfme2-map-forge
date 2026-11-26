@@ -34,11 +34,16 @@ INNER_LAND = 920.0             # an island's land from its base towards a neighb
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
 
-def choose(option, seed):
+def choose(option, seed, water='auto'):
     if option and option != 'auto':
         return option
     rng = random.Random(seed + 6300)
-    return rng.choices(list(AUTO_WEIGHTS), weights=list(AUTO_WEIGHTS.values()))[0]
+    weights = dict(AUTO_WEIGHTS)
+    if water in ('lake', 'lakes'):
+        # The player asked for a lake (or lakes): an inland sea on top would
+        # be two water systems fighting - one shape that is neither.
+        weights.pop('inland_sea', None)
+    return rng.choices(list(weights), weights=list(weights.values()))[0]
 
 
 def farm_reach(farm_min):
@@ -112,6 +117,10 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
     start_dist = np.full(x.shape, np.inf)
     for px, py in starts:
         start_dist = np.minimum(start_dist, np.hypot(x - px, y - py))
+    # The land kept round each base, measured with a noise-bent distance: a
+    # plain one makes every shore near a base a perfect circular arc (eight
+    # bases round an inland sea scalloped it like a pie crust).
+    start_dist = start_dist + 230 * fbm(nx, ny, scale=rng.uniform(420, 620), seed=seed + 6314, octaves=3)
     keep = start_dist < reach                                                            # never sea here
     info = dict(kind=kind)
 

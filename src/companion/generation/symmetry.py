@@ -97,27 +97,40 @@ def scatter(starts, center, extent, loose, rng, min_gap=2300.0, strength=1.0):
 
 
 def scatter_teams(starts, teams, center, extent, loose, rng, min_gap=2300.0):
-    """scatter() for team games: each team moves as a whole - its arc turned
-    and shifted together - so teammates keep the spacing their farms need."""
+    """scatter() for team games: each team's arc is turned and shifted as a
+    whole, then every base nudged on its own (up to ~300 at 0), so the
+    layout loosens however Fortress positions is set while teammates keep
+    most of their spacing (their farm rings need it). A draw that breaks the
+    map's margin or crowds two bases is redrawn a little gentler each time,
+    so a big team (a 4v4's arcs) still moves instead of staying exact."""
+    if loose <= 0:
+        return list(starts)
     cx, cy = center
+    ex, ey = extent
     groups, i = [], 0
     for size in teams:
         groups.append(list(range(i, i + size)))
         i += size
     hubs = [(sum(starts[j][0] for j in g) / len(g), sum(starts[j][1] for j in g) / len(g)) for g in groups]
     closest = min(math.dist(a, b) for k, a in enumerate(starts) for b in starts[k + 1:])
-    for _ in range(30):
-        new_hubs = scatter(hubs, center, extent, loose, rng, min_gap=min_gap)
+    mates = {j: min((math.dist(starts[j], starts[q]) for q in g if q != j), default=None) for g in groups for j in g}
+    margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
+    for attempt in range(80):
+        k = loose * (1 - attempt / 90)                 # gentler each time round
+        new_hubs = scatter(hubs, center, extent, k, rng, min_gap=min_gap)
         out = list(starts)
         for g, (hx, hy), (nx, ny) in zip(groups, hubs, new_hubs):
             turn = math.atan2(ny - cy, nx - cx) - math.atan2(hy - cy, hx - cx)
             ct, st = math.cos(turn), math.sin(turn)
             for j in g:
                 dx, dy = starts[j][0] - hx, starts[j][1] - hy
-                out[j] = (nx + dx * ct - dy * st, ny + dx * st + dy * ct)
-        ex, ey = extent
-        margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
-        if all(margin <= x <= ex - margin and margin <= y <= ey - margin for x, y in out) and \
-                min(math.dist(a, b) for k, a in enumerate(out) for b in out[k + 1:]) >= closest * .98:
+                a = rng.uniform(0, 2 * math.pi)
+                wiggle = rng.uniform(0, 1) * k * 300.0
+                out[j] = (nx + dx * ct - dy * st + wiggle * math.cos(a), ny + dx * st + dy * ct + wiggle * math.sin(a))
+        inside = all(margin <= x <= ex - margin and margin <= y <= ey - margin for x, y in out)
+        apart = min(math.dist(a, b) for k_, a in enumerate(out) for b in out[k_ + 1:]) >= closest * .9
+        spaced = all(mates[j] is None or min(math.dist(out[j], out[q]) for g in groups if j in g for q in g if q != j)
+                     >= mates[j] * .8 for j in range(len(out)))
+        if inside and apart and spaced:
             return out
     return list(starts)
