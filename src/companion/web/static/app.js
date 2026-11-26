@@ -390,7 +390,7 @@ const PRESETS = {
   delve: { realm: 'underground', cave: 'auto', region: 'moria' },
 };
 function resetAll() {
-  ['layout', 'map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+  ['layout', 'map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
     const first = document.querySelector(`.seg[data-name="${n}"] button`);
     if (first) setSeg(n, first.dataset.value);
   });
@@ -413,7 +413,7 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
     // A preset starts from a clean slate for the landscape, so one preset's
     // lake or ridges don't linger into the next. Players and fairness stay
     // unless the preset sets them.
-    ['map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSeg(n, first.dataset.value);
     });
@@ -466,7 +466,7 @@ function requestBody(seedOverride) {
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
     map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads,
-    landform: state.landform, rock: state.rock, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
+    landform: state.landform, rock: state.rock, landmass: state.landmass, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
     forest: forest < 0 ? null : forest,
     settlements: parseInt($('settlements').value, 10),
     ruins: parseInt($('ruins').value, 10),
@@ -546,7 +546,8 @@ function show(result, keepScroll) {
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
   const atmo = String(s.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${s.atmosphere.slice(4)} sun)` : cap(s.atmosphere);
-  const tags = [`${s.players} players`, cap(s.landform), ...(water ? [water] : []), cap(s.realm), atmo, `seed ${s.seed}`];
+  const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain' }[s.landmass];
+  const tags = [`${s.players} players`, cap(s.landform), ...(sea ? [sea] : []), ...(water ? [water] : []), cap(s.realm), atmo, `seed ${s.seed}`];
   $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${t}</span>`).join('');
 
   const bust = `?${Date.now()}`;
@@ -966,7 +967,7 @@ async function saveMap(d) {
 }
 // Put a map's recorded settings back into the forge.
 function useSettings(s) {
-  const segs = ['map_size', 'landform', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
+  const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
   segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSeg(n, s[n]); });
   $('player-count').value = s.player_count; refreshPlayers();
   setSeg('layout', s.teams ? 'team' : 'ffa');

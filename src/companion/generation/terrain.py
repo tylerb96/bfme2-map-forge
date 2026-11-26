@@ -308,7 +308,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
-          varied=False, rock='auto', farm_min=6):
+          varied=False, rock='auto', farm_min=6, landmass='continent', teams=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -441,6 +441,24 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         z = z + (MIN_GROUND - low)
         level += MIN_GROUND - low
 
+    # 3e. The sea (landmass.py): an island realm, an inland sea, islands. Its
+    # plane is the map's one water level, fixed here from the land as it stands.
+    from companion.generation import landmass as landmass_module
+    sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
+                                                   mirror >= .5 and symmetry > 1, teams, farm_min)
+    sea_level = None
+    if sea_mask.any():
+        sea_level = max(8.0, float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6)))
+        if bars.any():
+            # A sandbar must land on open ground at both ends: no rock (a spur
+            # between two bases is right where the bar comes ashore).
+            clear = 1 - smoothstep(220, 380, distance_to(bars) * CELL)
+            z = z - rock_lift * clear
+            rock_lift = rock_lift * (1 - clear)
+            rock_mask &= clear < .01
+        z = landmass_module.carve(z, sea_mask, bars, sea_level)
+    form['landmass'] = sea_info
+
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
     t.start_dist = start_dist
@@ -449,6 +467,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.start_angle = start_angle     # the regular layout's angle: first base, or the first team's middle
     t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
     t.rock = rock_mask              # impassable rock (landforms.massifs); passes cut by _corridors
+    t.sea = sea_mask                # the sea (landmass.py), or all False on a continent
+    t.bars = bars                   # an island chain's wadeable sandbars
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
 
     # 4. Water ----------------------------------------------------------------------
@@ -471,10 +491,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # plateau as a moat (the hill an island), or in a crater's sunken floor.
     rise = form.get('form') in ('hill', 'plateau') and bool(form.get('radius'))
     crater = form.get('form') == 'crater' and bool(form.get('radius'))
-    if (central or great or river_count or waterform in ('pools', 'marsh', 'lakes')
+    if (central or great or river_count or waterform in ('pools', 'marsh', 'lakes') or sea_level is not None
             or (hs.water_frequency > .45 and rng.random() < hs.water_frequency)):
         t.water_level = float(math.floor(np.percentile(t.z[border:-border, border:-border], 1) - 6))
-        t.water_level = max(t.water_level, 8.0)
+        t.water_level = max(t.water_level, 8.0) if sea_level is None else sea_level
         moat = None
         if great and not (fair and (rise or crater)):
             # A great lake (the Sea of Rhun, the Long Lake), made before the
@@ -543,8 +563,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             else:
                 for k in range(rng.randint(2, 3) if waterform == 'lakes' else 1):
                     _lake(t, wseed + 13 * k, rng, avoid=center)
-        if not t.rivers and not t.lakes and not getattr(t, 'marsh', False):
+        if not t.rivers and not t.lakes and not getattr(t, 'marsh', False) and sea_level is None:
             t.water_level = None
+    if sea_level is not None and bars.any():
+        # Lakes and rivers carved since mustn't cut an island chain's sandbars:
+        # any water on a bar's line comes up to wading depth (a causeway over
+        # a lake, a ford over a river); dry ground on the line is left alone.
+        t.z = np.where(bars & (t.z < sea_level - 2.0), sea_level - 2.0, t.z)
     t.z = np.clip(t.z, 0, 2500)
     t.refresh()
     if t.water_level is not None:
@@ -1314,6 +1339,8 @@ def _corridors(t, center, seed):
                 continue
             lx, ly = lake['center']
             lake_water |= np.hypot(t.x - lx, t.y - ly) < lake['radius'] * 1.6
+        if getattr(t, 'sea', None) is not None:
+            lake_water |= t.sea
         lake_water &= t.water
         cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 600 * _coarse(t, lake_water)
     rock = getattr(t, 'rock_lift', None)
@@ -1389,6 +1416,17 @@ def _corridors(t, center, seed):
                     turned[-1] = t.starts[order[(k + 1) % n]]
                 lines.append(turned)
         pairs = []
+    if getattr(t, 'sea', None) is not None and t.sea.any():
+        # Islands: a road only between places on the same land (none across the sea).
+        from mapworkshop.mapkit.walkable import flood
+        walk = ~(t.deep & t.sea)          # only the deep sea parts lands (rivers get fords later)
+        reach = {}
+        def same_land(a, b):
+            if a not in reach:
+                reach[a] = flood(walk, [t.cell(*a)])
+            return bool(reach[a][t.cell(*b)])
+        pairs = [(a, b) for a, b in pairs if same_land(a, b)]
+        lines = [ln for ln in lines if same_land(ln[0], ln[-1])]
     for a, b in pairs:
         path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
         if len(path) < 2:
