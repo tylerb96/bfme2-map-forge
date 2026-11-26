@@ -141,9 +141,12 @@ def check(r, case, secs):
         if min(math.dist((x, y), s) for s in r.starts) < 600:
             hard.append('a lair within 600 of a base')
             break
+    # Enemies close together (teammates stand side by side on purpose; starts
+    # come team by team, in the order of `teams`).
+    side = [k for k, size in enumerate(case['teams'] or [1] * players) for _ in range(size)]
     for i, a in enumerate(r.starts):
-        if any(math.dist(a, b) < 900 for b in r.starts[i + 1:]):
-            soft.append('two bases within 900')
+        if any(math.dist(a, b) < 900 for j, b in enumerate(r.starts) if j > i and side[j] != side[i]):
+            soft.append('two enemy bases within 900')
             break
     try:
         Map(pack_map(r.map.encode()))
