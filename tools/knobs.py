@@ -67,6 +67,7 @@ def _make(job):
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
         ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
         pocket=_pocket(t),
+        natural=_natural(t, fairness, players, teams),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -326,6 +327,13 @@ CHECKS = [
                      for moved in [sum(math.dist(p, q) for p, q in zip(m[f'tsb-{a}-0']['starts'], m[f'tsb-{a}-100']['starts']))
                                    / (2 * a)] if moved < 400), None)
      or next((f'{k}: cut off' for k, v in m.items() if not v['connected']), None)),
+    ('natural shapes: no stamped circles, equal scallops or twins (tools/natural.py)',
+     [job(f'nat-{k}', players=pl, fairness=f, seed=1600 + k, **o) for k, (pl, f, o) in enumerate([
+         (2, 85, dict(water='pools')), (4, 10, dict(water='lakes')), (3, 100, dict(water='lake')),
+         (6, 50, dict(landmass='island_realm')), (4, 85, dict(landmass='inland_sea')),
+         (4, 85, dict(landmass='island_chain')), (2, 10, dict(rock='lots')), (8, 85, dict(rock='lots')),
+         (3, 50, dict(water='marsh')), (5, 85, dict(landmass='islands'))])],
+     lambda m: _natural_check(m)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
@@ -472,6 +480,27 @@ def _underground_water(m):
             return f'{key}: only {r["wet_deep"]} of the water is deep'
         if not r['connected'] or r['unreachable']:
             return f'{key}: cut off ({r["unreachable"]} farm sites unreachable)'
+    return None
+
+
+def _natural(t, fairness, players, teams):
+    """The stamped shapes tools/natural.py finds on this map."""
+    if getattr(t, 'below', False):
+        return []
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import natural
+    fair = fairness >= 60 and players > 1 and (not teams or len(set(teams)) == 1)
+    return [(it['kind'], f) for it in natural.analyse(t, fair) for f in it['faults']]
+
+
+def _natural_check(m):
+    faults = [(k, f) for k, r in m.items() for f in r['natural']]
+    gross = [(k, f) for k, f in faults if 'straight' not in f[1]]
+    if gross:
+        return '; '.join(f'{k}: {kind} {what}' for k, (kind, what) in gross[:4])
+    straight = [(k, f) for k, f in faults if 'straight' in f[1]]
+    if len(straight) > 1:
+        return f'{len(straight)} straight edges: ' + '; '.join(f'{k}: {kind} {what}' for k, (kind, what) in straight[:3])
     return None
 
 
