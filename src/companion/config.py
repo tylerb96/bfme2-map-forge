@@ -20,6 +20,8 @@ DEFAULTS = {
     # The camera's zoom-out limit written into each map (WorldInfo cameraMaxHeight);
     # None: 650 (pipeline.DEFAULT_CAMERA_HEIGHT). Stock maps store 300.
     'camera_height': None,
+    # Install a newer release by itself (the installed .exe only; see updates.py).
+    'auto_update': True,
 }
 
 # BFME2 has shipped under both of these user-data folder names; which one the

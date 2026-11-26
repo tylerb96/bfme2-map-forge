@@ -801,6 +801,7 @@ $('settings-btn').onclick = async () => {
   $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
   $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
   $('set-camera').value = s.camera_height || '';
+  $('set-auto-update').checked = s.auto_update !== false;
   $('settings').classList.remove('hidden');
 };
 $('settings-close').onclick = () => $('settings').classList.add('hidden');
@@ -815,6 +816,7 @@ $('settings-save').onclick = async () => {
     game_dir_override: $('set-game').value.trim() || null,
     user_maps_override: $('set-maps').value.trim() || null,
     camera_height: parseFloat($('set-camera').value) || null,
+    auto_update: $('set-auto-update').checked,
   };
   const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
@@ -869,6 +871,83 @@ async function init() {
 }
 
 init();
+
+// --------------------------------------------------------------- updates
+// A newer release shows a slim bar. The installed app can update itself:
+// with "Update automatically" on, it starts after a short countdown the
+// player can cancel. Asked in the background; any failure stays in the bar.
+const UPDATE_COUNTDOWN = 10;
+let updateTimer = null;
+
+async function checkForUpdate() {
+  let u;
+  try {
+    const res = await fetch('/api/update');
+    if (!res.ok) return;
+    u = await res.json();
+  } catch (e) { return; }
+  if (!u || !u.available) return;
+  $('update-notes').href = u.notes_url || u.releases_url;
+  $('update-text').textContent = `Version ${u.version} is available (you have ${u.current}).`;
+  if (u.can_install) {
+    $('update-now').classList.remove('hidden');
+    $('update-now').onclick = installUpdate;
+  } else {
+    $('update-notes').textContent = "What's new - download";
+  }
+  $('update-dismiss').onclick = () => { cancelUpdateCountdown(); $('update-bar').classList.add('hidden'); };
+  $('update-cancel').onclick = () => {
+    cancelUpdateCountdown();
+    $('update-text').textContent = `Version ${u.version} is available. Automatic update cancelled for now.`;
+  };
+  $('update-bar').classList.remove('hidden');
+  if (u.can_install && u.auto_update) startUpdateCountdown(u.version);
+}
+
+function startUpdateCountdown(version) {
+  let left = UPDATE_COUNTDOWN;
+  const tick = () => {
+    $('update-text').textContent = `Version ${version} is available - updating in ${left} s; Map Forge will restart.`;
+    if (left <= 0) {
+      // Never in the middle of forging: wait for the map to finish.
+      if (!$('busy').classList.contains('hidden')) { updateTimer = setTimeout(tick, 2000); return; }
+      cancelUpdateCountdown();
+      installUpdate();
+      return;
+    }
+    left -= 1;
+    updateTimer = setTimeout(tick, 1000);
+  };
+  $('update-cancel').classList.remove('hidden');
+  tick();
+}
+
+function cancelUpdateCountdown() {
+  clearTimeout(updateTimer);
+  updateTimer = null;
+  $('update-cancel').classList.add('hidden');
+}
+
+async function installUpdate() {
+  cancelUpdateCountdown();
+  const bar = $('update-bar');
+  $('update-now').disabled = true;
+  bar.classList.remove('err');
+  $('update-text').textContent = 'Downloading the update… Map Forge will close and restart when it is installed.';
+  try {
+    const res = await fetch('/api/update/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    let text = await res.text();
+    try { text = JSON.parse(text).detail || text; } catch (e) { /* plain text */ }
+    $('update-text').textContent = res.ok ? text : 'Update failed: ' + text;
+    bar.classList.toggle('err', !res.ok);
+    if (!res.ok) $('update-now').disabled = false;
+  } catch (e) {
+    $('update-text').textContent = 'Update failed: could not reach the app.';
+    bar.classList.add('err');
+    $('update-now').disabled = false;
+  }
+}
+checkForUpdate();
 
 // --------------------------------------------------------------- help tips
 // Every setting has a small "?" beside its name: click it for a one- or

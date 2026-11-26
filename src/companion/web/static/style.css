@@ -35,6 +35,14 @@ h3 { font-size: 1rem; margin: 1rem 0 .5rem; }
 .pill.ok { color: var(--ok); border-color: #3e5a32; }
 .pill.bad { color: var(--bad); border-color: #6a3328; }
 
+/* Update notice */
+.update-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: .4rem 1.5rem; font-size: .85rem; background: #2b2416; border-bottom: 1px solid #6a5428; color: var(--text); }
+.update-bar a { color: var(--gold-2); }
+.update-bar.err { background: #2a1712; border-bottom-color: #6a3328; color: #f0b1a3; }
+.update-bar .small-btn { padding: .2rem .7rem; font-size: .8rem; }
+#update-dismiss { margin-left: auto; padding: .1rem .55rem; }
+label.check { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
 .banner { margin: 1rem 1.5rem 0; padding: 1rem; border: 1px solid #6a5428; background: #2b2416; border-radius: var(--radius); display: grid; gap: .6rem; }
 
 /* Layout */

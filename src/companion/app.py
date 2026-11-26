@@ -67,6 +67,7 @@ class Settings(BaseModel):
     game_dir_override: str | None = None
     user_maps_override: str | None = None
     camera_height: float | None = None
+    auto_update: bool = True
 
 
 GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
@@ -105,8 +106,11 @@ def get_settings() -> Settings:
 
 @app.put('/api/settings')
 def put_settings(settings: Settings) -> Settings:
-    config.save(settings.model_dump())
-    return settings
+    data = settings.model_dump()
+    if 'auto_update' not in settings.model_fields_set:
+        data.pop('auto_update')     # a save that doesn't mention it keeps the player's choice
+    config.save(data)
+    return Settings(**config.load())
 
 
 @app.get('/api/status')
@@ -130,6 +134,42 @@ def status():
         'user_maps_dir': str(config.user_maps_dir()),
         'camera_height': config.load().get('camera_height'),
     }
+
+
+@app.get('/api/update')
+def update_check():
+    """Whether a newer release is out (asked of GitHub once per session;
+    nothing found on any error), and whether this copy can install it."""
+    from companion import __version__, updates
+    info = updates.check()
+    return {**info, 'current': __version__, 'can_install': bool(info.get('asset_url')) and updates.can_install(),
+            'auto_update': bool(config.load().get('auto_update', True)), 'releases_url': updates.RELEASES_PAGE}
+
+
+@app.post('/api/update/install', response_class=PlainTextResponse)
+def update_install(request: Request):
+    """Download the new installer, check it, and start it silently; it
+    closes this app and starts the new version. Takes a JSON body only, so a
+    web page elsewhere can't trigger it with a plain form post."""
+    from companion import updates
+    if not request.headers.get('content-type', '').startswith('application/json'):
+        raise HTTPException(415, 'Expected JSON')
+    info = updates.check()
+    if not info.get('available') or not info.get('asset_url'):
+        raise HTTPException(409, 'No update to install')
+    if not updates.can_install():
+        raise HTTPException(409, 'Only the installed app updates itself - download the new version from the releases page')
+    try:
+        path = updates.download(info)
+    except ValueError as error:
+        raise HTTPException(502, f'Update refused: {error}')
+    except Exception as error:
+        raise HTTPException(502, f'Could not download the update ({error})')
+    try:
+        updates.launch_installer(path)
+    except Exception as error:
+        raise HTTPException(500, f'Could not start the installer ({error})')
+    return f'Installing version {info["version"]} - Map Forge will close and start again in a moment.'
 
 
 class SetupRequest(BaseModel):
