@@ -20,7 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for p in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'vendor', 'bfme2-map-studio', 'src')):
     sys.path.insert(0, p)
 
-SPOTS = dict(rohan=(.565, .37), mirkwood=(.655, .58), moria=(.51, .545))     # region centres on the War of the Ring board
+SPOTS = dict(rohan=(.565, .37), mirkwood=(.655, .58), moria=(.51, .545),      # region centres on the War of the Ring board
+             mordor=(.83, .28), shire=(.325, .615))
 
 
 def _make(job):
@@ -32,6 +33,7 @@ def _make(job):
 
     key, spot, players, teams, fairness, seed, opts = job
     symmetry = opts.pop('symmetry', None)
+    lair_requests, site_requests = opts.pop('lair_requests', None), opts.pop('site_requests', None)
     underground.FORCE_LAYOUT = opts.pop('ug_layout', None)
     captured = {}
     for mod in (terrain, underground):
@@ -44,7 +46,8 @@ def _make(job):
     cx, cy = SPOTS[spot]
     poly = Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006), (cx - .004, cy + .006)])
     r = pipeline.generate(poly, player_count=players, teams=teams, fairness=fairness, seed=seed,
-                          options=pipeline.Options(**opts), balance_retry=False, symmetry=symmetry)
+                          options=pipeline.Options(**opts), balance_retry=False, symmetry=symmetry,
+                          lair_requests=lair_requests, site_requests=site_requests)
     t = captured['t']
     water_facts = _water_facts(r, t)
     b = t.border
@@ -68,9 +71,29 @@ def _make(job):
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
         ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
         pocket=_pocket(t),
+        extent=tuple(r.extent),
+        lair_kinds=_tally(k for k, *_ in r.placed_lairs), site_kinds=_tally(k for k, *_ in r.placed_sites),
+        templates=_tally(o['template'] for o in r.map.objects()),
+        digest=_digest(t, r),
         natural=_natural(t, fairness, players, teams),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
+
+
+def _tally(items):
+    out = {}
+    for k in items:
+        out[k] = out.get(k, 0) + 1
+    return out
+
+
+def _digest(t, r):
+    """A fingerprint of the map: its heights and every object's type and place."""
+    import hashlib
+    h = hashlib.sha256(t.z.round(2).tobytes())
+    for o in r.map.objects():
+        h.update(f"{o['template']}{o['x']:.1f}{o['y']:.1f}".encode())
+    return h.hexdigest()
 
 
 def _water_facts(r, t):
@@ -357,6 +380,27 @@ CHECKS = [
      + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
         job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
      lambda m: _copies(m)),
+    ('map size: small < medium < large < huge',
+     [job(f'size-{v}', map_size=v) for v in ('small', 'medium', 'large', 'huge')],
+     lambda m: None if [m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]
+     == sorted({m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')})
+     else f"widths {[m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]}"),
+    ('lair and site counts: typed counts are honoured, crowded ones squeezed in safely',
+     [job('count-typed', lair_requests=dict(CaveTrollLair=3, WargLair=2, SpiderLair=0),
+          site_requests=dict(Inn=2, Outpost=1, SignalFire=0)),
+      job('count-typed-mirror', fairness=100, lair_requests=dict(WargLair=6)),
+      job('count-crowded', players=2, map_size='small', lair_requests=dict(CaveTrollLair=8, WargLair=6, FireDrakeLair=4)),
+      job('count-crowded-6', players=6, map_size='small', lair_requests=dict(SpiderLair=10, BarrowWightLair=10))],
+     lambda m: _counts(m)),
+    ('seed: the same seed and settings give the same map; another seed another',
+     [job('seed-a', seed=4242), job('seed-b', seed=4242), job('seed-c', seed=4243),
+      job('seed-ug-a', spot='moria', realm='underground', seed=99), job('seed-ug-b', spot='moria', realm='underground', seed=99)],
+     lambda m: 'same seed, different maps' if m['seed-a']['digest'] != m['seed-b']['digest']
+     else 'same seed, different underground maps' if m['seed-ug-a']['digest'] != m['seed-ug-b']['digest']
+     else 'another seed gave the same map' if m['seed-a']['digest'] == m['seed-c']['digest'] else None),
+    ('region: each region dresses the map its own way',
+     [job(f'region-{k}', spot=k, seed=31) for k in ('rohan', 'mirkwood', 'mordor', 'shire')],
+     lambda m: _regions(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
       job('play-mirk', spot='mirkwood')],
@@ -365,6 +409,48 @@ CHECKS = [
      or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 6), None)
      or next((f'{k}: {v["lairs"]}/{v["lairs_wanted"]} lairs' for k, v in m.items() if v['lairs'] < .8 * v['lairs_wanted']), None)),
 ]
+
+
+def _counts(m):
+    from companion.generation import lairs
+    typed = m['count-typed']
+    for k, v in dict(CaveTrollLair=3, WargLair=2, SpiderLair=0).items():
+        if typed['lair_kinds'].get(k, 0) != v:
+            return f'typed lairs {typed["lair_kinds"]}, asked {k}={v}'
+    for k, v in dict(Inn=2, Outpost=1, SignalFire=0).items():
+        if typed['site_kinds'].get(k, 0) != v:
+            return f'typed sites {typed["site_kinds"]}, asked {k}={v}'
+    if m['count-typed-mirror']['lair_kinds'].get('WargLair', 0) != 6:
+        return f'mirrored map: {m["count-typed-mirror"]["lair_kinds"]} for 6 wargs typed'
+    for key, asked in (('count-crowded', 18), ('count-crowded-6', 20)):
+        r = m[key]
+        if r['lairs'] < .85 * asked:
+            return f'{key}: {r["lairs"]} of {asked} typed lairs placed'
+        spots = r['lair_spots']
+        for k, x, y in spots:
+            gap = min(math.dist((x, y), s) for s in r['starts']) - lairs.START_SAFE - lairs.GUARD_RANGE[k]
+            if gap < -1:
+                return f'{key}: a {k} {gap + lairs.START_SAFE + lairs.GUARD_RANGE[k]:.0f} from a base, inside a guard reach'
+        for i, (k, x, y) in enumerate(spots):
+            for k2, x2, y2 in spots[i + 1:]:
+                if math.dist((x, y), (x2, y2)) < lairs.min_separation(k, k2) - 1:
+                    return f'{key}: two lairs {math.dist((x, y), (x2, y2)):.0f} apart - their guards meet'
+        if not r['connected']:
+            return f'{key}: bases cut off'
+    return None
+
+
+def _regions(m):
+    """Every pair of regions differs in what stands on the map (trees, rocks,
+    creatures): at most 45% of the object types in common (measured 12-26%)."""
+    keys = ('rohan', 'mirkwood', 'mordor', 'shire')
+    kinds = {k: {t for t in m[f'region-{k}']['templates'] if t not in ('FarmTemplate',)} for k in keys}
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            share = len(kinds[a] & kinds[b]) / max(1, len(kinds[a] | kinds[b]))
+            if share > .45:
+                return f'{a} and {b} share {share:.0%} of their object types'
+    return None
 
 
 def _varied(m):
