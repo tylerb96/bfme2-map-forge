@@ -8,7 +8,7 @@
 ; (%USERPROFILE%\.bfme2-companion, %LOCALAPPDATA%\BFME2MapCompanion) and are kept.
 #define AppName "BFME2 Map Forge"
 #define AppExe "BFME2MapForge.exe"
-#define AppVersion "0.5.0"
+#define AppVersion "0.5.1"
 
 [Setup]
 AppId={{6C3E2B9A-6B0E-4F43-9E3D-BF2E2C0A7A51}
@@ -27,6 +27,10 @@ UninstallDisplayName={#AppName}
 Compression=lzma2
 SolidCompression=yes
 DisableProgramGroupPage=yes
+; Close a running copy of the app first: its files are in use and would not be
+; replaced (an install over a running 0.4.0 left the old app in place).
+CloseApplications=force
+RestartApplications=no
 WizardStyle=modern
 
 [InstallDelete]

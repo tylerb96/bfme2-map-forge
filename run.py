@@ -29,7 +29,7 @@ from pathlib import Path
 HOST = '127.0.0.1'
 PORT = int(os.environ.get('BFME2_COMPANION_PORT', '8420'))
 FROZEN = getattr(sys, 'frozen', False)
-TITLE = 'BFME2 Map Forge'
+TITLE = 'BFME2 Map Forge'          # the window's title adds the version (_title), once the paths are set up
 
 
 def _home():
@@ -45,6 +45,14 @@ def _quiet_streams():
         log = open(_home() / 'companion.log', 'a', encoding='utf-8', buffering=1)
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
+
+
+def _title():
+    try:
+        from companion import __version__
+        return f'{TITLE} {__version__}'
+    except ImportError:
+        return TITLE
 
 
 def _free_port(preferred):
@@ -148,7 +156,7 @@ def _run_window(port):
         def fullscreen(self):
             window.toggle_fullscreen()
 
-    window = webview.create_window(TITLE, html=SPLASH % note, js_api=Api(), maximized=True,
+    window = webview.create_window(_title(), html=SPLASH % note, js_api=Api(), maximized=True,
                                    min_size=(1100, 700), background_color='#15130f')
 
     def start():
