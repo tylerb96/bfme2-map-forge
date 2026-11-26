@@ -211,6 +211,7 @@ class GenerateRequest(BaseModel):
     look: Literal['auto', 'mirrored', 'varied'] = 'auto'     # fair map: exact copies, or each share dressed its own way
     rock: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # impassable rock composing the map
     farm_min: int | Literal['random'] = 6           # the fewest AI farm sites a base gets (1-10)
+    landmass: Literal['auto', 'continent', 'island_realm', 'inland_sea', 'islands', 'island_chain'] = 'auto'
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -249,6 +250,7 @@ def generate(req: GenerateRequest):
                                    realm=req.realm, cave=req.cave, atmosphere=req.atmosphere,
                                    landform=req.landform, look=req.look, rock=req.rock,
                                    farm_min=req.farm_min if req.farm_min == 'random' else max(1, min(10, req.farm_min)),
+                                   landmass=req.landmass,
                                    camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,
@@ -310,6 +312,7 @@ def _stats(result):
         'Features: ' + (', '.join(f'{k} x{v}' for k, v in features.items()) or 'none')
         + (f" ({result.features.get('houses')} houses)" if result.features.get('houses') else ''),
         f"Realm: {result.features.get('realm', 'surface')}, landform: {result.features.get('landform', 'open')}, "
+        f"land: {result.features.get('landmass', 'continent').replace('_', ' ')}, "
         f"rock: {result.features.get('rock', 'none')}, farm sites at least {result.features.get('farm_min')} a base, "
         f"atmosphere: {result.features.get('atmosphere', 'clear')}",
         f"Roads: {result.roads.get('road') or 'footpaths'} - {result.roads.get('road_segments', 0)} road and "
@@ -349,6 +352,7 @@ def _summary(result):
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
         waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
         rock=result.features.get('rock', 'none'), farm_min=result.features.get('farm_min'),
+        landmass=result.features.get('landmass', 'continent'),
         origin=list(result.profile.origin) if getattr(result.profile, 'origin', None) else None,
         atmosphere=result.features.get('atmosphere', 'clear'),
         water=[dict(kind=r['kind'], width=round(r['width'])) for r in result.placed_rivers],

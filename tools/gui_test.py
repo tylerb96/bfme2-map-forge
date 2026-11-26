@@ -175,7 +175,7 @@ def main():
                 page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
 
             wrong = []
-            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'rock', 'relief', 'water'],
+            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'landmass', 'rock', 'relief', 'water'],
                     'world': ['atmosphere', 'roads', 'realm', 'cave']}
             for tab, names in segs.items():
                 for name in names:

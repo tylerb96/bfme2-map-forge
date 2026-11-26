@@ -64,6 +64,8 @@ def _make(job):
         walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
         cliff=_cliff_share(r), rock=r.features.get('rock'), ini=r.ini,
         rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
+        landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
+        ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -293,13 +295,19 @@ CHECKS = [
       for n, lf in ((3, 'auto'), (4, 'ridges'), (6, 'auto'), (8, 'open')) for lk in ('mirrored', 'varied')],
      lambda m: _varied(m)),
     ('rock: none, some and lots compose the map, fair and connected',
-     [job(f'rock-{v}-{k}', rock=v, landform='open', water='none', seed=900 + k) for v in ('none', 'some', 'lots')
+     [job(f'rock-{v}-{k}', rock=v, landform='open', water='none', landmass='continent', seed=900 + k) for v in ('none', 'some', 'lots')
       for k in range(3)]
-     + [job(f'rock-fair-{n}', players=n, rock='lots', fairness=100, seed=950 + n, water='none') for n in (3, 4, 6)],
+     + [job(f'rock-fair-{n}', players=n, rock='lots', fairness=100, seed=950 + n, water='none', landmass='continent') for n in (3, 4, 6)],
      lambda m: _rock(m)),
     ('farm sites: 1, 6 and 10 give that many at least, fewer let the land crowd in',
      [job(f'farm-{v}-{n}', players=n, farm_min=v, seed=1200 + n) for v in (1, 6, 10) for n in (2, 4, 8)],
      lambda m: _farm_min(m)),
+    ('land and sea: every kind is made, with a port for every island and base',
+     [job(f'sea-{kind}-{tag}', landmass=kind, **cfg) for kind in ('island_realm', 'inland_sea', 'islands', 'island_chain')
+      for tag, cfg in (('2p', dict(players=2)), ('4p', dict(players=4, fairness=100)), ('2v2', dict(players=4, teams=[2, 2])),
+                       ('6p', dict(players=6)))]
+     + [job('sea-continent', landmass='continent')],
+     lambda m: _seas(m)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
@@ -365,6 +373,47 @@ def _farm_min(m):
             return f'{n}p: farm sites per base {got} do not rise with the setting'
         if got[1] < 1 or got[6] < 6 or got[10] < 9:
             return f'{n}p: farm sites per base {got} below what was asked'
+    return None
+
+
+def _ports_by_owner(r, t, teams):
+    """Ports on each island owner's land (teams, else players), within reach."""
+    from mapworkshop.mapkit.walkable import flood
+    if getattr(t, 'sea', None) is None or not t.sea.any():
+        return None
+    groups, k = [], 0
+    for size in (teams or [1] * len(r.starts)):
+        groups.append(list(range(k, k + size)))
+        k += size
+    walk = ~t.deep & (t.slope < .95)
+    ports = [(x, y) for kind, x, y, *_ in r.placed_sites if kind == 'ShipWright']
+    out = []
+    for g in groups:
+        land = flood(walk, [t.cell(*r.starts[g[0]])])
+        out.append(sum(1 for p in ports if land[t.cell(*p)]
+                       and min(math.dist(p, r.starts[i]) for i in g) < 2600))
+    return out
+
+
+def _seas(m):
+    if m['sea-continent']['sea'] > 0:
+        return 'a continent has sea'
+    for key, r in m.items():
+        if key == 'sea-continent':
+            continue
+        kind = key.split('-')[1]
+        if r['landmass'] != kind:
+            return f'{key}: made {r["landmass"]}'
+        if r['sea'] < .04:
+            return f'{key}: only {r["sea"]:.1%} sea'
+        if not r['ports'] or min(r['ports']) < 1:
+            return f'{key}: ports per island/base {r["ports"]}'
+        if kind != 'islands' and not r['connected']:
+            return f'{key}: bases cut off over land'
+        if kind == 'islands' and r['connected']:
+            return f'{key}: the islands are joined by land'
+        if min(r['farms']) < 6:
+            return f'{key}: farms {r["farms"]}'
     return None
 
 

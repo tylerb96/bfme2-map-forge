@@ -151,6 +151,10 @@
         <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
       </div>
       <div class="field surface-only">
+        <div class="field-label"><span>Land and sea <button type="button" class="tip" aria-label="What is this?" data-tip="Continent: land to every edge. Island realm: one great island ringed by sea, a shore behind every base. Inland sea: a sea in the middle with an island in it. Islands: every team (or player) on its own island across deep water - armies cross by ship from the port each island gets; the AI rarely does. Island chain: the islands joined by sandbars an army can wade. Sea maps get a port near every base. Auto: mostly continents, now and then a sea map.">?</button></span></div>
+        <div class="seg" data-name="landmass" data-options="auto:Auto,continent:Continent,island_realm:Island realm,inland_sea:Inland sea,islands:Islands,island_chain:Island chain"></div>
+      </div>
+      <div class="field surface-only">
         <div class="field-label"><span>Impassable rock <button type="button" class="tip" aria-label="What is this?" data-tip="Mountain rock no army can cross, shaping the map into rooms and passes as the official maps do: spurs from the edge between the bases, outcrops round the middle, a broken inner ring, a dividing ridge with gaps, or a ragged mountain border. Auto: each map draws its own (some stay open). Roads always cut a pass through.">?</button></span></div>
         <div class="seg" data-name="rock" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
       </div>

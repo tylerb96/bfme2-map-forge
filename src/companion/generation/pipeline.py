@@ -20,7 +20,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
+from companion.generation import (landmass, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -43,6 +43,7 @@ class Options:
     landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
     rock: str = 'auto'              # auto | none | some | lots: impassable rock composing the map (landforms.massifs)
     farm_min: object = 6            # 1-10 or 'random': the fewest AI farm sites a base gets (economy.plan)
+    landmass: str = 'auto'          # auto | continent | island_realm | inland_sea | islands | island_chain (landmass.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
@@ -214,12 +215,27 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         farm_min = random.Random(seed + 6100).randint(1, 10)
     farm_min = max(1, min(10, int(farm_min)))
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
+    # The land against the sea (landmass.py): drawn now, as it sets the room
+    # the map needs and where the bases stand. Underground there's no sea.
+    land_kind = landmass.choose(options.landmass, seed)
     if options.map_size == 'auto':
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
+        owners = len(teams) if teams else player_count
+        size = int(round(size * landmass.size_factor(land_kind, owners) / 10) * 10)
     if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= .5:
         size = int(round(size * 1.1 / 10) * 10)    # the mountain frame takes the corners (terrain.build 3c)
+    if land_kind in ('islands', 'island_chain') and width is None:
+        # Islands need room for their farm rings and a strait between them.
+        share = landmass.start_radius(land_kind, .35)
+        need = landmass.island_cells(land_kind, player_count, teams, farm_min, share)
+        if need > size and options.map_size == 'auto':
+            size = min(need, landmass.MAX_CELLS)
+        if need > size:
+            warnings.append(f'{player_count} bases on islands want a map of about {need} cells; on {size} the '
+                            f'islands are small and fewer farm sites fit (fewer farm sites, teams or a larger '
+                            f'map size give them room).')
     # A size picked by hand still has to seat everyone: each base needs its
     # level ground and farm rings (7 players on a Small map fit 3 farms each).
     least = 260 + 40 * player_count
@@ -247,8 +263,11 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         ex, ey = width * 10.0, height * 10.0
         center = (ex / 2, ey / 2)
     lay = random.Random(seed + 3)
+    if below:
+        land_kind = 'continent'
     radius = min(ex, ey) * (underground.START_RADIUS if below else
-                            (lay.uniform(.32, .36) if player_count <= 4 else lay.uniform(.345, .37)))
+                            landmass.start_radius(land_kind, lay.uniform(.32, .36) if player_count <= 4
+                                                  else lay.uniform(.345, .37)))
     # The layout turns with the seed, so bases aren't always at the same
     # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
     start_angle = lay.uniform(-math.pi, math.pi)
@@ -289,7 +308,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100),
-                          rock=options.rock, farm_min=farm_min)
+                          rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams)
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -369,10 +388,11 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
                             f'far enough from the bases and from each other. A larger map size fits more.')
     # Ports only on a generated lake: rivers are too narrow for ships to matter.
-    shore = [] if below else terrain.lake_shore(t)
+    shore = [] if below else terrain.lake_shore(t) + landmass.shore_spots(t)
     # Ports are rolled at random only where there's a real lake (tarns at the
     # end of a stream are too small); an explicit request may use any shore.
-    big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or [])
+    big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \
+        or bool(getattr(t, 'sea', None) is not None and t.sea.any())
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
                                                   height=height, seed=seed, water_available=bool(shore) and big_water)
     lair_points = [(x, y) for _, x, y, _ in placed_lairs]
@@ -396,6 +416,10 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             lair_positions=lair_points, seed=seed, fairness=sym['sites'], accept=accept,
             clear_from_starts=SITE_CLEAR, local_band=site_band)
         site_counts_land = None
+    if not below and getattr(t, 'sea', None) is not None and t.sea.any():
+        placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
+                                                            symmetric=copies_ok and sym['sites'] >= 95, center=center,
+                                                            start_angle=start_angle)
     for kind, x, y, *_ in placed_lairs + placed_sites:
         if kind != 'ShipWright':          # a port stands at the waterline; levelling would fill the lake edge
             t.flatten_pad(x, y, 110, 210)
@@ -506,6 +530,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
     feature_report['farm_min'] = farm_min
+    feature_report['landmass'] = 'continent' if below else t.form.get('landmass', {}).get('kind', 'continent')
     feature_report['rock'] = 'cavern walls' if below else t.form.get('massif', {}).get('kind', 'none')
     feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
 
@@ -577,10 +602,20 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True):
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
     report['starts_connected'] = connected
-    if not connected:
+    by_sea = (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind') == 'islands'
+    report['by_sea'] = by_sea
+    if by_sea:
+        # Islands are meant to be apart: armies cross by ship from the ports.
+        if not connected:
+            warnings.append('Islands: armies cross between them only by ship, from the port on every island. The '
+                            'computer players rarely do - this suits games between people (or pick Island chain).')
+    elif not connected:
         badness += 10
         warnings.append('Some bases cannot reach each other over land - regenerate with another seed.')
-    unreachable = sum(1 for x, y, _ in farms if not reached[t.cell(x, y)])
+    own = {}
+    for i, (x, y) in enumerate(starts):
+        own[i] = reached if reached[t.cell(x, y)] else flood(walk, [t.cell(x, y)])
+    unreachable = sum(1 for x, y, s in farms if not own[s][t.cell(x, y)])
     report['farm_sites'] = len(farms)
     report['farm_sites_unreachable'] = unreachable
     if unreachable:
