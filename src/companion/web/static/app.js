@@ -544,6 +544,8 @@ function busyCount(k, total) {
   stageTimer = setInterval(() => { s = Math.min(s + 1, STAGES.length - 1); $('busy-stage').textContent = STAGES[s]; }, 2600);
 }
 
+// Everything the forge needs, as /api/generate takes it. Presets save this
+// minus the spot and seed; Your maps restore it through applySettings.
 function requestBody(seedOverride) {
   const layout = state.layout;
   const forest = parseInt($('forest').value, 10);
@@ -631,6 +633,8 @@ function listItems(obj, empty) {
   return entries.map(([k, v]) => `<li><span>${pretty(k)}</span><b>${v}</b></li>`).join('');
 }
 
+// Fill the result pane from a forged map: pictures, summary, warnings, and
+// the name box. keepScroll: a variation switch, not a new map.
 function show(result, keepScroll) {
   current = result;
   const s = result.summary;
@@ -848,6 +852,8 @@ async function refreshStatus() {
   return status;
 }
 
+// Build the controls, restore the settings, load the map of Middle-earth and
+// the lair/site lists; the update check runs on its own, never in the way.
 async function init() {
   buildSegs();
   syncTeams();
@@ -883,6 +889,9 @@ init();
 const UPDATE_COUNTDOWN = 10;
 let updateTimer = null;
 
+// Ask the app once whether a newer release is out. Installed copies may
+// update themselves (after a cancellable countdown); a source checkout only
+// links to the releases page.
 async function checkForUpdate() {
   let u;
   try {
@@ -1019,6 +1028,8 @@ async function loadMarkers(result) {
   } catch (_) { /* hover details are a nicety */ }
 }
 
+// The marker (base, lair, site...) under the pointer on the plan picture,
+// for its tooltip: markers come in picture fractions, so it holds at any size.
 function markerAt(img, event) {
   const markers = (current && current.markers) || [];
   const r = img.getBoundingClientRect();
@@ -1122,6 +1133,8 @@ function renderMaps() {
 function escapeHtml(t) {
   return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+// Your maps: show one installed map's pictures, details and saved settings.
 async function showMap(folder, keepStatus) {
   mapShown = folder;
   renderMaps();

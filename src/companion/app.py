@@ -244,6 +244,8 @@ def schematic_png():
 
 
 class GenerateRequest(BaseModel):
+    """What the page sends to forge a map; 'auto' leaves a choice to the
+    region and the seed."""
     polygon: list[tuple[float, float]]
     player_count: int = 4
     teams: list[int] | None = None
@@ -279,6 +281,8 @@ class GenerateRequest(BaseModel):
 
 @app.post('/api/generate')
 def generate(req: GenerateRequest):
+    """Forge a map from the page's settings and keep it as a project the
+    page can preview, rename, install or export."""
     if len(req.polygon) < 3:
         raise HTTPException(400, 'A polygon needs at least 3 points')
     if not 2 <= req.player_count <= 8:
@@ -332,6 +336,8 @@ def generate(req: GenerateRequest):
 
 
 def _stats(result):
+    """The result panel's summary of a forged map: what was placed, the
+    fairness checks, and anything the generator had to warn about."""
     lairs_placed = len(result.placed_lairs)
     sites_placed = len(result.placed_sites)
     lair_mix = {}

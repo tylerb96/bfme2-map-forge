@@ -191,6 +191,11 @@ def auto_camera(width, height):
 
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
                    options):
+    """One attempt at a map, start to finish: region blend, size, bases,
+    terrain (surface or underground), economy, lairs and sites, features,
+    textures, life, weather and the output files' images. Returns the
+    result and a score (lower is better) that generate() uses to decide
+    whether a retry with a nudged seed did better."""
     warnings = []
     # How many identical shares the map is mirrored into: one per player in
     # free-for-all, one per team when the teams are the same size (2v2, 3v3,

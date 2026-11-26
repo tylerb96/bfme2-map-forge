@@ -43,7 +43,7 @@ def render_schematic(size=None, labels=True) -> Image.Image:
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(180, 30, 30, 200), outline=(40, 10, 10, 255), width=1)
         if labels:
             bbox = draw.textbbox((0, 0), label(region.display), font=font)
-            w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            w = bbox[2] - bbox[0]
             draw.text((cx - w / 2, cy + r + 2), label(region.display), fill=(245, 235, 210, 255), font=font,
                       stroke_width=2, stroke_fill=(25, 18, 8, 255))  # light on dark: readable over the board's art
     return image

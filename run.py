@@ -202,6 +202,9 @@ def _run_window(port):
 
 
 def main():
+    """Start the app: by default the server plus its own window (pywebview);
+    --browser / --no-browser for a tab or the server alone; --check and
+    --setup-only for the setup scripts."""
     _quiet_streams()
     _prepare_paths()
     if '--check' in sys.argv:

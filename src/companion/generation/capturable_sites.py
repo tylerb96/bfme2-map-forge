@@ -98,6 +98,9 @@ def _river_bank_candidates(rivers, spacing=80, offset=12):
 
 def _site_candidates_and_placer(m, width, height, border, clear_from_starts, local_band, spacing, rivers, accept=None,
                                 shore=None):
+    """The candidate spots for fair_placement (land points, plus shore points
+    for ShipWrights, which must face the water) and the function that
+    builds a site there."""
     land_candidates_fn = lairs._candidates_near(width, height, border, clear_from_starts, local_band, spacing, accept)
     water_candidates = list(shore) if shore is not None else (_river_bank_candidates(rivers) if rivers else [])
     angle_for = {}  # (x, y) -> angle, filled in for ShipWright candidates as they're offered

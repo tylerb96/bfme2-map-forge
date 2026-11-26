@@ -195,6 +195,16 @@ def _wander(a, b, rng, amount):
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
           variant='auto', warnings=None):
+    """A delving: solid rock with halls and tunnels carved out of it.
+
+    In order: a layout by chance (ring, crossroads, veins, caverns, city -
+    choose_layout); one share planned round start 0 and rotated to every
+    base, with replayed random states so a fair map's shares are true
+    copies; the variant's set piece in the middle (a chasm in every share,
+    a deep lake with an island, or halls only); grottos, inlets and falls;
+    then the bridges, chosen few and ranked (place_bridges draws them later,
+    once the map exists). Everything the floor isn't is rock (t.rock), so
+    the game's pathing follows the carving exactly."""
     rng = random.Random(seed + 900)
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
@@ -711,7 +721,6 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     if grottos:
         if water_level is None:
             water_level = FLOOR - 1.0         # the floor stands above it everywhere (see z above)
-        grng = random.Random(seed + 985)
         for outline in grottos:
             gx_ = sum(p[0] for p in outline) / len(outline)
             gy_ = sum(p[1] for p in outline) / len(outline)

@@ -97,6 +97,9 @@ def overlap_weights(drawn: Polygon) -> dict[str, float]:
 
 
 def _build_profile(weights: dict[str, float], origin=None) -> BlendedProfile:
+    """Mix the regions' profiles by weight; whatever weight is left (a spot
+    between regions) goes to a neutral profile, so the edge of a region
+    fades rather than snaps."""
     regions = load_regions()
     covered = sum(weights.values())
     neutral_weight = max(0.0, 1.0 - covered)

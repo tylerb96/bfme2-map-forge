@@ -170,6 +170,10 @@ def astar(cost, start, goals):
 
 @dataclass
 class Terrain:
+    """Everything the later steps need to know about the ground: heights,
+    the noise coordinates (folded, so a fair map's shares match), water,
+    roads, rock, and the masks (wet, hard, sea ...) that keep woods,
+    hamlets and lairs off the wrong ground."""
     z: np.ndarray
     x: np.ndarray
     y: np.ndarray
@@ -672,6 +676,10 @@ def _rasterize(t, lines, width_cells=1):
 
 
 def _rivers(t, eco, count, center, seed, rng, braided=False):
+    """Rivers routed as least-cost paths over the coarse grid: low ground is
+    cheap, ground near a base dear (no river through a fortress), and noise
+    makes them wander. They run through the gaps between bases, so each
+    side has water to cross the same way."""
     if count <= 0:
         return
     zc = _coarse(t, t.z)
@@ -804,6 +812,8 @@ def _wedge_ponds(t, seed, rng, center, start_angle, n, per_wedge=1, small=False)
 
 
 def _wedge_pond(t, seed, rng, center, start_angle, n, small):
+    """One pond in each wedge: a spot tried in wedge 0 and turned to the
+    others, kept only if clear of every base in all of them."""
     ex, ey = t.extent
     radius = rng.uniform(70, 110) if small == 'tiny' else (rng.uniform(110, 190) if small else rng.uniform(170, 260))
     for _ in range(60):              # find a spot clear of every base (same in every wedge)
@@ -1393,7 +1403,6 @@ def _corridors(t, center, seed):
     style = random.Random(seed + 85).choices(['hub', 'ring', 'star'], weights=[.45, .3, .25])[0]
     if len(order) <= 2:
         style = 'hub'
-    t.network = style
     if len(order) > 2 and style != 'star':
         pairs += [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
     elif len(order) == 2:
@@ -1422,7 +1431,6 @@ def _corridors(t, center, seed):
         # bases could be cut apart. Neighbour roads cross them - with fords.
         if style == 'star':
             pairs += [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
-        t.network = style + '+ring'
     lines = []
     if fair:
         # On a mirrored map one base's roads are routed and then turned to

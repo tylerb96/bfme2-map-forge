@@ -1,6 +1,6 @@
 """Creep-lair placement: candidate pool (grid sample, inset from the map
-border) filtered by distance from starts and each other, chosen with
-sites.spread() for even coverage, then placed with sites.creep_lair().
+border) filtered by distance from starts and each other, chosen fairly
+(fair_placement), then placed with sites.creep_lair().
 Guardrail 3 (template existence) runs before anything is placed - a BT2DC/AIO
 install can rename templates (Milestone 1 found exactly one case of this), so
 a missing template must fail loudly, not place nothing silently.
@@ -17,7 +17,7 @@ to the placement algorithm (two real bugs were caught here) benefits both.
 """
 import random
 
-from mapworkshop.mapkit.sites import LAIRS, creep_lair, spread
+from mapworkshop.mapkit.sites import LAIRS, creep_lair
 
 from companion.generation import fair_placement, guardrails
 

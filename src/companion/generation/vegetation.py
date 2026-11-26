@@ -169,6 +169,9 @@ class _Placer:
         return False
 
     def put(self, template, x, y, layer, gap, solid=True, scale=None, allow=None, max_slope=.75):
+        """Place one object if the ground allows it: inside the map, off
+        hard/soft-forbidden ground (or on `allow`), not too steep, under the
+        game's draw caps, and `gap` clear of its own layer. False if not."""
         t = self.t
         ex, ey = t.extent
         if not (40 < x < ex - 40 and 40 < y < ey - 40):
