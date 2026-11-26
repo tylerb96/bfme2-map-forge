@@ -241,6 +241,11 @@ def main():
                 wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
+            page.click('.tab[data-tab="objectives"]')
+            for value, expect in (('3', 3), ('random', 'random'), ('6', 6)):
+                page.select_option('#farm-min', value)
+                if forge_body().get('farm_min') != expect:
+                    wrong.append(f'farm_min {value}')
             check('every slider, count, seed and camera value is sent as set', not wrong, '; '.join(wrong[:4]))
             page.unroute('**/api/generate')
             page.click('#preset-chips .chip >> text=Reset all')

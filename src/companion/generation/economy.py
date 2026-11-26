@@ -39,7 +39,11 @@ PAD_FLAT, PAD_BLEND = 165.0, 300.0    # levelled radius around a marker, and whe
 PAD_CLEAR = 270.0                     # no trees, rocks or lairs within this of a marker
 
 
-def _valid(t, starts, own, x, y, strict=True):
+def _valid(t, starts, own, x, y, strict=True, hard=False):
+    """Can base `own` have a farm marker at (x, y)? strict: the first
+    choice's ground rules; not strict: relaxed for a crowded base; hard: the
+    last resort for a base short of its minimum - rougher ground (its pad is
+    levelled anyway) nearer roads and water."""
     ex, ey = t.extent
     inset = 320.0
     if not (inset < x < ex - inset and inset < y < ey - inset):
@@ -60,9 +64,9 @@ def _valid(t, starts, own, x, y, strict=True):
     rock = getattr(t, 'rock', None)
     # Underground the halls are small and tunnels leave each one on several
     # sides, so a farm may stand closer to a tunnel's line (it is wide).
-    if t.corridor_dist[r, c] < ((175 if strict else 120) if not getattr(t, 'below', False) else 105):
+    if t.corridor_dist[r, c] < ((175 if strict else 90 if hard else 120) if not getattr(t, 'below', False) else 105):
         return False
-    if t.water_dist[r, c] < (230 if strict else 170):
+    if t.water_dist[r, c] < (230 if strict else 120 if hard else 170):
         return False
     if rock is not None:
         (rs, cs), d = t.window(x, y, 150)
@@ -71,11 +75,30 @@ def _valid(t, starts, own, x, y, strict=True):
     (rs, cs), d = t.window(x, y, PAD_FLAT)
     patch = t.z[rs, cs][d < PAD_FLAT]
     relief = float(np.ptp(patch)) if patch.size else 999.0
-    return relief < (55 if strict else 95)
+    return relief < (55 if strict else 140 if hard else 95)
 
 
-def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP):
-    """Choose marker positions. Returns [(x, y, start_index), ...]."""
+def wanted(minimum):
+    """How many farm sites a base is given for a minimum of `minimum`: two
+    more where they fit (the stock maps give about 9; the official ones a
+    median of 7), at most 10."""
+    return max(1, min(10, minimum + 2))
+
+
+def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP, minimum=6):
+    """Choose marker positions. Returns [(x, y, start_index), ...]. Every
+    base gets wanted(minimum) where the ground allows, and at least
+    `minimum` if there is any way to fit them (a last, rougher pass);
+    fewer only when there isn't (the pipeline warns)."""
+    total = wanted(minimum)
+    # Only as many of the rings (inner first) as the total needs.
+    kept, left = [], total
+    for inner, outer, want in rings:
+        if left <= 0:
+            break
+        kept.append((inner, outer, min(want, left)))
+        left -= want
+    rings = tuple(kept)
     rng = random.Random(seed + 501)
     frames = [math.atan2(center[1] - sy, center[0] - sx) for sx, sy in starts]
 
@@ -121,27 +144,28 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP):
                         chosen.append((p[0], p[1], i))
                         have[i] += 1
         counts = [sum(1 for *_, s in chosen if s == i) for i in range(len(starts))]
-        if min(counts) >= 8:
+        if min(counts) >= min(total, 8):
             break
-    # Fill pass: any base still short of the stock ~9 takes the best remaining
-    # spots anywhere from 480 to 1,550 out, with relaxed ground rules.
-    want = 9
-    for i in by_need:
-        have = sum(1 for *_, s in chosen if s == i)
-        if have >= want:
-            continue
-        spots = []
-        for r in np.arange(480.0, rings[-1][1] + 100.0, 35.0):
-            for deg in range(-180, 180, 6):
-                spots.append((abs(math.radians(deg)) / math.pi + rng.uniform(0, .5), float(r), math.radians(deg)))
-        spots.sort(reverse=True)
-        for _, r, theta in spots:
+    # Fill passes: a base still short takes the best remaining spots anywhere
+    # out to the rings' edge with relaxed ground rules - and, if still under
+    # its minimum, further out on rougher ground (the hard pass).
+    for want, reach, hard in ((total, rings[-1][1] + 100.0, False), (minimum, rings[-1][1] + 450.0, True)):
+        for i in by_need:
+            have = sum(1 for *_, s in chosen if s == i)
             if have >= want:
-                break
-            p = position(i, r, theta)
-            if _valid(t, starts, i, *p, strict=False) and spaced([p]):
-                chosen.append((p[0], p[1], i))
-                have += 1
+                continue
+            spots = []
+            for r in np.arange(480.0, reach, 35.0):
+                for deg in range(-180, 180, 6):
+                    spots.append((abs(math.radians(deg)) / math.pi + rng.uniform(0, .5), float(r), math.radians(deg)))
+            spots.sort(reverse=True)
+            for _, r, theta in spots:
+                if have >= want:
+                    break
+                p = position(i, r, theta)
+                if _valid(t, starts, i, *p, strict=False, hard=hard) and spaced([p]):
+                    chosen.append((p[0], p[1], i))
+                    have += 1
     return chosen
 
 

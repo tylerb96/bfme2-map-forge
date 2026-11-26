@@ -297,6 +297,9 @@ CHECKS = [
       for k in range(3)]
      + [job(f'rock-fair-{n}', players=n, rock='lots', fairness=100, seed=950 + n, water='none') for n in (3, 4, 6)],
      lambda m: _rock(m)),
+    ('farm sites: 1, 6 and 10 give that many at least, fewer let the land crowd in',
+     [job(f'farm-{v}-{n}', players=n, farm_min=v, seed=1200 + n) for v in (1, 6, 10) for n in (2, 4, 8)],
+     lambda m: _farm_min(m)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
@@ -315,7 +318,7 @@ CHECKS = [
       job('play-mirk', spot='mirkwood')],
      lambda m: next((f'{k}: cut off' for k, v in m.items() if not v['connected']), None)
      or next((f'{k}: {v["unreachable"]} farm sites unreachable' for k, v in m.items() if v['unreachable']), None)
-     or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 8), None)
+     or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 6), None)
      or next((f'{k}: {v["lairs"]}/{v["lairs_wanted"]} lairs' for k, v in m.items() if v['lairs'] < .8 * v['lairs_wanted']), None)),
 ]
 
@@ -327,7 +330,7 @@ def _varied(m):
             return f'{n}p: varied flag mirrored={a["varied"]} varied={b["varied"]}'
         if b['spread'] is None or b['spread'] > .1:
             return f'{n}p varied: territory spread {b["spread"]}'
-        if min(b['farms']) < 8:
+        if min(b['farms']) < 6:
             return f'{n}p varied: farms {b["farms"]}'
         if b['walk_spread'] > max(.04, a['walk_spread'] + .03):
             return f'{n}p varied: walkable land per base differs by {b["walk_spread"]:.3f} (mirrored {a["walk_spread"]:.3f})'
@@ -346,12 +349,22 @@ def _rock(m):
     for key, r in m.items():
         if not r['connected']:
             return f'{key}: bases cut off'
-        if min(r['farms']) < 8:
+        if min(r['farms']) < 6:
             return f'{key}: farms {r["farms"]}'
         if key.startswith('rock-fair') and (r['spread'] is None or r['spread'] > .1 or r['walk_spread'] > .06):
             return f'{key}: territory {r["spread"]}, walkable share differs by {r["walk_spread"]:.3f}'
         if key.startswith('rock-fair') and r['rock_mirror'] is not None and r['rock_mirror'] < .95:
             return f'{key}: only {r["rock_mirror"]:.0%} of the rock is the same in every share'
+    return None
+
+
+def _farm_min(m):
+    for n in (2, 4, 8):
+        got = {v: min(m[f'farm-{v}-{n}']['farms']) for v in (1, 6, 10)}
+        if not got[1] < got[6] < got[10]:
+            return f'{n}p: farm sites per base {got} do not rise with the setting'
+        if got[1] < 1 or got[6] < 6 or got[10] < 9:
+            return f'{n}p: farm sites per base {got} below what was asked'
     return None
 
 

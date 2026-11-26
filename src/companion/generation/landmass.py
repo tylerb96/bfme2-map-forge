@@ -1,0 +1,256 @@
+"""The shape of the land against the sea - the map types the official maps
+show besides plain country (studied 2026-11-25, local/wip/OFFICIAL_NOTES.md):
+
+- continent: land to every edge (the default; most maps).
+- island_realm: one great island ringed by sea, a shore behind every base,
+  with bays and headlands (Harlindon, Enedwaith: sea on the map's edges).
+- inland_sea: a sea in the middle with a port for every player and an
+  island in it (Evendim; Mordor's Sea of Nurnen).
+- islands: every team - or every player in a free-for-all - on its own
+  island across deep straits, each with a port from the start (the computer
+  players are weak at sea; the result says so).
+- island_chain: the same islands joined by shallow sandbars an army can
+  wade, so the land war and the AI still work.
+
+The sea is carved below the map's one water plane (pipeline writes a single
+plane at t.water_level); its bed falls away from a narrow wadeable shelf like
+the lakes' (terrain._bed). On a fair map every share gets the same coast:
+the shapes are built round the bases (which stand on a regular ring) and
+their outlines come from folded noise.
+"""
+import math
+import random
+
+import numpy as np
+
+from mapworkshop.mapkit.earth import fbm
+
+KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain')
+# Left to the map: mostly continents, now and then a sea map. Islands with
+# deep straits only when chosen (the AI can't fight across water).
+AUTO_WEIGHTS = {'continent': .74, 'island_realm': .09, 'inland_sea': .09, 'island_chain': .08}
+STRAIT = 420.0                 # the narrowest deep water between two islands
+SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
+
+
+def choose(option, seed):
+    if option and option != 'auto':
+        return option
+    rng = random.Random(seed + 6300)
+    return rng.choices(list(AUTO_WEIGHTS), weights=list(AUTO_WEIGHTS.values()))[0]
+
+
+def farm_reach(farm_min):
+    """How far out a base's farm rings go for a farm-site minimum
+    (economy.FARM_RINGS: 3 sites to 700, 7 to 1,100, 10 to 1,460)."""
+    from companion.generation.economy import wanted
+    n = wanted(farm_min)
+    return 700.0 if n <= 3 else 1100.0 if n <= 7 else 1460.0
+
+
+def start_radius(kind, base):
+    """The bases' ring radius (as a share of the map's width) for a kind."""
+    return {'island_realm': .27, 'inland_sea': .40, 'islands': .36, 'island_chain': .35}.get(kind, base)
+
+
+def size_factor(kind, owners):
+    """How much bigger an Auto map is made so the sea fits."""
+    if kind == 'islands':
+        return 1.18 if owners <= 4 else 1.25
+    return {'island_chain': 1.1, 'inland_sea': 1.08, 'island_realm': 1.05}.get(kind, 1.0)
+
+
+def owners_of(starts, teams):
+    """Who gets an island: [[start indices], ...] - a team each, or a player each."""
+    if teams:
+        out, k = [], 0
+        for size in teams:
+            out.append(list(range(k, k + size)))
+            k += size
+        return out
+    return [[i] for i in range(len(starts))]
+
+
+def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min):
+    """Where the sea is (bool), where sandbars cross it (bool), and notes.
+    Built round the bases so every base keeps its level ground and farm rings."""
+    none = np.zeros(x.shape, bool)
+    if kind == 'continent':
+        return none, none, dict(kind=kind)
+    rng = random.Random(seed + 6310)
+    nx, ny = (sx, sy) if fair else (x, y)
+    ex, ey = extent
+    R = min(ex, ey) / 2
+    rho = np.hypot(x - center[0], y - center[1])
+    ang = np.arctan2(y - center[1], x - center[0])
+    reach = farm_reach(farm_min) + SHORE_MARGIN
+    coast = fbm(nx, ny, scale=rng.uniform(700, 1100), seed=seed + 6311, octaves=4)       # bays and headlands
+    start_dist = np.full(x.shape, np.inf)
+    for px, py in starts:
+        start_dist = np.minimum(start_dist, np.hypot(x - px, y - py))
+    keep = start_dist < reach                                                            # never sea here
+    info = dict(kind=kind)
+
+    if kind == 'island_realm':
+        shore = R * rng.uniform(.82, .9) * (1 + .13 * coast)
+        water = (rho > shore) & ~keep
+        return water, none, info
+
+    if kind == 'inland_sea':
+        base_r = float(np.mean([math.dist(s, center) for s in starts]))
+        sea_r = max(R * .16, base_r - reach)
+        # The sea reaches out between the bases in bays (n lobes on a fair map).
+        n = max(2, len(starts))
+        heads = [math.atan2(py - center[1], px - center[0]) for px, py in starts]
+        toward = np.full(x.shape, np.inf)
+        for h in heads:
+            toward = np.minimum(toward, np.abs((ang - h + math.pi) % (2 * math.pi) - math.pi))
+        bay = np.clip(toward / (math.pi / n), 0, 1)                                     # 0 facing a base, 1 between
+        edge = sea_r * (1 + .25 * bay + .12 * coast)
+        water = (rho < edge) & ~keep
+        isle = sea_r * rng.uniform(.22, .32)
+        if sea_r > 900:
+            water &= rho > isle * (1 + .2 * coast)                                       # an island in the middle
+            info['isle'] = isle
+        info['sea_r'] = sea_r
+        return water, none, info
+
+    # islands and island_chain: land round each owner's bases, sea between.
+    owners = owners_of(starts, teams)
+    groups = [[starts[i] for i in o] for o in owners]
+    land_r = reach
+    # Shrink the islands (never below the farms' reach) until the straits between
+    # neighbouring islands are wide enough; a chain may touch (its sandbars cross).
+    gap = STRAIT if kind == 'islands' else 120.0
+    closest = min((min(math.dist(a, b) for a in ga for b in gb)
+                   for k, ga in enumerate(groups) for gb in groups[k + 1:]), default=1e9)
+    land_r = min(land_r * 1.15, max(farm_reach(farm_min) + 120, (closest - gap) / 2))
+    info['island_r'] = land_r
+    if (closest - gap) / 2 < farm_reach(farm_min) + 120:
+        info['tight'] = True
+    land = np.zeros(x.shape, bool)
+    for g in groups:
+        d = np.full(x.shape, np.inf)
+        for px, py in g:
+            d = np.minimum(d, np.hypot(x - px, y - py))
+        if len(g) > 1:                                                                   # a team's island joins its bases
+            for (ax, ay), (bx, by) in zip(g, g[1:]):
+                vx, vy = bx - ax, by - ay
+                L2 = vx * vx + vy * vy or 1.0
+                tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
+                d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
+        land |= d < land_r * (1 + .16 * coast)
+    water = ~land & ~keep
+    bars = np.zeros(x.shape, bool)
+    if kind == 'island_chain':
+        # Sandbars: between each island and the next round the map, a shallow
+        # wadeable bar where they come closest, winding a little.
+        cents = [(float(np.mean([p[0] for p in g])), float(np.mean([p[1] for p in g]))) for g in groups]
+        order = sorted(range(len(cents)), key=lambda k: math.atan2(cents[k][1] - center[1], cents[k][0] - center[0]))
+        pairs = list(zip(order, order[1:] + order[:1])) if len(order) > 2 else [(order[0], order[1])]
+        width = rng.uniform(140, 200)
+        wind = fbm(nx, ny, scale=500, seed=seed + 6312, octaves=2) * 90
+        for a, b in pairs:
+            (ax, ay), (bx, by) = min(((p, q) for p in groups[a] for q in groups[b]), key=lambda pq: math.dist(*pq))
+            vx, vy = bx - ax, by - ay
+            L2 = vx * vx + vy * vy or 1.0
+            tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
+            off = np.hypot(x - (ax + tt * vx), y - (ay + tt * vy))
+            bars |= (off + wind * np.sin(tt * math.pi) < width / 2) & water
+        info['bars'] = len(pairs)
+    return water, bars, info
+
+
+def carve(z, water, bars, L, cell=10.0):
+    """Sink the sea below the water plane: a narrow wadeable shelf, then deep
+    water (terrain._bed); sandbars stay just under the surface."""
+    from companion.generation.terrain import _bed, distance_to
+    if not water.any():
+        return z
+    inward = distance_to(~water) * cell              # how far out to sea
+    bed = _bed(L, inward, 26.0, shelf=40.0, drop=110.0)
+    sea = np.minimum(z, bed)
+    # The land meets the sea in a short shore, not a cliff: ground near the
+    # water eases down to just above it.
+    out = distance_to(water) * cell
+    near = np.clip(1 - out / 260.0, 0, 1) ** 1.5
+    shore = L + 1.5 + out * .12
+    z = np.where(water, sea, z * (1 - near) + np.minimum(z, shore) * near)
+    if bars.any():
+        z = np.where(bars, L - 2.0, z)               # wadeable (the game blocks water over 5-6 deep)
+    return z
+
+
+def shore_spots(t, step=40.0):
+    """Places for a port on the sea's shore: (x, y, angle facing the water),
+    on gentle ground just above the waterline, with deep water before it."""
+    if t.water_level is None or getattr(t, 'sea', None) is None or not t.sea.any():
+        return []
+    L = t.water_level
+    gy, gx = np.gradient(t.water_dist)
+    out = []
+    s = max(1, int(step / 10))
+    rows, cols = np.nonzero((t.water_dist > 8) & (t.water_dist < 30) & (t.slope < .35) & (t.z < L + 6)
+                            & (t.corridor_dist > 60))
+    for r, c in zip(rows[::s], cols[::s]):
+        ax, ay = -gx[r, c], -gy[r, c]                # towards the water
+        n = math.hypot(ax, ay)
+        if n == 0:
+            continue
+        ax, ay = ax / n, ay / n
+        px, py = float(t.x[r, c]), float(t.y[r, c])
+        wr, wc = t.cell(px + ax * 90, py + ay * 90)
+        if not (t.sea[wr, wc] and t.deep[wr, wc]):
+            continue
+        out.append((px, py, math.atan2(ay, ax)))
+    return out
+
+
+def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=False, center=None, start_angle=0.0):
+    """A port for every island (every team's, or every player's) - and on an
+    island realm or inland sea, one near every base - unless one already
+    stands on that land within reach. Returns the ports added, as placed-site
+    entries (kind, x, y, owner)."""
+    from mapworkshop.mapkit.sites import shipwright
+    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.economy import PAD_CLEAR
+    kind = (t.form or {}).get('landmass', {}).get('kind')
+    if kind in (None, 'continent'):
+        return []
+    spots = shore_spots(t)
+    if not spots:
+        return []
+    owners = owners_of(starts, teams) if kind in ('islands', 'island_chain') else [[i] for i in range(len(starts))]
+    walk = ~t.deep & (t.slope < .95)
+    taken = [(x, y) for _, x, y, *_ in placed_sites] + [tuple(p) for p in lairs]
+    farm_points = [(x, y) for x, y, _ in farms]
+    added = []
+    for k, group in enumerate(owners):
+        bases = [starts[i] for i in group]
+        land = flood(walk, [t.cell(*bases[0])])
+        near = lambda p: min(math.dist(p, b) for b in bases)                      # noqa: E731
+        have = [p for kd, *p, _ in placed_sites + added if kd == 'ShipWright'
+                and land[t.cell(*p)] and near(p) < 2600]
+        if have:
+            continue
+        best = None
+        for x, y, angle in spots:
+            if not land[t.cell(x, y)]:
+                continue
+            d = near((x, y))
+            if not 650 < d < 2600:
+                continue
+            if any(math.dist((x, y), f) < PAD_CLEAR + 80 for f in farm_points):
+                continue
+            if any(math.dist((x, y), q) < 350 for q in taken):
+                continue
+            score = abs(d - 1200)                                                  # by the base, not in its yard
+            if best is None or score < best[0]:
+                best = (score, x, y, angle)
+        if best is None:
+            continue
+        _, x, y, angle = best
+        shipwright(m, x, y, water=angle)
+        added.append(('ShipWright', x, y, group[0]))
+        taken.append((x, y))
+    return added
