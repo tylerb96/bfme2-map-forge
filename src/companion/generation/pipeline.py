@@ -267,7 +267,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     lay = random.Random(seed + 3)
     if below:
         land_kind = 'continent'
-    radius = min(ex, ey) * (underground.START_RADIUS if below else
+    radius = min(ex, ey) * (underground.start_radius(seed) if below else
                             landmass.start_radius(land_kind, lay.uniform(.32, .36) if player_count <= 4
                                                   else lay.uniform(.345, .37)))
     # The layout turns with the seed, so bases aren't always at the same
