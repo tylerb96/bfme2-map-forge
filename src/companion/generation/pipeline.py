@@ -478,7 +478,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         road_report = dict(road_segments=0, trail_segments=0, road=None)
         labels = texturing.paint(m, t, eco, None, worn, seed, labels=underground.paint_labels(t, eco, seed))
         veg = underground.decorate(m, t, objectives + [(x, y, 230.0) for x, y, _ in farms], seed)
-        feature_report.update(camp=veg.pop('camps', 0), ruin=veg.pop('ruins', 0),
+        falls_made = underground.place_falls(m, t, seed)
+        feature_report.update(camp=veg.pop('camps', 0), ruin=veg.pop('ruins', 0), waterfalls=falls_made,
                               monument=1 if veg.get('GreatHallColumns') else 0,
                               realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')})")
         veg.update(tree_buffer=0, shrub_buffer=0)

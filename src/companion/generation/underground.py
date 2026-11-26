@@ -46,6 +46,41 @@ FARM_RINGS = ((430.0, 570.0, 4), (610.0, 760.0, 5), (780.0, 860.0, 4))
 FARM_GAP = 400.0     # a little tighter than the surface's 480: cave halls are smaller
 
 
+def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x, y, border, templates,
+           half=50.0):
+    """A fall into still water off a cavern wall: walking out from `origin`
+    in direction `a`, find the wall (60 of solid rock - not a pillar; never
+    across a tunnel), carry the water to its foot in a narrow arm, and put
+    the fall's foot where the water meets the wall. Returns (z, fall) or None."""
+    H, W = z.shape
+    ca, sa = math.cos(a), math.sin(a)
+    wall, run = None, 0
+    for rr in np.arange(start_r, max_r, 10.0):
+        c_, r_ = int((origin[0] + ca * rr) / CELL) + border, int((origin[1] + sa * rr) / CELL) + border
+        if not (0 <= r_ < H and 0 <= c_ < W) or not open_mask[r_, c_]:
+            run += 1
+            if run >= 6:
+                wall = rr - 50.0
+                break
+        else:
+            if tunnel_core[r_, c_] < 120:
+                return None
+            run = 0
+    if wall is None:
+        return None
+    along = (x - origin[0]) * ca + (y - origin[1]) * sa
+    across = np.abs(-(x - origin[0]) * sa + (y - origin[1]) * ca)
+    arm = (along > start_r) & (along < wall + 6) & (across < half) & (tunnel_core > 130)
+    z = np.where(arm & open_mask, np.minimum(z, water_level - 9.0), z)
+    for back in np.arange(wall + 6.0, start_r, -5.0):
+        c_ = int(round((origin[0] + ca * back) / CELL)) + border
+        r_ = int(round((origin[1] + sa * back) / CELL)) + border
+        if (z[r_ - 1:r_ + 2, c_ - 1:c_ + 2] < water_level - 4.0).all():
+            return z, dict(template=templates, x=origin[0] + ca * back, y=origin[1] + sa * back, towards=a,
+                           drop=WALL_HEIGHT + 1.0, water=water_level)
+    return None
+
+
 def _rotate(p, center, angle):
     dx, dy = p[0] - center[0], p[1] - center[1]
     c, s = math.cos(angle), math.sin(angle)
@@ -108,7 +143,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     gap = from_center + math.pi / n * rng.choice((-1, 1))
     outer = (center[0] + reach * rng.uniform(1.05, 1.2) * math.cos(gap), center[1] + reach * rng.uniform(1.05, 1.2) * math.sin(gap))
     inner = (center[0] + reach * rng.uniform(.5, .62) * math.cos(gap), center[1] + reach * rng.uniform(.5, .62) * math.sin(gap))
-    side_specs.append((outer, rng.uniform(420, 600), rng.choice(['mine', 'tomb', 'pit'])))
+    # The outer working may be a grotto: a black pool fed by a fall off its
+    # wall (not in an abyss delving - its water would flood the chasms).
+    outer_kinds = ['mine', 'tomb', 'pit'] + {'lake': ['grotto'] * 3, 'halls': ['grotto', 'grotto']}.get(variant, [])
+    side_specs.append((outer, rng.uniform(420, 600), rng.choice(outer_kinds)))
     side_specs.append((inner, rng.uniform(320, 460), 'guard'))
     hall_wobble = rng.uniform(.12, .2)
     tunnel_w = rng.uniform(300, 380)
@@ -241,6 +279,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     abyss = np.zeros((H, W), bool)
     water_level = None
     fords = []
+    falls = []          # waterfalls for decorate(): into the lake off the walls, into the abyss off its lips
     if variant == 'abyss':
         crack = (np.asarray(chasm_img) > 0)
         signed_crack = np.where(crack, distance_to(~crack), -distance_to(crack)) * CELL
@@ -255,6 +294,26 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             if all(math.dist(p_, q) > 250 for q in fords):
                 fords.append(p_)
         z = np.where(abyss, FLOOR - ABYSS_DEPTH * smoothstep(0, 60, distance_to(~abyss) * CELL), z)
+        # Falls into the dark: a few thin streams pour off the chasms' lips,
+        # away from the bridges and the halls, at least 700 apart.
+        frng = random.Random(seed + 975)
+        inside = distance_to(~abyss) * CELL
+        lip = abyss & (inside > 14) & (inside < 40) & (tunnel_core > 200) & (start_dist > hall_r + 150)
+        rows, cols = np.nonzero(lip)
+        order = list(range(len(rows)))
+        frng.shuffle(order)
+        gy, gx = np.gradient(inside)
+        want = frng.randint(2, 4)
+        for k in order:
+            if len(falls) >= want:
+                break
+            r_, c_ = rows[k], cols[k]
+            px, py = float(x[r_, c_]), float(y[r_, c_])
+            if any(math.dist((px, py), (f['x'], f['y'])) < 550 for f in falls):
+                continue
+            towards = math.atan2(-gy[r_, c_], -gx[r_, c_])          # back towards the lip it pours off
+            falls.append(dict(template=('WaterfallC02', 'WaterfallC04'), x=px, y=py, towards=towards,
+                              drop=ABYSS_DEPTH * .9, water=None))
     elif variant == 'lake':
         water_level = FLOOR - 1.0
         d = np.hypot(x - center[0], y - center[1])
@@ -271,6 +330,83 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         lake = (u < 1) & open_mask & ~causeway
         z = np.where(lake, bed, z)
         z = np.where(causeway & (u < 1.05), np.maximum(z, water_level + 2.0), z)
+        # Inlets: here and there the lake reaches the cavern wall in a narrow
+        # arm, and a fall pours into it off the wall's top (the walls stand
+        # WALL_HEIGHT over the floor - the stock falls' own 72 drop). Each
+        # inlet lies midway between two tunnels into the hall, so every
+        # stretch of the lake's shore keeps its way out.
+        def entry(line):            # where a tunnel comes into the great hall
+            q = min(line, key=lambda p_: abs(math.dist(p_, center) - great))
+            return math.atan2(q[1] - center[1], q[0] - center[0])
+        heads = sorted(entry(line) for line in spokes) or [0.0]
+        mids = [(a + (b if b > a else b + 2 * math.pi)) / 2 for a, b in zip(heads, heads[1:] + heads[:1])]
+        frng = random.Random(seed + 970)
+        frng.shuffle(mids)
+        want, tries = frng.randint(2, 3), []
+        for m_ in mids:
+            tries.append([m_ + d for d in (0, .15, -.15, .3, -.3, .45, -.45)])
+        for options_ in tries:
+            if len(falls) >= want:
+                break
+            for a in options_:
+                ca, sa = math.cos(a), math.sin(a)
+                wall, run = None, 0
+                for rr in np.arange(lake_r * .7, great * 2.0, 10.0):
+                    c_, r_ = int((center[0] + ca * rr) / CELL) + border, int((center[1] + sa * rr) / CELL) + border
+                    if not (0 <= r_ < H and 0 <= c_ < W) or not open_mask[r_, c_]:
+                        run += 1
+                        if run >= 6:                  # 60 of solid rock: the hall's wall, not a pillar
+                            wall = rr - 50.0
+                            break
+                    else:
+                        if tunnel_core[r_, c_] < 120:
+                            break                     # a tunnel lies that way: no inlet across it
+                        run = 0
+                if wall is not None:
+                    break
+            if wall is None:
+                continue
+            along = (x - center[0]) * ca + (y - center[1]) * sa
+            across = np.abs(-(x - center[0]) * sa + (y - center[1]) * ca)
+            half = 60 + 12 * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
+            arm = (along > lake_r * .6) & (along < wall + 6) & (across < half) & (start_dist > hall_r + 150)
+            z = np.where(arm & open_mask, np.minimum(z, water_level - 9.0), z)
+            # The fall's foot: the inlet's end, where its water meets the wall
+            # (stepping back from the wall until the ground is under water).
+            foot = None
+            for back in np.arange(wall + 6.0, wall - 160.0, -5.0):
+                c_ = int(round((center[0] + ca * back) / CELL)) + border
+                r_ = int(round((center[1] + sa * back) / CELL)) + border
+                if (z[r_ - 1:r_ + 2, c_ - 1:c_ + 2] < water_level - 4.0).all():     # well in the water
+                    foot = back
+                    break
+            if foot is None:
+                continue
+            falls.append(dict(template=('WaterfallC01', 'WideWaterfall01', 'WaterfallC02'), x=center[0] + ca * foot,
+                              y=center[1] + sa * foot, towards=a, drop=WALL_HEIGHT + 1.0, water=water_level))
+
+    # Grottos: in each, a deep pool fills the far part of the chamber (the
+    # tunnel's way through it stays dry), and a fall pours in off the far wall.
+    grottos = [outline for outline, kind in chambers if kind == 'grotto']
+    if grottos:
+        if water_level is None:
+            water_level = FLOOR - 1.0         # the floor stands above it everywhere (see z above)
+        grng = random.Random(seed + 985)
+        for outline in grottos:
+            gx_ = sum(p[0] for p in outline) / len(outline)
+            gy_ = sum(p[1] for p in outline) / len(outline)
+            rad = sum(math.dist(p, (gx_, gy_)) for p in outline) / len(outline)
+            away = math.atan2(gy_ - center[1], gx_ - center[0])          # towards the map's edge
+            px_, py_ = gx_ + .22 * rad * math.cos(away), gy_ + .22 * rad * math.sin(away)
+            dpool = np.hypot(x - px_, y - py_) / (rad * .62 * (1 + .18 * fbm(x, y, scale=160, seed=seed + 986, octaves=2)))
+            pool = (dpool < 1) & open_mask & (tunnel_core > 130) & (start_dist > hall_r + 80)
+            pbed = _bed(water_level, np.clip(1 - dpool, 0, 1) * rad * .62, 13.0, shelf=16.0, drop=30.0)
+            z = np.where(pool, np.minimum(z, pbed), z)
+            fall = _inlet(z, open_mask, tunnel_core, (px_, py_), away, 20.0, rad * 1.6, water_level, x, y, border,
+                          ('WaterfallC02', 'WaterfallC01', 'WaterfallC04'))
+            if fall:
+                z, f = fall
+                falls.append(f)
 
     t = Terrain(z=z, x=x, y=y, sx=x, sy=y, border=border, width=width, height=height, starts=list(starts),
                 start_level=FLOOR, water_level=water_level)
@@ -283,6 +419,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.abyss = abyss
     t.chambers = chambers
     t.variant = variant
+    t.falls = falls
     t.great_hall = (center, great)
     t.layout = layout
     t.refresh()
@@ -397,6 +534,34 @@ DECOR = dict(
 )
 
 
+FALL_DROP = 72.0      # the stock small falls' drop at scale 1 (vendor docs/game/water.md)
+FALL_UPSTREAM = math.pi / 2   # their upstream side (the lip) is the model's +y
+
+
+def place_falls(m, t, seed):
+    """Put the waterfalls build() planned: each a stock fall whose foot
+    stands in the lower water (or the abyss's dark floor), lip turned back
+    over the edge it pours from, scaled to the drop; with the waterfall's
+    sound. Returns how many."""
+    from companion.biomes.ecology import _installed
+    from mapworkshop.mapkit.blank import add_object
+    rng = random.Random(seed + 980)
+    sound = _installed(['Amb_WaterfallMoria'])
+    made = 0
+    for f in getattr(t, 'falls', []):
+        names = _installed(list(f['template']))
+        if not names:
+            continue
+        ground = float(t.z[t.cell(f['x'], f['y'])])
+        foot = f['water'] if f['water'] is not None else ground
+        add_object(m, rng.choice(names), f['x'], f['y'], angle=f['towards'] - FALL_UPSTREAM, layer='Falls',
+                   extra=[('objectPrototypeScale', 2, round(f['drop'] / FALL_DROP, 3))], z=foot - ground)
+        if sound:
+            add_object(m, sound[0], f['x'], f['y'], layer='Sounds')
+        made += 1
+    return made
+
+
 def decorate(m, t, objectives, seed):
     """Columns in the great hall, arches at tunnel mouths, torches along the
     roads, chamber dressing by kind, rubble and rocks along walls."""
@@ -460,7 +625,8 @@ def decorate(m, t, objectives, seed):
         cy2 = sum(p[1] for p in outline) / len(outline)
         rad = sum(math.dist(p, (cx2, cy2)) for p in outline) / len(outline)
         mix = dict(guard=['furniture', 'remains', 'rubble', 'torches'], mine=['mine', 'mine', 'rubble', 'torches'],
-                   tomb=['ruins', 'remains', 'throne_columns', 'rubble'], pit=['remains', 'remains', 'rocks', 'rubble'])[kind]
+                   tomb=['ruins', 'remains', 'throne_columns', 'rubble'], pit=['remains', 'remains', 'rocks', 'rubble'],
+                   grotto=['rocks', 'rocks', 'rubble', 'remains'])[kind]
         for _ in range(rng.randint(8, 16)):
             a, d = rng.random() * math.tau, rng.uniform(.25, .8) * rad
             put(rng.choice(mix), cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'Chamber' + kind.title(), radius=18)
