@@ -73,7 +73,7 @@ as they are unless the preset sets them.
 |---|---|
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
-| **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,1`) can't. |
+| **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
 | **Symmetry** presets | *Mirror match* (100), *Balanced* (85, the default), *Natural* (50), *Wild* (10) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
@@ -152,6 +152,17 @@ keep the land natural but give everyone identical lairs.
 - *Low*: natural, unmirrored land; the map's centrepiece (hill, crater, lake) moves
   off-centre. At 0 nothing is mirrored.
 - Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
+
+**Uneven teams** (3 v 5, 1 v 3...) can't be mirrored. An uneven match is usually a few
+people against more computer players, so the smaller team gets a *defensible pocket*:
+its bases and farm rings sit behind a wall of mountains that follows the halfway line to
+the other side (and the farms' edge where the other side is far), crossed by only a few
+narrow passes - a small army can hold them while the larger side has more ground to cover.
+The roads go through the passes and never cut new ones; a river through the wall runs in a
+deep gorge. How much help depends on the **Terrain** dial: from *Balanced* up the pocket
+has one to three passes, fewer the steeper the odds (1 v 3: one pass; 3 v 5: two); lower
+it opens up, and under about 30 there's none - a raw map. The result says how many passes
+it has. (Not on *Islands* maps, where every team has its own island anyway.)
 
 **Look** - on a fair map (Terrain about 50 and up), how the matched shares are dressed.
 

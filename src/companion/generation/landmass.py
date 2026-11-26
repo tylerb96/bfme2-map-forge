@@ -271,7 +271,7 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
     if not spots:
         return []
     owners = owners_of(starts, teams) if kind in ('islands', 'island_chain') else [[i] for i in range(len(starts))]
-    walk = ~t.deep & (t.slope < .95)
+    walk = ~t.deep & (t.slope < .95) & ~t.rock          # the rock is flagged impassable in the map
     taken = [(x, y) for _, x, y, *_ in placed_sites] + [tuple(p) for p in lairs]
     farm_points = [(x, y) for x, y, _ in farms]
     added = []

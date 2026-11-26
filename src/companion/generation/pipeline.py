@@ -20,7 +20,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (landmass, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
+from companion.generation import (landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -224,6 +224,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
         owners = len(teams) if teams else player_count
         size = int(round(size * landmass.size_factor(land_kind, owners) / 10) * 10)
+        if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:
+            size = int(round(size * 1.08 / 10) * 10)      # room for the smaller side's pocket (pocket.py)
     if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= .5:
         size = int(round(size * 1.1 / 10) * 10)    # the mountain frame takes the corners (terrain.build 3c)
     if land_kind in ('islands', 'island_chain') and width is None:
@@ -308,7 +310,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < 100),
-                          rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams)
+                          rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
+                          pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0)
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -530,6 +533,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
     feature_report['farm_min'] = farm_min
+    pocket_info = None if below else (t.form or {}).get('pocket')
+    feature_report['pocket'] = pocket_info['passes'] if pocket_info else 0
     feature_report['landmass'] = 'continent' if below else t.form.get('landmass', {}).get('kind', 'continent')
     feature_report['rock'] = 'cavern walls' if below else t.form.get('massif', {}).get('kind', 'none')
     feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
@@ -598,6 +603,8 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True):
     badness = 0.0
     report = {}
     walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock                   # the impassable rock is flagged so in the map (texturing._commit)
     from mapworkshop.mapkit.walkable import flood
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)

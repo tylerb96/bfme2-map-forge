@@ -352,7 +352,7 @@ def _summary(result):
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
         waterform=result.features.get('waterform', 'auto'), set_pieces=result.features.get('set_pieces', 0),
         rock=result.features.get('rock', 'none'), farm_min=result.features.get('farm_min'),
-        landmass=result.features.get('landmass', 'continent'),
+        landmass=result.features.get('landmass', 'continent'), pocket=result.features.get('pocket', 0),
         origin=list(result.profile.origin) if getattr(result.profile, 'origin', None) else None,
         atmosphere=result.features.get('atmosphere', 'clear'),
         water=[dict(kind=r['kind'], width=round(r['width'])) for r in result.placed_rivers],
