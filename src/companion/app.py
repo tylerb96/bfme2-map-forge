@@ -59,7 +59,8 @@ _PROJECTS: dict[str, dict] = {}
 
 @app.get('/')
 def index(request: Request):
-    return templates.TemplateResponse(request, 'index.html', {})
+    from companion import __version__
+    return templates.TemplateResponse(request, 'index.html', {'version': __version__})
 
 
 class Settings(BaseModel):
@@ -124,6 +125,7 @@ def status():
     return {
         'game_dir': str(found) if found else None,
         'ready': ready,
+        'version': __import__('companion').__version__,
         'game_dir_error': error_message,
         'user_maps_dir': str(config.user_maps_dir()),
         'camera_height': config.load().get('camera_height'),

@@ -74,6 +74,11 @@ def main():
             page.goto(url)
             page.wait_for_timeout(1500)
             check('page loads without script errors', not errors, '; '.join(errors[:3]))
+            import re as _re
+            from companion import __version__
+            shown = page.inner_text('#app-version')
+            check('the header shows the version', shown == f'v{__version__}' and
+                  _re.search(r'\d+\.\d+\.\d+', page.title() or ''), f'{shown!r}, title {page.title()!r}')
             check('status shows the game is ready', 'Installs to' in page.inner_text('#status-pill'),
                   page.inner_text('#status-pill'))
 
