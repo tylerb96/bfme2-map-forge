@@ -135,6 +135,21 @@ def start_radius(seed):
                 caverns=r.uniform(.27, .37)).get(choose_layout(seed), START_RADIUS)
 
 
+def _oval(center, radius, aspect, turn, rng, wobble=.15, points=40):
+    """A stretched, turned, lumpy outline: a lake's hall needn't be round."""
+    phase = rng.uniform(0, 100)
+    out = []
+    for k in range(points):
+        a = 2 * math.pi * k / points
+        n_ = gradient_noise(np.array([math.cos(a) * 1.7 + phase]), np.array([math.sin(a) * 1.7 + phase]), 1.0,
+                            int(phase * 1000) % 99991)[0]
+        u, v = math.cos(a) * aspect ** .5, math.sin(a) / aspect ** .5
+        r = radius * (1 + wobble * n_)
+        out.append((center[0] + r * (u * math.cos(turn) - v * math.sin(turn)),
+                    center[1] + r * (u * math.sin(turn) + v * math.cos(turn))))
+    return out
+
+
 def _cave_chain(line, rng, small=140, big=380, step=260):
     """Caves strung along a line - wide and narrow by turns, each its own
     rough outline - the way natural caverns join, not a carved tunnel."""
@@ -372,8 +387,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                 chambers.append((_blob(p1, 200, random.Random(seed + 947), .12, 20), 'guard'))
     if variant == 'lake':
         # The underground lake needs a big cavern to fill, whatever the layout.
-        lake_hall = max(great, reach * random.Random(seed + 960).uniform(.36, .44))
-        chambers.append((_blob(center, lake_hall, random.Random(seed + 961), .15, 36), 'great'))
+        lrng = random.Random(seed + 960)
+        lake_hall = max(great, reach * lrng.uniform(.34, .44))
+        # Usually a little long, now and then a long mere; turned any way.
+        lake_aspect = lrng.choices([lrng.uniform(1.0, 1.3), lrng.uniform(1.3, 1.8), lrng.uniform(1.8, 2.4)],
+                                   weights=[.45, .4, .15])[0]
+        lake_turn = lrng.uniform(0, math.pi)
+        chambers.append((_oval(center, lake_hall, lake_aspect, lake_turn, random.Random(seed + 961), .18), 'great'))
         great = lake_hall
 
     # --- Carve --------------------------------------------------------------------------------
@@ -392,7 +412,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         cdraw2 = ImageDraw.Draw(chasm_img)
         shape_seed = seed + 955
         srng = random.Random(shape_seed)
-        length, breadth = srng.uniform(800, 1150), srng.uniform(240, 340)
+        length = srng.uniform(750, 1250) * (srng.uniform(1.4, 1.8) if srng.random() < .2 else 1.0)
+        breadth = srng.uniform(200, 360)
         dist_frac = srng.uniform(.72, .85)
         for i in range(n):
             # A chasm in every share: on a fair map the same crack in every
@@ -402,8 +423,15 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             a = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) + math.pi / n
             mid = (center[0] + math.dist(starts[i], center) * dist_frac * math.cos(a),
                    center[1] + math.dist(starts[i], center) * dist_frac * math.sin(a))
-            cavern = _blob(mid, length * .55, crng, .2)
-            draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
+            # The cavern follows the rift (a string of rough caves along it),
+            # not a round hall round it.
+            heading = a + crng.uniform(-.3, .3)
+            ends_ = [(mid[0] + sgn * length * .5 * math.cos(heading), mid[1] + sgn * length * .5 * math.sin(heading))
+                     for sgn in (-1, 1)]
+            for cavern in [_blob(mid, length * .3, crng, .25)] + _cave_chain([ends_[0], mid, ends_[1]], crng,
+                                                                               small=length * .17, big=length * .28,
+                                                                               step=length * .18):
+                draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
             for crack in _crack(mid, a, length, breadth, crng):
                 cdraw2.polygon([(px / CELL + border, py / CELL + border) for px, py in crack], fill=255)
     open_mask = np.asarray(img) > 0
@@ -571,7 +599,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         d = np.hypot(x - center[0], y - center[1])
         lake_r = great * .82
         warp = 1 + .25 * fbm(x, y, scale=300, seed=seed + 950, octaves=2)
-        u = d / (lake_r * warp)
+        du, dv = x - center[0], y - center[1]
+        lu = du * math.cos(lake_turn) + dv * math.sin(lake_turn)
+        lv = -du * math.sin(lake_turn) + dv * math.cos(lake_turn)
+        u = np.hypot(lu / lake_aspect ** .5, lv * lake_aspect ** .5) / (lake_r * warp)
+        u = np.where(start_dist < hall_r * .9, 9.0, u)          # never into a base's hall
         bed = _bed(water_level, np.clip(1 - u, 0, 1) * lake_r, 14.0, shelf=28.0, drop=60.0)
         # No causeways: the lake is deep all across, with a small island in
         # the middle (a shrine where the bridges meet). Each tunnel reaches
@@ -579,17 +611,42 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         isle_r = max(170.0, lake_r * .16)
         isle = np.hypot(x - center[0], y - center[1]) < isle_r * (1 + .12 * fbm(x, y, scale=120, seed=seed + 951, octaves=2))
         spine = np.zeros(z.shape, bool)
-        for line in spokes:
+        # How many bridges cross to the island, by chance: usually one from
+        # each base's tunnel, sometimes a second from the shore between, now
+        # and then none (where the delving has other ways round - then no island).
+        brng = random.Random(seed + 952)
+        per = brng.choices([1, 2, 0], weights=[.72, .18, .10 if arch != 'crossroads' else 0])[0]
+        shore_rng = replay(seed + 953) if symmetric else (lambda: brng)
+
+        def shore_at(ang):
+            """The lake's shore along a direction from the middle (dry floor just outside it)."""
+            for rr in np.arange(isle_r, lake_r * 3, 10.0):
+                c_ = int(round((center[0] + rr * math.cos(ang)) / CELL)) + border
+                r_ = int(round((center[1] + rr * math.sin(ang)) / CELL)) + border
+                if not (0 <= r_ < H and 0 <= c_ < W):
+                    return None
+                if u[r_, c_] >= 1:
+                    q_ = (center[0] + (rr + 50) * math.cos(ang), center[1] + (rr + 50) * math.sin(ang))
+                    rq, cq = int(round(q_[1] / CELL)) + border, int(round(q_[0] / CELL)) + border
+                    return q_ if 0 <= rq < H and 0 <= cq < W and open_mask[rq, cq] else None
+            return None
+        for line in spokes if per else []:
             pts = resample(line, 10.0)
-            wet = [math.hypot(px - center[0], py - center[1]) < lake_r * .97 for px, py in pts]
-            if True not in wet:
+            ends = [p for p in pts if math.hypot(p[0] - center[0], p[1] - center[1]) > lake_r * .5]
+            if not ends:
                 continue
-            k0 = wet.index(True)
-            a_ = pts[max(0, k0 - 6)]
-            ang = math.atan2(a_[1] - center[1], a_[0] - center[0])
-            b_ = (center[0] + (isle_r - 40) * math.cos(ang), center[1] + (isle_r - 40) * math.sin(ang))
-            bridges.append((a_, b_))
-            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+            q_ = min(ends, key=lambda p: math.hypot(p[0] - center[0], p[1] - center[1]))
+            ang = math.atan2(q_[1] - center[1], q_[0] - center[0])
+            angles = [ang] + ([ang + math.pi / max(n, 2) * shore_rng().uniform(.45, .75)] if per == 2 else [])
+            for a2 in angles:
+                a_ = shore_at(a2)
+                if a_ is None:
+                    continue
+                b_ = (center[0] + (isle_r - 40) * math.cos(a2), center[1] + (isle_r - 40) * math.sin(a2))
+                bridges.append((a_, b_))
+                spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+        if not bridges:
+            isle = np.zeros(z.shape, bool)
         lake = (u < 1) & open_mask & ~isle & ~spine
         z = np.where(lake, bed, z)
         z = np.where((isle | spine) & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
@@ -701,13 +758,16 @@ def _crack(mid, angle, length, breadth, rng):
         nx, ny = -sa, ca
         left, right, spine = [], [], []
         drift = 0.0
+        snake = rng.uniform(0, .09) * span                          # a slow meander, more or less
+        waves, phase = rng.uniform(.8, 2.2), rng.uniform(0, math.tau)
         for k in range(steps + 1):
             f = k / steps * 2 - 1                                    # -1 .. 1 along the rift
             drift += rng.uniform(-1, 1) * span * .03
             drift *= .85
+            drift_s = drift + snake * math.sin(f * math.pi * waves + phase)
             along = f * span / 2
-            cx = origin[0] + along * ca + drift * nx
-            cy = origin[1] + along * sa + drift * ny
+            cx = origin[0] + along * ca + drift_s * nx
+            cy = origin[1] + along * sa + drift_s * ny
             w = width / 2 * max(0.0, 1 - f * f) ** .6 * (1 + rng.uniform(-jag, jag))
             sk = rng.uniform(-.25, .25) * w                         # the two lips don't mirror each other
             left.append((cx + nx * (w + sk), cy + ny * (w + sk)))
@@ -718,7 +778,7 @@ def _crack(mid, angle, length, breadth, rng):
     bend = rng.uniform(-.35, .35)
     main, spine = rift(mid, angle + bend * .3, length, breadth)
     polys = [main]
-    for _ in range(rng.choice((1, 1, 2))):
+    for _ in range(rng.choices((0, 1, 2, 3), weights=(.2, .45, .25, .1))[0]):     # tributaries, by chance
         k = rng.randrange(len(spine) // 4, 3 * len(spine) // 4)
         side = rng.choice((-1, 1))
         heading = angle + side * rng.uniform(.6, 1.1)
