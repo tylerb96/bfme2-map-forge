@@ -439,11 +439,16 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
     # rock with a few passes. Its passes clear any rock drawn above.
     hard = np.zeros(z.shape, bool)
+    # The sea's outline depends only on where the bases stand, so it is drawn
+    # now: the pocket must open onto land, not into an inland sea.
+    from companion.generation import landmass as landmass_module
+    sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
+                                                   mirror >= .5 and symmetry > 1, teams, farm_min)
     if pocket_strength > 0 and landmass not in ('islands', 'island_chain'):
-        from companion.generation import landmass as landmass_module, pocket as pocket_module
+        from companion.generation import pocket as pocket_module
         z, hard, wall_lift, gaps, pocket_info = pocket_module.build(
             z, x, y, sx, sy, starts, teams, center, (ex, ey), start_dist, seed, pocket_strength,
-            landmass_module.farm_reach(farm_min), rough)
+            landmass_module.farm_reach(farm_min), rough, sea=sea_mask)
         if pocket_info:
             wall_z = z.copy()                     # the wall as built, restored after the water (below)
             z = z - rock_lift * gaps
@@ -461,9 +466,6 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 
     # 3e. The sea (landmass.py): an island realm, an inland sea, islands. Its
     # plane is the map's one water level, fixed here from the land as it stands.
-    from companion.generation import landmass as landmass_module
-    sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
-                                                   mirror >= .5 and symmetry > 1, teams, farm_min)
     sea_level = None
     if sea_mask.any():
         sea_level = max(8.0, float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6)))

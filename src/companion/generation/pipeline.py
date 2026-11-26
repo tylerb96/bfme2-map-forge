@@ -371,15 +371,16 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     wanted_lairs = sum(lair_counts.values())
     left_out = []
     before_lairs = list(m.objects())
+    # Counts the player typed in are honoured: what the fair placement can't
+    # fit is squeezed in afterwards (lairs.squeeze). Auto counts are sized to
+    # the map already, so they take only what fits.
+    typed = {k: int(v) for k, v in (lair_requests or {}).items() if not lairs.is_random(v)}
     if sym['lairs'] >= 95 and copies_ok:
+        # Random counts round to whole sets by chance; typed ones round down,
+        # the rest squeezed in off the mirror.
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
-            clear_from_starts=lair_clear, local_band=1500)
-        # Random counts are simply rounded to whole sets; only counts the user
-        # typed in are worth a note when some can't be shared out.
-        if left_out and any(v not in (None, 'random') for v in (lair_requests or {}).values()):
-            warnings.append(f'Every base has the same {len(placed_lairs) // fold} creep lair(s) in the same places; '
-                            f'{len(left_out)} more would have broken the symmetry and were left out.')
+            clear_from_starts=lair_clear, local_band=1500, exact=bool(typed))
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
             m, starts, lair_counts, width, height, border, seed=seed, fairness=sym['lairs'], accept=accept,
@@ -396,9 +397,21 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                 placed_lairs, lair_fairness = wide
             else:
                 m.set_objects(first[2])
-        if len(placed_lairs) < wanted_lairs:
-            warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
-                            f'far enough from the bases and from each other. A larger map size fits more.')
+    if typed:
+        have = {}
+        for kind, *_ in placed_lairs:
+            have[kind] = have.get(kind, 0) + 1
+        short = [k for k, c in typed.items() for _ in range(max(0, c - have.get(k, 0)))]
+        if short:
+            more = lairs.squeeze(m, starts, short, width, height, border, placed_lairs, accept=accept)
+            if more:
+                placed_lairs = placed_lairs + more
+                lair_fairness = lairs.fairness_report(starts, placed_lairs)
+                warnings.append(f"{len(more)} of the creep lairs you asked for were squeezed in where they fit "
+                                f"(clear of the bases and of the other lairs' guards), so they are not shared out evenly.")
+    if len(placed_lairs) < wanted_lairs:
+        warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
+                        f'far enough from the bases and from each other. A larger map size fits more.')
     # Ports only on a generated lake: rivers are too narrow for ships to matter.
     shore = [] if below else terrain.lake_shore(t) + landmass.shore_spots(t)
     # Ports are rolled at random only where there's a real lake (tarns at the

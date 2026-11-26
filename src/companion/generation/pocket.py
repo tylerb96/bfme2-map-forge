@@ -44,7 +44,7 @@ def passes_for(odds, how_strong):
     return n
 
 
-def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_strong, reach, rough):
+def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_strong, reach, rough, sea=None):
     """Raise the pocket's wall. Returns (z, hard rock mask, lift, gap mask, info)."""
     none = (z, np.zeros(z.shape, bool), np.zeros(z.shape), np.zeros(z.shape, bool), None)
     mine, odds = small_team(teams)
@@ -80,8 +80,37 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     gaps = np.zeros(z.shape, bool)
     ex, ey = extent
     spots = []
+    step_x, step_y = x[0, 1] - x[0, 0], y[1, 0] - y[0, 0]
+
+    def cell(px, py):
+        return int(round((py - y[0, 0]) / step_y)), int(round((px - x[0, 0]) / step_x))
+
+    def onto_land(a):
+        """Whether a pass this way opens onto land: the ground just past the
+        wall (out to 500 beyond the pocket's edge) isn't sea."""
+        if sea is None or not sea.any():
+            return True
+        for rr in np.arange(300.0, 6000.0, 40.0):
+            px, py = cx + rr * math.cos(a), cy + rr * math.sin(a)
+            if not (0 <= px < ex and 0 <= py < ey):
+                return False
+            if edge[cell(px, py)] >= 0:
+                for more in np.arange(0.0, 520.0, 40.0):
+                    qx, qy = px + more * math.cos(a), py + more * math.sin(a)
+                    if not (0 <= qx < ex and 0 <= qy < ey) or sea[cell(qx, qy)]:
+                        return False
+                return True
+        return False
+
     for s_ in spread:
         a = inward + s_ + rng.uniform(-.08, .08)
+        # Facing the middle may face an inland sea: turn to the nearest way
+        # that opens onto land.
+        for turn in (0.0, .15, -.15, .3, -.3, .45, -.45, .6, -.6, .8, -.8, 1.0, -1.0, 1.25, -1.25, 1.5, -1.5,
+                     1.8, -1.8, 2.2, -2.2, 2.6, -2.6, math.pi):
+            if onto_land(a + turn):
+                a += turn
+                break
         for rr in np.arange(300.0, 6000.0, 20.0):
             px, py = cx + rr * math.cos(a), cy + rr * math.sin(a)
             if not (0 <= px < ex and 0 <= py < ey):
