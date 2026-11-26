@@ -70,6 +70,16 @@ button.tool { background: rgba(20, 18, 14, .82); font-size: .78rem; padding: .3r
 .chip { font-size: .8rem; padding: .3rem .7rem; border-radius: 999px; background: var(--panel-2); display: inline-flex; align-items: center; gap: .4rem; }
 .chip .dot { width: .6rem; height: .6rem; border-radius: 50%; display: inline-block; border: 1px solid rgba(255, 255, 255, .25); }
 .chip.on { border-color: var(--gold); color: var(--gold-2); }
+.label.sub { display: block; margin: .7rem 0 .4rem; }
+.chip.add { border-style: dashed; color: var(--muted); }
+.chip.add:hover { color: var(--text); }
+/* A user preset: one pill holding its name and a small delete cross. */
+.user-preset { padding: 0; gap: 0; border: 1px solid var(--line-2); }
+.user-preset button { background: transparent; border: none; border-radius: 999px; font-size: inherit; color: inherit; }
+.user-preset .up-load { padding: .3rem .25rem .3rem .7rem; }
+.user-preset .up-del { padding: .3rem .6rem .3rem .3rem; color: var(--muted); }
+.user-preset .up-del:hover { color: #e08a78; }
+.user-preset:hover { border-color: #6a5d43; }
 
 .tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0 .9rem; }
 .tabs.small { margin: 0 0 .6rem; }

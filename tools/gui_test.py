@@ -148,6 +148,95 @@ def main():
             check('a preset clears the previous preset\'s landscape', lake_water == 'lakes' and duel_water == 'auto',
                   f'{lake_water} then {duel_water}')
 
+            # Your own presets: save, change everything, load back, delete ------------------
+            def set_range(sel, value):
+                page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
+
+            answers = []          # what the next prompt/confirm dialogs answer
+
+            def on_dialog(d):
+                answer = answers.pop(0) if answers else None
+                if answer is None:
+                    d.dismiss()
+                else:
+                    d.accept(answer) if d.type == 'prompt' else d.accept()
+            page.on('dialog', on_dialog)
+            snapshot = '''() => {
+                const out = {};
+                document.querySelectorAll('.seg').forEach((s) => { if (s.dataset.name !== 'pick') out[s.dataset.name] = state[s.dataset.name]; });
+                ['player-count', 'team-sizes', 'sym-terrain', 'sym-bases', 'sym-lairs', 'sym-sites', 'forest', 'settlements',
+                 'ruins', 'farm-min', 'camera-height', 'seed-input'].forEach((id) => { out[id] = document.getElementById(id).value; });
+                document.querySelectorAll('.counter input').forEach((i) => { out['count ' + i.dataset.type] = i.value; });
+                out.place = JSON.stringify([spot, points, closed, randomMode]);
+                return out; }'''
+            page.click('.tab[data-tab="advanced"]')
+            page.fill('#seed-input', '777')
+            page.fill('#camera-height', '800')
+            set_range('#player-count', 6)
+            page.evaluate('''() => {
+                document.querySelectorAll('.seg').forEach((s) => {
+                    const name = s.dataset.name;
+                    if (name === 'pick') return;
+                    const opts = [...s.querySelectorAll('button')].map((b) => b.dataset.value);
+                    setSeg(name, opts[opts.length - 1]);
+                });
+                setSeg('landform', 'ridges'); setSeg('realm', 'surface'); setSeg('layout', 'team'); }''')
+            page.click('.tab[data-tab="players"]')
+            page.fill('#team-sizes', '3,3')
+            for key, value in (('terrain', 40), ('bases', 55), ('lairs', 70), ('sites', 25)):
+                set_range(f'#sym-{key}', value)
+            set_range('#forest', 30)
+            set_range('#settlements', 150)
+            set_range('#ruins', 50)
+            page.click('.tab[data-tab="objectives"]')
+            page.select_option('#farm-min', '3')
+            page.fill('#lair-inputs input >> nth=0', '2')
+            page.fill('#site-inputs input >> nth=0', '1')
+            saved = page.evaluate(snapshot)
+            answers[:] = ['Test ridges']
+            page.click('#save-preset')
+            page.wait_for_selector('#user-presets .up-load[data-name="Test ridges"]', timeout=10000)
+            stored = json.loads((home / 'presets.json').read_text(encoding='utf-8')) if (home / 'presets.json').exists() else {}
+            kept = stored.get('Test ridges', {}).get('settings', {})
+            check('Save as preset keeps the settings in presets.json, without the spot or seed',
+                  kept.get('player_count') == 6 and kept.get('landform') == 'ridges' and kept.get('forest') == 30
+                  and kept.get('farm_min') == 3 and 'polygon' not in kept and 'seed' not in kept, str(kept)[:200])
+            page.click('#preset-chips .chip >> text=Lake & ports')
+            page.click('.tab[data-tab="players"]')
+            page.click('#sym-presets .chip >> text=Wild')
+            set_range('#player-count', 2)
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            page.click('.tab[data-tab="objectives"]')
+            page.select_option('#farm-min', '6')
+            page.fill('#lair-inputs input >> nth=0', '')
+            page.fill('#site-inputs input >> nth=0', '')
+            page.click('.tab[data-tab="advanced"]')
+            page.fill('#camera-height', '')
+            changed = page.evaluate(snapshot)
+            page.click('#user-presets .up-load[data-name="Test ridges"]')
+            loaded = page.evaluate(snapshot)
+            diff = {k: (saved[k], loaded.get(k)) for k in saved if k != 'place' and saved[k] != loaded.get(k)}
+            check('loading your preset restores every setting exactly',
+                  changed != saved and not diff, str(diff)[:300])
+            check('loading your preset leaves the spot and the seed alone',
+                  loaded['place'] == saved['place'] and loaded['seed-input'] == '777' and page.is_enabled('#create-btn'))
+            answers[:] = ['Test ridges', True]              # same name: asked, then confirmed
+            set_range('#player-count', 5)
+            page.click('#save-preset')
+            page.wait_for_function('() => userPresets.some((p) => p.name === "Test ridges" && p.settings.player_count === 5)',
+                                   timeout=10000)
+            check('saving under an existing name asks, then replaces it',
+                  len(page.query_selector_all('#user-presets .user-preset')) == 1 and not answers)
+            answers[:] = [True]
+            page.click('#user-presets .up-del[data-name="Test ridges"]')
+            page.wait_for_function('() => !document.querySelector("#user-presets .user-preset")', timeout=10000)
+            listed = page.evaluate("() => fetch('/api/presets').then(r => r.json())")
+            stored = json.loads((home / 'presets.json').read_text(encoding='utf-8'))
+            check('× deletes your preset (after asking)', listed == [] and stored == {}, f'{listed} {stored}')
+            page.fill('#camera-height', '')
+            page.click('#preset-chips .chip >> text=Reset all')
+            page.click('#preset-chips .chip >> text=1v1 duel')
+
             # Every help tip opens with its text and closes ------------------------------------
             bad_tips = []
             for tab in ('players', 'land', 'world', 'objectives', 'advanced'):
@@ -189,9 +278,6 @@ def main():
                         break
                     page.wait_for_timeout(100)
                 return sent[-1] if sent else {}
-
-            def set_range(sel, value):
-                page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
 
             wrong = []
             segs = {'players': ['map_size', 'look'], 'land': ['landform', 'landmass', 'rock', 'relief', 'water'],

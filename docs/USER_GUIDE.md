@@ -67,6 +67,25 @@ about. **Presets** (1v1 duel, 2v2 teams, Lake & ports, Moria delving...) set sev
 things at once; each starts the landscape from scratch, while players and symmetry stay
 as they are unless the preset sets them.
 
+### Your own presets
+
+Found settings you like? Under the built-in presets, **Save as preset…** asks for a name
+(up to 40 characters) and keeps every setting on the tabs - players and teams, the four
+symmetry dials and Look, every Land and World choice, forests, settlements, ruins, farm
+sites, lair and site counts, camera height. It does *not* keep the spot or the seed: a
+preset is a recipe, not a place. Saving under a name you already have asks before
+replacing it.
+
+Your presets appear as chips beside **Save as preset…**. Click one to load it: every
+setting is put back exactly, while the spot you picked and any seed you typed stay as
+they are, so you can try one recipe across many places. The small **×** on a chip deletes
+it (after asking). You can keep up to 100.
+
+They live in `presets.json` in the app's settings folder -
+`%LOCALAPPDATA%\BFME2MapCompanion\presets.json` for the installed app
+(`%USERPROFILE%\.bfme2-companion\presets.json` when run from source) - so they survive
+updates; copy that file to take them to another PC.
+
 ### Players tab
 
 | Setting | What it does |
