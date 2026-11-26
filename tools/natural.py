@@ -88,10 +88,10 @@ def _profile(cells, shape, bins=72):
 def _straight(edge, rng, tries=1500):
     """The longest stretch of the outline lying along one straight line."""
     if len(edge) < 30:
-        return 0.0
+        return 0.0, None
     pts = edge * CELL
     sample = pts[rng.choice(len(pts), min(len(pts), 2500), replace=False)]
-    best = 0.0
+    best, where = 0.0, None
     for _ in range(tries):
         a, b = pts[rng.integers(len(pts))], pts[rng.integers(len(pts))]
         L = math.dist(a, b)
@@ -106,9 +106,9 @@ def _straight(edge, rng, tries=1500):
         if on.sum() * (CELL * len(pts) / len(sample)) < .8 * L:
             continue
         cover = np.sort(along[on])
-        if cover.size and np.max(np.diff(np.concatenate([[0], cover, [L]]))) < 60:
-            best = max(best, L)
-    return best
+        if cover.size and np.max(np.diff(np.concatenate([[0], cover, [L]]))) < 60 and L > best:
+            best, where = L, (tuple(a), tuple(b))
+    return best, where
 
 
 def analyse(t, fair=False, seed=0):
@@ -141,7 +141,9 @@ def analyse(t, fair=False, seed=0):
             lobe_share = float(wave[lobes_k] / max(wave[1:].sum(), 1e-6)) if lobes_k else 0.0
             item = dict(kind=kind, cells=len(cells), at=(float(cols.mean() * CELL), float(rows.mean() * CELL)),
                         spread=round(spread, 3), lobes=lobes_k, lobe_share=round(lobe_share, 2),
-                        straight=round(_straight(own, rng)), edge=touches_edge)
+                        edge=touches_edge)
+            length_, seg = _straight(own, rng)
+            item.update(straight=round(length_), straight_at=seg)
             faults = []
             if not touches_edge and spread < ROUND:
                 faults.append('a stamped circle')
@@ -168,7 +170,7 @@ def main():
     from concurrent.futures import ProcessPoolExecutor
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 24
     rnd = random.Random(7)
-    jobs = [(i, rnd.choice([(.52, .415), (.607, .70), (.56, .60), (.30, .45), (.70, .62)]), rnd.choice((2, 3, 4, 6, 8)),
+    jobs = [(i, rnd.choice([(.565, .37), (.655, .58), (.83, .28), (.325, .615), (.89, .57), (.655, .235)]), rnd.choice((2, 3, 4, 6, 8)),
              rnd.choice((10, 50, 85, 100)), rnd.randrange(1 << 20)) for i in range(n)]
     with ProcessPoolExecutor(8) as ex:
         rows = list(ex.map(_one, jobs))

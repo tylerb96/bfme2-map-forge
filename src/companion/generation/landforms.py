@@ -567,7 +567,10 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         # A ragged border: the map's edge rises into mountains, deeper here, shallower there.
         edge = R - rho if fair else np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
         depth = (150 + 300 * amount) * (1 + .9 * fbm(nx, ny, scale=900, seed=seed + 5102, octaves=2))
-        field = np.maximum(field, depth - edge + 90 * wob)
+        # its inner edge broken at a shorter scale as well, or it runs parallel
+        # to the map's border for long, ruler-straight stretches
+        field = np.maximum(field, depth - edge + 90 * wob + 150 * fbm(nx, ny, scale=rng.uniform(420, 600),
+                                                                      seed=seed + 5109, octaves=3))
     if 'spurs' in parts:
         # From the edge towards the middle, between neighbouring bases.
         length = (.3 + .32 * amount) * R
@@ -579,7 +582,9 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
             inward = R * 1.05 - u                        # 0 at the rim, growing towards the middle
             t_ = np.clip(inward / max(L_, 1), 0, 1)
             half = w_ * (1 - .75 * t_ ** 1.5)            # tapering to a point
-            off = bend * inward * t_                     # curving a little, all the same way
+            # curving a little, all the same way, and wandering on the way
+            # (a straight-sided spur reads as drawn; folded noise keeps a fair map fair)
+            off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2)
             spur = np.where((inward > -400) & (inward < L_) & (u > 0), half - np.abs(v - off), -1e9)
             field = np.maximum(field, spur + 110 * wob)
             pieces.append(('spur', g))
@@ -617,8 +622,13 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         # A long ridge between the two sides, with two or three gaps.
         u, v = _local(x, y, center, gaps[0])           # u runs along the ridge line
         thick = rng.uniform(120, 190) * (.8 + .4 * amount)
-        bend = 0.0 if fair else fbm(nx, ny, scale=1400, seed=seed + 5103, octaves=2) * 260
-        ridge = thick - np.abs(v - bend)
+        # A ridge is never a ruler line: it wanders (folded on a fair map, so
+        # both sides still get the same ridge).
+        bend = fbm(nx, ny, scale=1400, seed=seed + 5103, octaves=2) * (170 if fair else 260)
+        # Thicker and thinner along its length, its line wandering at a
+        # shorter scale too - parallel straight sides read as a drawn band.
+        girth = thick * (1 + .4 * fbm(nx, ny, scale=rng.uniform(320, 480), seed=seed + 5107, octaves=2))
+        ridge = girth - np.abs(v - bend - 75 * fbm(nx, ny, scale=rng.uniform(420, 620), seed=seed + 5108, octaves=2))
         cuts = rng.choice((2, 3))
         span = R * .95
         holes = np.zeros(z.shape, bool)

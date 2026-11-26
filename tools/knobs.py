@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for p in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'vendor', 'bfme2-map-studio', 'src')):
     sys.path.insert(0, p)
 
-SPOTS = dict(rohan=(.52, .415), mirkwood=(.607, .70), moria=(.468, .615))
+SPOTS = dict(rohan=(.565, .37), mirkwood=(.655, .58), moria=(.51, .545))     # region centres on the War of the Ring board
 
 
 def _make(job):

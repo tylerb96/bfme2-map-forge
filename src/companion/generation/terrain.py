@@ -466,7 +466,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         if bars.any():
             # A sandbar must land on open ground at both ends: no rock (a spur
             # between two bases is right where the bar comes ashore).
-            clear = 1 - smoothstep(220, 380, distance_to(bars) * CELL)
+            # (its edge bent by noise: a fixed distance from a straight bar
+            # would slice the rock beside it ruler-straight)
+            clear = 1 - smoothstep(220, 380, distance_to(bars) * CELL + 110 * fbm(sx, sy, scale=380, seed=seed + 4496,
+                                                                                  octaves=2))
             z = z - rock_lift * clear
             rock_lift = rock_lift * (1 - clear)
             rock_mask &= clear < .01
