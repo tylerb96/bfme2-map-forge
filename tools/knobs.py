@@ -488,6 +488,8 @@ def _underground_water(m):
             return f'{key}: {falls} waterfalls'
         if '-lake-' in key and (r['wet_deep'] is None or r['wet_deep'] < .9):
             return f'{key}: only {r["wet_deep"]} of the water is deep'
+        if '-lake-' in key and r['features'].get('bridges', 0) < 2:
+            return f'{key}: {r["features"].get("bridges", 0)} bridges to the island in the lake'
         if not r['connected'] or r['unreachable']:
             return f'{key}: cut off ({r["unreachable"]} farm sites unreachable)'
     return None

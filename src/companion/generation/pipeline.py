@@ -479,7 +479,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         labels = texturing.paint(m, t, eco, None, worn, seed, labels=underground.paint_labels(t, eco, seed))
         veg = underground.decorate(m, t, objectives + [(x, y, 230.0) for x, y, _ in farms], seed)
         falls_made = underground.place_falls(m, t, seed)
+        bridges_made = underground.place_bridges(m, t)
         feature_report.update(camp=veg.pop('camps', 0), ruin=veg.pop('ruins', 0), waterfalls=falls_made,
+                              bridges=bridges_made,
                               monument=1 if veg.get('GreatHallColumns') else 0,
                               realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')})")
         veg.update(tree_buffer=0, shrub_buffer=0)
@@ -523,6 +525,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         low, high = underground.camera_ground()
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
         ini += underground.lighting(m)
+        if getattr(t, 'bridges', None):
+            ini += underground.bridge_ini()
         underground.add_cave_sky(m, t)
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
@@ -547,7 +551,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
     preview_image = preview_module.render(t, eco.textures, labels, m.objects(), routes=t.corridors,
-                                          route_kind=None if below else kind_of_route)
+                                          route_kind=None if below else kind_of_route,
+                                          bridges=getattr(t, 'bridges', ()))
     minimap_image = minimap_module.render(t, forest=None if below else forest)
     result = GenerationResult(
         title=title, map=m, profile=profile, starts=starts, lair_counts=lair_counts, placed_lairs=placed_lairs,

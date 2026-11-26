@@ -25,7 +25,7 @@ def _texture_color(name):
         return (110.0, 120.0, 80.0)
 
 
-def render(t, palette, labels, objects, size=900, routes=(), route_kind=None):
+def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, bridges=()):
     """routes: the main travel routes (world polylines) drawn as roads
     (route_kind 'road') or footpaths ('trail') - road pieces are only a
     faint texture in the ground colours, too subtle to see at this scale."""
@@ -67,6 +67,11 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None):
         else:
             for k in range(0, len(pts) - 1, 2):
                 draw.line(pts[k:k + 2], fill=(205, 185, 140, 120), width=max(1, round(size / 450)))
+
+    # Stone bridges (underground): a pale deck with dark parapets.
+    for a, b in bridges:
+        draw.line([px(*a), px(*b)], fill=(40, 34, 28, 255), width=max(5, round(size / 110)))
+        draw.line([px(*a), px(*b)], fill=(196, 182, 156, 255), width=max(3, round(size / 160)))
 
     starts = []
     for o in objects:
