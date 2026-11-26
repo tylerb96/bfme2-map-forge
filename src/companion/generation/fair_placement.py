@@ -161,7 +161,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
 
 
 def place_mirrored(items, starts, center, frames, base_candidates, accept, place_fn, min_separation_fn,
-                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0):
+                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False):
     """Perfect symmetry (the dial at 100): every share of the map gets the same
     items in the same places relative to its base. `frames` holds one
     (origin, heading) per share - a base and its direction to the middle;
@@ -187,7 +187,10 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     # is of the kind most wanted at that point; one left over may go in the middle.
     total = len(items)
     whole, frac = divmod(total / order, 1) if total else (0, 0)
-    n_orbits = max(1, int(whole) + (rng.random() < frac)) if total else 0
+    if exact:       # counts the player typed: never more than asked (the rest is squeezed in elsewhere)
+        n_orbits = int(whole)
+    else:
+        n_orbits = max(1, int(whole) + (rng.random() < frac)) if total else 0
     want = dict(counts)
     orbits = []
     for _ in range(n_orbits):

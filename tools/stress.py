@@ -75,8 +75,8 @@ def draw_case(rng, i):
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
     lair_requests = None
     if rng.random() < .25:
-        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 15])}      # resolved in the worker (15 at most:
-        #                                                                     more is refused with a message)
+        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 20, 35])}      # resolved in the worker (typed counts
+        #                                                                        are honoured, squeezed in)
     site_requests = None
     if rng.random() < .25:
         site_requests = {k: rng.choice([0, 1, 3, 'random']) for k in ('Outpost', 'Inn', 'SignalFire', 'ShipWright')}

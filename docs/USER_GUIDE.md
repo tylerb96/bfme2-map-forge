@@ -143,8 +143,13 @@ result warns if it still falls short.
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
 box blank for *Random* (the region's own creatures, at a stock-map density), or type a
-number; 0 means none. Up to 15 lairs and 10 sites in all. Lairs always keep well clear of
-the bases (780-1,050 units depending on how crowded the map is, like the stock maps). Ports (ShipWrights) need a lake.
+number; 0 means none. Up to 10 sites in all. Left to Random, a map gets as many lairs as
+suit its size (15 at most). Lair counts you type are honoured however many - a small map
+crowded with trolls is your call: what doesn't fit the usual places is squeezed in wherever
+there's room (the result says how many), always far enough from every base that no guard
+reaches it at the start, and from each other so no two lairs' guards meet. Lairs normally keep
+well clear of the bases (780-1,050 units depending on how crowded the map is, like the stock
+maps). Ports (ShipWrights) need a lake.
 
 ### Advanced tab
 

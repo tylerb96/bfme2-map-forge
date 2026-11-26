@@ -54,8 +54,8 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     if any(v < 0 for v in explicit.values()):
         raise ValueError('Lair counts cannot be negative')
     explicit_total = sum(explicit.values())
-    if explicit_total > MAX_TOTAL_LAIRS:
-        raise ValueError(f'Explicit lair counts total {explicit_total}, over the {MAX_TOTAL_LAIRS}-lair map maximum')
+    # No cap on counts the player typed: a map crowded with lairs is their
+    # choice (squeeze() fits them in). MAX_TOTAL_LAIRS limits Auto only.
 
     # Grows with the square root of the area: a bigger map spreads its lairs
     # out more than it multiplies them (the stock maps' density).
@@ -154,7 +154,7 @@ def share_candidates(width, height, border, starts, share, clear_from_starts, lo
 
 
 def place_lairs_mirrored(m, starts, center, frames, share, counts, width, height, border, seed=None, accept=None,
-                         clear_from_starts=900, local_band=1500):
+                         clear_from_starts=900, local_band=1500, exact=False):
     """Lair symmetry at 100: the same lairs in the same places for every
     share of the map - see fair_placement.place_mirrored."""
     guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
@@ -164,4 +164,53 @@ def place_lairs_mirrored(m, starts, center, frames, share, counts, width, height
         share_candidates(width, height, border, starts, share, clear_from_starts, local_band, accept),
         accept or (lambda x, y: True),
         place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
-        min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed)
+        min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed, exact=exact)
+
+
+# How far a lair must stand from a base, on top of its guard range: the
+# fortress and the units it starts with (stock maps' closest lair is 618 from
+# a start, with guards of 200-250).
+START_SAFE = 400.0
+
+
+def squeeze(m, starts, items, width, height, border, placed, accept=None, spacing=50):
+    """Fit in lairs the player asked for that the fair placement couldn't:
+    anywhere on usable ground, as far from everything as it can be, but
+    never where a guard could reach a base at the start (START_SAFE plus its
+    guard range) or another lair's guards (both ranges apart - the creeps
+    never start a fight of their own). Returns the ones placed, as
+    (kind, x, y, nearest start); those that still don't fit are left out."""
+    import math
+    grid = candidate_grid(width, height, border, spacing, inset=200)
+    if accept is not None:
+        grid = [p for p in grid if accept(*p)]
+    have = [(k, x, y) for k, x, y, *_ in placed]
+    near = [min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) for p in grid]
+    # Shared out as evenly as they'll go: each goes nearest the base with the
+    # fewest lairs so far, where there's room.
+    owned = [0] * len(starts)
+    for _, x, y in have:
+        owned[min(range(len(starts)), key=lambda i: math.dist((x, y), starts[i]))] += 1
+    out = []
+    for kind in sorted(items, key=lambda k: -GUARD_RANGE.get(k, 250)):      # the widest guards first
+        reach = START_SAFE + GUARD_RANGE.get(kind, 250)
+        best, rank = None, None
+        for (x, y), i in zip(grid, near):
+            to_base = min(math.dist((x, y), s) for s in starts) - reach
+            if to_base < 0:
+                continue
+            to_lair = min((math.dist((x, y), (hx, hy)) - min_separation(kind, hk) for hk, hx, hy in have),
+                          default=1e9)
+            if to_lair < 0:
+                continue
+            score = (-owned[i], min(to_base, to_lair, 600.0))     # past 600 clear, room no longer matters
+            if rank is None or score > rank:
+                best, rank = (x, y), score
+        if best is None:
+            continue
+        creep_lair(m, kind, *best, angle=0.0)
+        have.append((kind, *best))
+        owner = min(range(len(starts)), key=lambda i: math.dist(best, starts[i]))
+        owned[owner] += 1
+        out.append((kind, best[0], best[1], owner))
+    return out
