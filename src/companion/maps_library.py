@@ -194,7 +194,7 @@ def _replace(path: Path, data: bytes):
 
 
 def import_zip(root: Path, data: bytes, overwrite=False):
-    """Install a map folder from a .zip (as Download for friends makes:
+    """Install a map folder from a .zip (as Export makes:
     <folder>/<folder>.map, map.ini, pictures, README.txt). Every entry is
     checked first: map files only, all inside one folder, no paths that
     climb out, sizes within limits. Returns the installed folder's name."""

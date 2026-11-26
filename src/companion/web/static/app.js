@@ -405,10 +405,45 @@ function resetAll() {
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
 }
+// Random: every setting drawn at random - players and teams, the four
+// symmetry dials, every choice on the Land, World and Players tabs, forests,
+// settlements, ruins, farm sites - and a secret random spot. The seed and the
+// exact lair/site counts stay blank, so each Forge is new.
+function randomizeAll() {
+  const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  const roll = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+  resetAll();
+  $('player-count').value = roll(2, 8); refreshPlayers();
+  const n = parseInt($('player-count').value, 10);
+  const teamsOk = teamOptions(n);
+  if (teamsOk.length && Math.random() < .4) { setSeg('layout', 'team'); syncTeams(); $('team-sizes').value = pick(teamsOk); }
+  else setSeg('layout', 'ffa');
+  SYM.forEach((k, i) => { $(`sym-${k}`).value = roll(0, 100); refreshSym[i](); });
+  ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'atmosphere', 'roads', 'look'].forEach((name) => {
+    const opts = [...document.querySelectorAll(`.seg[data-name="${name}"] button`)].map((b) => b.dataset.value);
+    if (opts.length) setSeg(name, pick(opts));
+  });
+  // Underground now and then (it greys out the surface choices).
+  setSeg('realm', Math.random() < .15 ? 'underground' : 'surface');
+  const caves = [...document.querySelectorAll('.seg[data-name="cave"] button')].map((b) => b.dataset.value);
+  if (caves.length) setSeg('cave', pick(caves));
+  $('forest').value = Math.random() < .3 ? -1 : roll(0, 100); refreshForest();
+  $('settlements').value = roll(0, 300); refreshSettlements();
+  $('ruins').value = roll(0, 300); refreshRuins();
+  $('farm-min').value = pick(['random', '2', '3', '4', '5', '6', '6', '7', '8', '9', '10']);
+  randomSpot();
+}
 document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
   chip.onclick = () => {
     const name = chip.dataset.preset;
     if (name === 'reset') { resetAll(); return; }
+    if (name === 'random') {
+      randomizeAll();
+      chip.classList.add('on');
+      setTimeout(() => chip.classList.remove('on'), 600);
+      toast('Everything drawn at random - Forge when ready (or press Random again).');
+      return;
+    }
     const p = PRESETS[name];
     // A preset starts from a clean slate for the landscape, so one preset's
     // lake or ridges don't linger into the next. Players and fairness stay
@@ -661,11 +696,25 @@ function chosenName() {
 }
 $('save-btn').onclick = () => projectAction('/save', 'POST', 'Installing…', chosenName());
 $('run-btn').onclick = () => projectAction('/run', 'POST', 'Installing and launching BFME2…', chosenName());
-$('download-btn').onclick = () => {
+// Export: a .zip of the map for the other players. In the app window it's
+// saved through a Save As dialog (the window's web view doesn't download);
+// in a browser it downloads as usual.
+$('export-btn').onclick = async () => {
   if (!current) return;
   const { name } = chosenName();
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.export_map) {
+    const out = await api.export_map(current.project_id, name);
+    if (!out) { toast('Export cancelled.'); return; }
+    if (out.error) { toast('Export failed: ' + out.error, true); return; }
+    toast('');
+    const el = $('action-status');
+    el.innerHTML = `Saved to <b>${escapeHtml(out.path)}</b> - send it to the other players to Import (Your maps) before you play online, so the game never has to transfer it. <button type="button" class="ghost small-btn" id="show-export">Show in folder</button>`;
+    $('show-export').onclick = () => api.show_in_folder(out.path);
+    return;
+  }
   window.location.href = `/api/projects/${current.project_id}/download${name ? `?name=${encodeURIComponent(name)}` : ''}`;
-  toast('Downloading a .zip of the map - send it to your friends to unzip into their Maps folder before you play online. That way the game never has to transfer it.');
+  toast("Exported - the .zip is in your browser's Downloads folder. Send it to the other players to Import (Your maps) before you play online, so the game never has to transfer it.");
 };
 $('name-dice').onclick = async () => {
   if (!current) return;
@@ -949,7 +998,7 @@ async function showMap(folder, keepStatus) {
       <select id="md-falling">${['none', 'rain', 'snow'].map((w) => `<option value="${w}" ${w === d.falling ? 'selected' : ''}>${weatherNames[w]}</option>`).join('')}</select>
       <button type="button" class="tip" aria-label="What is this?" data-tip="Rain or snow falling, or none. The light (a rainy map's dim light, say) was set when the map was forged and stays: to change it, use the map's settings and forge it again with another atmosphere.">?</button></div>
     <div class="row"><button id="md-save" class="primary">Save changes</button></div>
-    <p class="help">Changed a map you play online? Send it to your friends again (Download for friends on a forged map, or zip this folder): everyone needs the same copy.</p>
+    <p class="help">Changed a map you play online? Send it to your friends again (Export on a forged map, or zip this folder): everyone needs the same copy.</p>
     <div class="row">${d.settings ? '<button id="md-use" class="ghost">Use these settings</button><span class="muted small">Loads how this map was made into the forge: Forge then makes it again (same seed) - or clear the seed for a new one like it.</span>'
       : '<span class="muted small">This map wasn\'t made with Map Forge (or was made before maps remembered their settings), so there are no settings to load.</span>'}</div>`;
   $('md-save').onclick = () => saveMap(d);

@@ -153,8 +153,35 @@ def _run_window(port):
     note = 'First run: reading your BFME2 game data - about a minute.' if _needs_setup() else ''
 
     class Api:
+        """Calls the page makes into the app window (window.pywebview.api)."""
         def fullscreen(self):
             window.toggle_fullscreen()
+
+        def export_map(self, project_id, name=None):
+            """Export a forged map: the web view inside the window doesn't
+            download files, so ask where to save the .zip (Downloads first).
+            Returns {'path'} or {'error'}, or None if the player cancelled."""
+            try:
+                from companion.app import export_zip
+                filename, data = export_zip(project_id, name)
+                downloads = Path.home() / 'Downloads'
+                chosen = window.create_file_dialog(webview.SAVE_DIALOG,
+                                                   directory=str(downloads if downloads.is_dir() else Path.home()),
+                                                   save_filename=filename, file_types=('Zip file (*.zip)',))
+                if not chosen:
+                    return None
+                path = chosen if isinstance(chosen, str) else chosen[0]
+                if not path.lower().endswith('.zip'):
+                    path += '.zip'
+                Path(path).write_bytes(data)
+                return {'path': path}
+            except Exception as error:                      # shown to the player as is
+                return {'error': str(getattr(error, 'detail', error))}
+
+        def show_in_folder(self, path):
+            """Open Explorer at a file, selected."""
+            import subprocess
+            subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
 
     window = webview.create_window(_title(), html=SPLASH % note, js_api=Api(), maximized=True,
                                    min_size=(1100, 700), background_color='#15130f')

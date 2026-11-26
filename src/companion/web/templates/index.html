@@ -74,7 +74,7 @@
     </div>
 
     <div class="presets">
-      <span class="label">Presets <button type="button" class="tip" aria-label="What is this?" data-tip="Ready-made setups. Each starts the landscape from scratch; players and symmetry stay unless it sets them.">?</button></span>
+      <span class="label">Presets <button type="button" class="tip" aria-label="What is this?" data-tip="Ready-made setups. Each starts the landscape from scratch; players and symmetry stay unless it sets them. Random draws every setting - players, teams, symmetry, land, water, weather, forests, farm sites - and a secret random spot.">?</button></span>
       <div class="chips" id="preset-chips">
         <button class="chip" data-preset="duel">1v1 duel</button>
         <button class="chip" data-preset="ffa4">4-way free-for-all</button>
@@ -82,6 +82,7 @@
         <button class="chip" data-preset="lake">Lake &amp; ports</button>
         <button class="chip" data-preset="highlands">Highland passes</button>
         <button class="chip" data-preset="delve">Moria delving</button>
+        <button class="chip" data-preset="random" title="Every setting drawn at random, from a secret random spot">Random</button>
         <button class="chip" data-preset="reset">Reset all</button>
       </div>
     </div>
@@ -250,7 +251,7 @@
       <div class="actions">
         <button id="save-btn" class="primary">Install into BFME2</button>
         <button id="run-btn">Install &amp; launch</button>
-        <button id="download-btn" title="A .zip of the map to send to the other players before an online game, so the game doesn't have to transfer it">Download for friends</button>
+        <button id="export-btn" title="Save the map as a .zip to send to the other players before an online game (they Import it in Your maps), so the game doesn't have to transfer it">Export</button>
         <button id="reroll-btn">New seed</button>
         <button id="keep-seed-btn" class="ghost">Keep this seed</button>
         <button id="discard-btn" class="ghost danger">Discard</button>
@@ -364,7 +365,7 @@
   <div class="guide-bar"><strong>Your maps</strong>
     <span class="maps-tools">
       <input type="search" id="maps-filter" placeholder="Filter by name">
-      <label class="ghost button-like" title="Install a map a friend sent you (the .zip from Download for friends)">Import a map (.zip)
+      <label class="ghost button-like" title="Install a map a friend sent you (the .zip from Export)">Import a map (.zip)
         <input type="file" id="maps-import" accept=".zip" hidden></label>
       <button id="maps-close" class="ghost">Close</button>
     </span>

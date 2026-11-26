@@ -287,7 +287,8 @@ BFME2 can send a map to the other players when the game starts, but its map tran
 fragile: it often stalls for the player in the slot directly under the host, typically
 stuck on `map.ini`. The reliable way:
 
-1. Press **Download for friends** on the result. You get a `.zip` of the map folder
+1. Press **Export** on the result and choose where to save the `.zip` of the map folder (the app
+   offers your Downloads folder and tells you where it went, with *Show in folder*)
    with a short README.
 2. Send it to everyone. Each player installs it with **Your maps -> Import a map**
    (if they have Map Forge), or unzips it into their Maps folder (paste `%APPDATA%`
@@ -331,7 +332,7 @@ minimap drawing; type in the filter to find one.
 |---|---|
 | The app can't find the game | Settings (top right) -> Game folder: the folder with `lotrbfme2.exe`. |
 | A new map isn't in the skirmish list | Open the skirmish lobby again (the game rescans then), and check Settings -> Maps folder points where your game looks. |
-| A friend gets stuck loading the map online | Use **Download for friends** (above); make sure both of you have the same copy. |
+| A friend gets stuck loading the map online | Use **Export** (above); make sure both of you have the same copy. |
 | "Placed 4 of 6 creep lairs" or "2 of 3" on features | The map ran out of suitable ground - try a larger map size, fewer players, or less water. |
 | "Map size raised" | The chosen size was too small for that many bases and their farms. |
 | Anything else | `%LOCALAPPDATA%\BFME2MapCompanion\companion.log` has the details. |
