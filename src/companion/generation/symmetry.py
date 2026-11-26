@@ -24,11 +24,21 @@ def mirrored_positions(center, radius, teams, start_angle=-math.pi / 2):
     # as on the stock team maps (~900-1,200): close enough to help each other,
     # far enough that each has its own ring of farm ground for the AI.
     spread = min(max(radius * .5, 900.0), 1200.0) * (1.32 if max(teams) >= 3 else 1.0)
+    # Each team's sector of the ring: equal for equal teams; for uneven
+    # teams (1v6, 3v5) in proportion to its size, or the big team is packed
+    # into the small team's share - bases ~700 apart with no farm ground.
+    if len(set(teams)) > 1:
+        weight = [size ** .85 for size in teams]
+        sectors = [2 * math.pi * w / sum(weight) for w in weight]
+        mids = [start_angle + sum(sectors[:t]) + sectors[t] / 2 - sectors[0] / 2 for t in range(n)]
+    else:
+        sectors = [2 * math.pi / n] * n
+        mids = [start_angle + 2 * math.pi * t / n for t in range(n)]
     for t, size in enumerate(teams):
-        base_angle = start_angle + 2 * math.pi * t / n
+        base_angle = mids[t]
         step = spread / radius
         # Never let one team's wing reach into the next team's sector.
-        step = min(step, (2 * math.pi / n) * .7 / max(1, size - 1)) if size > 1 else step
+        step = min(step, sectors[t] * .7 / max(1, size - 1)) if size > 1 else step
         mid = (size - 1) / 2
         for i in range(size):
             a = base_angle + (i - mid) * step

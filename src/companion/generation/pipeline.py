@@ -217,7 +217,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     # Farm sites: the fewest a base gets. Random draws 1-10 from the seed.
     farm_min = options.farm_min
     if farm_min in (None, 'random'):
-        farm_min = random.Random(seed + 6100).randint(1, 10)
+        # Usually a normal economy (4-8); a lean one or a rich one now and then.
+        farm_min = random.Random(seed + 6100).choices(range(1, 11),
+                                                      weights=(2, 4, 7, 12, 16, 18, 15, 12, 8, 6))[0]
     farm_min = max(1, min(10, int(farm_min)))
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
     # The land against the sea (landmass.py): drawn now, as it sets the room
@@ -329,7 +331,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     economy.level_pads(t, farms)
     t.regrade()
     per_start = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
-    if min(per_start) < 6:
+    # Short of a normal economy without having been asked for less (a low
+    # farm setting already says so; 'another seed' wouldn't help it).
+    if farm_min <= min(per_start) < min(6, economy.wanted(farm_min)):
         warnings.append(f'Only {min(per_start)} farm sites fit around one of the bases (stock maps have ~9) - the AI '
                         f'economy may be slower there. Another seed may fit more.')
 

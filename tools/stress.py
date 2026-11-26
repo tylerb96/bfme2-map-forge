@@ -75,7 +75,8 @@ def draw_case(rng, i):
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
     lair_requests = None
     if rng.random() < .25:
-        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 20])}      # resolved in the worker
+        lair_requests = {'__total__': rng.choice([0, 2, 6, 12, 15])}      # resolved in the worker (15 at most:
+        #                                                                     more is refused with a message)
     site_requests = None
     if rng.random() < .25:
         site_requests = {k: rng.choice([0, 1, 3, 'random']) for k in ('Outpost', 'Inn', 'SignalFire', 'ShipWright')}
@@ -122,7 +123,7 @@ def check(r, case, secs):
     from companion.generation import pipeline
     hard, soft = [], []
     players = case['players']
-    if not r.checks.get('starts_connected'):
+    if not r.checks.get('starts_connected') and not r.checks.get('by_sea'):     # islands: by ship, by design
         hard.append('bases cut off from each other')
     if r.checks.get('farm_sites_unreachable'):
         hard.append('farm sites unreachable')
@@ -140,9 +141,12 @@ def check(r, case, secs):
         if min(math.dist((x, y), s) for s in r.starts) < 600:
             hard.append('a lair within 600 of a base')
             break
+    # Enemies close together (teammates stand side by side on purpose; starts
+    # come team by team, in the order of `teams`).
+    side = [k for k, size in enumerate(case['teams'] or [1] * players) for _ in range(size)]
     for i, a in enumerate(r.starts):
-        if any(math.dist(a, b) < 900 for b in r.starts[i + 1:]):
-            soft.append('two bases within 900')
+        if any(math.dist(a, b) < 900 for j, b in enumerate(r.starts) if j > i and side[j] != side[i]):
+            soft.append('two enemy bases within 900')
             break
     try:
         Map(pack_map(r.map.encode()))

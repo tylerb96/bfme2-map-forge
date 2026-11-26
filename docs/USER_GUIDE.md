@@ -130,8 +130,8 @@ the other gives. On a crowded map not everything asked for may fit; the result t
 
 ### Objectives tab
 
-**Farm sites per base (at least)** - 1 to 10, or *Random* (drawn from the seed; the result
-says which). The computer players build farms *only* on these marked sites, so fewer
+**Farm sites per base (at least)** - 1 to 10, or *Random* (drawn from the seed: usually 4
+to 8, now and then as lean as 1 or as rich as 10; the result says which). The computer players build farms *only* on these marked sites, so fewer
 sites means a weaker AI economy; you build wherever you like, so they don't limit you.
 Each base gets this many, plus two more where they fit (at most 10): the default 6 gives
 about 8 (the official maps have a median of 7, the stock ones about 9). A low number also
