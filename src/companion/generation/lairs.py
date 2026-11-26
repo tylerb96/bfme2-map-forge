@@ -99,10 +99,11 @@ GUARD_RANGE = {
 
 
 def min_separation(template_a, template_b):
-    """Distance at which two lairs' own guarded areas stop overlapping, so
-    their guards don't wander into each other's territory and fight - sum of
-    both guard ranges, not just one, since both lairs defend out to their own
-    range."""
+    """How far apart single lairs are spread: both guard ranges, so each is
+    a fight of its own and they cover the map like the stock maps' do. Not
+    because guards would fight - every lair is the creeps' (PlyrCreeps) and
+    they are allies; the stock and community maps put lairs 80-400 apart in
+    clusters (see clusters())."""
     return GUARD_RANGE.get(template_a, 250) + GUARD_RANGE.get(template_b, 250)
 
 
@@ -167,6 +168,12 @@ def place_lairs_mirrored(m, starts, center, frames, share, counts, width, height
         min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed, exact=exact)
 
 
+# Lairs squeezed in, or in a cluster, stand at least this far from any other
+# lair: room for the buildings, not for the guards (they are allies). The
+# official maps' tightest pair is 255 apart; community maps go to 80.
+LOOK_GAP = 250.0
+CLUSTER_GAP = (160.0, 380.0)          # a cluster's lairs from its first one
+
 # How far a lair must stand from a base, on top of its guard range: the
 # fortress and the units it starts with (stock maps' closest lair is 618 from
 # a start, with guards of 200-250).
@@ -177,8 +184,8 @@ def squeeze(m, starts, items, width, height, border, placed, accept=None, spacin
     """Fit in lairs the player asked for that the fair placement couldn't:
     anywhere on usable ground, as far from everything as it can be, but
     never where a guard could reach a base at the start (START_SAFE plus its
-    guard range) or another lair's guards (both ranges apart - the creeps
-    never start a fight of their own). Returns the ones placed, as
+    guard range), and LOOK_GAP from other lairs (their guards are allies).
+    Returns the ones placed, as
     (kind, x, y, nearest start); those that still don't fit are left out."""
     import math
     grid = candidate_grid(width, height, border, spacing, inset=200)
@@ -199,8 +206,7 @@ def squeeze(m, starts, items, width, height, border, placed, accept=None, spacin
             to_base = min(math.dist((x, y), s) for s in starts) - reach
             if to_base < 0:
                 continue
-            to_lair = min((math.dist((x, y), (hx, hy)) - min_separation(kind, hk) for hk, hx, hy in have),
-                          default=1e9)
+            to_lair = min((math.dist((x, y), (hx, hy)) - LOOK_GAP for hk, hx, hy in have), default=1e9)
             if to_lair < 0:
                 continue
             score = (-owned[i], min(to_base, to_lair, 600.0))     # past 600 clear, room no longer matters
@@ -214,3 +220,107 @@ def squeeze(m, starts, items, width, height, border, placed, accept=None, spacin
         owned[owner] += 1
         out.append((kind, best[0], best[1], owner))
     return out
+
+
+def plan_clusters(counts, seed, copies):
+    """Whether this map has lair clusters, by chance, and how many lairs they
+    take: (clusters, extra lairs per cluster), or (0, 0). Most maps have none;
+    about one in three has a nest of 2-3 lairs of one kind, now and then two
+    nests. The extra lairs come out of the map's count (taken here), so a
+    cluster doesn't add to what suits the map."""
+    rng = random.Random(seed + 7300)
+    if rng.random() >= .3:
+        return 0, 0
+    n = 2 if rng.random() < .15 else 1
+    extra = 2 if rng.random() < .35 else 1
+    take = n * extra * copies
+    if sum(counts.values()) - take < n * copies:
+        return 0, 0
+    for _ in range(take):                       # from the most numerous kind
+        k = max(counts, key=lambda t: (counts[t], t))
+        counts[k] -= 1
+    return n, extra
+
+
+def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, frames=None, extent=None):
+    """Grow `n` of the placed lairs into nests: `extra` more of the same kind
+    each, CLUSTER_GAP from it - lairs belong to the creeps, so a nest never
+    fights itself (stock Evendim has three barrow-wight lairs 354-391 apart;
+    community maps far closer). The first lair of a nest is the one most
+    contested (farthest from every base: more danger, so more reward), the
+    region's own creatures preferred. With `frames` (a mirrored map) every
+    share gets the same nest, or none does. Returns the lairs added."""
+    import math
+    rng = random.Random(seed + 7310)
+    affinity = affinity or {}
+    ex, ey = extent
+
+    def safe(kind, q, nest):
+        if not (200 < q[0] < ex - 200 and 200 < q[1] < ey - 200):
+            return False
+        if accept is not None and not accept(*q):
+            return False
+        if min(math.dist(q, s) for s in starts) < START_SAFE + GUARD_RANGE.get(kind, 250):
+            return False
+        for k, x, y, *_ in placed + added:
+            d = math.dist(q, (x, y))
+            if d < (150.0 if (x, y) in nest else LOOK_GAP):
+                return False
+        return True
+
+    def owner(q):
+        return min(range(len(starts)), key=lambda i: math.dist(q, starts[i]))
+
+    added, used = [], set()
+    if frames:
+        (ox, oy), h0 = frames[0]
+        mine = [p for p in placed if owner((p[1], p[2])) == owner((ox, oy))] or placed
+    else:
+        mine = placed
+
+    def rank(p):
+        return min(math.dist((p[1], p[2]), s) for s in starts) * (1 + .4 * affinity.get(p[0], 1.0))
+    for _ in range(n):
+        for anchor in sorted((p for p in mine if (p[1], p[2]) not in used), key=rank, reverse=True)[:4]:
+            kind = anchor[0]
+            if frames:
+                # the same lair in every share: the placed one of its kind nearest its turned copy
+                copies = []
+                for (bx, by), hk in frames:
+                    a = hk - h0
+                    dx, dy = anchor[1] - ox, anchor[2] - oy
+                    t_ = (bx + dx * math.cos(a) - dy * math.sin(a), by + dx * math.sin(a) + dy * math.cos(a))
+                    near = min((p for p in placed if p[0] == kind), key=lambda p: math.dist((p[1], p[2]), t_))
+                    copies.append(((near[1], near[2]), a))
+            else:
+                copies = [((anchor[1], anchor[2]), 0.0)]
+            done = False
+            for _try in range(60):
+                offs = []
+                for _k in range(extra):
+                    r_, th = rng.uniform(*CLUSTER_GAP), rng.uniform(0, 2 * math.pi)
+                    if offs:
+                        th = math.atan2(offs[-1][1], offs[-1][0]) + rng.choice((-1, 1)) * rng.uniform(1.0, 2.2)
+                    offs.append((r_ * math.cos(th), r_ * math.sin(th)))
+                spots, ok = [], True
+                for (ax, ay), a in copies:
+                    nest = [(ax, ay)]
+                    for dx, dy in offs:
+                        q = (ax + dx * math.cos(a) - dy * math.sin(a), ay + dx * math.sin(a) + dy * math.cos(a))
+                        if not safe(kind, q, nest) or any(math.dist(q, s_) < LOOK_GAP for s_, _ in spots):
+                            ok = False
+                            break
+                        nest.append(q)
+                        spots.append((q, kind))
+                    if not ok:
+                        break
+                if ok:
+                    for q, k in spots:
+                        creep_lair(m, k, *q, angle=0.0)
+                        added.append((k, q[0], q[1], owner(q)))
+                    used.update(c for c, _ in copies)
+                    done = True
+                    break
+            if done:
+                break
+    return added

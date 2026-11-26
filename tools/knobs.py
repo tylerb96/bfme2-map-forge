@@ -385,7 +385,7 @@ CHECKS = [
      lambda m: None if [m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]
      == sorted({m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')})
      else f"widths {[m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]}"),
-    ('lair and site counts: typed counts are honoured, crowded ones squeezed in safely',
+    ('lair and site counts: typed counts are honoured, crowded ones squeezed in clear of the bases',
      [job('count-typed', lair_requests=dict(CaveTrollLair=3, WargLair=2, SpiderLair=0),
           site_requests=dict(Inn=2, Outpost=1, SignalFire=0)),
       job('count-typed-mirror', fairness=100, lair_requests=dict(WargLair=6)),
@@ -401,6 +401,10 @@ CHECKS = [
     ('region: each region dresses the map its own way',
      [job(f'region-{k}', spot=k, seed=31) for k in ('rohan', 'mirkwood', 'mordor', 'shire')],
      lambda m: _regions(m)),
+    ('lair nests: now and then, by chance; never within a guard of a base',
+     [job(f'nest-{i}', spot=('rohan', 'mirkwood', 'shire', 'mordor')[i % 4], players=(2, 3, 4, 6)[i % 4],
+          fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)],
+     lambda m: _nests(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
       job('play-mirk', spot='mirkwood')],
@@ -433,11 +437,27 @@ def _counts(m):
                 return f'{key}: a {k} {gap + lairs.START_SAFE + lairs.GUARD_RANGE[k]:.0f} from a base, inside a guard reach'
         for i, (k, x, y) in enumerate(spots):
             for k2, x2, y2 in spots[i + 1:]:
-                if math.dist((x, y), (x2, y2)) < lairs.min_separation(k, k2) - 1:
-                    return f'{key}: two lairs {math.dist((x, y), (x2, y2)):.0f} apart - their guards meet'
+                if math.dist((x, y), (x2, y2)) < 150 - 1:
+                    return f'{key}: two lairs {math.dist((x, y), (x2, y2)):.0f} apart - their buildings crowd'
         if not r['connected']:
             return f'{key}: bases cut off'
     return None
+
+
+def _nests(m):
+    from companion.generation import lairs
+    with_nest = 0
+    for key, r in m.items():
+        spots = r['lair_spots']
+        if any(math.dist((a[1], a[2]), (b[1], b[2])) < 400 for i, a in enumerate(spots) for b in spots[i + 1:]):
+            with_nest += 1
+        for k, x, y in spots:
+            if min(math.dist((x, y), s) for s in r['starts']) < lairs.START_SAFE + lairs.GUARD_RANGE[k] - 1:
+                return f'{key}: a {k} within reach of a base'
+        if not r['connected']:
+            return f'{key}: bases cut off'
+    # About one map in three, by chance: none at all, or nests on most maps, is wrong.
+    return None if 1 <= with_nest <= 10 else f'nests on {with_nest} of {len(m)} maps'
 
 
 def _regions(m):
