@@ -44,6 +44,15 @@ SIZE_BONUS = 60      # extra cells per side: delvings need rock around them
 # Farm rings that fit inside a start hall (the surface rings reach 1,460).
 FARM_RINGS = ((430.0, 570.0, 4), (610.0, 760.0, 5), (780.0, 860.0, 4))
 FARM_GAP = 400.0     # a little tighter than the surface's 480: cave halls are smaller
+# The bridges over the lakes and chasms: the game's stone arch (CBWBrdgeArc,
+# the one spanned-bridge model whose deck matches its walking line) as the
+# map's own Bridge type, scaled up from TEST_EuropeanBridgeWide's 0.6 (a deck
+# 84 wide) to carry an army. Under each, a spine of living rock exactly the
+# deck's width (Durin's Bridge was one narrow arch of stone), so crossing
+# never depends on the bridge's own walking layer.
+BRIDGE_TYPE = 'ForgeStoneBridge'
+BRIDGE_MODEL, BRIDGE_SCALE = 'CBWBrdgeArc', 1.4
+BRIDGE_HALF = 142 * BRIDGE_SCALE / 2 - 8          # the spine's half-width (the deck is ~142 wide at scale 1)
 LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
 FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 
@@ -81,6 +90,34 @@ def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x,
             return z, dict(template=templates, x=origin[0] + ca * back, y=origin[1] + sa * back, towards=a,
                            drop=WALL_HEIGHT + 1.0, water=water_level)
     return None
+
+
+def _segment_dist(x, y, a, b):
+    """Distance from every point to the segment a-b."""
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    L2 = vx * vx + vy * vy or 1.0
+    tt = np.clip(((x - a[0]) * vx + (y - a[1]) * vy) / L2, 0, 1)
+    return np.hypot(x - (a[0] + tt * vx), y - (a[1] + tt * vy))
+
+
+def bridge_ini():
+    """The map.ini block defining the delving's stone bridge."""
+    from mapworkshop.mapkit.bridges import bridge_type
+    return bridge_type(BRIDGE_TYPE, model=BRIDGE_MODEL, scale=BRIDGE_SCALE)
+
+
+def place_bridges(m, t):
+    """Span the bridges build() planned. Returns how many."""
+    from mapworkshop.mapkit.bridges import add_bridge
+    made = 0
+    ini = bridge_ini()
+    for k, (a, b) in enumerate(getattr(t, 'bridges', [])):
+        try:
+            add_bridge(m, BRIDGE_TYPE, a, b, name=f'ForgeBridge{k + 1}', map_ini=ini)
+            made += 1
+        except ValueError:
+            pass
+    return made
 
 
 def choose_layout(seed):
@@ -357,9 +394,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         srng = random.Random(shape_seed)
         length, breadth = srng.uniform(800, 1150), srng.uniform(240, 340)
         dist_frac = srng.uniform(.72, .85)
-        for i in range(n if symmetric else 1):
-            # The same crack in every wedge: one seed, laid out in the wedge's own frame.
-            crng = random.Random(shape_seed)
+        for i in range(n):
+            # A chasm in every share: on a fair map the same crack in every
+            # wedge (one seed, laid out in the wedge's own frame); otherwise
+            # each its own.
+            crng = random.Random(shape_seed if symmetric else shape_seed + 13 * i)
             a = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) + math.pi / n
             mid = (center[0] + math.dist(starts[i], center) * dist_frac * math.cos(a),
                    center[1] + math.dist(starts[i], center) * dist_frac * math.sin(a))
@@ -397,19 +436,115 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     water_level = None
     fords = []
     falls = []          # waterfalls for decorate(): into the lake off the walls, into the abyss off its lips
+    bridges = []        # (bank, bank): stone bridges over a chasm or the lake, each on a rock spine
     if variant == 'abyss':
         crack = (np.asarray(chasm_img) > 0)
         signed_crack = np.where(crack, distance_to(~crack), -distance_to(crack)) * CELL
         crack = (signed_crack + 40 * fbm(x, y, scale=120, seed=seed + 956, octaves=2)) > 0
         crack &= open_mask & (start_dist > hall_r + 100)
-        bridge = tunnel_core < 85
-        abyss = crack & ~bridge
+        # Bridges: few, and well placed. Every patch where a chasm cuts a
+        # tunnel is a candidate; each is judged as a bridge would stand there -
+        # straight across the chasm (square to its length, not along an
+        # edge), floor to floor just outside its lips, over the deep for most
+        # of its length, 120-600 long - and ranked: a good span, on a main
+        # route. Only the best few are built, as many as the delving's style
+        # allows (a polished dwarf city more, rough natural caverns hardly
+        # any); at every other crossing the chasm stops short of the tunnel,
+        # a natural rock passage. On a fair map a crossing is chosen for every
+        # share or none. Each bridge stands on a spine of rock (BRIDGE_HALF).
+        spine = np.zeros(crack.shape, bool)
+        crossing = crack & (tunnel_core < 110)
+        side_w = tunnel_w * .8
+        lines = [(resample(line, 20.0), abs(w - side_w) > 1) for line, w in tunnels]
+        per_share = dict(city=1.0, crossroads=1.0, ring=1.0, veins=.6, caverns=.25).get(arch, .6)
+        from collections import deque
+        seen = np.zeros(crossing.shape, bool)
+        candidates = []
+        for r0_, c0_ in zip(*np.nonzero(crossing)):
+            if seen[r0_, c0_]:
+                continue
+            q, cells = deque([(r0_, c0_)]), []
+            seen[r0_, c0_] = True
+            while q:
+                r_, c_ = q.popleft()
+                cells.append((r_, c_))
+                for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    rr_, cc_ = r_ + dr, c_ + dc
+                    if 0 <= rr_ < H and 0 <= cc_ < W and crossing[rr_, cc_] and not seen[rr_, cc_]:
+                        seen[rr_, cc_] = True
+                        q.append((rr_, cc_))
+            mx = float(np.mean([x[rc] for rc in cells]))
+            my = float(np.mean([y[rc] for rc in cells]))
+            entry = dict(at=(mx, my), cells=cells, ends=None)
+            candidates.append(entry)
+            reach_ = max(math.hypot(x[rc] - mx, y[rc] - my) for rc in cells)
+            if len(cells) < 6 or reach_ > 330:
+                continue                  # a speck, or a tunnel running along the chasm: no bridge there
+            # The chasm's lie here (principal axis of the chasm round the
+            # crossing): the bridge goes square across it.
+            near = crack & (np.hypot(x - mx, y - my) < 380)
+            cy_, cx_ = np.nonzero(near)
+            if len(cy_) < 10:
+                continue
+            pts_ = np.stack([cx_ - cx_.mean(), cy_ - cy_.mean()])
+            evals, evecs = np.linalg.eigh(pts_ @ pts_.T)
+            along_ax = evecs[:, 1]
+            ang = math.atan2(along_ax[0], -along_ax[1])       # square to the chasm's length
+            ends, over = [], 0
+            for sign in (1, -1):
+                for d in np.arange(10.0, 700.0, 10.0):
+                    qx, qy = mx + sign * d * math.cos(ang), my + sign * d * math.sin(ang)
+                    r_, c_ = int(round(qy / CELL)) + border, int(round(qx / CELL)) + border
+                    if not (0 <= r_ < H and 0 <= c_ < W):
+                        break
+                    if crack[r_, c_]:
+                        over += 1
+                    elif open_mask[r_, c_]:
+                        ends.append((mx + sign * (d + 50) * math.cos(ang), my + sign * (d + 50) * math.sin(ang)))
+                        break
+                    else:
+                        break                                 # into the cavern wall: no bank here
+            if len(ends) < 2:
+                continue
+            span = math.dist(ends[0], ends[1])
+            if not 120 <= span <= 600 or over * 10.0 < .7 * (span - 100):
+                continue
+            main = any(is_main and min(math.dist((mx, my), p) for p in pts) < 140 for pts, is_main in lines)
+            entry.update(ends=ends, score=-abs(span - 350) / 350 + (1.0 if main else 0) + .3 * over * 10.0 / span,
+                         ring=round(math.dist((mx, my), center) / 60))
+        # Choose: on a fair map by crossings that recur in every share (same
+        # distance from the middle), so every base gets the same bridges.
+        good = [c for c in candidates if c['ends']]
+        allowed = max(0, int(round(per_share * n))) if symmetric else max(0, int(round(per_share * n * .8)))
+        chosen = []
+        if symmetric:
+            groups = {}
+            for c in good:
+                groups.setdefault(c['ring'], []).append(c)
+            for ring_, group in sorted(groups.items(), key=lambda kv: -max(c['score'] for c in kv[1])):
+                if len(group) == n and len(chosen) + n <= max(allowed, n if per_share >= .5 else 0):
+                    chosen += group
+        else:
+            for c in sorted(good, key=lambda c: -c['score']):
+                if len(chosen) >= allowed:
+                    break
+                if all(math.dist(c['at'], o['at']) > 900 for o in chosen):
+                    chosen.append(c)
+        for c in chosen:
+            bridges.append(tuple(c['ends']))
+            spine |= _segment_dist(x, y, c['ends'][0], c['ends'][1]) < BRIDGE_HALF
+        # Everywhere else the chasm stops short of the tunnel (all along the
+        # patch it shared with the tunnel, however long).
+        left = np.zeros(crack.shape, bool)
+        for c in candidates:
+            if any(c is o for o in chosen):
+                continue
+            rows_, cols_ = zip(*c['cells'])
+            left[list(rows_), list(cols_)] = True
+        if left.any():
+            crack &= ~((tunnel_core < 160) & (distance_to(left) * CELL < 260))
+        abyss = crack & ~spine
         fords = []
-        ys_, xs_ = np.nonzero(crack & bridge)
-        for r_, c_ in zip(ys_[::15], xs_[::15]):
-            p_ = (float(x[r_, c_]), float(y[r_, c_]))
-            if all(math.dist(p_, q) > 250 for q in fords):
-                fords.append(p_)
         z = np.where(abyss, FLOOR - ABYSS_DEPTH * smoothstep(0, 60, distance_to(~abyss) * CELL), z)
         # Falls into the dark: a few thin streams pour off the chasms' lips,
         # away from the bridges and the halls, at least 700 apart.
@@ -438,15 +573,26 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         warp = 1 + .25 * fbm(x, y, scale=300, seed=seed + 950, octaves=2)
         u = d / (lake_r * warp)
         bed = _bed(water_level, np.clip(1 - u, 0, 1) * lake_r, 14.0, shelf=28.0, drop=60.0)
-        # A causeway across the lake for each tunnel into the hall.
-        spoke_img = Image.new('L', (W, H), 0)
-        sdraw = ImageDraw.Draw(spoke_img)
+        # No causeways: the lake is deep all across, with a small island in
+        # the middle (a shrine where the bridges meet). Each tunnel reaches
+        # the shore and crosses on a stone bridge, on its spine of rock.
+        isle_r = max(170.0, lake_r * .16)
+        isle = np.hypot(x - center[0], y - center[1]) < isle_r * (1 + .12 * fbm(x, y, scale=120, seed=seed + 951, octaves=2))
+        spine = np.zeros(z.shape, bool)
         for line in spokes:
-            sdraw.line([(px / CELL + border, py / CELL + border) for px, py in line], fill=255, width=1)
-        causeway = distance_to(np.asarray(spoke_img) > 0) * CELL < 80
-        lake = (u < 1) & open_mask & ~causeway
+            pts = resample(line, 10.0)
+            wet = [math.hypot(px - center[0], py - center[1]) < lake_r * .97 for px, py in pts]
+            if True not in wet:
+                continue
+            k0 = wet.index(True)
+            a_ = pts[max(0, k0 - 6)]
+            ang = math.atan2(a_[1] - center[1], a_[0] - center[0])
+            b_ = (center[0] + (isle_r - 40) * math.cos(ang), center[1] + (isle_r - 40) * math.sin(ang))
+            bridges.append((a_, b_))
+            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+        lake = (u < 1) & open_mask & ~isle & ~spine
         z = np.where(lake, bed, z)
-        z = np.where(causeway & (u < 1.05), np.maximum(z, water_level + 2.0), z)
+        z = np.where((isle | spine) & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
         # Inlets: here and there the lake reaches the cavern wall in a narrow
         # arm, and a fall pours into it off the wall's top (the walls stand
         # WALL_HEIGHT over the floor - the stock falls' own 72 drop). Each
@@ -537,6 +683,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.chambers = chambers
     t.variant = variant
     t.falls = falls
+    t.bridges = bridges
     t.great_hall = (center, great)
     t.layout = layout
     t.refresh()
