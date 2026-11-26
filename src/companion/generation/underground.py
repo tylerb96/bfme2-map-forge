@@ -44,6 +44,8 @@ SIZE_BONUS = 60      # extra cells per side: delvings need rock around them
 # Farm rings that fit inside a start hall (the surface rings reach 1,460).
 FARM_RINGS = ((430.0, 570.0, 4), (610.0, 760.0, 5), (780.0, 860.0, 4))
 FARM_GAP = 400.0     # a little tighter than the surface's 480: cave halls are smaller
+LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
+FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 
 
 def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x, y, border, templates,
@@ -79,6 +81,30 @@ def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x,
             return z, dict(template=templates, x=origin[0] + ca * back, y=origin[1] + sa * back, towards=a,
                            drop=WALL_HEIGHT + 1.0, water=water_level)
     return None
+
+
+def choose_layout(seed):
+    """The delving's whole plan for a seed (build draws the same)."""
+    return FORCE_LAYOUT or random.Random(seed + 940).choices(LAYOUTS, weights=[.24, .2, .2, .2, .16])[0]
+
+
+def start_radius(seed):
+    """Where the bases' halls stand (a share of the map's width), by plan:
+    the deep roads want room round the great hall, the city its district;
+    veins and caverns sprawl near or far - so not every delving is the same
+    ring of halls."""
+    r = random.Random(seed + 948)
+    return dict(ring=START_RADIUS, crossroads=.35, city=.30, veins=r.uniform(.28, .36),
+                caverns=r.uniform(.27, .37)).get(choose_layout(seed), START_RADIUS)
+
+
+def _cave_chain(line, rng, small=140, big=380, step=260):
+    """Caves strung along a line - wide and narrow by turns, each its own
+    rough outline - the way natural caverns join, not a carved tunnel."""
+    out = []
+    for p in resample(line, step)[1:-1]:
+        out.append(_blob(p, rng.uniform(small, big), rng, .35, 18))
+    return out
 
 
 def _rotate(p, center, angle):
@@ -184,38 +210,129 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         tunnels += tn
         spokes.append(tn[-1][0])
     order = sorted(range(n), key=lambda i: math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]))
-    ring_rng = random.Random(seed + 911)
-    ring_state = ring_rng.getstate()
-    for a, b in (zip(order, order[1:] + order[:1]) if n > 2 else [(order[0], order[1])]):
-        r_ = random.Random()
-        r_.setstate(ring_state)    # same wander for every ring tunnel: rotationally identical
-        tunnels.append((_wander(starts[a], starts[b], r_, wander), tunnel_w))
     great = min(ex, ey) * rng.uniform(.09, .115)
-    # The heart of the delving varies: a pillared great hall, a ring gallery
-    # circling a small central shrine, or a warren of crossing tunnels.
-    layout = rng.choices(['great', 'gallery', 'warren'], weights=[.45, .3, .25])[0]
-    if layout == 'great':
-        chambers.append((_blob(center, great, rng, .15, 36), 'great'))
-    elif layout == 'gallery':
-        ring_r = reach * rng.uniform(.42, .5)
-        ring = [(center[0] + ring_r * math.cos(k / 48 * math.tau), center[1] + ring_r * math.sin(k / 48 * math.tau))
-                for k in range(49)]
-        tunnels.append((ring, tunnel_w * .9))
-        great = great * .55
-        chambers.append((_blob(center, great, rng, .15, 28), 'great'))
-    else:
-        great = great * .5
-        chambers.append((_blob(center, great, rng, .2, 24), 'great'))
-        wrng = random.Random(seed + 931)
-        wstate = wrng.getstate()
-        for i in range(n):
+    # The whole delving's plan, drawn per map (every one of them used to be a
+    # ring of halls round a centre). Each is laid out the same way for every
+    # base - one random state replayed per base - so a fair map stays fair.
+    arch = choose_layout(seed)
+    if variant == 'lake' and arch == 'city':
+        arch = 'crossroads'               # the lake fills the middle: no streets there
+    angle_of = [math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) for i in range(n)]
+    pairs = list(zip(order, order[1:] + order[:1])) if n > 2 else [(order[0], order[1]), (order[1], order[0])]
+
+    def replay(seed_):
+        """A fresh copy of one random state: the same draws for every base."""
+        r0 = random.Random(seed_)
+        state = r0.getstate()
+
+        def fresh():
             r_ = random.Random()
-            r_.setstate(wstate)
-            a0 = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) + math.pi / n
-            p0 = (center[0] + reach * .3 * math.cos(a0), center[1] + reach * .3 * math.sin(a0))
-            p1 = (center[0] + reach * .75 * math.cos(a0 + .5), center[1] + reach * .75 * math.sin(a0 + .5))
-            tunnels.append((_wander(p0, p1, r_, wander * .5), tunnel_w * .7))
-            chambers.append((_blob(p1, r_.uniform(240, 320), r_, .25), 'guard'))
+            r_.setstate(state)
+            return r_
+        return fresh
+
+    layout = arch
+    if arch == 'ring':
+        # Halls round a centre: a tunnel to each neighbour; the heart a
+        # pillared great hall, a ring gallery round a shrine, or a warren.
+        ring_rng = replay(seed + 911)
+        for a_, b_ in (pairs if n > 2 else pairs[:1]):
+            tunnels.append((_wander(starts[a_], starts[b_], ring_rng(), wander), tunnel_w))
+        layout = rng.choices(['great', 'gallery', 'warren'], weights=[.45, .3, .25])[0]
+        if layout == 'great':
+            chambers.append((_blob(center, great, rng, .15, 36), 'great'))
+        elif layout == 'gallery':
+            ring_r = reach * rng.uniform(.42, .5)
+            ring = [(center[0] + ring_r * math.cos(k / 48 * math.tau), center[1] + ring_r * math.sin(k / 48 * math.tau))
+                    for k in range(49)]
+            tunnels.append((ring, tunnel_w * .9))
+            great = great * .55
+            chambers.append((_blob(center, great, rng, .15, 28), 'great'))
+        else:
+            great = great * .5
+            chambers.append((_blob(center, great, rng, .2, 24), 'great'))
+            wrng = replay(seed + 931)
+            for i in range(n):
+                r_ = wrng()
+                a0 = angle_of[i] + math.pi / n
+                p0 = (center[0] + reach * .3 * math.cos(a0), center[1] + reach * .3 * math.sin(a0))
+                p1 = (center[0] + reach * .75 * math.cos(a0 + .5), center[1] + reach * .75 * math.sin(a0 + .5))
+                tunnels.append((_wander(p0, p1, r_, wander * .5), tunnel_w * .7))
+                chambers.append((_blob(p1, r_.uniform(240, 320), r_, .25), 'guard'))
+    elif arch == 'crossroads':
+        # The deep roads: from a pillared great hall, broad processional
+        # galleries run out between the bases to gate halls near the edge;
+        # each base reaches the hall by its own road. No ring.
+        chambers.append((_blob(center, great * 1.05, rng, .15, 36), 'great'))
+        road = replay(seed + 941)
+        for i in range(n):
+            r_ = road()
+            g = angle_of[i] + math.pi / n
+            far = reach * r_.uniform(1.05, 1.18)
+            gate = (center[0] + far * math.cos(g), center[1] + far * math.sin(g))
+            tunnels.append((_wander(center, gate, r_, wander * .25), tunnel_w * 1.3))
+            chambers.append((_blob(gate, r_.uniform(330, 430), r_, .2), 'guard'))
+    elif arch == 'veins':
+        # Mine workings: veins branch from each base to a junction between it
+        # and its neighbour, with dead-end workings off every junction. The
+        # middle is a small hall at the end of the bases' own roads.
+        chambers.append((_blob(center, great * .5, rng, .2, 24), 'great'))
+        here, there, dig = replay(seed + 942), replay(seed + 943), replay(seed + 944)
+        for a_, b_ in pairs:
+            rj = here()
+            mid = angle_of[a_] + math.pi / n
+            jr = reach * rj.uniform(.68, .84)
+            junction = (center[0] + jr * math.cos(mid), center[1] + jr * math.sin(mid))
+            chambers.append((_blob(junction, rj.uniform(260, 340), rj, .3), 'mine'))
+            tunnels.append((_wander(starts[a_], junction, rj, wander * .9), tunnel_w * .72))
+            tunnels.append((_wander(starts[b_], junction, there(), wander * .9), tunnel_w * .72))
+            rd = dig()
+            out = reach * rd.uniform(1.0, 1.12)
+            end = (center[0] + out * math.cos(mid + rd.uniform(-.2, .2)), center[1] + out * math.sin(mid + rd.uniform(-.2, .2)))
+            tunnels.append((_wander(junction, end, rd, wander * .6), tunnel_w * .5))
+            chambers.append((_blob(end, rd.uniform(170, 240), rd, .3), 'mine'))
+    elif arch == 'caverns':
+        # Natural caverns: no carved tunnels - every way is a chain of caves,
+        # wide and narrow by turns, round a big rough cavern in the middle.
+        chambers.append((_blob(center, great * 1.2, rng, .35, 30), 'great'))
+        chain = replay(seed + 945)
+        for a_, b_ in (pairs if n > 2 else pairs[:1]):
+            r_ = chain()
+            line = _wander(starts[a_], starts[b_], r_, wander * 1.4)
+            tunnels.append((line, 150.0))
+            chambers += [(blob, 'cave') for blob in _cave_chain(line, r_)]
+        spoke_chain = replay(seed + 946)
+        for line, w in [tn for tn in tunnels if tn[1] == tunnel_w]:
+            chambers += [(blob, 'cave') for blob in _cave_chain(line, spoke_chain(), small=120, big=300)]
+        tunnels[:] = [(line, 150.0 if w == tunnel_w else w) for line, w in tunnels]
+    else:
+        # A dwarf city round the middle: streets and plazas. With 2 or 4 bases
+        # a square grid turned with the layout; otherwise a radial plan (ring
+        # streets and spokes), so every share gets the same streets.
+        chambers.append((_blob(center, great * .8, rng, .12, 32), 'great'))
+        span = reach * .62
+        if n in (2, 4):
+            turn = (angle_of[0] if symmetric else rng.uniform(0, math.pi)) + math.pi / 4
+            ca, sa = math.cos(turn), math.sin(turn)
+            to_map = lambda u, v: (center[0] + u * ca - v * sa, center[1] + u * sa + v * ca)    # noqa: E731
+            steps = [-span, -span / 2, 0.0, span / 2, span]
+            for v in steps:
+                tunnels.append(([to_map(-span, v), to_map(span, v)], tunnel_w * .7))
+                tunnels.append(([to_map(v, -span), to_map(v, span)], tunnel_w * .7))
+            for i_, u in enumerate(steps):
+                for j_, v in enumerate(steps):
+                    if (i_ + j_) % 2 == 0 and (u or v):
+                        chambers.append((_blob(to_map(u, v), 190, rng, .12, 20), 'guard'))
+        else:
+            for rr in (great * 1.15, span):
+                tunnels.append(([(center[0] + rr * math.cos(k / 64 * math.tau), center[1] + rr * math.sin(k / 64 * math.tau))
+                                 for k in range(65)], tunnel_w * .7))
+            for k in range(2 * n):
+                a0 = angle_of[0] + math.pi * k / n
+                p0 = (center[0] + great * .7 * math.cos(a0), center[1] + great * .7 * math.sin(a0))
+                p1 = (center[0] + span * math.cos(a0), center[1] + span * math.sin(a0))
+                tunnels.append(([p0, p1], tunnel_w * .7))
+                chambers.append((_blob(p1, 200, random.Random(seed + 947), .12, 20), 'guard'))
     if variant == 'lake':
         # The underground lake needs a big cavern to fill, whatever the layout.
         lake_hall = max(great, reach * random.Random(seed + 960).uniform(.36, .44))
@@ -619,7 +736,7 @@ def decorate(m, t, objectives, seed):
                             break
     # Chamber dressing.
     for outline, kind in t.chambers:
-        if kind in ('start', 'great'):
+        if kind in ('start', 'great', 'cave'):
             continue
         cx2 = sum(p[0] for p in outline) / len(outline)
         cy2 = sum(p[1] for p in outline) / len(outline)

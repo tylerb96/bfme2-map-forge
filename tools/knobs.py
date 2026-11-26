@@ -32,6 +32,7 @@ def _make(job):
 
     key, spot, players, teams, fairness, seed, opts = job
     symmetry = opts.pop('symmetry', None)
+    underground.FORCE_LAYOUT = opts.pop('ug_layout', None)
     captured = {}
     for mod in (terrain, underground):
         original = mod.build
@@ -334,6 +335,15 @@ CHECKS = [
          (4, 85, dict(landmass='island_chain')), (2, 10, dict(rock='lots')), (8, 85, dict(rock='lots')),
          (3, 50, dict(water='marsh')), (5, 85, dict(landmass='islands'))])],
      lambda m: _natural_check(m)),
+    ('underground layouts: every plan is playable (ring, crossroads, mine workings, caverns, dwarf city)',
+     [job(f'ugl-{lay}-{n}', spot='moria', realm='underground', players=n, ug_layout=lay, seed=1700 + n)
+      for lay in ('ring', 'crossroads', 'veins', 'caverns', 'city') for n in (2, 5)],
+     lambda m: next((f'{k}: {v["realm"]}' for k, v in m.items() if k.split('-')[1] not in str(v['realm'])
+                     and not (k.startswith('ugl-ring') and v['realm'])), None)
+     or next((f'{k}: cut off or {v["unreachable"]} farm sites unreachable' for k, v in m.items()
+              if not v['connected'] or v['unreachable']), None)
+     or next((f'{k}: farms {v["farms"]}' for k, v in m.items() if min(v['farms']) < 6), None)
+     or next((f'{k}: {v["lairs"]}/{v["lairs_wanted"]} lairs' for k, v in m.items() if v['lairs'] < .7 * v['lairs_wanted']), None)),
     ('weather: rain is a light shower; the camera defaults to 650',
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
