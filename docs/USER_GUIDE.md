@@ -143,7 +143,10 @@ result warns if it still falls short.
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
 box blank for *Random* (the region's own creatures, at a stock-map density), or type a
-number; 0 means none. Up to 10 sites in all. Left to Random, a map gets as many lairs as
+number; 0 means none. Up to 10 sites in all. Now and then (about one map in three) a
+lair grows into a nest: two or three of the same creatures' lairs together, usually the
+region's own and far from the bases - a harder fight for a bigger reward (lairs are all
+the creeps', so a nest never fights itself). On a fair map every base gets the same nest. Left to Random, a map gets as many lairs as
 suit its size (15 at most). Lair counts you type are honoured however many - a small map
 crowded with trolls is your call: what doesn't fit the usual places is squeezed in wherever
 there's room (the result says how many), always far enough from every base that no guard

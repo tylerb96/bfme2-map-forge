@@ -368,14 +368,18 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     # map, at 100 in the band round the bases where the stock maps keep them.
     lair_band = 1500 + 1600 * (1 - sym['lairs'] / 100.0)
     site_band = 1100 + 1600 * (1 - sym['sites'] / 100.0)
+    typed = {k: int(v) for k, v in (lair_requests or {}).items() if not lairs.is_random(v)}
+    mirrored_lairs = sym['lairs'] >= 95 and copies_ok
+    # Now and then a nest of lairs, by chance (lairs.clusters): its extra
+    # lairs come out of the map's count. Not when the player typed counts.
+    nests, nest_extra = (0, 0) if typed else lairs.plan_clusters(lair_counts, seed, fold if mirrored_lairs else 1)
     wanted_lairs = sum(lair_counts.values())
     left_out = []
     before_lairs = list(m.objects())
     # Counts the player typed in are honoured: what the fair placement can't
     # fit is squeezed in afterwards (lairs.squeeze). Auto counts are sized to
     # the map already, so they take only what fits.
-    typed = {k: int(v) for k, v in (lair_requests or {}).items() if not lairs.is_random(v)}
-    if sym['lairs'] >= 95 and copies_ok:
+    if mirrored_lairs:
         # Random counts round to whole sets by chance; typed ones round down,
         # the rest squeezed in off the mirror.
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
@@ -409,6 +413,14 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                 lair_fairness = lairs.fairness_report(starts, placed_lairs)
                 warnings.append(f"{len(more)} of the creep lairs you asked for were squeezed in where they fit "
                                 f"(clear of the bases and of the other lairs' guards), so they are not shared out evenly.")
+    if nests and placed_lairs:
+        nest = lairs.clusters(m, starts, placed_lairs, nests, nest_extra, seed, accept=accept,
+                              affinity=profile.lair_affinity, frames=frames if mirrored_lairs else None,
+                              extent=(ex, ey))
+        if nest:
+            placed_lairs = placed_lairs + nest
+            lair_fairness = lairs.fairness_report(starts, placed_lairs)
+            wanted_lairs += len(nest)
     if len(placed_lairs) < wanted_lairs:
         warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
                         f'far enough from the bases and from each other. A larger map size fits more.')
