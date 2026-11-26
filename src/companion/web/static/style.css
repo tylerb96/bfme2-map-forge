@@ -238,3 +238,6 @@ details.raw ul { font-size: .8rem; color: var(--muted); padding-left: 1.1rem; }
 .map-detail .row { display: flex; gap: .6rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
 .map-detail .row input { width: 6rem; }
 .maps-status { padding: .4rem 1rem; border-top: 1px solid var(--line); min-height: 1.6rem; }
+
+/* The app's version beside its name. */
+.version { font-size: .55em; font-weight: 400; color: var(--gold-2); opacity: .75; margin-left: .35em; letter-spacing: .02em; }
