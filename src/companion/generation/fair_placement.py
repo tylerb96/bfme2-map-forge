@@ -181,11 +181,13 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     counts = {}
     for kind in items:
         counts[kind] = counts.get(kind, 0) + 1
-    # As many whole orbits as the total rounds to (6 lairs for 4 bases: 2 each),
-    # each of the kind most wanted at that point; a single item left over may
-    # go in the middle.
+    # Whole orbits (one of each per share), rounded by chance so the map gets
+    # as many as asked on average: 6 lairs for 4 bases is 1 or 2 each, even
+    # odds (always rounding up gave mirrored maps ~20% more lairs). Each orbit
+    # is of the kind most wanted at that point; one left over may go in the middle.
     total = len(items)
-    n_orbits = max(1, int(total / order + .5)) if total else 0
+    whole, frac = divmod(total / order, 1) if total else (0, 0)
+    n_orbits = max(1, int(whole) + (rng.random() < frac)) if total else 0
     want = dict(counts)
     orbits = []
     for _ in range(n_orbits):
