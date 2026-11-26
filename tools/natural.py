@@ -1,0 +1,208 @@
+"""Find terrain that betrays a too-simple algorithm - the shapes nature
+doesn't make: a pond that is a perfect circle, a shore of equal scallops, a
+ruler-straight cliff, the same lake twice on a map that isn't mirrored, a
+flat plain too even to be ground.
+
+    local\\winvenv\\Scripts\\python tools\\natural.py [N]     # N random maps, a report
+
+analyse(t, fair) measures one map's terrain (terrain.Terrain); knobs.py uses
+it to fail gross cases. Every shape is a connected patch of water or of
+impassable rock; its outline is read as distance from its centre by angle:
+- roundness: the spread of that distance (coefficient of variation). A
+  stamped circle is ~0; real ponds wander (0.1 and up).
+- lobes: how much one regular wave (3-16 bumps round the outline) dominates
+  it - equal scallops. A fair map's centrepiece may be regular on purpose
+  (n-fold), so that alone isn't counted against a fair map.
+- straight: the longest stretch of outline within 12 of a straight line.
+- twins: two shapes with the same profile on a map that isn't mirrored.
+"""
+import math
+import os
+import random
+import sys
+from collections import deque
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for p in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'vendor', 'bfme2-map-studio', 'src')):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+CELL = 10.0
+LEAST = 120          # cells: smaller patches are specks, not shapes
+ROUND = .045         # a profile spread under this is a stamped circle
+LOBES = .55          # one regular wave carrying more than this of the profile's variation is a stamp
+STRAIGHT = 700.0     # a straight stretch of outline longer than this (world units)
+
+
+def _patches(mask, least=LEAST):
+    """Connected patches of a mask (4-neighbour): lists of (rows, cols)."""
+    seen = np.zeros(mask.shape, bool)
+    out = []
+    for r0, c0 in zip(*np.nonzero(mask)):
+        if seen[r0, c0]:
+            continue
+        q = deque([(r0, c0)])
+        seen[r0, c0] = True
+        cells = []
+        while q:
+            r, c = q.popleft()
+            cells.append((r, c))
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < mask.shape[0] and 0 <= cc < mask.shape[1] and mask[rr, cc] and not seen[rr, cc]:
+                    seen[rr, cc] = True
+                    q.append((rr, cc))
+        if len(cells) >= least:
+            out.append(np.array(cells))
+    return out
+
+
+def _profile(cells, shape, bins=72):
+    """The outline's distance from the centre by angle (max per angle bin)."""
+    rows, cols = cells[:, 0], cells[:, 1]
+    cy, cx = rows.mean(), cols.mean()
+    inside = np.zeros(shape, bool)
+    inside[rows, cols] = True
+    edge = []
+    for r, c in cells:
+        if (r == 0 or c == 0 or r == shape[0] - 1 or c == shape[1] - 1 or not inside[r - 1, c] or not inside[r + 1, c]
+                or not inside[r, c - 1] or not inside[r, c + 1]):
+            edge.append((r, c))
+    edge = np.array(edge, float)
+    ang = np.arctan2(edge[:, 0] - cy, edge[:, 1] - cx)
+    dist = np.hypot(edge[:, 0] - cy, edge[:, 1] - cx) * CELL
+    k = ((ang + math.pi) / (2 * math.pi) * bins).astype(int) % bins
+    prof = np.zeros(bins)
+    for b in range(bins):
+        sel = dist[k == b]
+        prof[b] = sel.max() if sel.size else np.nan
+    if np.isnan(prof).any():                       # a ragged or hollow outline: fill the gaps
+        idx = np.arange(bins)
+        good = ~np.isnan(prof)
+        prof = np.interp(idx, idx[good], prof[good], period=bins)
+    return prof, edge
+
+
+def _straight(edge, rng, tries=1500):
+    """The longest stretch of the outline lying along one straight line."""
+    if len(edge) < 30:
+        return 0.0
+    pts = edge * CELL
+    sample = pts[rng.choice(len(pts), min(len(pts), 2500), replace=False)]
+    best = 0.0
+    for _ in range(tries):
+        a, b = pts[rng.integers(len(pts))], pts[rng.integers(len(pts))]
+        L = math.dist(a, b)
+        if L < STRAIGHT * .8:
+            continue
+        d = (b - a) / L
+        rel = sample - a
+        along = rel @ d
+        across = np.abs(rel[:, 0] * d[1] - rel[:, 1] * d[0])
+        on = (across < 12) & (along > 0) & (along < L)
+        # the line must be covered all along, in pieces no more than 60 apart
+        if on.sum() * (CELL * len(pts) / len(sample)) < .8 * L:
+            continue
+        cover = np.sort(along[on])
+        if cover.size and np.max(np.diff(np.concatenate([[0], cover, [L]]))) < 60:
+            best = max(best, L)
+    return best
+
+
+def analyse(t, fair=False, seed=0):
+    """Shapes on one map that look stamped rather than grown."""
+    rng = np.random.default_rng(seed)
+    b = t.border
+    found = []
+    masks = []
+    if t.water_level is not None:
+        masks.append(('water', (t.z < t.water_level)[b:-b, b:-b]))
+    rock = getattr(t, 'rock', None)
+    if rock is not None and not getattr(t, 'below', False):
+        masks.append(('rock', rock[b:-b, b:-b]))
+    profiles = []
+    for kind, mask in masks:
+        for cells in _patches(mask):
+            rows, cols = cells[:, 0], cells[:, 1]
+            if rows.min() == 0 or cols.min() == 0 or rows.max() == mask.shape[0] - 1 or cols.max() == mask.shape[1] - 1:
+                touches_edge = True               # a sea or border mass: its outline isn't its own
+            else:
+                touches_edge = False
+            prof, edge = _profile(cells, mask.shape)
+            # The map's own border cuts a sea or an edge mass straight: those
+            # outline points aren't the shape's.
+            h_, w_ = mask.shape
+            own = edge[(edge[:, 0] > 2) & (edge[:, 1] > 2) & (edge[:, 0] < h_ - 3) & (edge[:, 1] < w_ - 3)]
+            spread = float(prof.std() / max(prof.mean(), 1e-6))
+            wave = np.abs(np.fft.rfft(prof - prof.mean()))
+            lobes_k = int(np.argmax(wave[3:17]) + 3) if wave.size > 17 else 0
+            lobe_share = float(wave[lobes_k] / max(wave[1:].sum(), 1e-6)) if lobes_k else 0.0
+            item = dict(kind=kind, cells=len(cells), at=(float(cols.mean() * CELL), float(rows.mean() * CELL)),
+                        spread=round(spread, 3), lobes=lobes_k, lobe_share=round(lobe_share, 2),
+                        straight=round(_straight(own, rng)), edge=touches_edge)
+            faults = []
+            if not touches_edge and spread < ROUND:
+                faults.append('a stamped circle')
+            if not touches_edge and lobe_share > LOBES and not fair:
+                faults.append(f'{lobes_k} equal scallops')
+            if item['straight'] > STRAIGHT:
+                faults.append(f'a straight edge {item["straight"]} long')
+            item['faults'] = faults
+            found.append(item)
+            if not touches_edge:
+                profiles.append((item, prof / max(prof.mean(), 1e-6)))
+    if not fair:
+        for i, (a, pa) in enumerate(profiles):
+            for c, pc in profiles[i + 1:]:
+                if abs(a['cells'] - c['cells']) < .05 * a['cells'] and math.dist(a['at'], c['at']) > 300:
+                    best = max(float(np.corrcoef(pa, np.roll(pc, s))[0, 1]) for s in range(len(pc)))
+                    if best > .985:
+                        a['faults'].append('a twin of another shape')
+    return found
+
+
+def main():
+    """N random maps: every stamped shape found, and how often each kind."""
+    from concurrent.futures import ProcessPoolExecutor
+    n = int(sys.argv[1]) if len(sys.argv) > 1 else 24
+    rnd = random.Random(7)
+    jobs = [(i, rnd.choice([(.52, .415), (.607, .70), (.56, .60), (.30, .45), (.70, .62)]), rnd.choice((2, 3, 4, 6, 8)),
+             rnd.choice((10, 50, 85, 100)), rnd.randrange(1 << 20)) for i in range(n)]
+    with ProcessPoolExecutor(8) as ex:
+        rows = list(ex.map(_one, jobs))
+    tally = {}
+    for i, label, items in rows:
+        bad = [it for it in items if it['faults']]
+        for it in bad:
+            for f in it['faults']:
+                key = f"{it['kind']}: " + ('a straight edge' if 'straight' in f else 'equal scallops' if 'scallops' in f else f)
+                tally[key] = tally.get(key, 0) + 1
+        print(f'{i:3d} {label:40s} shapes {len(items):3d}  stamped {len(bad)}  ' +
+              '; '.join(f"{it['kind']} {it['cells']} cells: {', '.join(it['faults'])}" for it in bad[:3]))
+    print('\nTally:', tally or 'nothing stamped found')
+
+
+def _one(job):
+    import companion  # noqa: F401
+    from shapely.geometry import Polygon
+    from companion.generation import pipeline, terrain
+    i, (cx, cy), n, fair, seed = job
+    cap = {}
+    orig = terrain.build
+
+    def wrap(*a, **k):
+        cap['t'] = orig(*a, **k)
+        cap['fair'] = k.get('mirror', 0) >= .5 and k.get('symmetry', 1) > 1
+        return cap['t']
+    terrain.build = wrap
+    poly = Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006), (cx - .004, cy + .006)])
+    r = pipeline.generate(poly, player_count=n, fairness=fair, seed=seed, balance_retry=False)
+    t = cap.get('t')
+    label = f"{n}p fair {fair} {r.features.get('landform')} {r.features.get('landmass')}"
+    return i, label, analyse(t, cap.get('fair', False), seed) if t is not None else []
+
+
+if __name__ == '__main__':
+    main()

@@ -892,7 +892,13 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
             arm = np.where((along > 0) & (along < length), np.abs(across) / (radius * .22 * (1 - .6 * along / length)), arm)
             d = np.minimum(d, arm)
     else:
-        d = np.hypot(u, v) / radius
+        # 'round': no real lake is a circle - a little oval, its outline
+        # swelling and narrowing in a slow, uneven wave (tools/natural.py
+        # flagged plain circles as stamped).
+        e = shape_rng.uniform(1.12, 1.4)
+        a_ = np.arctan2(v, u)
+        swell = 1 + .09 * np.sin(2 * a_ + shape_rng.uniform(0, math.tau)) + .06 * np.sin(3 * a_ + shape_rng.uniform(0, math.tau))
+        d = np.hypot(u / e ** .5, v * e ** .5) / (radius * swell)
     # A small pond gets a more broken shore than a big lake (relative to its size).
     detail = 1 + (.18 if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
     return d / detail, kind
