@@ -20,7 +20,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds,
+from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds, flow,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -47,6 +47,7 @@ class Options:
     max_lairs: int = 16             # Auto lair counts never exceed this (typed counts aren't capped)
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
+    flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
     ai_expansion: bool = True       # markers showing the computer players where a new fortress fits (ai_hints.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
@@ -322,6 +323,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.scatter(starts, center, (ex, ey), loose,
                                   random.Random(seed + 4), min_gap=2300.0 if not below else 2600.0,
                                   strength=.5 if below else 1.0)
+
+    # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
+    flow_kind = flow.choose(options.flow, seed, player_count, teams)
 
     # Landscape ---------------------------------------------------------------------------
     if below:
@@ -667,6 +671,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings,
                             balanced=min(sym['terrain'], sym['bases']) >= 60,
                             ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright'])
+    checks['flow'] = dict(kind=flow_kind)
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
