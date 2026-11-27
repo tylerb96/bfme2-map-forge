@@ -645,7 +645,7 @@ function show(result, keepScroll) {
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
   const atmo = String(s.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${s.atmosphere.slice(4)} sun)` : cap(s.atmosphere);
-  const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain' }[s.landmass];
+  const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain', coast: 'Coast', isthmus: 'Isthmus', bay: 'Bay' }[s.landmass];
   const pocket = s.pocket ? [`Defensible pocket - ${s.pocket} pass${s.pocket > 1 ? 'es' : ''}`] : [];
   const tags = [`${s.players} players`, cap(s.landform), ...(sea ? [sea] : []), ...pocket, ...(water ? [water] : []), cap(s.realm), atmo, `seed ${s.seed}`];
   $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${t}</span>`).join('');

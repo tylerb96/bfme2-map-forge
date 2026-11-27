@@ -11,12 +11,26 @@ show besides plain country (studied 2026-11-25, local/wip/OFFICIAL_NOTES.md):
   players are weak at sea; the result says so).
 - island_chain: the same islands joined by shallow sandbars an army can
   wade, so the land war and the AI still work.
+- coast: the sea at every side's back - a coastline of headlands and bays
+  along part of the map's edge, land reaching the edge between (Harlindon,
+  Rhun), now and then a few skerries offshore.
+- isthmus: seas reaching in from the edge between the sides, so the land is
+  a neck: for two sides a land bridge between two seas (Gondor between the
+  Bay of Belfalas and the Anduin mouths), for more a hub every side's ground
+  joins by its own neck.
+- bay: a long winding inlet between every two sides, its banks rising in
+  cliffs (the Gulf of Lune at the Grey Havens); the land goes round its head.
+
+All but islands keep every base joined by land.
 
 The sea is carved below the map's one water plane (pipeline writes a single
 plane at t.water_level); its bed falls away from a narrow wadeable shelf like
 the lakes' (terrain._bed). On a fair map every share gets the same coast:
 the shapes are built round the bases (which stand on a regular ring) and
-their outlines come from folded noise.
+their outlines come from folded noise. No coast is an arc round the middle
+(tools/natural.py shore_spread measures it): shores swing in and out with
+broad noise, gulfs and headlands, their size set by their middle value so
+the noise's luck can't leave a disc.
 """
 import math
 import random
@@ -25,10 +39,13 @@ import numpy as np
 
 from mapworkshop.mapkit.earth import fbm
 
-KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain')
+KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
 # Left to the map: mostly continents, now and then a sea map. Islands with
-# deep straits only when chosen (the AI can't fight across water).
-AUTO_WEIGHTS = {'continent': .74, 'island_realm': .09, 'inland_sea': .09, 'island_chain': .08}
+# deep straits only when chosen (the AI can't fight across water). The
+# coast kinds follow continent so they take its tail of the draw: a seed
+# that drew an island realm before still does.
+AUTO_WEIGHTS = {'continent': .64, 'coast': .06, 'bay': .04, 'isthmus': .04,
+                'island_realm': .08, 'inland_sea': .08, 'island_chain': .06}
 STRAIT = 420.0                 # the narrowest deep water between two islands
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
@@ -43,6 +60,12 @@ def choose(option, seed, water='auto'):
         # The player asked for a lake (or lakes): an inland sea on top would
         # be two water systems fighting - one shape that is neither.
         weights.pop('inland_sea', None)
+    if water == 'lake':
+        # A great lake fills the middle of a fair map: just where an
+        # isthmus has its neck and the bays their heads - it would drown the
+        # one land route.
+        weights.pop('isthmus', None)
+        weights.pop('bay', None)
     return rng.choices(list(weights), weights=list(weights.values()))[0]
 
 
@@ -56,13 +79,15 @@ def farm_reach(farm_min):
 
 def start_radius(kind, base):
     """The bases' ring radius (as a share of the map's width) for a kind."""
-    return {'island_realm': .27, 'inland_sea': .40, 'islands': .36, 'island_chain': .35}.get(kind, base)
+    # A coast's bases stand a little in from the edge: the sea at their backs.
+    return {'island_realm': .27, 'inland_sea': .40, 'islands': .36, 'island_chain': .35,
+            'coast': base - .08}.get(kind, base)
 
 
 def size_factor(kind, owners):
     """How much bigger an Auto map is made so the sea fits (islands are
     sized from their geometry instead: island_cells)."""
-    return {'inland_sea': 1.1, 'island_realm': 1.05}.get(kind, 1.0)
+    return {'inland_sea': 1.1, 'island_realm': 1.05, 'coast': 1.12, 'isthmus': 1.1, 'bay': 1.06}.get(kind, 1.0)
 
 
 MAX_CELLS = 800                # the largest map the islands may ask for
@@ -124,15 +149,90 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
     keep = start_dist < reach                                                            # never sea here
     info = dict(kind=kind)
 
+    base_r = float(np.mean([math.dist(s, center) for s in starts]))
+    folds = len(teams) if teams else len(starts)
+    if kind in ('island_realm', 'inland_sea'):
+        # A real coast, not a ring round the middle (Lune, Belfalas, the Sea
+        # of Rhun): the shore's radius swings with broad folded noise (great
+        # lobes, long headlands), gulfs cut deep into it, finer fray on top,
+        # and the whole may lean into an oval or sit off-centre where the map
+        # allows (a fair map of 3+ shares must stay n-fold alike).
+        rr = _stretched(rng, x, y, rho, ang, center, R, fair, folds)
+        big = fbm(nx, ny, scale=rng.uniform(1200, 2100), seed=seed + 6319, octaves=2)
+        gulf = _smooth(.05, .45, fbm(nx, ny, scale=rng.uniform(600, 950), seed=seed + 6320, octaves=2))
+        fray = fbm(nx, ny, scale=rng.uniform(200, 300), seed=seed + 6321, octaves=2)
+        lobe_fold = folds if fair else rng.choice((1, 2, 2, 3))           # broad lobes for _unround
+
     if kind == 'island_realm':
-        shore = R * rng.uniform(.82, .9) * (1 + .13 * coast)
-        water = (rho > shore) & ~keep
+        # A fair map's noise is folded into one share's half-wedge, so the
+        # lobes must be smaller than that wedge to swing within it; with many
+        # shares each lobe repeats 2n times - fewer, softer ones, or the
+        # island turns into a cogwheel. (fbm swings about +-.2: these weights
+        # move the shore by about a fifth of the map's radius.)
+        lobes = fbm(nx, ny, scale=rng.uniform(550, 900), seed=seed + 6322, octaves=2)
+        soft = min(1.0, 4 / (folds if fair else 4))
+        shore = R * rng.uniform(.8, .9) * (1 + .95 * big + .3 * soft * lobes + .2 * coast + .03 * fray) \
+            - R * rng.uniform(.3, .5) * gulf
+        # Folded noise barely changes across a narrow share (6-8 players), so
+        # the sea also pushes in between the sides (teams, or players - never
+        # between teammates): by chance far, or hardly.
+        _, gaps = _ring(starts, teams, center)
+        toward = np.min([np.abs(_wrap(ang - a)) / max(half, .05) for a, half in gaps], axis=0)
+        between = (1 - np.clip(toward, 0, 1)) ** 1.5                                     # 1 mid-gap, 0 at a side's edge
+        shore = shore - R * rng.uniform(.12, .3) * between * (1 + 2.5 * np.clip(coast, -.2, .5))
+        # The noise's overall level is luck: a low one would sink the shore
+        # to the floor below and leave a round island. Keep the shape, set
+        # the size: the shore's middle value sits at the island's radius -
+        # out beyond the bases' kept ground (which ends ~.8 of the way out),
+        # or the two coincide and the island is that ring again.
+        band = (rho > R * .55) & (rho < R * .95)
+        size = R * rng.uniform(.86, .98)
+        shore = _unround(shore + (size - float(np.median(shore[band]))), x, y, ang, center, size, rng, lobe_fold)
+        # Great gulfs run deep into every side's coast (Lune, Belfalas) - one
+        # mostly, now and then two, rarely none: the same turn off each
+        # side's heading on a fair map, each its own way otherwise.
+        sides, _ = _ring(starts, teams, center)
+        for _ in range(rng.choices((0, 1, 2), weights=(.1, .65, .25))[0]):
+            wide, deep = rng.uniform(.1, .2) * R, rng.uniform(.45, .7) * R
+            turn = rng.uniform(-1, 1)
+            for h, lo, hi in sides:
+                off = turn if fair else rng.uniform(-1, 1)
+                a = h + off * math.pi / len(sides) * .9
+                along = rho * np.cos(ang - a)
+                lat = np.abs(rho * np.sin(ang - a))
+                taper = np.sqrt(np.clip((along - deep) / max(R - deep, 1.0), 0, 1))     # a rounded head
+                shore = np.where((lat < wide * taper * (1 + 1.5 * np.clip(coast, -.3, .3))) & (along > deep),
+                                 np.minimum(shore, along - 1.0), shore)
+        # (no hard cap: a shore held at one radius is the very arc to avoid)
+        # Never so deep a gulf that a base's ground is cut off from the middle.
+        shore = np.maximum(shore, base_r * .72)
+        # Kept land: a base's yard and inner farms, as round an inland sea -
+        # not its whole farm margin, or the island is only the bases' rings
+        # joined: a circle of circles. The farms take the sides and front.
+        # Behind a base (away from the middle) only its yard is kept: the
+        # sea may come right up to its back, so the bases' kept ground can't
+        # trace the island's outline for it.
+        behind = np.full(x.shape, np.inf)
+        bend = start_dist - np.min([np.hypot(x - px, y - py) for px, py in starts], axis=0)
+        for px, py in starts:
+            ux, uy = px - center[0], py - center[1]
+            u = math.hypot(ux, uy) or 1.0
+            d = np.hypot(x - px, y - py)
+            out = np.clip(((x - px) * ux + (y - py) * uy) / (u * np.maximum(d, 1.0)), 0, 1)
+            behind = np.minimum(behind, d + 260 * out)
+        keep = (behind + bend < 880 + 150 * np.clip(coast / .2, 0, 2)) | (start_dist - bend < 680)   # (the yard, always)
+        water = _from_edge((rr > shore) & ~keep)
+        # One island: scraps of land the shore left offshore go under (no
+        # unreachable ground for a lair or a site).
+        from mapworkshop.mapkit.walkable import flood
+        cell = float(x[0, 1] - x[0, 0]) or 10.0
+        main = flood(~water, [(int(py // cell), int(px // cell)) for px, py in starts])
+        water = ~main
         return water, none, info
 
     if kind == 'inland_sea':
         # The sea comes up to the bases' inner farm ring (their farms lie to
         # the sides and rear), and a ring of land stays round it.
-        base_r = float(np.mean([math.dist(s, center) for s in starts]))
         sea_r = max(R * .18, base_r - 800.0)
         keep = start_dist < 800.0
         coast = coast + .6 * fbm(nx, ny, scale=rng.uniform(300, 450), seed=seed + 6313, octaves=3)
@@ -143,13 +243,25 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         for h in heads:
             toward = np.minimum(toward, np.abs((ang - h + math.pi) % (2 * math.pi) - math.pi))
         bay = np.clip(toward / (math.pi / n), 0, 1)                                     # 0 facing a base, 1 between
-        edge = np.minimum(sea_r * (1 + .3 * bay + .14 * coast), R - 650.0)
-        water = (rho < edge) & ~keep
+        edge = sea_r * (1 + .25 * bay + .8 * big + .35 * coast + .1 * fray) + sea_r * rng.uniform(.4, .7) * gulf
+        # (the noise's overall level is luck: set the sea's size by its
+        # middle value, or a high one fills it out to the cap below - a disc)
+        band = (rho > sea_r * .5) & (rho < sea_r * 1.5)
+        size = sea_r * rng.uniform(.82, 1.0)        # (a little inside the bases' kept ground, so the shore is its own)
+        edge = _unround(edge + (size - float(np.median(edge[band]))), x, y, ang, center, size, rng, lobe_fold)
+        edge = np.maximum(edge, sea_r * .55)
+        edge = np.minimum(edge, R - 800.0 + 400 * fray + 300 * coast)         # a ring of land stays round it
+        water = (rr < edge) & ~keep
         isle = sea_r * rng.uniform(.22, .32)
         if sea_r > 900:
-            water &= rho > isle * (1 + .2 * coast)                                       # an island in the middle
+            water &= rho > isle * (1 + .3 * big + .2 * coast)                            # an island in the middle
             info['isle'] = isle
         info['sea_r'] = sea_r
+        return water, none, info
+
+    if kind in ('coast', 'isthmus', 'bay'):
+        shape = {'coast': _coast, 'isthmus': _isthmus, 'bay': _bay}[kind]
+        water = shape(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info)
         return water, none, info
 
     # islands and island_chain: land round each owner's bases, sea between.
@@ -217,12 +329,213 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
     return water, bars, info
 
 
-def carve(z, water, bars, L, cell=10.0):
+def _smooth(a, b, v):
+    t = np.clip((v - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def _wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def _stretched(rng, x, y, rho, ang, center, R, fair, folds):
+    """The distance from the middle as a shore sees it: squeezed across a
+    turned axis (an oval, never larger than the plain distance) and, on a
+    map that needn't be shared alike, measured from a point a little off
+    the middle. A fair map of 3+ shares keeps the plain distance (an oval
+    would favour some shares); a 1v1's two halves still match an oval."""
+    squeeze, turn = rng.uniform(1.1, 1.5), rng.uniform(0, math.pi)
+    ox, oy = rng.uniform(-1, 1) * .06 * R, rng.uniform(-1, 1) * .06 * R
+    if fair and folds != 2:
+        return rho
+    if not fair:
+        rho = np.hypot(x - center[0] - ox, y - center[1] - oy)
+        ang = np.arctan2(y - center[1] - oy, x - center[0] - ox)
+    return rho * np.sqrt(np.cos(ang - turn) ** 2 + (np.sin(ang - turn) * squeeze) ** 2)
+
+
+def _unround(field, x, y, ang, center, radius, rng, fold):
+    """A shore radius field made to swing at large scale: sampled round a
+    circle at `radius` and smoothed over ~30 degrees (fray and small bays
+    don't count), its spread (std / mean) is raised to a target drawn
+    between .1 and .16 by adding broad lobes - `fold` of them round the map
+    (a fair map's share count, so each share gets the same), at a turn set
+    by chance. Whatever luck the noise had, the shore is never near an arc."""
+    want = rng.uniform(.1, .16)
+    turn = rng.uniform(0, 2 * math.pi)
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
+    h, w = field.shape
+    a = np.linspace(0, 2 * math.pi, 180, endpoint=False)
+    cols = np.clip(((center[0] + radius * np.cos(a)) / cell).astype(int), 0, w - 1)
+    rows = np.clip(((center[1] + radius * np.sin(a)) / cell).astype(int), 0, h - 1)
+    ring = field[rows, cols]
+    k = np.ones(15) / 15
+    broad = np.convolve(np.concatenate([ring[-7:], ring, ring[:7]]), k, mode='valid')
+    spread = float(broad.std() / max(float(broad.mean()), 1.0))
+    if spread >= want:
+        return field
+    amp = radius * math.sqrt(2 * (want * want - spread * spread))
+    return field + amp * np.cos(fold * (ang - turn))
+
+
+def _ring(starts, teams, center):
+    """The sides round the ring in turn - [(heading, -span, +span)], a team's
+    bases spread either side of its heading - and the gaps between
+    neighbouring sides: [(angle, half its width)], gap k after side k."""
+    cx, cy = center
+    sides = []
+    for o in owners_of(starts, teams):
+        angs = [math.atan2(starts[i][1] - cy, starts[i][0] - cx) for i in o]
+        h = math.atan2(sum(math.sin(a) for a in angs), sum(math.cos(a) for a in angs))
+        offs = [_wrap(a - h) for a in angs]
+        sides.append((h, min(offs), max(offs)))
+    sides.sort(key=lambda s: s[0])
+    gaps = []
+    for k, (h, lo, hi) in enumerate(sides):
+        h2, lo2, _ = sides[(k + 1) % len(sides)]
+        span = (h2 + lo2 - (h + hi)) % (2 * math.pi) or 2 * math.pi
+        gaps.append((h + hi + span / 2, span / 2))
+    return sides, gaps
+
+
+def _from_edge(water):
+    """Only the sea that comes in from the map's edge: a piece cut off by the
+    bases' kept ground would be a lake in the middle (the inland sea's look,
+    not this one's)."""
+    from mapworkshop.mapkit.walkable import flood
+    h, w = water.shape
+    rim = [(r, c) for r in (0, h - 1) for c in range(w)] + [(r, c) for c in (0, w - 1) for r in range(h)]
+    return flood(water, [p for p in rim if water[p]])
+
+
+def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info):
+    """The sea at every side's back: a coastline a little behind the bases'
+    ring, turning out to the map's edge part way into each gap, so land
+    reaches the edge between two sides' coasts (not an island realm)."""
+    sides, gaps = _ring(starts, teams, center)
+    base_r = float(np.mean([math.dist(s, center) for s in starts]))
+    cover = rng.uniform(.2, .42)              # of each gap, from either side: under half, so the coasts never meet
+    inner = base_r + rng.uniform(350, 750)    # the shore behind the bases
+    bays = coast + .55 * fbm(nx, ny, scale=rng.uniform(320, 480), seed=seed + 6315, octaves=3)
+    shore = np.full(x.shape, np.inf)
+    for k, (h, lo, hi) in enumerate(sides):
+        d = _wrap(ang - h)
+        w = np.where(d >= 0, hi + cover * 2 * gaps[k][1], -lo + cover * 2 * gaps[k - 1][1])
+        turn = _smooth(.45, 1.0, np.abs(d) / np.maximum(w, 1e-6) + .18 * bays)
+        shore = np.minimum(shore, inner + (R * 1.6 - inner) * turn)
+    shore = shore + rng.uniform(220, 340) * bays                                      # headlands and bays
+    # ...and the shore behind the bases no arc round the middle: broad swings
+    # in and out, and now and then a deep gulf.
+    big = fbm(nx, ny, scale=rng.uniform(1200, 2000), seed=seed + 6319, octaves=2)
+    gulf = _smooth(.2, .65, fbm(nx, ny, scale=rng.uniform(600, 900), seed=seed + 6320, octaves=2))
+    shore = shore + rng.uniform(1400, 2400) * big - rng.uniform(400, 800) * gulf
+    shore = np.maximum(shore, base_r * .95)               # (never into the middle: a coast, not an inland sea)
+    # Yard and inner farms stay land; the farms take the sides and front.
+    # A base may stand on a headland: the land kept round it bent by the bays' noise too.
+    water = _from_edge((rho > shore) & ~(start_dist + 120 * np.clip(bays, -.5, 1) < 780.0))
+    info['cover'] = round(cover, 2)
+    if water.any() and rng.random() < .5:
+        # Skerries: a few rocky islets offshore, the same off every side.
+        from companion.generation.terrain import distance_to
+        cell = float(x[0, 1] - x[0, 0]) or 10.0
+        out = distance_to(~water) * cell
+        ex, ey = float(x.max()), float(y.max())
+        isles = np.zeros(x.shape, bool)
+        made, want = 0, rng.choice((1, 2, 2, 3))
+        rows, cols = np.nonzero(out > 260)
+        h0 = sides[0][0]
+        for _ in range(40):
+            if made >= want or not len(rows):
+                break
+            k = rng.randrange(len(rows))           # a spot well out to sea, its copies off every other side
+            qx, qy = float(x[rows[k], cols[k]]) - center[0], float(y[rows[k], cols[k]]) - center[1]
+            r, off = math.hypot(qx, qy), _wrap(math.atan2(qy, qx) - h0)
+            size = rng.uniform(70, 130)
+            pts = [(center[0] + r * math.cos(h + off), center[1] + r * math.sin(h + off)) for h, _, _ in sides]
+            cells = [(int(py // cell), int(px // cell)) for px, py in pts]
+            if all(320 < px < ex - 320 and 320 < py < ey - 320 for px, py in pts) and \
+                    all(out[rc] > size + 180 for rc in cells):
+                bend = 1 + .35 * fbm(nx, ny, scale=90, seed=seed + 6318 + made, octaves=2)
+                for px, py in pts:
+                    isles |= np.hypot(x - px, y - py) < size * bend
+                made += 1
+        if made:
+            water &= ~isles
+            info['_skerries'] = isles
+            info['skerries'] = made * len(sides)
+    return water
+
+
+def _isthmus(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info):
+    """Seas reaching in from the edge between the sides, the land left a band
+    from each side to the middle: narrow there (the neck), flaring out to
+    the bases. Two sides: a land bridge between two seas; more: a hub each
+    side's ground joins by its own neck. The band's wander stays under half
+    its width, so the neck never closes."""
+    sides, _ = _ring(starts, teams, center)
+    n = len(sides)
+    neck = rng.triangular(850, 1900, 1200) * (1 if n == 2 else .8)   # the narrowest the land gets
+    # The band's widening, a share of each side's sector: for two sides the
+    # land fans out to the bases; for more, the seas reach in further.
+    flare = math.tan(math.pi / n * (rng.uniform(.3, .55) if n == 2 else rng.uniform(.18, .4)))
+    wander = np.clip(coast + .5 * fbm(nx, ny, scale=rng.uniform(300, 450), seed=seed + 6315, octaves=3), -1, 1)
+    # The land as a field (< 0 on land): the hub and a band per side, joined
+    # by a smooth union so each sea ends in a rounded head, not a sharp V.
+    land = rho - neck * (.55 + .12 * wander)
+    for h, lo, hi in sides:
+        along = rho * np.cos(ang - h)
+        lat = np.abs(rho * np.sin(ang - h))
+        spread = np.maximum(along, 0) * (np.sin(max(hi, -lo)) + flare)       # a team's band spans its bases
+        out = neck / 2 * (1 + .45 * wander) + spread * (1 + .3 * wander) + 200 * wander * _smooth(neck * .6, neck * 1.6, along)
+        band = np.where(along > -neck / 2, lat - out, 1e6)
+        k = np.clip(800 - np.abs(land - band), 0, None) / 800
+        land = np.minimum(land, band) - k * k * 200                                     # smooth min, 800 wide
+    info['neck'] = round(neck)
+    return _from_edge((land > 0) & ~(start_dist < 800.0))
+
+
+def _bay(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info):
+    """A long winding inlet into every gap between two sides, narrowing to
+    its head; the land goes round the heads. Its banks rise in cliffs along
+    stretches (carve: '_cliffs'), gentler coves between for the ports."""
+    sides, gaps = _ring(starts, teams, center)
+    n = len(sides)
+    reach = rng.triangular(.35, .9, .65)                # how far in, edge to middle
+    neck = rng.uniform(900, 1400)
+    head = max(neck / 2 / math.sin(min(math.pi / n, math.pi / 2)), R * (1 - reach))
+    mouth, tip = rng.uniform(280, 500), rng.uniform(100, 190)          # half-widths
+    # The same windings in every inlet (a function of the distance in), so
+    # every gap is a turned copy of the first on a fair map.
+    l1 = rng.uniform(1800, 3200)
+    amp = l1 * rng.uniform(.04, .11)                    # gentle bends, never a zigzag
+    l2, p1, p2 = l1 * rng.uniform(.45, .6), rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
+    edge = fbm(nx, ny, scale=rng.uniform(220, 340), seed=seed + 6316, octaves=3)
+    water = np.zeros(x.shape, bool)
+    for a, half in gaps:
+        d = _wrap(ang - a)
+        along = rho * np.cos(d)
+        lat = rho * np.sin(d)
+        t = np.clip((along - head) / max(R - head, 1.0), 0, 1)
+        width = (tip + (mouth - tip) * t ** .8) * np.sqrt(np.clip((along - head) / 220, 0, 1)) * (1 + .25 * edge)
+        room = np.maximum(np.abs(rho) * math.sin(min(half, math.pi / 2)) - 760 - width, 0)  # clear of the bases' yards
+        want = amp * (np.sin(2 * math.pi * along / l1 + p1) + .3 * np.sin(2 * math.pi * along / l2 + p2))
+        wind = room * np.tanh(want / np.maximum(room, 1.0))          # eased in where the room runs short
+        water |= (np.abs(lat - wind) < width) & (along > head - 60) & (np.abs(d) < math.pi / 2)
+    water = _from_edge(water & ~(start_dist < 700.0))
+    cliffy = _smooth(-.1, .35, fbm(nx, ny, scale=rng.uniform(450, 700), seed=seed + 6317, octaves=3))
+    info['_cliffs'] = rng.uniform(55, 110) * cliffy * _smooth(1000, 1500, start_dist)
+    info['reach'] = round(reach, 2)
+    return water
+
+
+def carve(z, water, bars, L, cell=10.0, info=None):
     """Sink the sea below the water plane: a narrow wadeable shelf, then deep
-    water (terrain._bed); sandbars stay just under the surface."""
+    water (terrain._bed); sandbars stay just under the surface. `info` (from
+    sea()) may carry a bay's cliffs and a coast's skerries."""
     from companion.generation.terrain import _bed, distance_to
     if not water.any():
         return z
+    info = info or {}
     inward = distance_to(~water) * cell              # how far out to sea
     bed = _bed(L, inward, 26.0, shelf=40.0, drop=110.0)
     sea = np.minimum(z, bed)
@@ -231,7 +544,19 @@ def carve(z, water, bars, L, cell=10.0):
     out = distance_to(water) * cell
     near = np.clip(1 - out / 260.0, 0, 1) ** 1.5
     shore = L + 1.5 + out * .12
-    z = np.where(water, sea, z * (1 - near) + np.minimum(z, shore) * near)
+    cliffs = info.get('_cliffs')
+    lift = 0.0
+    if cliffs is not None and cliffs.any():
+        # ...except where a bay's banks rise in cliffs: the land climbs
+        # straight from the water and settles back further in.
+        steep = np.clip(cliffs / max(float(cliffs.max()), 1.0), 0, 1)
+        near = near * (1 - steep)
+        lift = cliffs * _smooth(0, 110, out) * (1 - _smooth(450, 1300, out))
+    z = np.where(water, sea, z * (1 - near) + np.minimum(z, shore) * near + lift)
+    isles = info.get('_skerries')
+    if isles is not None and isles.any():
+        # Skerries are sea stacks: steep rock, no room to build on.
+        z = np.where(isles, L + 14 + 50 * np.clip(distance_to(~isles) * cell / 90, 0, 1), z)
     if bars.any():
         z = np.where(bars & water, L - 2.0, z)       # wadeable (the game blocks water over 5-6 deep)
     return z
