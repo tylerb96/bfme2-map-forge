@@ -10,6 +10,8 @@ every 1v7 a river map.
 
     local\winvenv\Scripts\python tools\skew.py 24 --seed 11          # 24 maps per cell (80 cells)
     local\winvenv\Scripts\python tools\skew.py --report local\wip\skew_11.jsonl
+    local\winvenv\Scripts\python tools\skew.py 40 --take 10 --seed 11 --probe --save local\wip\base.jsonl
+        (the first 10 maps of every cell of the 40-per-cell run - the same maps, map for map - with playability)
 
 Per factor level, each outcome's share is set against its share over all
 maps; a gap is flagged when it is both large (>= 12 points, or a share
@@ -237,6 +239,10 @@ def report(rows, out=print):
         s = variety.summary(g)
         out(f'| {p} | {len(g)} | {s["signatures"]} | {s["entropy"]} | {s["thumb_distance"]} | '
             f'{len(s["landmass"])} | {len({r["landform"] for r in g})} |')
+    if any(r.get('play') for r in rows):
+        import playability
+        out('')
+        playability.report(rows, out=out)
 
 
 def main():
@@ -251,10 +257,18 @@ def main():
         md.write_text(text, encoding='utf-8')
         print(text)
         return 0
+    if '--probe' in args:
+        # Measure how each map plays too (tools/playability.py) - slower, same maps.
+        os.environ['VARIETY_PROBE'] = '1'
     n = int(next((x for x in args if x.isdigit()), 24))
     draw = int(args[args.index('--seed') + 1]) if '--seed' in args else 11
     save = args[args.index('--save') + 1] if '--save' in args else f'local/wip/skew_{draw}.jsonl'
     todo = jobs(n, draw)
+    if '--take' in args:
+        # The first N maps of every cell of the full run: the same maps (same i, spot, seed) as the
+        # matching rows of an earlier full run, so a subset compares map for map.
+        take = int(args[args.index('--take') + 1])
+        todo = [j for j in todo if j[0] % n < take]
     done = set()
     if os.path.exists(save):                                   # resume an interrupted run
         done = {json.loads(line)['i'] for line in open(save)}

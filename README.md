@@ -71,6 +71,10 @@ local\winvenv\Scripts\python tools\suite.py    # all of the above side by side (
 local\winvenv\Scripts\python tools\stress.py 200   # many random maps through every hard playability check
 local\winvenv\Scripts\python tools\variety.py 150  # how varied Auto maps are (--save / --compare before and after)
 local\winvenv\Scripts\python tools\skew.py 40     # full-Auto grid: every player count, team makeup and preset
+local\winvenv\Scripts\python tools\skew.py 40 --take 10 --probe   # a quarter of it, map for map, + playability
+local\winvenv\Scripts\python tools\golden.py render DIR    # the 48 golden maps: sheet + fingerprints + numbers
+local\winvenv\Scripts\python tools\golden.py compare A B   # before|after sheet of what a change did
+local\winvenv\Scripts\python tools\golden.py check DIR     # exit 1 if any golden map's bytes changed
 ```
 
 `local\` (the environment, game data, scratch output) and `dist\` (builds) are not
