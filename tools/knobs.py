@@ -75,7 +75,8 @@ def _make(job):
         sea_mirror=_mask_mirror(t, getattr(t, 'sea', None), players if not teams else len(teams)),
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
         ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
-        pocket=_pocket(t),
+        pocket=_pocket(t), exit_width=_exit_width(t, r.starts),
+        pass_widths=[w_['width'] for w_ in ((getattr(t, 'form', None) or {}).get('pocket') or {}).get('ways', [])],
         extent=tuple(r.extent),
         lair_kinds=_tally(k for k, *_ in r.placed_lairs), site_kinds=_tally(k for k, *_ in r.placed_sites),
         templates=_tally(o['template'] for o in r.map.objects()),
@@ -361,6 +362,12 @@ CHECKS = [
       for a, b in ((3, 5), (2, 4), (1, 3))]
      + [job('pocket-wild', players=8, teams=[3, 5], landmass='continent', symmetry=dict(terrain=10), seed=1335)],
      lambda m: _pockets(m)),
+    ("uneven teams: the lone side's way out stays open past lakes, seas and rivers",
+     [job(f'exit-{a}v{b}-{tag}', players=a + b, teams=[a, b], seed=1400 + a * 10 + k, realm='surface', **cfg)
+      for a, b in ((4, 1), (5, 1), (7, 1))
+      for k, (tag, cfg) in enumerate((('inland', dict(landmass='inland_sea')), ('bay', dict(landmass='bay')),
+                                      ('lake', dict(landmass='continent', water='lake'))))],
+     lambda m: _exits(m)),
     ('underground water: deep lakes and pools, waterfalls into them and into the chasms',
      [job(f'ugw-{c}-{k}', spot='moria', realm='underground', cave=c, seed=1400 + k) for c in ('lake', 'abyss') for k in range(2)],
      lambda m: _underground_water(m)),
@@ -626,6 +633,80 @@ def _pocket(t):
     from companion.generation import pocket
     walk = (t.slope < .95) & ~t.deep & ~t.rock
     return info['passes'], pocket.count_passes(walk, info['band'])
+
+
+def _exit_width(t, starts):
+    """The widest way (100, 200 or 300; 0 if none) from the pocket team's
+    bases to any other base, on walkable ground; None without a pocket."""
+    info = (getattr(t, 'form', None) or {}).get('pocket')
+    if not info:
+        return None
+    import numpy as np
+    from collections import deque
+    walk = (t.slope < .95) & ~t.deep & ~t.rock
+    # A lone boulder or steep speck in the way is walked round, not a narrowing:
+    # blocked patches smaller than ~60 cells (6,000 sq) count as open.
+    blocked = ~walk
+    seen_b = np.zeros(blocked.shape, bool)
+    H, W = blocked.shape
+    for r0, c0 in zip(*np.nonzero(blocked)):
+        if seen_b[r0, c0]:
+            continue
+        q, part = deque([(r0, c0)]), [(r0, c0)]
+        seen_b[r0, c0] = True
+        while q:
+            r, c = q.popleft()
+            for a, b in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= a < H and 0 <= b < W and blocked[a, b] and not seen_b[a, b]:
+                    seen_b[a, b] = True
+                    q.append((a, b))
+                    part.append((a, b))
+        if len(part) < 60:
+            for a, b in part:
+                walk[a, b] = True
+    mine = [t.cell(*starts[i]) for i in info['team']]
+    foes = [t.cell(*s) for i, s in enumerate(starts) if i not in info['team']]
+    best = 0
+    for width in (100, 200, 300):
+        m = walk.copy()
+        for _ in range(width // 20):
+            e = m.copy()
+            e[1:] &= m[:-1]
+            e[:-1] &= m[1:]
+            e[:, 1:] &= m[:, :-1]
+            e[:, :-1] &= m[:, 1:]
+            m = e
+        for r0, c0 in mine + foes:      # a base's own yard is open whatever stands in it
+            sl = (slice(max(0, r0 - 110), r0 + 110), slice(max(0, c0 - 110), c0 + 110))
+            m[sl] |= walk[sl]
+        seen = np.zeros(m.shape, bool)
+        q = deque(p for p in mine if m[p])
+        for p in q:
+            seen[p] = True
+        while q:
+            r, c = q.popleft()
+            for a, b in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= a < m.shape[0] and 0 <= b < m.shape[1] and m[a, b] and not seen[a, b]:
+                    seen[a, b] = True
+                    q.append((a, b))
+        if not any(seen[p] for p in foes):
+            break
+        best = width
+    return best
+
+
+def _exits(m):
+    for key, r in m.items():
+        if r['exit_width'] is None:
+            continue
+        if r['exit_width'] < 200:
+            return f"{key}: the lone side's widest way out is {r['exit_width']} (water in the pocket's mouth?)"
+        lone = r['pass_widths'] if len(r['pass_widths']) == 1 else []
+        if lone and lone[0] < 680:      # the only door (cut 684-1075): ~520+ of open ground once the wall's slopes are off
+            return f"{key}: the lone pass is cut only {lone[0]} wide"
+    if all(r['exit_width'] is None for r in m.values()):
+        return 'no pockets made'
+    return None
 
 
 def _pockets(m):
