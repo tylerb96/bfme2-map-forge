@@ -84,9 +84,13 @@ def start_radius(kind, base):
             'coast': base - .08}.get(kind, base)
 
 
-def size_factor(kind, owners):
+def size_factor(kind, owners, bases=0):
     """How much bigger an Auto map is made so the sea fits (islands are
     sized from their geometry instead: island_cells)."""
+    if kind == 'island_realm' and max(owners, bases) >= 6:
+        # Crowded: room for every base's farms with a coast that still
+        # wanders (a tighter realm left 6-8 bases 4-5 farm sites).
+        return 1.15
     return {'inland_sea': 1.1, 'island_realm': 1.05, 'coast': 1.12, 'isthmus': 1.1, 'bay': 1.06}.get(kind, 1.0)
 
 
@@ -220,7 +224,14 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
             d = np.hypot(x - px, y - py)
             out = np.clip(((x - px) * ux + (y - py) * uy) / (u * np.maximum(d, 1.0)), 0, 1)
             behind = np.minimum(behind, d + 260 * out)
-        keep = (behind + bend < 880 + 150 * np.clip(coast / .2, 0, 2)) | (start_dist - bend < 680)   # (the yard, always)
+        back = 880 + 150 * np.clip(coast / .2, 0, 2)
+        if teams and len(starts) >= 6:
+            # Teammates side by side take each other's flanks, so a crowded
+            # team realm keeps ground behind its bases for their farms too
+            # (7 of 30 left a base 5 sites) - out to a noisy distance, so
+            # the kept edge wanders and doesn't trace a circle.
+            back = np.maximum(back, farm_reach(farm_min) - 60 + 300 * np.clip(coast / .2, -1, 1))
+        keep = (behind + bend < back) | (start_dist - bend < 680)   # (the yard, always)
         water = _from_edge((rr > shore) & ~keep)
         # One island: scraps of land the shore left offshore go under (no
         # unreachable ground for a lair or a site).
