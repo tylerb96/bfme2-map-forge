@@ -419,6 +419,22 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                 lair_fairness = lairs.fairness_report(starts, placed_lairs)
                 warnings.append(f"{len(more)} of the creep lairs you asked for were squeezed in where they fit "
                                 f"(clear of the bases and of the other lairs' guards), so they are not shared out evenly.")
+    if not typed and len(placed_lairs) < wanted_lairs and (not mirrored_lairs or not placed_lairs):
+        # Auto counts: where the usual band round the bases is gone (an island
+        # chain's small isles, crowded shores) the rest go wherever a lair fits
+        # safely - its guards out of reach of every base at the start, clear of
+        # the other lairs. A mirrored map rounds to whole sets on purpose: it
+        # is only topped up when no set fitted at all (about one per share).
+        have = {}
+        for kind, *_ in placed_lairs:
+            have[kind] = have.get(kind, 0) + 1
+        short = [k for k, c in lair_counts.items() for _ in range(max(0, c - have.get(k, 0)))]
+        if mirrored_lairs:
+            short = short[:max(1, fold)]
+        more = lairs.squeeze(m, starts, short, width, height, border, placed_lairs, accept=accept)
+        if more:
+            placed_lairs = placed_lairs + more
+            lair_fairness = lairs.fairness_report(starts, placed_lairs)
     if nests and placed_lairs:
         nest = lairs.clusters(m, starts, placed_lairs, nests, nest_extra, seed, accept=accept,
                               affinity=profile.lair_affinity, frames=frames if mirrored_lairs else None,
