@@ -664,6 +664,9 @@ function show(result, keepScroll) {
   loadMarkers(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
+  // The 3D tab follows the map shown: rebuilt now if it's open, else on its next opening.
+  if (view3d && view3d.id !== result.project_id) close3d();
+  if ($('view-3d').classList.contains('active')) open3d();
 
   renderMix(s.regions, 'mix-bar', 'mix-legend');
 
@@ -741,8 +744,67 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('view-preview').classList.toggle('active', t.dataset.view === 'preview');
     $('view-minimap-wrap').classList.toggle('active', t.dataset.view === 'minimap');
     $('view-origin').classList.toggle('active', t.dataset.view === 'origin');
+    $('view-3d').classList.toggle('active', t.dataset.view === '3d');
     $('plan-key').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d');
+    if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
   };
+});
+
+// The 3D tab (static/view3d.js, loaded the first time it's opened): the
+// forged map's ground with the game's own textures, water, light and the
+// map's bases, lairs, sites, buildings and trees. Built for the map on
+// show; a new map replaces it.
+let view3d = null;        // { id, handle } or { id, loading }
+async function open3d() {
+  if (!current) return;
+  const id = current.project_id;
+  if (view3d?.id === id) { view3d.handle?.show(); return; }
+  close3d();
+  view3d = { id, loading: true };
+  const frame = $('view-3d'), status = $('view3d-status');
+  frame.querySelectorAll('.view3d-stage').forEach((el) => el.remove());
+  const stage = document.createElement('div');
+  stage.className = 'view3d-stage';
+  frame.prepend(stage);
+  status.textContent = 'Building the 3D view...';
+  status.classList.remove('hidden', 'err');
+  const started = performance.now();
+  try {
+    const mod = await import('/static/view3d.js');
+    const handle = await mod.open(stage, `/api/projects/${id}/scene3d`, `/api/projects/${id}/scene3d.bin`,
+      (name) => `/api/terrain-textures/${encodeURIComponent(name)}.jpg`,
+      { onProgress: (text) => { status.textContent = text; } });
+    if (view3d?.id !== id) { handle.dispose(); return; }      // another map was shown meanwhile
+    view3d = { id, handle, seconds: (performance.now() - started) / 1000 };
+    status.classList.add('hidden');
+    const pick = $('view3d-base');
+    pick.innerHTML = '<option value="">Go to base...</option>' +
+      handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
+    if (!$('view-3d').classList.contains('active')) handle.hide();
+  } catch (error) {
+    if (view3d?.id !== id) return;
+    view3d = { id, failed: true };
+    status.textContent = error.message || String(error);
+    status.classList.add('err');
+  }
+}
+function close3d() {
+  view3d?.handle?.dispose();
+  view3d = null;
+  $('view-3d').classList.remove('full');
+  document.body.classList.remove('view3d-full');
+}
+$('view3d-reset').onclick = () => view3d?.handle?.reset();
+$('view3d-base').onchange = (e) => { if (e.target.value) view3d?.handle?.focusBase(Number(e.target.value)); e.target.value = ''; };
+$('view3d-full').onclick = () => {
+  const full = !$('view-3d').classList.contains('full');
+  $('view-3d').classList.toggle('full', full);
+  document.body.classList.toggle('view3d-full', full);
+  view3d?.handle?.canvas?.focus();
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('view-3d').classList.contains('full')) $('view3d-full').click();
 });
 
 function toast(text, isError) {

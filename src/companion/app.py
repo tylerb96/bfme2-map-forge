@@ -331,6 +331,7 @@ def generate(req: GenerateRequest):
     project_dir = config.PROJECTS / project_id
     pipeline.save(result, project_dir)
     _PROJECTS[project_id] = {'result': result, 'dir': project_dir}
+    _warm_scene3d(project_dir, result)
 
     stats = _stats(result)
     return {
@@ -433,6 +434,63 @@ def _get_project(project_id: str) -> dict:
     if project is None:
         raise HTTPException(404, 'No such project (it may have been discarded, or the server restarted)')
     return project
+
+
+def _warm_scene3d(project_dir, result):
+    """Build the 3D view's scene in the background right after Forge, so the
+    3D tab opens at once (scene3d.cached builds it on demand otherwise)."""
+    from companion import scene3d
+    atmosphere = result.features.get('atmosphere')
+
+    def build():
+        try:
+            scene3d.cached(project_dir, atmosphere)
+        except Exception:
+            pass                       # the tab builds it again and reports what went wrong
+    threading.Thread(target=build, daemon=True).start()
+
+
+# The 3D view (web/static/view3d.js): the map's scene, read from the
+# project's own .map, and the game's terrain textures from the player's
+# install, cached in the app's data folder. Reads only; no network.
+TEXTURE_CACHE = config.STORE / 'cache' / 'terrain-textures'
+
+
+@app.get('/api/projects/{project_id}/scene3d')
+def project_scene3d(project_id: str):
+    from companion import scene3d
+    project = _get_project(project_id)
+    try:
+        scene, _ = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
+    except Exception as error:
+        raise HTTPException(500, f'Could not make the 3D scene ({error})')
+    return scene
+
+
+@app.get('/api/projects/{project_id}/scene3d.bin')
+def project_scene3d_data(project_id: str):
+    from companion import scene3d
+    project = _get_project(project_id)
+    try:
+        _, path = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
+    except Exception as error:
+        raise HTTPException(500, f'Could not make the 3D scene ({error})')
+    return FileResponse(path, media_type='application/octet-stream')
+
+
+@app.get('/api/terrain-textures/{name}.jpg')
+def terrain_texture(name: str):
+    """One of the game's terrain textures (by the texture-class name a map's
+    BlendTileData uses), from the player's install. The name is checked
+    against a strict pattern and the install's own texture list."""
+    from companion import scene3d
+    try:
+        path = scene3d.terrain_texture(name, TEXTURE_CACHE)
+    except Exception as error:
+        raise HTTPException(500, f'Could not read the texture ({error})')
+    if path is None:
+        raise HTTPException(404, 'No such terrain texture')
+    return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'max-age=86400'})
 
 
 @app.get('/api/projects/{project_id}/preview.png')

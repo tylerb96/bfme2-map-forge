@@ -276,6 +276,16 @@ Ports (ShipWright sites) appear only on lake shores.
   (white dots), hamlets and ruins (brown squares), and the bases (coloured circles).
 - **Lobby minimap** - the preview the game shows in the skirmish list.
 - **Where it's from** - your spot on the map of Middle-earth.
+- **3D** - look around the map in 3D before you install it: the ground with the game's own
+  textures (read from your BFME2 install), its hills, water, light and weather haze, and the
+  bases (castles in the players' colours), lairs (red), capturable sites (white and blue),
+  farm sites (yellow), buildings, trees and rocks as simple shapes. Drag to move, right-drag
+  (or Shift+drag) to turn and tilt, the wheel to zoom; WASD or the arrow keys move, Q and E
+  turn, 1-8 jump to a base, Home shows the whole map again. **Full window** fills the window
+  (Esc to return). Point at a base, lair or site to see what it is. The trees and buildings
+  are stand-ins, not the game's models: the shape of the land, the water and where
+  everything stands are the map's own. If your PC can't draw it (no WebGL 2), the tab says
+  so and the Plan still shows the map.
 
 The facts beside it:
 

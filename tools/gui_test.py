@@ -412,6 +412,43 @@ def main():
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 
+            # The 3D tab (static/view3d.js): the scene endpoint gives sane data
+            # for the map, and the tab draws it (headless Edge may use software
+            # WebGL) or says plainly why it can't.
+            pid = page.evaluate('() => current.project_id')
+            scene = json.loads(urllib.request.urlopen(f'{url}api/projects/{pid}/scene3d', timeout=120).read())
+            data = urllib.request.urlopen(f'{url}api/projects/{pid}/scene3d.bin', timeout=120).read()
+            mesh, cls = scene['mesh'], scene['classes']
+            check('the 3D scene has the ground, its textures and the bases',
+                  len(data) == mesh['bytes'] + cls['bytes'] and mesh['columns'] * mesh['rows'] * 4 == mesh['bytes']
+                  and max(mesh['columns'], mesh['rows']) <= 512 and scene['textures']
+                  and len(scene['starts']) == page.evaluate('() => current.summary.players'),
+                  f"{mesh}, {len(scene['textures'])} textures, {len(scene['starts'])} starts")
+            tex = urllib.request.urlopen(f"{url}api/terrain-textures/{scene['textures'][0]}.jpg", timeout=120).read()
+            check('a terrain texture comes from the install as a picture', tex[:2] == b'\xff\xd8', f'{len(tex)} bytes')
+            try:
+                urllib.request.urlopen(f'{url}api/terrain-textures/..%2Fsettings.jpg', timeout=30)
+                odd = 'served'
+            except urllib.error.HTTPError as error:
+                odd = error.code
+            check('an odd texture name is refused', odd in (404, 422), str(odd))
+            page.click('button.vtab[data-view="3d"]')
+            page.wait_for_function('() => view3d && (view3d.handle || view3d.failed)', timeout=120000)
+            drawn3d = page.evaluate('() => view3d.handle ? "canvas" : document.getElementById("view3d-status").textContent')
+            check('the 3D tab draws the map (or says why it can\'t)',
+                  drawn3d == 'canvas' and page.is_visible('#view-3d canvas') or 'WebGL' in drawn3d, drawn3d)
+            if drawn3d == 'canvas':
+                page.click('#view3d-full')
+                full = page.eval_on_selector('#view-3d', 'e => e.getBoundingClientRect().height')
+                check('Full window fills the window with the 3D view', full > 0.95 * 1000, f'{full:.0f}px')
+                page.keyboard.press('Escape')
+                check('Esc returns the 3D view to its tab', not page.eval_on_selector('#view-3d', 'e => e.classList.contains("full")'))
+                if shots:
+                    page.screenshot(path=str(shots / 'result-3d.png'))
+            page.click('button.vtab[data-view="preview"]')
+            check('back on the Plan tab the 3D view stops drawing', page.is_visible('#view-preview')
+                  and not page.is_visible('#view-3d'))
+
             # Export (in a browser it downloads; the app window's Save As is checked below) --
             with page.expect_download(timeout=60000) as dl:
                 page.click('#export-btn')
