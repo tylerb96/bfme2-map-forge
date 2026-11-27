@@ -54,7 +54,10 @@ the game can't be read, a simple drawn map of the regions stands in for it.
   random point inside it (so each Forge can differ).
 - **Random spot** (or the **R** key) - lets the map choose where, and keeps it a surprise:
   the map just says *Random*, and each Forge draws a spot (a different one for every map
-  of a run of variations). The result's *Origin* view shows where it came from. Click the
+  of a run of variations). Mostly it lands in a region - every region has the same chance,
+  big or small, and the spot can be anywhere within it, near a neighbour now and then for a mix.
+  Sometimes it falls on the borderland between two regions, now and then anywhere at all,
+  and the wilds between the realms come up as often as any one region. The result's *Origin* view shows where it came from. Click the
   map or a region to choose a spot yourself again.
 - **Quick pick** - jump straight to a region's heart (Rohan, Mordor, Mirkwood...).
 
@@ -192,8 +195,11 @@ narrow passes - a small army can hold them while the larger side has more ground
 The roads go through the passes and never cut new ones; a river through the wall runs in a
 deep gorge. How much help depends on the **Terrain** dial: from *Balanced* up the pocket
 has one to three passes, fewer the steeper the odds (1 v 3: one pass; 3 v 5: two); lower
-it opens up, and under about 30 there's none - a raw map. The result says how many passes
-it has. (Not on *Islands* maps, where every team has its own island anyway.)
+it opens up, and under about 30 there's none - a raw map. Each pass is drawn its own way:
+a plain gap in the wall, a winding defile between steep walls, a low saddle over the ridge,
+or the ruins of an old wall with its broken stones strewn about. They vary in width and
+length, and a lone pass is always wide enough for a real fight - never a one-unit squeeze.
+The result says how many passes it has. (Not on *Islands* maps, where every team has its own island anyway.)
 
 **Look** - on a fair map (Terrain about 50 and up), how the matched shares are dressed.
 
@@ -243,7 +249,7 @@ about uneven territory when you asked for a balanced map.
 | *Streams* | Shallow streams you can wade anywhere. |
 | *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. |
 | *Braided river* | A wide gravel bed of several shallow channels with islands - wadeable almost anywhere. |
-| *Rivers & lakes* | Rivers or streams, plus lakes for every player (ponds in each share of the map, or one in the middle). |
+| *Rivers & lakes* | Rivers or streams, plus lakes for every player (ponds in each share of the map, or one in the middle). The water hangs together the way it does in nature: a lake may sit on a river's course, or a stream may flow from it down to the river; now and then one is a lone mountain tarn. |
 | *Great lake* | One big lake: round a central hill or plateau as a moat (the hill an island, a causeway facing each base), in a crater's floor, or in the middle of open country. |
 | *Scattered pools* | Many small ponds. |
 | *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. |

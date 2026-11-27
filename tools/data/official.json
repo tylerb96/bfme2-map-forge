@@ -1,0 +1,4039 @@
+[
+ {
+  "name": "map mp evendim",
+  "w": 500,
+  "h": 500,
+  "starts": 8,
+  "walk": 0.663636,
+  "land": 0.651312,
+  "shallow": 0.012324,
+  "deep": 0.249408,
+  "cliff": 0.075432,
+  "struct": 0.011472,
+  "islands": 2,
+  "island_sizes": [
+   153747,
+   9002
+  ],
+  "starts_split": false,
+  "ports": 8,
+  "farms": [
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "lairs": 12,
+  "sites": {
+   "outpost": 4,
+   "signalfire": 1,
+   "shipwright": 8
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 222,
+    "ratio": 1.0554211249624896,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 390,
+    "ratio": 1.0051412858086783,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 618,
+    "ratio": 1.3529941935452254,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 781,
+    "ratio": 1.414156761782778,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 580,
+    "ratio": 1.3146216781612485,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     6
+    ],
+    "walk": 393,
+    "ratio": 1.010229369212926,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     7
+    ],
+    "walk": 194,
+    "ratio": 1.0800134529030743,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 192,
+    "ratio": 1.075330768172598,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 420,
+    "ratio": 1.4096023396682158,
+    "choke": 33
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 583,
+    "ratio": 1.316308826479894,
+    "choke": 33
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 766,
+    "ratio": 1.830494108486001,
+    "choke": 33
+   },
+   {
+    "pair": [
+     1,
+     6
+    ],
+    "walk": 615,
+    "ratio": 1.35304770930336,
+    "choke": 33
+   },
+   {
+    "pair": [
+     1,
+     7
+    ],
+    "walk": 416,
+    "ratio": 1.4095136796676222,
+    "choke": 33
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 228,
+    "ratio": 1.0677780760717273,
+    "choke": 33
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 393,
+    "ratio": 1.0025477582708793,
+    "choke": 33
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 616,
+    "ratio": 1.351390717118298,
+    "choke": 33
+   },
+   {
+    "pair": [
+     2,
+     6
+    ],
+    "walk": 779,
+    "ratio": 1.4141844326284851,
+    "choke": 33
+   },
+   {
+    "pair": [
+     2,
+     7
+    ],
+    "walk": 580,
+    "ratio": 1.3177122626583488,
+    "choke": 33
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 195,
+    "ratio": 1.0850594148717851,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 418,
+    "ratio": 1.4084056792618558,
+    "choke": 33
+   },
+   {
+    "pair": [
+     3,
+     6
+    ],
+    "walk": 581,
+    "ratio": 1.3125963875117395,
+    "choke": 33
+   },
+   {
+    "pair": [
+     3,
+     7
+    ],
+    "walk": 768,
+    "ratio": 1.830544166114891,
+    "choke": 33
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 223,
+    "ratio": 1.0504736796971073,
+    "choke": 33
+   },
+   {
+    "pair": [
+     4,
+     6
+    ],
+    "walk": 396,
+    "ratio": 1.0127049254380893,
+    "choke": 33
+   },
+   {
+    "pair": [
+     4,
+     7
+    ],
+    "walk": 617,
+    "ratio": 1.353418442232201,
+    "choke": 33
+   },
+   {
+    "pair": [
+     5,
+     6
+    ],
+    "walk": 195,
+    "ratio": 1.0850594148717851,
+    "choke": 40
+   },
+   {
+    "pair": [
+     5,
+     7
+    ],
+    "walk": 416,
+    "ratio": 1.4089476650990194,
+    "choke": 33
+   },
+   {
+    "pair": [
+     6,
+     7
+    ],
+    "walk": 221,
+    "ratio": 1.0509401739946647,
+    "choke": 33
+   }
+  ]
+ },
+ {
+  "name": "map mp fords of isen ii",
+  "w": 375,
+  "h": 313,
+  "starts": 2,
+  "walk": 0.851084132055378,
+  "land": 0.8510074547390841,
+  "shallow": 7.667731629392971e-05,
+  "deep": 0.00023855165069222578,
+  "cliff": 0.11022790202342918,
+  "struct": 0.03783599574014909,
+  "islands": 1,
+  "island_sizes": [
+   99814
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   8
+  ],
+  "lairs": 6,
+  "sites": {
+   "inn": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 399,
+    "ratio": 1.395813254343,
+    "choke": 17
+   }
+  ]
+ },
+ {
+  "name": "map mp grey mountains",
+  "w": 485,
+  "h": 550,
+  "starts": 4,
+  "walk": 0.6188940955951265,
+  "land": 0.6188940955951265,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.3487647610121837,
+  "struct": 0.03173008434864105,
+  "islands": 1,
+  "island_sizes": [
+   165063
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   11,
+   7,
+   8,
+   8
+  ],
+  "lairs": 4,
+  "sites": {
+   "signalfire": 2,
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 607,
+    "ratio": 1.3911447685641853,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 376,
+    "ratio": 1.5284552845528456,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 361,
+    "ratio": 1.0055554263603745,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 361,
+    "ratio": 1.0055554263603745,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 382,
+    "ratio": 1.5528455284552845,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 603,
+    "ratio": 1.3891759941920796,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map mp harlindon",
+  "w": 500,
+  "h": 500,
+  "starts": 2,
+  "walk": 0.375668,
+  "land": 0.370968,
+  "shallow": 0.0047,
+  "deep": 0.520156,
+  "cliff": 0.082172,
+  "struct": 0.021412,
+  "islands": 1,
+  "island_sizes": [
+   92036
+  ],
+  "starts_split": false,
+  "ports": 3,
+  "farms": [
+   11,
+   11
+  ],
+  "lairs": 4,
+  "sites": {
+   "shipwright": 3,
+   "inn": 2,
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 364,
+    "ratio": 1.4131687055164746,
+    "choke": 14
+   }
+  ]
+ },
+ {
+  "name": "map mp tournament hills",
+  "w": 500,
+  "h": 500,
+  "starts": 8,
+  "walk": 0.751404,
+  "land": 0.751404,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.243416,
+  "struct": 0.005168,
+  "islands": 1,
+  "island_sizes": [
+   187851
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   4,
+   6,
+   4,
+   4,
+   5,
+   5,
+   4,
+   4
+  ],
+  "lairs": 12,
+  "sites": {
+   "outpost": 4
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 223,
+    "ratio": 1.414199343383834,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 377,
+    "ratio": 1.3104108976778768,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 417,
+    "ratio": 1.1060852313398506,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 533,
+    "ratio": 1.3028825514262126,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 530,
+    "ratio": 1.414213562373095,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     6
+    ],
+    "walk": 379,
+    "ratio": 1.3089760668597819,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     7
+    ],
+    "walk": 155,
+    "ratio": 1.0,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 154,
+    "ratio": 1.0065144494916378,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 378,
+    "ratio": 1.312104580530062,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 532,
+    "ratio": 1.4142035688844004,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 529,
+    "ratio": 1.3031572780300085,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     6
+    ],
+    "walk": 418,
+    "ratio": 1.1058201058201058,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     7
+    ],
+    "walk": 378,
+    "ratio": 1.309692375196198,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 226,
+    "ratio": 1.4141581887924488,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 380,
+    "ratio": 1.3130643285972257,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 419,
+    "ratio": 1.1114058355437666,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     6
+    ],
+    "walk": 532,
+    "ratio": 1.3016325254724752,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     7
+    ],
+    "walk": 532,
+    "ratio": 1.4142035688844004,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 154,
+    "ratio": 1.0130702020119853,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 375,
+    "ratio": 1.3118545623524436,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     6
+    ],
+    "walk": 530,
+    "ratio": 1.414213562373095,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     7
+    ],
+    "walk": 530,
+    "ratio": 1.302647822018706,
+    "choke": 40
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 225,
+    "ratio": 1.414087871259451,
+    "choke": 40
+   },
+   {
+    "pair": [
+     4,
+     6
+    ],
+    "walk": 380,
+    "ratio": 1.3106721468771245,
+    "choke": 40
+   },
+   {
+    "pair": [
+     4,
+     7
+    ],
+    "walk": 420,
+    "ratio": 1.108175562083133,
+    "choke": 40
+   },
+   {
+    "pair": [
+     5,
+     6
+    ],
+    "walk": 155,
+    "ratio": 1.0129853524641947,
+    "choke": 40
+   },
+   {
+    "pair": [
+     5,
+     7
+    ],
+    "walk": 375,
+    "ratio": 1.306969335141534,
+    "choke": 40
+   },
+   {
+    "pair": [
+     6,
+     7
+    ],
+    "walk": 224,
+    "ratio": 1.4142135623730951,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map mp tournament udun",
+  "w": 400,
+  "h": 400,
+  "starts": 4,
+  "walk": 0.89045,
+  "land": 0.89045,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.10484375,
+  "struct": 0.0046375,
+  "islands": 1,
+  "island_sizes": [
+   142472
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   7,
+   7,
+   7,
+   7
+  ],
+  "lairs": 0,
+  "sites": {
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 400,
+    "ratio": 1.414213562373095,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 200,
+    "ratio": 1.0,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 202,
+    "ratio": 1.004962687105907,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 200,
+    "ratio": 1.0,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 202,
+    "ratio": 1.004962687105907,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 402,
+    "ratio": 1.414213562373095,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map mp weather hills",
+  "w": 500,
+  "h": 500,
+  "starts": 6,
+  "walk": 0.79394,
+  "land": 0.79394,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.195036,
+  "struct": 0.01092,
+  "islands": 1,
+  "island_sizes": [
+   198485
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   13,
+   10,
+   9,
+   12,
+   11,
+   9
+  ],
+  "lairs": 4,
+  "sites": {
+   "outpost": 2,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 208,
+    "ratio": 1.1679865025771634,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 431,
+    "ratio": 1.4011463615533242,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 561,
+    "ratio": 1.4943856072200263,
+    "choke": 23
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 355,
+    "ratio": 1.1375108898685522,
+    "choke": 23
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 255,
+    "ratio": 1.3754077318683122,
+    "choke": 23
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 223,
+    "ratio": 1.325386671381749,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 353,
+    "ratio": 1.127197391858813,
+    "choke": 23
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 493,
+    "ratio": 1.4370979287187444,
+    "choke": 23
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 397,
+    "ratio": 1.3262173077668908,
+    "choke": 23
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 256,
+    "ratio": 1.37447807122943,
+    "choke": 23
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 396,
+    "ratio": 1.3269031092420907,
+    "choke": 23
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 506,
+    "ratio": 1.4745983623335175,
+    "choke": 23
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 208,
+    "ratio": 1.1732142438619253,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 432,
+    "ratio": 1.4016373415005248,
+    "choke": 40
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 224,
+    "ratio": 1.328026933472405,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map mp withered heath",
+  "w": 400,
+  "h": 550,
+  "starts": 2,
+  "walk": 0.5122909090909091,
+  "land": 0.5122909090909091,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.44074090909090907,
+  "struct": 0.04624545454545455,
+  "islands": 1,
+  "island_sizes": [
+   112618
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   14,
+   13
+  ],
+  "lairs": 4,
+  "sites": {
+   "outpost": 2,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 528,
+    "ratio": 1.3290686053263894,
+    "choke": 25
+   }
+  ]
+ },
+ {
+  "name": "map wor arnor",
+  "w": 400,
+  "h": 425,
+  "starts": 4,
+  "walk": 0.7248823529411764,
+  "land": 0.7241176470588235,
+  "shallow": 0.0007647058823529412,
+  "deep": 0.0006,
+  "cliff": 0.26196470588235293,
+  "struct": 0.012305882352941177,
+  "islands": 1,
+  "island_sizes": [
+   123094
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   4,
+   6,
+   7,
+   7
+  ],
+  "lairs": 2,
+  "sites": {
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 313,
+    "ratio": 1.1803255780929596,
+    "choke": 15
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 494,
+    "ratio": 1.4125475216341767,
+    "choke": 16
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 272,
+    "ratio": 1.0298303057861506,
+    "choke": 16
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 265,
+    "ratio": 1.01904235426119,
+    "choke": 15
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 545,
+    "ratio": 1.4116281628154554,
+    "choke": 15
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 290,
+    "ratio": 1.1477432728921932,
+    "choke": 16
+   }
+  ]
+ },
+ {
+  "name": "map wor black gate",
+  "w": 450,
+  "h": 450,
+  "starts": 3,
+  "walk": 0.6130469135802469,
+  "land": 0.6130469135802469,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.37405925925925926,
+  "struct": 0.012725925925925925,
+  "islands": 1,
+  "island_sizes": [
+   124142
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   12,
+   6,
+   6
+  ],
+  "lairs": 4,
+  "sites": {},
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 513,
+    "ratio": 1.3822272270341533,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 509,
+    "ratio": 1.3794443185517469,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 226,
+    "ratio": 1.4139921070691421,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map wor buckland",
+  "w": 350,
+  "h": 350,
+  "starts": 4,
+  "walk": 0.7657877551020408,
+  "land": 0.7657877551020408,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.22263673469387754,
+  "struct": 0.011257142857142858,
+  "islands": 1,
+  "island_sizes": [
+   93808
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   7,
+   6,
+   5,
+   6
+  ],
+  "lairs": 4,
+  "sites": {
+   "signalfire": 2,
+   "outpost": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 224,
+    "ratio": 1.0044742055022642,
+    "choke": 33
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 451,
+    "ratio": 1.414182275654514,
+    "choke": 27
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 252,
+    "ratio": 1.1299425986516027,
+    "choke": 27
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 285,
+    "ratio": 1.2610496021279098,
+    "choke": 27
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 442,
+    "ratio": 1.4141990848660195,
+    "choke": 27
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 251,
+    "ratio": 1.135560620358308,
+    "choke": 27
+   }
+  ]
+ },
+ {
+  "name": "map wor cair andros",
+  "w": 410,
+  "h": 450,
+  "starts": 2,
+  "walk": 0.6213441734417344,
+  "land": 0.6213333333333333,
+  "shallow": 1.084010840108401e-05,
+  "deep": 0.0004878048780487805,
+  "cliff": 0.3345745257452575,
+  "struct": 0.042867208672086723,
+  "islands": 1,
+  "island_sizes": [
+   114302
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   10,
+   11
+  ],
+  "lairs": 6,
+  "sites": {
+   "outpost": 2,
+   "inn": 3,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 378,
+    "ratio": 1.3307054700275842,
+    "choke": 13
+   }
+  ]
+ },
+ {
+  "name": "map wor celduin",
+  "w": 450,
+  "h": 465,
+  "starts": 2,
+  "walk": 0.5733381123058542,
+  "land": 0.5674313022700119,
+  "shallow": 0.005906810035842294,
+  "deep": 0.2536248506571087,
+  "cliff": 0.1549247311827957,
+  "struct": 0.01781600955794504,
+  "islands": 1,
+  "island_sizes": [
+   118733
+  ],
+  "starts_split": false,
+  "ports": 4,
+  "farms": [
+   9,
+   10
+  ],
+  "lairs": 8,
+  "sites": {
+   "outpost": 4,
+   "inn": 4,
+   "signalfire": 2,
+   "shipwright": 4
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 700,
+    "ratio": 1.41393080448516,
+    "choke": 10
+   }
+  ]
+ },
+ {
+  "name": "map wor dagorlad",
+  "w": 500,
+  "h": 480,
+  "starts": 6,
+  "walk": 0.8248833333333333,
+  "land": 0.8227166666666667,
+  "shallow": 0.0021666666666666666,
+  "deep": 0.0073375,
+  "cliff": 0.1502375,
+  "struct": 0.01712083333333333,
+  "islands": 1,
+  "island_sizes": [
+   197450
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   9,
+   8,
+   6,
+   9,
+   8,
+   9
+  ],
+  "lairs": 10,
+  "sites": {
+   "inn": 2,
+   "signalfire": 2,
+   "outpost": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 378,
+    "ratio": 1.1424893896100439,
+    "choke": 19
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 383,
+    "ratio": 1.298812620038695,
+    "choke": 19
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 340,
+    "ratio": 1.120204306685676,
+    "choke": 26
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 203,
+    "ratio": 1.3593580677315642,
+    "choke": 26
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 561,
+    "ratio": 1.3618871899083131,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 199,
+    "ratio": 1.2909835821907778,
+    "choke": 37
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 556,
+    "ratio": 1.4128978786004383,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 453,
+    "ratio": 1.266584209200196,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 257,
+    "ratio": 1.5146763117680888,
+    "choke": 28
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 645,
+    "ratio": 1.3648692309021178,
+    "choke": 19
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 542,
+    "ratio": 1.4125891945562572,
+    "choke": 19
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 396,
+    "ratio": 1.2282627897530307,
+    "choke": 28
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 201,
+    "ratio": 1.2585874402036221,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 419,
+    "ratio": 1.2508800299663208,
+    "choke": 19
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 422,
+    "ratio": 1.1320143238692715,
+    "choke": 19
+   }
+  ]
+ },
+ {
+  "name": "map wor dead marshes",
+  "w": 500,
+  "h": 500,
+  "starts": 6,
+  "walk": 0.748516,
+  "land": 0.744468,
+  "shallow": 0.004048,
+  "deep": 0.003244,
+  "cliff": 0.239568,
+  "struct": 0.008448,
+  "islands": 1,
+  "island_sizes": [
+   186103
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   6,
+   7,
+   6,
+   6,
+   7,
+   6
+  ],
+  "lairs": 10,
+  "sites": {
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 369,
+    "ratio": 1.3747904284855137,
+    "choke": 24
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 318,
+    "ratio": 1.0126566906883891,
+    "choke": 32
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 379,
+    "ratio": 1.381473876847049,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 212,
+    "ratio": 1.3061558566164524,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 204,
+    "ratio": 1.3367353193016984,
+    "choke": 30
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 229,
+    "ratio": 1.3694908425807195,
+    "choke": 24
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 290,
+    "ratio": 1.0069201652192865,
+    "choke": 24
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 457,
+    "ratio": 1.3656157492989136,
+    "choke": 24
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 227,
+    "ratio": 1.367445067632062,
+    "choke": 24
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 227,
+    "ratio": 1.365761021343344,
+    "choke": 32
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 398,
+    "ratio": 1.3665764679049082,
+    "choke": 32
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 394,
+    "ratio": 1.363901639139075,
+    "choke": 30
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 203,
+    "ratio": 1.201099327245099,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 455,
+    "ratio": 1.3681936709158717,
+    "choke": 30
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 292,
+    "ratio": 1.0103745742295356,
+    "choke": 30
+   }
+  ]
+ },
+ {
+  "name": "map wor dol guldur",
+  "w": 480,
+  "h": 480,
+  "starts": 4,
+  "walk": 0.6864409722222222,
+  "land": 0.6853472222222222,
+  "shallow": 0.00109375,
+  "deep": 0.0033029513888888887,
+  "cliff": 0.2757595486111111,
+  "struct": 0.034231770833333335,
+  "islands": 2,
+  "island_sizes": [
+   129698,
+   27659
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   12,
+   7,
+   7,
+   7
+  ],
+  "lairs": 8,
+  "sites": {
+   "signalfire": 5
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 328,
+    "ratio": 1.024679837568326,
+    "choke": 31
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 712,
+    "ratio": 1.40703769005478,
+    "choke": 31
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 384,
+    "ratio": 1.0,
+    "choke": 35
+   }
+  ]
+ },
+ {
+  "name": "map wor dunland",
+  "w": 450,
+  "h": 450,
+  "starts": 2,
+  "walk": 0.6792296296296296,
+  "land": 0.6783407407407407,
+  "shallow": 0.0008888888888888889,
+  "deep": 0.0008691358024691358,
+  "cliff": 0.30318024691358025,
+  "struct": 0.016528395061728395,
+  "islands": 1,
+  "island_sizes": [
+   137362
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   12,
+   15
+  ],
+  "lairs": 6,
+  "sites": {
+   "inn": 2,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 392,
+    "ratio": 1.257120738663001,
+    "choke": 16
+   }
+  ]
+ },
+ {
+  "name": "map wor enedwaith",
+  "w": 450,
+  "h": 450,
+  "starts": 4,
+  "walk": 0.7078320987654321,
+  "land": 0.7066123456790123,
+  "shallow": 0.0012197530864197532,
+  "deep": 0.025116049382716048,
+  "cliff": 0.23099259259259258,
+  "struct": 0.03564938271604938,
+  "islands": 3,
+  "island_sizes": [
+   112840,
+   27428,
+   2595
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   7,
+   8,
+   7,
+   8
+  ],
+  "lairs": 4,
+  "sites": {
+   "signalfire": 4,
+   "inn": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 540,
+    "ratio": 1.414213562373095,
+    "choke": 39
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 270,
+    "ratio": 1.0,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 270,
+    "ratio": 1.0,
+    "choke": 39
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": null
+   }
+  ]
+ },
+ {
+  "name": "map wor erebor",
+  "w": 500,
+  "h": 500,
+  "starts": 2,
+  "walk": 0.591144,
+  "land": 0.591128,
+  "shallow": 1.6e-05,
+  "deep": 0.001272,
+  "cliff": 0.281852,
+  "struct": 0.124428,
+  "islands": 1,
+  "island_sizes": [
+   146867
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   10,
+   20
+  ],
+  "lairs": 2,
+  "sites": {
+   "outpost": 2,
+   "inn": 1,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 815,
+    "ratio": 1.4792945307514251,
+    "choke": 6
+   }
+  ]
+ },
+ {
+  "name": "map wor ettenmoors",
+  "w": 400,
+  "h": 400,
+  "starts": 2,
+  "walk": 0.529925,
+  "land": 0.52979375,
+  "shallow": 0.00013125,
+  "deep": 0.00093125,
+  "cliff": 0.45414375,
+  "struct": 0.01479375,
+  "islands": 1,
+  "island_sizes": [
+   84767
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   10,
+   11
+  ],
+  "lairs": 8,
+  "sites": {
+   "inn": 2,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 290,
+    "ratio": 1.404593063494576,
+    "choke": 15
+   }
+  ]
+ },
+ {
+  "name": "map wor fangorn",
+  "w": 350,
+  "h": 350,
+  "starts": 2,
+  "walk": 0.663330612244898,
+  "land": 0.6630938775510204,
+  "shallow": 0.000236734693877551,
+  "deep": 0.0004979591836734694,
+  "cliff": 0.3259020408163265,
+  "struct": 0.010130612244897958,
+  "islands": 1,
+  "island_sizes": [
+   81229
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   9,
+   10
+  ],
+  "lairs": 4,
+  "sites": {
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 370,
+    "ratio": 1.8048565753023365,
+    "choke": 17
+   }
+  ]
+ },
+ {
+  "name": "map wor forlindon",
+  "w": 400,
+  "h": 400,
+  "starts": 2,
+  "walk": 0.6322625,
+  "land": 0.62055,
+  "shallow": 0.0117125,
+  "deep": 0.2568875,
+  "cliff": 0.09015625,
+  "struct": 0.0206375,
+  "islands": 2,
+  "island_sizes": [
+   85121,
+   13056
+  ],
+  "starts_split": false,
+  "ports": 3,
+  "farms": [
+   10,
+   10
+  ],
+  "lairs": 10,
+  "sites": {
+   "shipwright": 3,
+   "signalfire": 1,
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 520,
+    "ratio": 1.4141194303369045,
+    "choke": 21
+   }
+  ]
+ },
+ {
+  "name": "map wor gap of rohan",
+  "w": 420,
+  "h": 420,
+  "starts": 2,
+  "walk": 0.8345918367346938,
+  "land": 0.8339739229024943,
+  "shallow": 0.0006179138321995465,
+  "deep": 0.0003968253968253968,
+  "cliff": 0.1569671201814059,
+  "struct": 0.007913832199546486,
+  "islands": 1,
+  "island_sizes": [
+   147112
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   16,
+   15
+  ],
+  "lairs": 8,
+  "sites": {
+   "inn": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 346,
+    "ratio": 1.4646298104474647,
+    "choke": 10
+   }
+  ]
+ },
+ {
+  "name": "map wor gondor",
+  "w": 500,
+  "h": 500,
+  "starts": 5,
+  "walk": 0.5918,
+  "land": 0.5888,
+  "shallow": 0.003,
+  "deep": 0.29396,
+  "cliff": 0.097716,
+  "struct": 0.016164,
+  "islands": 1,
+  "island_sizes": [
+   146121
+  ],
+  "starts_split": false,
+  "ports": 4,
+  "farms": [
+   4,
+   7,
+   7,
+   7,
+   6
+  ],
+  "lairs": 6,
+  "sites": {
+   "signalfire": 1,
+   "inn": 4,
+   "shipwright": 4
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 327,
+    "ratio": 1.201515871458497,
+    "choke": 38
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 185,
+    "ratio": 1.195241081914152,
+    "choke": 38
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 234,
+    "ratio": 1.181336151337513,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 464,
+    "ratio": 1.407314695830689,
+    "choke": 38
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 210,
+    "ratio": 1.4090469438998305,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 357,
+    "ratio": 1.3685395171490946,
+    "choke": 38
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 157,
+    "ratio": 1.0655644995944993,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 339,
+    "ratio": 1.3368335209894864,
+    "choke": 38
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 347,
+    "ratio": 1.3128032497036821,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 230,
+    "ratio": 1.0671733636852594,
+    "choke": 38
+   }
+  ]
+ },
+ {
+  "name": "map wor grey havens",
+  "w": 500,
+  "h": 500,
+  "starts": 3,
+  "walk": 0.383604,
+  "land": 0.381744,
+  "shallow": 0.00186,
+  "deep": 0.274004,
+  "cliff": 0.318132,
+  "struct": 0.023896,
+  "islands": 1,
+  "island_sizes": [
+   95251
+  ],
+  "starts_split": false,
+  "ports": 6,
+  "farms": [
+   2,
+   8,
+   9
+  ],
+  "lairs": 2,
+  "sites": {
+   "outpost": 4,
+   "shipwright": 6
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 364,
+    "ratio": 1.2091355155963572,
+    "choke": 11
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 511,
+    "ratio": 1.487294945041963,
+    "choke": 3
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 847,
+    "ratio": 2.119587496888316,
+    "choke": 3
+   }
+  ]
+ },
+ {
+  "name": "map wor harad",
+  "w": 400,
+  "h": 400,
+  "starts": 4,
+  "walk": 0.85003125,
+  "land": 0.84989375,
+  "shallow": 0.0001375,
+  "deep": 0.00020625,
+  "cliff": 0.11353125,
+  "struct": 0.0358625,
+  "islands": 1,
+  "island_sizes": [
+   135980
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   9,
+   6,
+   9
+  ],
+  "lairs": 7,
+  "sites": {
+   "inn": 2,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 374,
+    "ratio": 1.2130459883110003,
+    "choke": 19
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 301,
+    "ratio": 1.3878042811483724,
+    "choke": 24
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 246,
+    "ratio": 1.2910228938217667,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 301,
+    "ratio": 1.3911797861996849,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 356,
+    "ratio": 1.3468432628494544,
+    "choke": 19
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 411,
+    "ratio": 1.2872380144409061,
+    "choke": 19
+   }
+  ]
+ },
+ {
+  "name": "map wor harlindon",
+  "w": 500,
+  "h": 500,
+  "starts": 3,
+  "walk": 0.375804,
+  "land": 0.371108,
+  "shallow": 0.004696,
+  "deep": 0.519992,
+  "cliff": 0.082316,
+  "struct": 0.021308,
+  "islands": 1,
+  "island_sizes": [
+   92121
+  ],
+  "starts_split": false,
+  "ports": 3,
+  "farms": [
+   7,
+   7,
+   8
+  ],
+  "lairs": 4,
+  "sites": {
+   "shipwright": 3,
+   "inn": 2,
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 229,
+    "ratio": 1.1331497274807483,
+    "choke": 16
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 243,
+    "ratio": 1.1074207015354212,
+    "choke": 14
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 364,
+    "ratio": 1.4131687055164746,
+    "choke": 14
+   }
+  ]
+ },
+ {
+  "name": "map wor helms deep",
+  "w": 400,
+  "h": 400,
+  "starts": 4,
+  "walk": 0.627475,
+  "land": 0.627475,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.315125,
+  "struct": 0.05709375,
+  "islands": 3,
+  "island_sizes": [
+   88910,
+   9181,
+   2282
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   5,
+   14,
+   9,
+   8
+  ],
+  "lairs": 0,
+  "sites": {
+   "outpost": 3
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 322,
+    "ratio": 1.2376927964662487,
+    "choke": 25
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 224,
+    "ratio": 1.4106196212076594,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 194,
+    "ratio": 1.2622976778889066,
+    "choke": 25
+   }
+  ]
+ },
+ {
+  "name": "map wor high pass",
+  "w": 400,
+  "h": 400,
+  "starts": 2,
+  "walk": 0.5756,
+  "land": 0.5756,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.4140375,
+  "struct": 0.01009375,
+  "islands": 1,
+  "island_sizes": [
+   92094
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   10,
+   10
+  ],
+  "lairs": 8,
+  "sites": {
+   "outpost": 1,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 539,
+    "ratio": 1.4121710635273517,
+    "choke": 16
+   }
+  ]
+ },
+ {
+  "name": "map wor iron hills",
+  "w": 400,
+  "h": 400,
+  "starts": 2,
+  "walk": 0.75715,
+  "land": 0.75715,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.22241875,
+  "struct": 0.02034375,
+  "islands": 1,
+  "island_sizes": [
+   121144
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   15,
+   16
+  ],
+  "lairs": 8,
+  "sites": {
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 487,
+    "ratio": 1.4142105809356176,
+    "choke": 15
+   }
+  ]
+ },
+ {
+  "name": "map wor isengard",
+  "w": 400,
+  "h": 250,
+  "starts": 2,
+  "walk": 0.78433,
+  "land": 0.78431,
+  "shallow": 2e-05,
+  "deep": 0.00132,
+  "cliff": 0.18912,
+  "struct": 0.02493,
+  "islands": 1,
+  "island_sizes": [
+   78431
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   8,
+   9
+  ],
+  "lairs": 4,
+  "sites": {
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 316,
+    "ratio": 1.2649110640673518,
+    "choke": 26
+   }
+  ]
+ },
+ {
+  "name": "map wor ithilien",
+  "w": 300,
+  "h": 350,
+  "starts": 2,
+  "walk": 0.7271904761904762,
+  "land": 0.7266,
+  "shallow": 0.0005904761904761905,
+  "deep": 0.00028571428571428574,
+  "cliff": 0.23985714285714285,
+  "struct": 0.031971428571428574,
+  "islands": 1,
+  "island_sizes": [
+   76293
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   7,
+   10
+  ],
+  "lairs": 5,
+  "sites": {
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 291,
+    "ratio": 1.4072428880657213,
+    "choke": 10
+   }
+  ]
+ },
+ {
+  "name": "map wor lorien",
+  "w": 400,
+  "h": 300,
+  "starts": 2,
+  "walk": 0.591475,
+  "land": 0.591425,
+  "shallow": 5e-05,
+  "deep": 0.0005666666666666667,
+  "cliff": 0.3661583333333333,
+  "struct": 0.04123333333333333,
+  "islands": 1,
+  "island_sizes": [
+   70971
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   9,
+   7
+  ],
+  "lairs": 3,
+  "sites": {
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 353,
+    "ratio": 1.2120283301765697,
+    "choke": 14
+   }
+  ]
+ },
+ {
+  "name": "map wor minas morgul",
+  "w": 450,
+  "h": 450,
+  "starts": 3,
+  "walk": 0.7335160493827161,
+  "land": 0.7330864197530864,
+  "shallow": 0.00042962962962962963,
+  "deep": 4.938271604938272e-06,
+  "cliff": 0.2339506172839506,
+  "struct": 0.032217283950617286,
+  "islands": 1,
+  "island_sizes": [
+   148449
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   5,
+   6,
+   7
+  ],
+  "lairs": 2,
+  "sites": {
+   "outpost": 3,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 503,
+    "ratio": 1.3405709142396791,
+    "choke": 9
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 551,
+    "ratio": 1.3901337754649004,
+    "choke": 9
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 272,
+    "ratio": 1.3926942648823688,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map wor minas tirith",
+  "w": 352,
+  "h": 352,
+  "starts": 4,
+  "walk": 0.7605162060950413,
+  "land": 0.7605162060950413,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.1944085743801653,
+  "struct": 0.04473624741735537,
+  "islands": 3,
+  "island_sizes": [
+   86683,
+   5943,
+   1601
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   1,
+   5,
+   6,
+   6
+  ],
+  "lairs": 4,
+  "sites": {
+   "signalfire": 2,
+   "inn": 1,
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 243,
+    "ratio": 1.0505315247248446,
+    "choke": 34
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 460,
+    "ratio": 1.4122926556517073,
+    "choke": 34
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 217,
+    "ratio": 1.0518994576118155,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map wor minhiriath",
+  "w": 430,
+  "h": 430,
+  "starts": 4,
+  "walk": 0.8767441860465116,
+  "land": 0.8767441860465116,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.10839913466738778,
+  "struct": 0.014429421308815577,
+  "islands": 1,
+  "island_sizes": [
+   162110
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   11,
+   6,
+   12,
+   10
+  ],
+  "lairs": 2,
+  "sites": {
+   "outpost": 2,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 556,
+    "ratio": 1.4142135623730951,
+    "choke": 22
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 284,
+    "ratio": 1.0215827338129497,
+    "choke": 22
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 310,
+    "ratio": 1.1151079136690647,
+    "choke": 22
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 302,
+    "ratio": 1.0863309352517985,
+    "choke": 22
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 282,
+    "ratio": 1.014388489208633,
+    "choke": 24
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 556,
+    "ratio": 1.4142135623730951,
+    "choke": 22
+   }
+  ]
+ },
+ {
+  "name": "map wor mirkwood",
+  "w": 500,
+  "h": 500,
+  "starts": 6,
+  "walk": 0.80034,
+  "land": 0.797176,
+  "shallow": 0.003164,
+  "deep": 0.001244,
+  "cliff": 0.185464,
+  "struct": 0.012704,
+  "islands": 1,
+  "island_sizes": [
+   199294
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   10,
+   7,
+   9,
+   4,
+   8,
+   6
+  ],
+  "lairs": 8,
+  "sites": {
+   "outpost": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 238,
+    "ratio": 1.2395833333333333,
+    "choke": 20
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 234,
+    "ratio": 1.21875,
+    "choke": 19
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 576,
+    "ratio": 1.3416407864998738,
+    "choke": 16
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 508,
+    "ratio": 1.3229166666666667,
+    "choke": 16
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 581,
+    "ratio": 1.3462028449296446,
+    "choke": 16
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 430,
+    "ratio": 1.1197916666666667,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 768,
+    "ratio": 1.4142135623730951,
+    "choke": 16
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 576,
+    "ratio": 1.3416407864998738,
+    "choke": 16
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 443,
+    "ratio": 1.1535480499979314,
+    "choke": 16
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 442,
+    "ratio": 1.1510416666666667,
+    "choke": 16
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 576,
+    "ratio": 1.3416407864998738,
+    "choke": 16
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 773,
+    "ratio": 1.4141839786795214,
+    "choke": 16
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 234,
+    "ratio": 1.21875,
+    "choke": 32
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 435,
+    "ratio": 1.1182519280205656,
+    "choke": 28
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 243,
+    "ratio": 1.233502538071066,
+    "choke": 28
+   }
+  ]
+ },
+ {
+  "name": "map wor mordor",
+  "w": 500,
+  "h": 500,
+  "starts": 8,
+  "walk": 0.751372,
+  "land": 0.7483,
+  "shallow": 0.003072,
+  "deep": 0.180496,
+  "cliff": 0.051824,
+  "struct": 0.015936,
+  "islands": 1,
+  "island_sizes": [
+   187075
+  ],
+  "starts_split": false,
+  "ports": 4,
+  "farms": [
+   7,
+   7,
+   7,
+   5,
+   5,
+   6,
+   6,
+   6
+  ],
+  "lairs": 8,
+  "sites": {
+   "shipwright": 4
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 479,
+    "ratio": 1.3669599237033616,
+    "choke": 17
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 368,
+    "ratio": 1.3334558735037916,
+    "choke": 25
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 214,
+    "ratio": 1.4067991461153238,
+    "choke": 25
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 490,
+    "ratio": 1.414025116772062,
+    "choke": 17
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 354,
+    "ratio": 1.312552288914827,
+    "choke": 17
+   },
+   {
+    "pair": [
+     0,
+     6
+    ],
+    "walk": 601,
+    "ratio": 1.611190571807532,
+    "choke": 17
+   },
+   {
+    "pair": [
+     0,
+     7
+    ],
+    "walk": 136,
+    "ratio": 1.0527148275239007,
+    "choke": 26
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 203,
+    "ratio": 1.4141964036477639,
+    "choke": 17
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 355,
+    "ratio": 1.2987293045086195,
+    "choke": 17
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 375,
+    "ratio": 1.304499738871646,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 509,
+    "ratio": 1.4130114805597143,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     6
+    ],
+    "walk": 146,
+    "ratio": 1.0,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     7
+    ],
+    "walk": 615,
+    "ratio": 1.5945007669683329,
+    "choke": 17
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 154,
+    "ratio": 1.0065144494916378,
+    "choke": 36
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 498,
+    "ratio": 1.3529412142236692,
+    "choke": 17
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 598,
+    "ratio": 1.5182458050280583,
+    "choke": 17
+   },
+   {
+    "pair": [
+     2,
+     6
+    ],
+    "walk": 349,
+    "ratio": 1.303318941082858,
+    "choke": 17
+   },
+   {
+    "pair": [
+     2,
+     7
+    ],
+    "walk": 504,
+    "ratio": 1.4140354386161857,
+    "choke": 25
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 580,
+    "ratio": 1.4698200353990394,
+    "choke": 17
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 444,
+    "ratio": 1.212662204018039,
+    "choke": 17
+   },
+   {
+    "pair": [
+     3,
+     6
+    ],
+    "walk": 501,
+    "ratio": 1.4140755423647073,
+    "choke": 17
+   },
+   {
+    "pair": [
+     3,
+     7
+    ],
+    "walk": 350,
+    "ratio": 1.3078470284670698,
+    "choke": 25
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 140,
+    "ratio": 1.037008587260286,
+    "choke": 22
+   },
+   {
+    "pair": [
+     4,
+     6
+    ],
+    "walk": 229,
+    "ratio": 1.4125848340533433,
+    "choke": 19
+   },
+   {
+    "pair": [
+     4,
+     7
+    ],
+    "walk": 368,
+    "ratio": 1.3357201795197944,
+    "choke": 17
+   },
+   {
+    "pair": [
+     5,
+     6
+    ],
+    "walk": 363,
+    "ratio": 1.3371549007595631,
+    "choke": 19
+   },
+   {
+    "pair": [
+     5,
+     7
+    ],
+    "walk": 232,
+    "ratio": 1.413740853512835,
+    "choke": 17
+   },
+   {
+    "pair": [
+     6,
+     7
+    ],
+    "walk": 479,
+    "ratio": 1.341736694677871,
+    "choke": 17
+   }
+  ]
+ },
+ {
+  "name": "map wor mount doom",
+  "w": 500,
+  "h": 500,
+  "starts": 4,
+  "walk": 0.637704,
+  "land": 0.637704,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.3319,
+  "struct": 0.029636,
+  "islands": 1,
+  "island_sizes": [
+   159403
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   7,
+   8,
+   8,
+   8
+  ],
+  "lairs": 9,
+  "sites": {
+   "outpost": 2,
+   "inn": 2,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 400,
+    "ratio": 1.414213562373095,
+    "choke": 14
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 497,
+    "ratio": 1.3706655446835359,
+    "choke": 14
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 320,
+    "ratio": 1.414185941823648,
+    "choke": 14
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 327,
+    "ratio": 1.4140482697924655,
+    "choke": 23
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 486,
+    "ratio": 1.345842203924535,
+    "choke": 18
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 393,
+    "ratio": 1.4139892812824701,
+    "choke": 18
+   }
+  ]
+ },
+ {
+  "name": "map wor osgiliath",
+  "w": 320,
+  "h": 360,
+  "starts": 4,
+  "walk": 0.6711979166666666,
+  "land": 0.6710243055555556,
+  "shallow": 0.00017361111111111112,
+  "deep": 0.0006076388888888889,
+  "cliff": 0.22432291666666668,
+  "struct": 0.10261284722222222,
+  "islands": 2,
+  "island_sizes": [
+   41125,
+   36117
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   6,
+   6,
+   6,
+   6
+  ],
+  "lairs": 6,
+  "sites": {
+   "outpost": 5,
+   "inn": 3
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 186,
+    "ratio": 1.0,
+    "choke": 11
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 244,
+    "ratio": 1.13939104323812,
+    "choke": 12
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": null
+   }
+  ]
+ },
+ {
+  "name": "map wor redhorn pass",
+  "w": 455,
+  "h": 375,
+  "starts": 2,
+  "walk": 0.5585230769230769,
+  "land": 0.5585230769230769,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.4302007326007326,
+  "struct": 0.011170695970695971,
+  "islands": 1,
+  "island_sizes": [
+   95298
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   9
+  ],
+  "lairs": 7,
+  "sites": {
+   "inn": 1,
+   "outpost": 1,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 350,
+    "ratio": 1.3786581213887157,
+    "choke": 28
+   }
+  ]
+ },
+ {
+  "name": "map wor rhun",
+  "w": 500,
+  "h": 500,
+  "starts": 6,
+  "walk": 0.590648,
+  "land": 0.590472,
+  "shallow": 0.000176,
+  "deep": 0.000372,
+  "cliff": 0.368172,
+  "struct": 0.039844,
+  "islands": 1,
+  "island_sizes": [
+   147415
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   5,
+   5,
+   4,
+   6,
+   5,
+   6
+  ],
+  "lairs": 6,
+  "sites": {
+   "inn": 4,
+   "outpost": 2,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 455,
+    "ratio": 1.1596243296848445,
+    "choke": 12
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 536,
+    "ratio": 1.4133479982810986,
+    "choke": 12
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 177,
+    "ratio": 1.0699015127376152,
+    "choke": 14
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 546,
+    "ratio": 1.373194963010204,
+    "choke": 12
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 204,
+    "ratio": 1.0969327396257362,
+    "choke": 14
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 203,
+    "ratio": 1.271110698315101,
+    "choke": 12
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 562,
+    "ratio": 1.333852410920246,
+    "choke": 12
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 205,
+    "ratio": 1.1439668020615164,
+    "choke": 19
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 563,
+    "ratio": 1.376231974814229,
+    "choke": 12
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 683,
+    "ratio": 1.4612408931128396,
+    "choke": 12
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 374,
+    "ratio": 1.1372036970220902,
+    "choke": 12
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 378,
+    "ratio": 1.175922188464171,
+    "choke": 12
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 511,
+    "ratio": 1.4515581130451263,
+    "choke": 12
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 377,
+    "ratio": 1.0769274931784647,
+    "choke": 14
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 714,
+    "ratio": 1.4634035993252026,
+    "choke": 12
+   }
+  ]
+ },
+ {
+  "name": "map wor rivendell",
+  "w": 420,
+  "h": 420,
+  "starts": 3,
+  "walk": 0.5072845804988663,
+  "land": 0.5067687074829932,
+  "shallow": 0.0005158730158730159,
+  "deep": 0.01846938775510204,
+  "cliff": 0.4123809523809524,
+  "struct": 0.0609297052154195,
+  "islands": 2,
+  "island_sizes": [
+   47757,
+   40470
+  ],
+  "starts_split": true,
+  "ports": 0,
+  "farms": [
+   6,
+   3,
+   7
+  ],
+  "lairs": 2,
+  "sites": {
+   "inn": 1,
+   "signalfire": 1,
+   "outpost": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": null
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 159,
+    "ratio": 1.064718880637038,
+    "choke": 40
+   }
+  ]
+ },
+ {
+  "name": "map wor rohan",
+  "w": 300,
+  "h": 300,
+  "starts": 2,
+  "walk": 0.7772666666666667,
+  "land": 0.7770555555555556,
+  "shallow": 0.0002111111111111111,
+  "deep": 0.0015777777777777778,
+  "cliff": 0.14126666666666668,
+  "struct": 0.07844444444444444,
+  "islands": 1,
+  "island_sizes": [
+   69920
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   7
+  ],
+  "lairs": 6,
+  "sites": {
+   "outpost": 4,
+   "signalfire": 2
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 320,
+    "ratio": 1.414213562373095,
+    "choke": 14
+   }
+  ]
+ },
+ {
+  "name": "map wor shire",
+  "w": 500,
+  "h": 500,
+  "starts": 6,
+  "walk": 0.697932,
+  "land": 0.697776,
+  "shallow": 0.000156,
+  "deep": 0.020024,
+  "cliff": 0.261612,
+  "struct": 0.020152,
+  "islands": 1,
+  "island_sizes": [
+   174425
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   5,
+   8,
+   8,
+   5,
+   6
+  ],
+  "lairs": 8,
+  "sites": {
+   "signalfire": 2,
+   "outpost": 4
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 274,
+    "ratio": 1.1541984389533553,
+    "choke": 28
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 365,
+    "ratio": 1.3530309316359477,
+    "choke": 28
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 224,
+    "ratio": 1.299867367239363,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     4
+    ],
+    "walk": 94,
+    "ratio": 1.0106942614724843,
+    "choke": 40
+   },
+   {
+    "pair": [
+     0,
+     5
+    ],
+    "walk": 200,
+    "ratio": 1.16945067431247,
+    "choke": 28
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 91,
+    "ratio": 1.0448732232838884,
+    "choke": 40
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 290,
+    "ratio": 1.393651060863417,
+    "choke": 28
+   },
+   {
+    "pair": [
+     1,
+     4
+    ],
+    "walk": 286,
+    "ratio": 1.1968937109559608,
+    "choke": 28
+   },
+   {
+    "pair": [
+     1,
+     5
+    ],
+    "walk": 138,
+    "ratio": 1.4128787687180877,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 207,
+    "ratio": 1.1688201754686203,
+    "choke": 28
+   },
+   {
+    "pair": [
+     2,
+     4
+    ],
+    "walk": 271,
+    "ratio": 1.1318718504049858,
+    "choke": 28
+   },
+   {
+    "pair": [
+     2,
+     5
+    ],
+    "walk": 229,
+    "ratio": 1.3181616419507616,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     4
+    ],
+    "walk": 130,
+    "ratio": 1.4135445871405954,
+    "choke": 40
+   },
+   {
+    "pair": [
+     3,
+     5
+    ],
+    "walk": 296,
+    "ratio": 1.3555751150775266,
+    "choke": 28
+   },
+   {
+    "pair": [
+     4,
+     5
+    ],
+    "walk": 292,
+    "ratio": 1.3998076020627492,
+    "choke": 28
+   }
+  ]
+ },
+ {
+  "name": "map wor tower hills",
+  "w": 400,
+  "h": 400,
+  "starts": 4,
+  "walk": 0.84373125,
+  "land": 0.84373125,
+  "shallow": 0.0,
+  "deep": 0.0,
+  "cliff": 0.13548125,
+  "struct": 0.02025,
+  "islands": 1,
+  "island_sizes": [
+   134996
+  ],
+  "starts_split": false,
+  "ports": 0,
+  "farms": [
+   8,
+   9,
+   7,
+   6
+  ],
+  "lairs": 8,
+  "sites": {
+   "outpost": 4,
+   "signalfire": 1
+  },
+  "routes": [
+   {
+    "pair": [
+     0,
+     1
+    ],
+    "walk": 520,
+    "ratio": 1.4142031023296608,
+    "choke": 21
+   },
+   {
+    "pair": [
+     0,
+     2
+    ],
+    "walk": 260,
+    "ratio": 1.0116042322520924,
+    "choke": 21
+   },
+   {
+    "pair": [
+     0,
+     3
+    ],
+    "walk": 271,
+    "ratio": 1.0304182509505704,
+    "choke": 21
+   },
+   {
+    "pair": [
+     1,
+     2
+    ],
+    "walk": 266,
+    "ratio": 1.0151488736406828,
+    "choke": 34
+   },
+   {
+    "pair": [
+     1,
+     3
+    ],
+    "walk": 267,
+    "ratio": 1.0228683890918466,
+    "choke": 40
+   },
+   {
+    "pair": [
+     2,
+     3
+    ],
+    "walk": 523,
+    "ratio": 1.4140042137056472,
+    "choke": 34
+   }
+  ]
+ }
+]

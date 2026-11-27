@@ -1,0 +1,1003 @@
+[
+ {
+  "name": "s3276",
+  "spot": [
+   0.4961386833485744,
+   0.37819206824925156
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 85,
+  "seed": 406156512,
+  "region": "isengard",
+  "from_skew_11": 3276,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2998",
+  "spot": [
+   0.47523387795815686,
+   0.4529229391084799
+  ],
+  "players": 8,
+  "teams": [
+   4,
+   4
+  ],
+  "fairness": 50,
+  "seed": 1061977008,
+  "region": "isengard",
+  "from_skew_11": 2998,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2739",
+  "spot": [
+   0.2873936875896208,
+   0.6166489429204477
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 100,
+  "seed": 680544818,
+  "region": "shire",
+  "from_skew_11": 2739,
+  "why": "fair spread"
+ },
+ {
+  "name": "s3334",
+  "spot": [
+   0.5748603701070075,
+   0.48243614000617285
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 10,
+  "seed": 801630537,
+  "region": "lothlorien",
+  "from_skew_11": 3334,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1792",
+  "spot": [
+   0.8389716615729844,
+   0.1910520239473617
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 100,
+  "seed": 169732754,
+  "region": "mordor",
+  "from_skew_11": 1792,
+  "why": "farms<6"
+ },
+ {
+  "name": "s3324",
+  "spot": [
+   0.5371749571583045,
+   0.5407400181527988
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 10,
+  "seed": 286267234,
+  "region": "moria",
+  "from_skew_11": 3324,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2460",
+  "spot": [
+   0.3575313987786546,
+   0.689788683497838
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 85,
+  "seed": 915521285,
+  "region": "fornost",
+  "from_skew_11": 2460,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2761",
+  "spot": [
+   0.46406790478785587,
+   0.7611956999065307
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 85,
+  "seed": 418537647,
+  "region": "ettenmoors",
+  "from_skew_11": 2761,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2656",
+  "spot": [
+   0.48520766677166793,
+   0.37194118986548796
+  ],
+  "players": 7,
+  "teams": [
+   4,
+   3
+  ],
+  "fairness": 50,
+  "seed": 1062434380,
+  "region": "isengard",
+  "from_skew_11": 2656,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2294",
+  "spot": [
+   0.740486408347118,
+   0.6343721868636522
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 79250654,
+  "region": "dale",
+  "from_skew_11": 2294,
+  "why": "fair spread"
+ },
+ {
+  "name": "s1371",
+  "spot": [
+   0.95454038537006,
+   0.09379723344622581
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 1056612092,
+  "region": "harad",
+  "from_skew_11": 1371,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2799",
+  "spot": [
+   0.35856566195721756,
+   0.7408101360386783
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 85,
+  "seed": 33715974,
+  "region": "fornost",
+  "from_skew_11": 2799,
+  "why": "fair spread"
+ },
+ {
+  "name": "s1388",
+  "spot": [
+   0.4212370842246351,
+   0.6855183957244193
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 860469406,
+  "region": "ettenmoors",
+  "from_skew_11": 1388,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2734",
+  "spot": [
+   0.7032037081327,
+   0.6558324822352414
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 100,
+  "seed": 174313840,
+  "region": "dale",
+  "from_skew_11": 2734,
+  "why": "no lairs/sites"
+ },
+ {
+  "name": "s3256",
+  "spot": [
+   0.9351016210486153,
+   0.5692936176995923
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 85,
+  "seed": 523709613,
+  "region": "rhun",
+  "from_skew_11": 3256,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s1311",
+  "spot": [
+   0.382421495092532,
+   0.7487636802833104
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 100,
+  "seed": 987180028,
+  "region": "fornost",
+  "from_skew_11": 1311,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2030",
+  "spot": [
+   0.5447456480278172,
+   0.5447294546760914
+  ],
+  "players": 6,
+  "teams": [
+   2,
+   2,
+   2
+  ],
+  "fairness": 50,
+  "seed": 998557315,
+  "region": "moria",
+  "from_skew_11": 2030,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1334",
+  "spot": [
+   0.37222300076633164,
+   0.7444187460825444
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 85,
+  "seed": 537351971,
+  "region": "fornost",
+  "from_skew_11": 1334,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2685",
+  "spot": [
+   0.501207774631544,
+   0.5577293692500327
+  ],
+  "players": 7,
+  "teams": [
+   4,
+   3
+  ],
+  "fairness": 10,
+  "seed": 100580556,
+  "region": "moria",
+  "from_skew_11": 2685,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1408",
+  "spot": [
+   0.6862868946151423,
+   0.6742840349637789
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 10,
+  "seed": 375759626,
+  "region": "erebor",
+  "from_skew_11": 1408,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2415",
+  "spot": [
+   0.899032238301199,
+   0.44768607643549535
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 100,
+  "seed": 668993427,
+  "region": "rhun",
+  "from_skew_11": 2415,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2312",
+  "spot": [
+   0.9230701766121693,
+   0.1433669975566197
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 326789361,
+  "region": "harad",
+  "from_skew_11": 2312,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2208",
+  "spot": [
+   0.2873343061931619,
+   0.6252816829900435
+  ],
+  "players": 6,
+  "teams": [
+   5,
+   1
+  ],
+  "fairness": 10,
+  "seed": 109469768,
+  "region": "shire",
+  "from_skew_11": 2208,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1797",
+  "spot": [
+   0.5161468926141666,
+   0.48039038855997535
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 100,
+  "seed": 1060066996,
+  "region": "fangorn",
+  "from_skew_11": 1797,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1283",
+  "spot": [
+   0.6922325683396224,
+   0.5930171104178151
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 100,
+  "seed": 1043888728,
+  "region": "mirkwood",
+  "from_skew_11": 1283,
+  "why": "farms<6"
+ },
+ {
+  "name": "s3061",
+  "spot": [
+   0.726417687701599,
+   0.7318807570207098
+  ],
+  "players": 8,
+  "teams": [
+   2,
+   2,
+   2,
+   2
+  ],
+  "fairness": 100,
+  "seed": 169086630,
+  "region": "erebor",
+  "from_skew_11": 3061,
+  "why": "no lairs/sites"
+ },
+ {
+  "name": "s3223",
+  "spot": [
+   0.31124164891798306,
+   0.6191794251173383
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 100,
+  "seed": 235324489,
+  "region": "shire",
+  "from_skew_11": 3223,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s125",
+  "spot": [
+   0.9022776812035873,
+   0.02
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 10,
+  "seed": 408074806,
+  "region": "harad",
+  "from_skew_11": 125,
+  "why": "no lairs/sites"
+ },
+ {
+  "name": "s3228",
+  "spot": [
+   0.5843105352855301,
+   0.47771910505350856
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 100,
+  "seed": 853082981,
+  "region": "lothlorien",
+  "from_skew_11": 3228,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2307",
+  "spot": [
+   0.46607133214267266,
+   0.4242412651954177
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 189953460,
+  "region": "isengard",
+  "from_skew_11": 2307,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2797",
+  "spot": [
+   0.8018458037647112,
+   0.6392918180564716
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 85,
+  "seed": 94337291,
+  "region": "dale",
+  "from_skew_11": 2797,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2092",
+  "spot": [
+   0.48273982865774373,
+   0.43658199121571684
+  ],
+  "players": 6,
+  "teams": [
+   5,
+   1
+  ],
+  "fairness": 100,
+  "seed": 185747403,
+  "region": "isengard",
+  "from_skew_11": 2092,
+  "why": "farms<6"
+ },
+ {
+  "name": "s3236",
+  "spot": [
+   0.667414101401781,
+   0.5328155959252332
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 100,
+  "seed": 407888083,
+  "region": "mirkwood",
+  "from_skew_11": 3236,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2483",
+  "spot": [
+   0.7508864616617138,
+   0.6545114658600985
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 50,
+  "seed": 243262549,
+  "region": "dale",
+  "from_skew_11": 2483,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s1429",
+  "spot": [
+   0.7153058993235482,
+   0.6520631662507094
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 10,
+  "seed": 90061234,
+  "region": "dale",
+  "from_skew_11": 1429,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1413",
+  "spot": [
+   0.6212100546262329,
+   0.5040309747529861
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 10,
+  "seed": 1004526842,
+  "region": "lothlorien",
+  "from_skew_11": 1413,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2308",
+  "spot": [
+   0.69052275948772,
+   0.7087586552693401
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 805245855,
+  "region": "erebor",
+  "from_skew_11": 2308,
+  "why": "fair spread"
+ },
+ {
+  "name": "s1648",
+  "spot": [
+   0.4265531112690776,
+   0.7147851783422619
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 85,
+  "seed": 114185466,
+  "region": "ettenmoors",
+  "from_skew_11": 1648,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2247",
+  "spot": [
+   0.6122346468341595,
+   0.38240159458563155
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 100,
+  "seed": 488494870,
+  "region": "rohan",
+  "from_skew_11": 2247,
+  "why": "fair spread"
+ },
+ {
+  "name": "s2213",
+  "spot": [
+   0.8719735510506326,
+   0.5100771504459294
+  ],
+  "players": 6,
+  "teams": [
+   5,
+   1
+  ],
+  "fairness": 10,
+  "seed": 575161829,
+  "region": "rhun",
+  "from_skew_11": 2213,
+  "why": "farms<6"
+ },
+ {
+  "name": "s1383",
+  "spot": [
+   0.5642744095623583,
+   0.4755980383428558
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 783597642,
+  "region": "lothlorien",
+  "from_skew_11": 1383,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s1319",
+  "spot": [
+   0.5509831526813123,
+   0.5521325425641602
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 100,
+  "seed": 875873151,
+  "region": "lothlorien",
+  "from_skew_11": 1319,
+  "why": "detour/sliver"
+ },
+ {
+  "name": "s2288",
+  "spot": [
+   0.7217032599276464,
+   0.626410244645226
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 347212660,
+  "region": "dale",
+  "from_skew_11": 2288,
+  "why": "fair spread"
+ },
+ {
+  "name": "s1695",
+  "spot": [
+   0.5048913660322937,
+   0.43647908760112825
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 50,
+  "seed": 758752613,
+  "region": "isengard",
+  "from_skew_11": 1695,
+  "why": "no lairs/sites"
+ },
+ {
+  "name": "s1399",
+  "spot": [
+   0.7013137199222902,
+   0.6811641608259514
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 257031537,
+  "region": "erebor",
+  "from_skew_11": 1399,
+  "why": "farms<6"
+ },
+ {
+  "name": "s2752",
+  "spot": [
+   0.696543485580287,
+   0.15941845990016273
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 100,
+  "seed": 141679258,
+  "region": "gondor",
+  "from_skew_11": 2752,
+  "why": "slowest"
+ },
+ {
+  "name": "s2798",
+  "spot": [
+   0.5753772667969161,
+   0.5335380518502464
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 85,
+  "seed": 866325548,
+  "region": "lothlorien",
+  "from_skew_11": 2798,
+  "why": "slowest"
+ },
+ {
+  "name": "s2749",
+  "spot": [
+   0.5239036992543947,
+   0.5028510987894559
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 100,
+  "seed": 363460511,
+  "region": "moria",
+  "from_skew_11": 2749,
+  "why": "slowest"
+ },
+ {
+  "name": "s2802",
+  "spot": [
+   0.7233125001986522,
+   0.7190367118150667
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 50,
+  "seed": 786590019,
+  "region": "erebor",
+  "from_skew_11": 2802,
+  "why": "slowest"
+ },
+ {
+  "name": "s2744",
+  "spot": [
+   0.7350712018855471,
+   0.6540235700375238
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 100,
+  "seed": 483943603,
+  "region": "dale",
+  "from_skew_11": 2744,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s2900",
+  "spot": [
+   0.6256663800182846,
+   0.29229619144487506
+  ],
+  "players": 8,
+  "teams": [
+   4,
+   4
+  ],
+  "fairness": 100,
+  "seed": 205092139,
+  "region": "gondor",
+  "from_skew_11": 2900,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s1744",
+  "spot": [
+   0.35005318699430676,
+   0.7198298395126116
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 10,
+  "seed": 538836414,
+  "region": "fornost",
+  "from_skew_11": 1744,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s13",
+  "spot": [
+   0.6199405588159941,
+   0.656736223220842
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 100,
+  "seed": 253385208,
+  "region": "mirkwood",
+  "from_skew_11": 13,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s168",
+  "spot": [
+   0.7070053421020173,
+   0.7106268215140816
+  ],
+  "players": 2,
+  "teams": [
+   1,
+   1
+  ],
+  "fairness": 100,
+  "seed": 281570410,
+  "region": "erebor",
+  "from_skew_11": 168,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s1684",
+  "spot": [
+   0.6567219138482957,
+   0.2827768858317445
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 50,
+  "seed": 322931854,
+  "region": "gondor",
+  "from_skew_11": 1684,
+  "why": "island chain lair shortfall"
+ },
+ {
+  "name": "s35",
+  "spot": [
+   0.6248027468313905,
+   0.6616700281260849
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 100,
+  "seed": 161625852,
+  "region": "mirkwood",
+  "from_skew_11": 35,
+  "why": "auto contradiction"
+ },
+ {
+  "name": "s362",
+  "spot": [
+   0.5678892811615445,
+   0.5433608989184404
+  ],
+  "players": 3,
+  "teams": null,
+  "fairness": 85,
+  "seed": 611763903,
+  "region": "lothlorien",
+  "from_skew_11": 362,
+  "why": "auto contradiction"
+ },
+ {
+  "name": "s1395",
+  "spot": [
+   0.6724620315746143,
+   0.5531492791212627
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 532582536,
+  "region": "mirkwood",
+  "from_skew_11": 1395,
+  "why": "auto contradiction"
+ },
+ {
+  "name": "s1814",
+  "spot": [
+   0.31536042177840923,
+   0.7183348108700575
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 85,
+  "seed": 158024929,
+  "region": "fornost",
+  "from_skew_11": 1814,
+  "why": "auto contradiction"
+ },
+ {
+  "name": "s197",
+  "spot": [
+   0.5083473486368976,
+   0.4226308685661543
+  ],
+  "players": 2,
+  "teams": [
+   1,
+   1
+  ],
+  "fairness": 100,
+  "seed": 706918588,
+  "region": "isengard",
+  "from_skew_11": 197,
+  "why": "mirror lair rounding"
+ },
+ {
+  "name": "s1628",
+  "spot": [
+   0.6979927356376716,
+   0.6393767493220254
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 100,
+  "seed": 134487257,
+  "region": "dale",
+  "from_skew_11": 1628,
+  "why": "mirror lair rounding"
+ },
+ {
+  "name": "s1959",
+  "spot": [
+   0.32595520735089567,
+   0.6760452504946909
+  ],
+  "players": 6,
+  "teams": [
+   2,
+   2,
+   2
+  ],
+  "fairness": 100,
+  "seed": 413659936,
+  "region": "fornost",
+  "from_skew_11": 1959,
+  "why": "mirror lair rounding"
+ },
+ {
+  "name": "s1933",
+  "spot": [
+   0.5226002142297664,
+   0.5741600986356258
+  ],
+  "players": 6,
+  "teams": [
+   2,
+   2,
+   2
+  ],
+  "fairness": 100,
+  "seed": 335064485,
+  "region": "moria",
+  "from_skew_11": 1933,
+  "why": "mirror lair rounding"
+ }
+]

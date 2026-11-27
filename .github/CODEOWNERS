@@ -1,0 +1,14 @@
+# Files whose changes the owner must approve (with branch protection's
+# "Require review from Code Owners"). The pull-request gate flags these too
+# (tools/pr_gate.py LOCKED).
+*                         @tylerb96
+/tools/pr_gate.py         @tylerb96
+/security/                @tylerb96
+/.github/                 @tylerb96
+/CLAUDE.md                @tylerb96
+/docs/CONSTITUTION.md     @tylerb96
+/packaging/               @tylerb96
+/pyproject.toml           @tylerb96
+/src/companion/updates.py @tylerb96
+/run.py                   @tylerb96
+*.bat                     @tylerb96

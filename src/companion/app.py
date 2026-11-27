@@ -206,6 +206,16 @@ def regions():
             for r in load_regions().values()]
 
 
+@app.get('/api/random-spot')
+def random_spot():
+    """The GUI's Random spot (blend.random_spot): mostly a region, each
+    with the same chance; sometimes a borderland, now and then anywhere,
+    and the wilds as often as any one region."""
+    from companion.biomes import blend
+    how, region, point = blend.random_spot()
+    return dict(how=how, region=region, point=list(point))
+
+
 class CoverageRequest(BaseModel):
     polygon: list[tuple[float, float]]
 
@@ -783,8 +793,15 @@ def map_edit(folder: str, req: MapEdit):
 
 @app.post('/api/maps/import')
 async def map_import(request: Request, overwrite: bool = False):
-    """Install a map sent as a .zip (the request body is the file itself)."""
+    """Install a map sent as a .zip (the request body is the file itself).
+    Only as application/octet-stream (or zip), which the GUI sets: a web page
+    elsewhere can send a plain-text or form body to localhost without asking,
+    but not this type - the browser would ask first, and this app never says
+    yes - so no site can drop a map into the game's Maps folder."""
     from companion import maps_library
+    kind = request.headers.get('content-type', '').split(';')[0].strip().lower()
+    if kind not in ('application/octet-stream', 'application/zip', 'application/x-zip-compressed'):
+        raise HTTPException(415, 'Send the map as application/octet-stream')
     data = await request.body()
     return {'folder': _maps_call(maps_library.import_zip, data, overwrite=overwrite)}
 

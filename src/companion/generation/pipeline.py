@@ -230,7 +230,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
         owners = len(teams) if teams else player_count
-        size = int(round(size * landmass.size_factor(land_kind, owners) / 10) * 10)
+        size = int(round(size * landmass.size_factor(land_kind, owners, player_count) / 10) * 10)
         if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:
             size = int(round(size * 1.08 / 10) * 10)      # room for the smaller side's pocket (pocket.py)
     if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= .5:
