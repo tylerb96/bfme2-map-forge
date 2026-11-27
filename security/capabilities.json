@@ -36,6 +36,9 @@
  "src/companion/presets.py": [
   "writes-files"
  ],
+ "src/companion/scene3d.py": [
+  "writes-files"
+ ],
  "src/companion/updates.py": [
   "deletes-files",
   "network",
