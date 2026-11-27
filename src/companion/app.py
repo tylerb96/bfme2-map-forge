@@ -4,7 +4,9 @@ Settings for the install-path override (the AIO launcher may not sit where
 the toolkit's own registry/ProgramFiles detection expects), the Create ->
 Save/Run/Discard flow, and the canvas-drawing GUI.
 """
+import atexit
 import io
+import re
 import shutil
 import threading
 import uuid
@@ -337,6 +339,7 @@ def generate(req: GenerateRequest):
     pipeline.save(result, project_dir)
     _PROJECTS[project_id] = {'result': result, 'dir': project_dir}
     _warm_scene3d(project_dir, result)
+    _start_engine_view(project_dir)
 
     stats = _stats(result)
     return {
@@ -453,6 +456,58 @@ def _warm_scene3d(project_dir, result):
         except Exception:
             pass                       # the tab builds it again and reports what went wrong
     threading.Thread(target=build, daemon=True).start()
+
+
+def _start_engine_view(project_dir):
+    """The game view's pictures (engine_view.py), started after the result is
+    ready - in its own low-priority process, a newer map stopping it."""
+    from companion import engine_view
+    maps = sorted(Path(project_dir).glob('*.map'))
+    if maps:
+        try:
+            engine_view.start(project_dir, maps[0])
+        except Exception:
+            pass                       # the tab reports the engine's state
+
+
+def _stop_engine_view():
+    from companion import engine_view
+    engine_view.stop()
+
+
+atexit.register(_stop_engine_view)      # the game view's job closes with the app
+
+
+@app.get('/api/engine/status')
+def engine_status():
+    """Whether the game view can be made on this computer, and what to do if not."""
+    from companion import engine_view
+    return engine_view.status()
+
+
+@app.get('/api/projects/{project_id}/engine')
+def project_engine(project_id: str):
+    """The game view job's progress and its pictures; starts the job for a map
+    forged before (or while the engine wasn't ready) when the tab asks."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    data = engine_view.read(project['dir'])
+    if data.get('state') in ('none', 'failed') and engine_view.status()['state'] == 'ready':
+        _start_engine_view(project['dir'])
+        data = engine_view.read(project['dir'])
+    return data
+
+
+@app.get('/api/projects/{project_id}/engine/{name}.png')
+def project_engine_shot(project_id: str, name: str):
+    from companion import engine_view
+    if not re.fullmatch(r'[a-z0-9_]{1,24}', name):
+        raise HTTPException(404, 'No such picture')
+    project = _get_project(project_id)
+    path = engine_view.folder(project['dir']) / f'{name}.png'
+    if not path.is_file():
+        raise HTTPException(404, 'No such picture')
+    return FileResponse(path, media_type='image/png')
 
 
 # The 3D view (web/static/view3d.js): the map's scene, read from the

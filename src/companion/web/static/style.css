@@ -274,4 +274,15 @@ details.raw ul { font-size: .8rem; color: var(--muted); padding-left: 1.1rem; }
 .view3d-tip { position: absolute; transform: translate(-50%, -140%); padding: .2rem .5rem; border-radius: 6px; border: 1px solid var(--gold); background: rgba(21, 19, 15, .9); color: var(--text); font-size: .78rem; white-space: nowrap; pointer-events: none; z-index: 4; }
 .view3d.full { position: fixed; inset: 0; z-index: 60; border-radius: 0; }
 body.view3d-full { overflow: hidden; }
+.gameview { position: relative; background: #0f0e0b; }
+.gameview.active { display: block; }
+.game-main { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 64px); object-fit: contain; }
+.game-caption { position: absolute; left: .6rem; top: .5rem; font-size: .8rem; color: rgba(236, 228, 210, .9); text-shadow: 0 1px 2px #000; }
+.game-thumbs { position: absolute; left: 0; right: 0; bottom: 0; height: 60px; display: flex; gap: .3rem; padding: 2px .3rem; overflow-x: auto; z-index: 2; }
+.game-thumbs img { height: 56px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; opacity: .8; }
+.game-thumbs img.on { border-color: var(--gold); opacity: 1; }
+.game-guide { max-width: 34rem; text-align: left; line-height: 1.45; }
+.game-guide li { margin: .35rem 0; }
+.spinner { display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: .5rem; vertical-align: -.2rem; border: 2px solid rgba(236, 228, 210, .25); border-top-color: var(--gold); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .viewer-frame:has(.view3d.active.full) { position: static; }

@@ -47,7 +47,8 @@ def main():
     if sample:
         shutil.copytree(sample, maps_dir / sample.name)
     (home / 'settings.json').write_text(json.dumps({'user_maps_override': str(maps_dir)}))
-    env = dict(os.environ, BFME2_COMPANION_PORT=str(port), BFME2_COMPANION_HOME=str(home))
+    env = dict(os.environ, BFME2_COMPANION_PORT=str(port), BFME2_COMPANION_HOME=str(home),
+               BFME2_COMPANION_ENGINE='off')      # the game view's engine job is checked on its own
     server = subprocess.Popen([PY, str(ROOT / 'run.py'), '--no-browser'], cwd=ROOT, env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f'http://127.0.0.1:{port}/'
@@ -448,6 +449,13 @@ def main():
             page.click('button.vtab[data-view="preview"]')
             check('back on the Plan tab the 3D view stops drawing', page.is_visible('#view-preview')
                   and not page.is_visible('#view-3d'))
+            # The game view tab (engine_view.py): switched off here, it says so and offers the 3D tab.
+            page.click('button.vtab[data-view="game"]')
+            page.wait_for_function('() => document.querySelector("#game-status .game-guide")', timeout=30000)
+            told = page.text_content('#game-status')
+            check('the Game view tab says when the engine is off, and offers the 3D tab',
+                  'switched off' in told and page.is_visible('#game-status button'), told[:80])
+            page.click('button.vtab[data-view="preview"]')
 
             # Export (in a browser it downloads; the app window's Save As is checked below) --
             with page.expect_download(timeout=60000) as dl:

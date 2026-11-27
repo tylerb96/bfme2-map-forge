@@ -673,6 +673,8 @@ function show(result, keepScroll) {
   // The 3D tab follows the map shown: rebuilt now if it's open, else on its next opening.
   if (view3d && view3d.id !== result.project_id) close3d();
   if ($('view-3d').classList.contains('active')) open3d();
+  gameView.result = result;           // the game view follows the map shown
+  if ($('view-game').classList.contains('active')) openGame();
 
   renderMix(s.regions, 'mix-bar', 'mix-legend');
 
@@ -751,11 +753,95 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('view-minimap-wrap').classList.toggle('active', t.dataset.view === 'minimap');
     $('view-origin').classList.toggle('active', t.dataset.view === 'origin');
     $('view-3d').classList.toggle('active', t.dataset.view === '3d');
+    $('view-game').classList.toggle('active', t.dataset.view === 'game');
     $('plan-key').classList.toggle('hidden', t.dataset.view !== 'preview');
-    $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d');
+    $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
     if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
+    if (t.dataset.view === 'game') openGame();
   };
 });
+
+// The game view tab: pictures of the map as the game engine draws it
+// (engine_view.py), made in the background after Forge. A spinner with the
+// progress until the first pictures arrive, then a gallery; if the engine
+// isn't set up here, what to do instead (the 3D tab works meanwhile).
+const gameView = { id: null, timer: null, shown: null, result: null };
+async function openGame() {
+  const id = gameView.result?.project_id;
+  if (!id) return;
+  if (gameView.id !== id) {
+    gameView.id = id; gameView.shown = null;
+    $('game-thumbs').innerHTML = ''; $('game-main').classList.add('hidden'); $('game-caption').classList.add('hidden');
+  }
+  clearTimeout(gameView.timer);
+  const status = $('game-status');
+  let engine;
+  try { engine = await (await fetch('/api/engine/status')).json(); } catch { engine = { state: 'unavailable', reason: 'The app could not be reached.', guide: [] }; }
+  if (gameView.id !== id) return;
+  if (engine.state !== 'ready') {
+    status.classList.remove('hidden');
+    status.innerHTML = '';
+    const box = document.createElement('div'); box.className = 'game-guide';
+    const head = document.createElement('p'); head.textContent = engine.reason; box.appendChild(head);
+    const list = document.createElement('ul');
+    for (const line of engine.guide || []) { const li = document.createElement('li'); li.textContent = line; list.appendChild(li); }
+    box.appendChild(list);
+    const again = document.createElement('button'); again.type = 'button'; again.className = 'ghost'; again.textContent = 'Check again';
+    again.onclick = () => openGame();
+    const quick = document.createElement('button'); quick.type = 'button'; quick.className = 'ghost'; quick.textContent = 'Open the 3D tab';
+    quick.onclick = () => document.querySelector('.vtab[data-view="3d"]').click();
+    box.append(again, ' ', quick);
+    status.appendChild(box);
+    return;
+  }
+  let job;
+  try { job = await (await fetch(`/api/projects/${id}/engine`)).json(); } catch { job = { state: 'failed', shots: [] }; }
+  if (gameView.id !== id) return;
+  const shots = job.shots || [];
+  const thumbs = $('game-thumbs');
+  for (const shot of shots) {
+    if (thumbs.querySelector(`[data-name="${shot.name}"]`)) continue;
+    const img = document.createElement('img');
+    img.src = `/api/projects/${id}/engine/${shot.name}.png?${job.started || ''}`;
+    img.dataset.name = shot.name; img.title = shot.caption; img.alt = shot.caption;
+    img.onclick = () => showShot(id, shot, job.started);
+    thumbs.appendChild(img);
+    if (!gameView.shown) showShot(id, shot, job.started);
+  }
+  if (job.state === 'working') {
+    const secs = job.started ? Math.max(0, Math.round(Date.now() / 1000 - job.started)) : 0;
+    if (!shots.length) {
+      status.classList.remove('hidden');
+      status.innerHTML = '<div><span class="spinner"></span>Creating 3D view...</div>';
+      status.firstChild.append(` ${job.total ? `0 of ${job.total} pictures, ` : ''}${secs} s`);
+    } else {
+      status.classList.add('hidden');
+      $('game-caption').textContent = `${captionOf(gameView.shown)} - more pictures coming (${shots.length} of ${job.total})`;
+    }
+    gameView.timer = setTimeout(openGame, 1500);
+  } else if (!shots.length) {
+    status.classList.remove('hidden');
+    status.textContent = job.state === 'failed'
+      ? `The game view could not be made for this map${job.error ? ` (${job.error})` : ''}. The 3D tab shows it meanwhile.`
+      : 'No game view for this map yet.';
+  } else {
+    status.classList.add('hidden');
+    if (gameView.shown) $('game-caption').textContent = captionOf(gameView.shown);
+  }
+}
+function captionOf(shot) {
+  if (!shot) return '';
+  return shot.name.startsWith('base') ? `${shot.caption} - the fortress stands here once a game starts` : shot.caption;
+}
+function showShot(id, shot, started) {
+  gameView.shown = shot;
+  const main = $('game-main');
+  main.src = `/api/projects/${id}/engine/${shot.name}.png?${started || ''}`;
+  main.classList.remove('hidden');
+  $('game-caption').textContent = captionOf(shot);
+  $('game-caption').classList.remove('hidden');
+  $('game-thumbs').querySelectorAll('img').forEach((i) => i.classList.toggle('on', i.dataset.name === shot.name));
+}
 
 // The 3D tab (static/view3d.js, loaded the first time it's opened): the
 // forged map's ground with the game's own textures, water, light and the
