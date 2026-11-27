@@ -42,11 +42,17 @@
   "processes",
   "writes-files"
  ],
+ "tools/golden.py": [
+  "writes-files"
+ ],
  "tools/gui_test.py": [
   "archives",
   "deletes-files",
   "network",
   "processes",
+  "writes-files"
+ ],
+ "tools/skew.py": [
   "writes-files"
  ],
  "tools/stress.py": [
