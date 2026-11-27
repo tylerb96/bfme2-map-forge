@@ -2,7 +2,7 @@
 
 A procedural skirmish-map generator for **The Battle for Middle-earth II**. Pick a spot
 on a map of Middle-earth, choose players and a few options, and it builds a complete,
-installable skirmish map in about 20–40 seconds: terrain, rivers and lakes, forests,
+installable skirmish map in about 10–40 seconds: terrain, rivers and lakes, forests,
 hamlets, ruins, roads, lairs, capturable sites, weather, ambient sound, an
 official-style lobby minimap, and the AI farm markers the computer players need.
 
@@ -67,6 +67,10 @@ local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
 local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
 local\winvenv\Scripts\python tools\gui_test.py # click through the interface in Edge (pip install playwright once)
+local\winvenv\Scripts\python tools\suite.py    # all of the above side by side (~15-20 min)
+local\winvenv\Scripts\python tools\stress.py 200   # many random maps through every hard playability check
+local\winvenv\Scripts\python tools\variety.py 150  # how varied Auto maps are (--save / --compare before and after)
+local\winvenv\Scripts\python tools\skew.py 40     # full-Auto grid: every player count, team makeup and preset
 ```
 
 `local\` (the environment, game data, scratch output) and `dist\` (builds) are not
@@ -88,9 +92,11 @@ own module with a docstring explaining the why:
 |---|---|---|
 | Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures |
 | Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
-| Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps |
+| Land & sea | `generation/landmass.py` | continent, coast, bay, isthmus, island realm, inland sea, islands, island chain - drawn first, as it sets the map's size and where the bases stand |
+| Pockets | `generation/pocket.py` | uneven teams: the smaller side's walled pocket and its passes (gaps, defiles, saddles, ruined walls) |
+| Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps; `generation/fastnoise.py` runs the noise on several cores (same result) |
 | Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms |
-| Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases; ports only on lakes |
+| Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases (now and then a nest of one kind); ports on lakes and seas |
 | Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
@@ -104,8 +110,11 @@ lobby-preview orientation, map transfer) are noted in the docstrings where they'
 
 ## Contributing
 
+Start with **[the project constitution](docs/CONSTITUTION.md)**: what Map Forge is for, what
+it values, and what no change may trade away. It applies to people and coding agents alike.
+
 - Branch off `main`, keep commits focused, open a pull request.
-- Run `tools\smoke.py` before pushing changes to generation; it catches crashes and
+- Run `tools\suite.py` (or at least `tools\smoke.py`) before pushing changes to generation; it catches crashes and
   playability regressions (cut-off bases, missing farm sites, lopsided territory).
 - Run `tools\knobs.py` too when you touch a setting: it generates maps that differ in one
   setting only and fails if that setting stops having its effect (water, forest, relief,
