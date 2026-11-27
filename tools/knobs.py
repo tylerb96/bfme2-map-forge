@@ -435,9 +435,10 @@ CHECKS = [
     ('region: each region dresses the map its own way',
      [job(f'region-{k}', spot=k, seed=31) for k in ('rohan', 'mirkwood', 'mordor', 'shire')],
      lambda m: _regions(m)),
-    ('lair nests: now and then, by chance; never within a guard of a base',
+    ('lair nests: rare by chance, made when required; never within a guard of a base',
      [job(f'nest-{i}', spot=('rohan', 'mirkwood', 'shire', 'mordor')[i % 4], players=(2, 3, 4, 6)[i % 4],
-          fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)],
+          fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)]
+     + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=85, seed=520 + i, nests=2) for i in range(2)],
      lambda m: _nests(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
@@ -483,15 +484,19 @@ def _nests(m):
     with_nest = 0
     for key, r in m.items():
         spots = r['lair_spots']
-        if any(math.dist((a[1], a[2]), (b[1], b[2])) < 400 for i, a in enumerate(spots) for b in spots[i + 1:]):
-            with_nest += 1
+        nested = any(math.dist((a[1], a[2]), (b[1], b[2])) < 400 for i, a in enumerate(spots) for b in spots[i + 1:])
+        if key.startswith('nestreq'):
+            if not nested:
+                return f'{key}: nests were required but none was made'
+            continue
+        with_nest += nested
         for k, x, y in spots:
             if min(math.dist((x, y), s) for s in r['starts']) < lairs.START_SAFE + lairs.GUARD_RANGE[k] - 1:
                 return f'{key}: a {k} within reach of a base'
         if not r['connected']:
             return f'{key}: bases cut off'
-    # About one map in three, by chance: none at all, or nests on most maps, is wrong.
-    return None if 1 <= with_nest <= 10 else f'nests on {with_nest} of {len(m)} maps'
+    # Rare by chance (about one map in five, fewer at fair dials): nests on most maps is wrong.
+    return None if with_nest <= 8 else f'nests on {with_nest} of 16 maps'
 
 
 def _regions(m):

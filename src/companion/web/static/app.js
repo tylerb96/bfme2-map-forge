@@ -410,6 +410,9 @@ function resetAll() {
   setSymmetry(85);
   setSeg('look', 'auto');
   $('farm-min').value = '6';
+  $('max-lairs').value = '16';
+  $('nests').value = 'auto';
+  $('max-nests').value = '4';
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -578,6 +581,9 @@ function requestBody(seedOverride) {
     ruins: parseInt($('ruins').value, 10),
     camera_height: parseFloat($('camera-height').value) || null,
     farm_min: $('farm-min').value === 'random' ? 'random' : parseInt($('farm-min').value, 10),
+    max_lairs: Number.isNaN(parseInt($('max-lairs').value, 10)) ? 16 : Math.max(0, Math.min(40, parseInt($('max-lairs').value, 10))),
+    nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
+    max_nests: parseInt($('max-nests').value, 10),
   };
 }
 
@@ -1263,6 +1269,9 @@ function applySettings(s) {
   });
   $('camera-height').value = s.camera_height || '';
   $('farm-min').value = String(s.farm_min ?? 6);
+  $('max-lairs').value = String(s.max_lairs ?? 16);
+  $('nests').value = String(s.nests ?? 'auto');
+  $('max-nests').value = String(s.max_nests ?? 4);
   // setSeg('layout') re-syncs the team chips, which may reset the sizes.
   syncTeams();
   if (s.teams) $('team-sizes').value = s.teams.join(',');

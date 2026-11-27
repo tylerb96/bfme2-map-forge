@@ -146,11 +146,19 @@ result warns if it still falls short.
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
 box blank for *Random* (the region's own creatures, at a stock-map density), or type a
-number; 0 means none. Up to 10 sites in all. Now and then (about one map in three) a
-lair grows into a nest: two or three of the same creatures' lairs together, usually the
-region's own and far from the bases - a harder fight for a bigger reward (lairs are all
-the creeps', so a nest never fights itself). On a fair map every base gets the same nest. Left to Random, a map gets as many lairs as
-suit its size (15 at most). Lair counts you type are honoured however many - a small map
+number; 0 means none. Up to 10 sites in all. Left to Random, a map gets as many lairs as
+suit its size, up to **Max lairs** (16 unless you change it) - sometimes fewer: lairs fill in
+round the map where they fit, they never reshape it.
+
+**Lair nests** - a nest is 2-5 lairs of the same creatures packed together (three most
+often), usually the region's own and far from the bases: a harder fight for a bigger reward
+(lairs are all the creeps', so a nest never fights itself). On *Auto* nests are something
+special: most maps have none, a few have one, and two to four are rarer still (never more
+than **Max nests**, 4 unless you change it); an Auto nest comes out of the map's lair count
+and only grows where there's room. Pick a number and that many nests are made, on top of
+the count, wherever they can grow from the map's lairs (the result says if some didn't fit).
+On a fair map every base gets the same nest; on *Balanced* maps that share out lairs by
+kind, Auto leaves nests out. Lair counts you type are honoured however many - a small map
 crowded with trolls is your call: what doesn't fit the usual places is squeezed in wherever
 there's room (the result says how many), always far enough from every base that no guard
 reaches it at the start, and from each other so no two lairs' guards meet. Lairs normally keep

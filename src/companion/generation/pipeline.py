@@ -44,6 +44,9 @@ class Options:
     rock: str = 'auto'              # auto | none | some | lots: impassable rock composing the map (landforms.massifs)
     farm_min: object = 6            # 1-10 or 'random': the fewest AI farm sites a base gets (economy.plan)
     landmass: str = 'auto'          # auto | continent | island_realm | inland_sea | islands | island_chain | coast | isthmus | bay (landmass.py)
+    max_lairs: int = 16             # Auto lair counts never exceed this (typed counts aren't capped)
+    nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
+    max_nests: int = 4              # Auto never makes more nests than this
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
@@ -359,7 +362,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         return float(np.ptp(t.z[rs, cs][d < 110])) < 60
 
     lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count, width=width,
-                                       height=height, seed=seed)
+                                       height=height, seed=seed, max_total=options.max_lairs)
     # Keep creeps out of the bases: the stock maps put lairs 900-1,500 from a
     # start (median 1,090; closest 618, on crowded 8-player Evendim).
     lair_clear = LAIR_CLEAR if player_count <= 4 else (LAIR_CLEAR_CROWDED if player_count <= 6 else LAIR_CLEAR_PACKED)
@@ -388,8 +391,11 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     # lairs come out of the map's count. Not when the player typed counts.
     # (Not when the kinds were evened out: a nest takes from one kind and gathers
     # round one base - nests stay on Natural/Wild and Mirror maps.)
-    nests, nest_extra = (0, 0) if typed or evened else lairs.plan_clusters(lair_counts, seed,
-                                                                           fold if mirrored_lairs else 1)
+    # Nests the player requires are made whatever the counts or the dial.
+    nests_required = options.nests not in (None, 'auto')
+    nests, nest_extra = (0, []) if (typed or evened) and not nests_required else lairs.plan_clusters(
+        lair_counts, seed, fold if mirrored_lairs else 1, nests=options.nests, max_nests=options.max_nests)
+    nest_taken = list(lairs.plan_clusters.taken) if nests else []
     wanted_lairs = sum(lair_counts.values())
     left_out = []
     before_lairs = list(m.objects())
@@ -447,13 +453,25 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             placed_lairs = placed_lairs + more
             lair_fairness = lairs.fairness_report(starts, placed_lairs)
     if nests and placed_lairs:
-        nest = lairs.clusters(m, starts, placed_lairs, nests, nest_extra, seed, accept=accept,
+        nest = lairs.clusters(m, starts, placed_lairs, nests, nest_extra, seed, accept=accept, required=nests_required,
                               affinity=profile.lair_affinity, frames=frames if mirrored_lairs else None,
                               extent=(ex, ey))
         if nest:
             placed_lairs = placed_lairs + nest
             lair_fairness = lairs.fairness_report(starts, placed_lairs)
             wanted_lairs += len(nest)
+        short = len(nest_taken) - len(nest)
+        if short > 0 and not mirrored_lairs:
+            # An Auto nest that didn't grow gives its lairs back: they go where plain lairs fit.
+            back = lairs.squeeze(m, starts, nest_taken[:short], width, height, border, placed_lairs, accept=accept)
+            if back:
+                placed_lairs = placed_lairs + back
+                lair_fairness = lairs.fairness_report(starts, placed_lairs)
+        if nests_required and len(nest) < sum(nest_extra):
+            warnings.append(f'Only part of the {nests} lair nest(s) you asked for fitted round the lairs on this map '
+                            f'- a larger map size, or more lairs, gives them room.')
+    elif nests_required and nests:
+        warnings.append('No lair nests could be made: this map has no lairs for them to grow from.')
     if len(placed_lairs) < wanted_lairs:
         warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
                         f'far enough from the bases and from each other. A larger map size fits more.')
