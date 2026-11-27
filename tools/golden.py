@@ -129,8 +129,11 @@ def compare(a_dir, b_dir):
             if pa.get(k) != pb.get(k):
                 moved[k] = (pa.get(k), pb.get(k))
         fa, fb = pa.get('flow') or {}, pb.get('flow') or {}
-        if fa.get('funnel') != fb.get('funnel'):
-            moved['funnel'] = (fa.get('funnel'), fb.get('funnel'))
+        if fa.get('grade') != fb.get('grade'):
+            moved['flow grade'] = (fa.get('grade'), fb.get('grade'))
+        front = lambda f: min((p.get('frontage') or 0 for p in f.get('pairs') or []), default=None)  # noqa: E731
+        if front(fa) != front(fb):
+            moved['frontage'] = (front(fa), front(fb))
         print(f'  {n}: ' + ', '.join(f'{k} {x} -> {y}' for k, (x, y) in moved.items()) if moved else f'  {n}: (looks the same by the numbers)')
     if changed:
         path = Path(b_dir) / 'compare.png'

@@ -14,7 +14,7 @@ on the same seed.
 """
 import random
 
-from companion.generation import odds
+from companion.generation import flowmeasure, odds
 
 STREAM = 8100
 KINDS = ('classic',)
@@ -28,3 +28,30 @@ def choose(option, seed, player_count, teams):
         return option
     rng = random.Random(seed + STREAM)
     return odds.draw('flow', list(AUTO_WEIGHTS), list(AUTO_WEIGHTS.values()), rng)
+
+
+def route_plan(t, starts, teams, kind, keep_cut=False):
+    """The route plan (F2), recorded on every map: for each pair of
+    neighbouring enemies, the lanes the flow kind intends (classic: no
+    intention - the land decides) and what the land actually gives (frontage,
+    lanes, water - flowmeasure). Later increments (F3-F5) read the actual
+    numbers to decide where a second way is needed and check they got one.
+    Measurement only: the map is not changed."""
+    tid = flowmeasure.team_ids(len(starts), teams)
+    pairs = flowmeasure.measure(t, starts, tid, keep_cut=keep_cut)
+    for p in pairs:
+        p['intended'] = None
+    return dict(pairs=pairs, grade=flowmeasure.classify(pairs))
+
+
+def draw_overlay(image, pairs, extent_x):
+    """Debug overlay (BFME2_FLOW_OVERLAY=1): each pair's narrowest cut in
+    red on the preview, so the measure can be checked by eye. extent_x: the
+    playable width in world units (the preview's width)."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(image, 'RGBA')
+    scale = image.width / extent_x
+    for p in pairs:
+        for x, y in p.get('cut') or ():
+            u, v = x * scale, image.height - y * scale
+            d.ellipse((u - 3, v - 3, u + 3, v + 3), fill=(230, 30, 30, 200))
