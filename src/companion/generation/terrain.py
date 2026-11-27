@@ -1493,7 +1493,10 @@ def _corridors(t, center, seed):
         # Round the rock where there's a way round; through it (a cut pass) where not.
         cost += 250 * _coarse(t, getattr(t, 'rock').astype(float))
         if getattr(t, 'hard', None) is not None:
-            cost += 6000 * _coarse(t, t.hard.astype(float))      # a pocket's wall: only through its passes
+            # A pocket's wall: only through its passes - a road through the wall
+            # isn't cut (it's hard), so it would leave a river on the real way
+            # out without its ford.
+            cost += 1e6 * _coarse(t, t.hard.astype(float))
     # Keep routes off the very edge of the map.
     edge = _coarse(t, np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y)))
     if fair:            # the same for every wedge: measured from a circle, not the square's sides
@@ -1564,13 +1567,25 @@ def _corridors(t, center, seed):
     if getattr(t, 'sea', None) is not None and t.sea.any():
         # Islands: a road only between places on the same land (none across the sea).
         from mapworkshop.mapkit.walkable import flood
-        walk = ~(t.deep & t.sea)          # only the deep sea parts lands (rivers get fords later)
+        # Only the body of the sea parts lands: a river's mouth inside the sea's
+        # outline is river-wide, and rivers get fords (dropping its thin strips
+        # here kept every road off a map whose rivers ran into an inland sea).
+        open_sea = t.deep & t.sea
+        core = distance_to(~open_sea) * CELL > 170
+        walk = ~(open_sea & (distance_to(core) * CELL < 180)) if core.any() else ~open_sea
         reach = {}
         def same_land(a, b):
             if a not in reach:
                 reach[a] = flood(walk, [t.cell(*a)])
             return bool(reach[a][t.cell(*b)])
-        pairs = [(a, b) for a, b in pairs if same_land(a, b)]
+        kept = [(a, b) for a, b in pairs if same_land(a, b)]
+        if len(kept) < len(pairs) and len(order) > 2:
+            # Spokes to a middle across the water (an island in an inland
+            # sea) are dropped: join the neighbours round the shore instead,
+            # or a 'star' map would be left with no roads, and no fords.
+            ring = [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
+            kept += [p_ for p_ in ring if p_ not in kept and same_land(*p_)]
+        pairs = kept
         lines = [ln for ln in lines if same_land(ln[0], ln[-1])]
     for a, b in pairs:
         path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
