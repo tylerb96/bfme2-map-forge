@@ -244,4 +244,9 @@ def main():
 
 
 if __name__ == '__main__':
+    # The app compresses map files in a worker process (app._pack_in_worker);
+    # in the frozen .exe that worker is this program started again, and this
+    # call turns it into the worker instead of a second app.
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()
