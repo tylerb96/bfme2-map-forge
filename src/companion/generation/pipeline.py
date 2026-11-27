@@ -11,6 +11,7 @@ The user's landscape settings (Options) override what the region would
 choose; each defaults to "auto" (from the region under the sampled point).
 """
 import math
+import os
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -672,12 +673,21 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                             balanced=min(sym['terrain'], sym['bases']) >= 60,
                             ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright'])
     checks['flow'] = dict(kind=flow_kind)
+    try:
+        checks['flow'].update(flow.route_plan(t, starts, teams, flow_kind,
+                                              keep_cut=bool(os.environ.get('BFME2_FLOW_OVERLAY'))))
+    except Exception as e:          # a measurement must never cost the player a map
+        checks['flow']['error'] = f'{type(e).__name__}: {e}'
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
     preview_image = preview_module.render(t, eco.textures, labels, m.objects(), routes=t.corridors,
                                           route_kind=None if below else kind_of_route,
                                           bridges=getattr(t, 'bridges', ()))
+    if os.environ.get('BFME2_FLOW_OVERLAY'):           # development: the route plan's cuts on the preview
+        flow.draw_overlay(preview_image, checks['flow'].get('pairs') or (), width * 10.0)
+        for p in checks['flow'].get('pairs') or ():
+            p.pop('cut', None)
     minimap_image = minimap_module.render(t, forest=None if below else forest)
     result = GenerationResult(
         title=title, map=m, profile=profile, starts=starts, lair_counts=lair_counts, placed_lairs=placed_lairs,

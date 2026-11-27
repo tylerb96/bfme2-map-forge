@@ -21,17 +21,15 @@ measure(t, r, players, teams) returns, per map:
 - walk/cliff/deep/shallow shares, for comparison with the official maps
   (tools/data/official.json);
 - flow (per neighbouring-enemy pair, on a 100-unit grid):
-  frontage   the narrowest cross-section between the two (a minimum cut:
-             the total width armies can pass side by side), world units;
-  lanes      how many separate gaps of >= 200 that narrowest cut crosses;
-  alt        the best route avoiding the first route's gap, / the best route
-             (1.0-1.15 two equal ways; 1.15-1.5 a real choice; none = one way);
+  frontage, lanes, water, norm, open  from generation/flowmeasure (the
+             narrowest cross-section, water-aware - see that module);
+  alt        the best route avoiding the stretch of the cut the first route
+             used, / the best route (1.0-1.15 two equal ways; 1.15-1.5 a real
+             choice; none = one way);
   fronts     separate stretches where the two bases' land meets;
-  funnel     of 12 near-shortest routes (each under a different smooth random
-             cost field), the share crossing the halfway line at the same place
-             (1.0 = one funnel), and routes_used = how many separate crossings;
-  and per map: funnel (mean over pairs) and objectives_off_route (share of
-  sites and lairs >= 400 from the main routes).
+  and per map: grade (G meat grinder / M mixed / D dynamic, flowmeasure.
+  classify) and objectives_off_route (share of sites and lairs >= 400 from
+  the main routes).
 These flow measures are calibrated against the official maps and the owner's
 ratings before they are used as gates (roadmap F0).
 """
@@ -48,9 +46,7 @@ for p in (ROOT / 'src', ROOT / 'vendor' / 'bfme2-map-studio' / 'src', ROOT / 've
         sys.path.insert(0, str(p))
 
 PROBE = 40.0          # world units per probe cell (routes, chokes, territory)
-FLOW = 100.0          # world units per flow cell (cuts, lanes, fronts, funnels)
-LANE_MIN = 200.0      # a gap narrower than this isn't a lane (official mp minimum choke ~140)
-CUT_CAP = 45          # stop the cut at 45 cells (4,500 wide): beyond that the ground is simply open
+FLOW = 100.0          # world units per flow cell (routes, fronts; = flowmeasure.FLOW)
 N8 = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1))
 N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
@@ -184,92 +180,14 @@ def _components(cells, gap=1):
     return groups
 
 
-def _min_cut(mask, src_cells, dst_cells, cap=CUT_CAP):
-    """Minimum vertex cut (each open cell carries one unit, 4-neighbour moves)
-    between two groups of cells: returns (flow, cut cells, hit_cap)."""
-    h, w = mask.shape
-    src = set(src_cells)
-    dst = set(dst_cells)
-    node = {}                     # cell -> 1 if its in->out edge carries flow
-    edge = Counter()              # (cell_from, cell_to) -> flow on out(a)->in(b)
-
-    def search():
-        # States: (cell, 0) = in-node, (cell, 1) = out-node. Source cells start "out".
-        par = {}
-        q = deque()
-        for s in src:
-            par[(s, 1)] = None
-            q.append((s, 1))
-        while q:
-            cell, side = q.popleft()
-            r, c = cell
-            if side == 0:
-                if cell in dst:
-                    return par, (cell, 0)
-                nxt = []
-                if not node.get(cell):
-                    nxt.append(((cell, 1), 'node'))
-                for dr, dc in N4:          # reverse of a used out(b)->in(cell)
-                    b = (r + dr, c + dc)
-                    if edge[(b, cell)] > 0:
-                        nxt.append(((b, 1), ('back', b, cell)))
-            else:
-                nxt = []
-                if node.get(cell) and cell not in src:
-                    nxt.append(((cell, 0), 'unnode'))
-                for dr, dc in N4:
-                    a, b = r + dr, c + dc
-                    if 0 <= a < h and 0 <= b < w and mask[a, b]:
-                        nxt.append((((a, b), 0), ('fwd', cell, (a, b))))
-            for st, how in nxt:
-                if st not in par:
-                    par[st] = ((cell, side), how)
-                    q.append(st)
-        return par, None
-
-    flow = 0
-    while flow < cap:
-        par, end = search()
-        if end is None:
-            break
-        st = end
-        while par[st] is not None:
-            prev, how = par[st]
-            if how == 'node':
-                node[st[0]] = 1
-            elif how == 'unnode':
-                node[st[0]] = 0
-            elif how[0] == 'fwd':
-                _, a, b = how
-                if edge[(b, a)] > 0:
-                    edge[(b, a)] -= 1
-                else:
-                    edge[(a, b)] += 1
-            else:
-                _, b, a = how
-                edge[(b, a)] -= 1
-            st = prev
-        flow += 1
-    if flow >= cap:
-        return flow, [], True
-    par, _ = search()
-    reach_in = {s[0] for s in par if s[1] == 0}
-    reach_out = {s[0] for s in par if s[1] == 1}
-    cut = [c for c in reach_in if c not in reach_out and c not in src]
-    # On open ground the narrowest cut is the ring hugging a base itself: nothing between the bases is
-    # narrower than the base's own surroundings - that is open, not one lane.
-    hug = {(a + da, b + db) for a, b in src | dst for da in range(-2, 3) for db in range(-2, 3)}
-    if cut and all(c in hug for c in cut):
-        return flow, [], True
-    return flow, cut, False
-
-
 def _flow(t, r, players, teams, tid, objectives):
-    """The flow measures on a 100-unit grid (module docstring)."""
+    """The flow measures on a 100-unit grid (module docstring). Frontage,
+    lanes and water come from generation/flowmeasure - the same numbers the
+    generator records in its route plan."""
     import numpy as np
-    from companion.generation import terrain
-    k = max(1, int(round(FLOW / terrain.CELL)))
-    g = _pool(_walk(t), k)
+    from companion.generation import flowmeasure as fm
+    cost, water, k = fm.grids(t)
+    g = cost >= .5                 # walkable for routes and fronts
     h, w = g.shape
 
     def cell(x, y):
@@ -277,36 +195,27 @@ def _flow(t, r, players, teams, tid, objectives):
         return min(rr // k, h - 1), min(cc // k, w - 1)
 
     sc = [_nearest_open(cell(x, y), g) for x, y in r.starts]
-    yard = int(math.ceil(600 / FLOW))
+    cells = [(t.cell(x, y)[0] / k, t.cell(x, y)[1] / k) for x, y in r.starts]
     _, own = _bfs(g, sc)
-    pairs = set()
-    for i in range(players):
-        foes = [j for j in range(players) if tid[j] != tid[i]]
-        if foes and sc[i] is not None:
-            j = min(foes, key=lambda q: math.dist(r.starts[i], r.starts[q]))
-            if sc[j] is not None:
-                pairs.add(tuple(sorted((i, j))))
+    measured = fm.measure_grid(cost, water, cells, r.starts, tid, keep_cut=True)
     per = []
     routes = []
-    for i, j in sorted(pairs):
-        def near(s):
-            return [(a, b) for a in range(s[0] - 3, s[0] + 4) for b in range(s[1] - 3, s[1] + 4)
-                    if 0 <= a < h and 0 <= b < w and g[a, b]]
-        flow, cut, open_ = _min_cut(g, near(sc[i]), near(sc[j]))
-        # Pieces of the cut split only by a small obstacle (under ~300: a boulder, a pool) are one lane -
-        # armies flow round them; a real second lane lies beyond a bigger mass.
-        gaps = _components(cut, gap=3) if cut else []
-        lanes = sum(1 for grp in gaps if len(grp) * FLOW >= LANE_MIN) if not open_ else None
+    for m in measured:
+        i, j = m['pair']
+        cut = m.pop('cut', None) or []
+        if sc[i] is None or sc[j] is None:
+            per.append(dict(m, alt=None, fronts=0))
+            continue
         d1, par = _dijkstra(g, sc[i], targets=[sc[j]])
         if not np.isfinite(d1[sc[j]]):
-            per.append(dict(pair=[i, j], frontage=0, lanes=0, alt=None, fronts=0, open=False))
+            per.append(dict(m, alt=None, fronts=0))
             continue
         path = _path(par, sc[i], sc[j])
         routes.append(path)
         alt = None
-        if gaps and not open_:
-            # A diagonal step can slip between two cut cells (the cut is for straight steps), so a
-            # route uses a gap when it passes within one cell of it.
+        gaps = _components(cut, gap=fm.LANE_JOIN) if cut and not m['open'] else []
+        if gaps:
+            # The best route avoiding the stretch of the cut the first route used.
             on = {(a + da, b + db) for a, b in path for da in (-1, 0, 1) for db in (-1, 0, 1)}
             hit = next((grp for grp in gaps if on & set(grp)), None)
             if hit is not None:
@@ -316,8 +225,8 @@ def _flow(t, r, players, teams, tid, objectives):
                         for db in (-1, 0, 1):
                             if 0 <= a + da < h and 0 <= b + db < w:
                                 block[a + da, b + db] = False
-                for s in (sc[i], sc[j]):
-                    block[s] = True
+                for s_ in (sc[i], sc[j]):
+                    block[s_] = True
                 d2, _ = _dijkstra(block, sc[i], targets=[sc[j]])
                 if np.isfinite(d2[sc[j]]):
                     alt = round(float(d2[sc[j]] / d1[sc[j]]), 2)
@@ -325,38 +234,7 @@ def _flow(t, r, players, teams, tid, objectives):
         front = [(a, b) for a in range(h) for b in range(w) if own[a, b] == i
                  and any(0 <= a + da < h and 0 <= b + db < w and own[a + da, b + db] == j for da, db in N4)]
         fronts = sum(1 for grp in _components(front, gap=2) if len(grp) >= 2)
-        per.append(dict(pair=[i, j], frontage=int(flow * FLOW), lanes=lanes, alt=alt, fronts=fronts,
-                        open=bool(open_)))
-    # Funnel: many near-shortest routes per pair (a smooth random cost field each time) - where do they
-    # cross the halfway line between the two bases? All in one place = a funnel; spread over several
-    # crossings = armies have real choices.
-    import random
-    rng = random.Random(int(sum(x + y for x, y in r.starts)) % 100003)
-    yy, xx = np.mgrid[0:h, 0:w]
-    fields = []
-    for _ in range(12):
-        coarse = np.array([[rng.random() for _ in range(7)] for _ in range(7)])
-        fields.append(1.0 + .6 * coarse[(yy * 6 // max(h - 1, 1)).clip(0, 6), (xx * 6 // max(w - 1, 1)).clip(0, 6)])
-    for p_ in per:
-        i, j = p_['pair']
-        if not p_['frontage']:
-            p_.update(funnel=None, routes_used=0)
-            continue
-        di, _ = _dijkstra(g, sc[i])
-        dj, _ = _dijkstra(g, sc[j])
-        hits = []
-        for cost in fields:
-            _, par = _dijkstra(g, sc[i], cost=cost, targets=[sc[j]])
-            # The crossing: the first step nearer the enemy than home (a diagonal step can jump a thin
-            # "equally far" band, so the sign change is used, not the band).
-            cross = next((c for c in _path(par, sc[i], sc[j]) if dj[c] <= di[c]), None)
-            if cross is not None:
-                hits.append(cross)
-        groups = _components(hits, gap=3) if hits else []
-        sizes = sorted((sum(1 for hh in hits if hh in set(grp)) for grp in groups), reverse=True)
-        p_.update(funnel=round(sizes[0] / len(hits), 2) if hits else None, routes_used=len(groups))
-    funnels = [p_['funnel'] for p_ in per if p_.get('funnel') is not None]
-    funnel = round(float(np.mean(funnels)), 3) if funnels else None
+        per.append(dict(m, alt=alt, fronts=fronts))
     # Objectives off the main routes.
     on_route = set(c for p in routes for c in p)
     off = []
@@ -365,7 +243,7 @@ def _flow(t, r, players, teams, tid, objectives):
         a, b = cell(x, y)
         off.append(not any((a + da, b + db) in on_route for da in range(-reach, reach + 1)
                            for db in range(-reach, reach + 1)))
-    return dict(pairs=per, funnel=funnel,
+    return dict(pairs=per, grade=fm.classify(per),
                 objectives_off_route=round(sum(off) / len(off), 3) if off else None)
 
 
@@ -497,6 +375,12 @@ def _layout(r):
     return 'ffa' if not t else ('even' if len(set(t)) == 1 else 'uneven')
 
 
+def _grades(g):
+    gr = [r['play']['flow'].get('grade') for r in g if r['play'].get('flow')]
+    gr = [x for x in gr if x]
+    return '/'.join(f"{sum(1 for x in gr if x == k) / max(1, len(gr)):.0%}" for k in 'GMD') if gr else '-'
+
+
 def report(rows, out=print):
     """Playability and flow tables for rows that carry `play` (skew.py --probe)."""
     rows = [r for r in rows if r.get('play')]
@@ -505,7 +389,7 @@ def report(rows, out=print):
         return
     pre = {100: 'mirror', 85: 'balanced', 50: 'natural', 10: 'wild'}
     out('| group | maps | narrowest choke p10/p50 | route ratio p90 | lanes p50 | single-lane pairs | fronts p50 '
-        '| alt p50 | routes used p50 | funnel p50 | objectives off route | same site kinds | same lair kinds |')
+        '| alt p50 | frontage p10/p50 | grade G/M/D | objectives off route | same site kinds | same lair kinds |')
     out('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
 
     def line(name, g):
@@ -518,8 +402,7 @@ def report(rows, out=print):
         out(f"| {name} | {len(g)} | {ch} | {_q([r['play']['ratio_max'] for r in g], (90,))} | "
             f"{_q(lanes, (50,))} | {sum(1 for p in single if p['lanes'] <= 1) / max(1, len(single)):.0%} | "
             f"{_q([p['fronts'] for p in pairs], (50,))} | {_q([p['alt'] for p in pairs], (50,))} | "
-            f"{_q([p.get('routes_used') for p in pairs], (50,))} | "
-            f"{_q([r['play']['flow'].get('funnel') for r in g if r['play'].get('flow')], (50,))} | "
+            f"{_q([p.get('frontage') for p in pairs], (10, 50))} | {_grades(g)} | "
             f"{_q([r['play']['flow'].get('objectives_off_route') for r in g if r['play'].get('flow')], (50,))} | "
             f"{sum(sk) / max(1, len(sk)):.0%} | {sum(lk) / max(1, len(lk)):.0%} |")
     line('all', rows)
