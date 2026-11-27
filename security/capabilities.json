@@ -25,6 +25,10 @@
  "src/companion/config.py": [
   "writes-files"
  ],
+ "src/companion/engine_view.py": [
+  "processes",
+  "writes-files"
+ ],
  "src/companion/generation/terrain.py": [
   "decoding"
  ],
