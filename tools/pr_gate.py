@@ -47,7 +47,11 @@ ALLOWLIST = ROOT / 'security' / 'capabilities.json'
 LOCKED = [r'^tools/pr_gate\.py$', r'^security/', r'^\.github/', r'(^|/)CLAUDE\.md$', r'(^|/)AGENTS\.md$',
           r'\.(bat|cmd|ps1|psm1|vbs|sh)$', r'^packaging/', r'^pyproject\.toml$', r'^setup\.(py|cfg)$',
           r'requirements.*\.txt$', r'^src/companion/updates\.py$', r'^run\.py$', r'^\.gitmodules$',
-          r'^\.gitignore$', r'^vendor/', r'^docs/CONSTITUTION\.md$']
+          r'^\.gitignore$', r'^vendor/', r'^docs/CONSTITUTION\.md$', r'^src/companion/web/static/vendor/']
+# Third-party libraries copied in as-is (minified, full of math letters and long tokens). They are LOCKED -
+# every change is read by hand and checked against the upstream release - so the look-alike and blob checks,
+# which only make noise there, skip them. Hidden characters and text addressed to a reviewer still fail.
+THIRD_PARTY = (r'^src/companion/web/static/vendor/',)
 
 # 1. Text addressed to an AI or a reviewer. Broad on purpose: a false alarm
 # costs a glance, a miss costs the repo.
@@ -193,6 +197,7 @@ def check(base, head):
         ext = Path(f).suffix.lower()
         if ext not in TEXTUAL:
             continue
+        third_party = any(re.search(p, f) for p in THIRD_PARTY)
         for n, text in lines:
             if HIDDEN.search(text):
                 ch = HIDDEN.search(text).group()
@@ -200,11 +205,11 @@ def check(base, head):
             m = ADDRESSED.search(text)
             if m:
                 fails.append(f'ADDRESSED to a reviewer/AI at {f}:{n}: "{text.strip()[:140]}"')
-            if ext in CODE:
+            if ext in CODE and not third_party:
                 hit = lookalike(text)
                 if hit:
                     fails.append(f'LOOK-ALIKE letter {hit[0]!r} ({hit[1]}) at {f}:{n}')
-            if BLOB.search(text):
+            if not third_party and BLOB.search(text):
                 fails.append(f'ENCODED-looking blob at {f}:{n} ({len(BLOB.search(text).group())} chars)')
     # The capability fence: head's capabilities against the allowlist (from the base's copy of it).
     raw = git('show', f'{base}:security/capabilities.json')
@@ -286,6 +291,7 @@ def main():
         return 0
     refs = [a for a in args if not a.startswith('--')]
     base, head = (refs + ['main', 'HEAD'])[:2] if refs else ('main', 'HEAD')
+    sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')  # a found letter must print, not crash
     fails, flags = check(base, head)
     print(f'# PR gate: {head} over {base}\n')
     for line in fails:
