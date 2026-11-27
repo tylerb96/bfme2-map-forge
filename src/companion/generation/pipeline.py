@@ -20,7 +20,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
+from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -376,9 +376,20 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     site_band = 1100 + 1600 * (1 - sym['sites'] / 100.0)
     typed = {k: int(v) for k, v in (lair_requests or {}).items() if not lairs.is_random(v)}
     mirrored_lairs = sym['lairs'] >= 95 and copies_ok
+    # Even teams: kinds are shared out team by team (fair_placement.place_fair groups).
+    team_of = [k for k, size in enumerate(teams) for _ in range(size)] if teams and len(set(teams)) == 1 else None
+    evened = False
+    if not mirrored_lairs:
+        # Fair dial: the same kinds of lair for every base (fair_placement.even_kinds).
+        before_even = dict(lair_counts)
+        lair_counts = fair_placement.even_kinds(lair_counts, typed, player_count, sym['lairs'], seed + 6950, teams)
+        evened = lair_counts != before_even
     # Now and then a nest of lairs, by chance (lairs.clusters): its extra
     # lairs come out of the map's count. Not when the player typed counts.
-    nests, nest_extra = (0, 0) if typed else lairs.plan_clusters(lair_counts, seed, fold if mirrored_lairs else 1)
+    # (Not when the kinds were evened out: a nest takes from one kind and gathers
+    # round one base - nests stay on Natural/Wild and Mirror maps.)
+    nests, nest_extra = (0, 0) if typed or evened else lairs.plan_clusters(lair_counts, seed,
+                                                                           fold if mirrored_lairs else 1)
     wanted_lairs = sum(lair_counts.values())
     left_out = []
     before_lairs = list(m.objects())
@@ -394,7 +405,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
             m, starts, lair_counts, width, height, border, seed=seed, fairness=sym['lairs'], accept=accept,
-            clear_from_starts=lair_clear, local_band=lair_band)
+            clear_from_starts=lair_clear, local_band=lair_band, groups=team_of)
         if len(placed_lairs) < wanted_lairs:
             # Water or crowding took the usual band round the bases: look further
             # out once, and keep whichever placed more.
@@ -402,7 +413,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             m.set_objects(before_lairs)
             wide = lairs.place_lairs_fair_retrying(
                 m, starts, lair_counts, width, height, border, seed=seed + 17, fairness=sym['lairs'], accept=accept,
-                clear_from_starts=lair_clear, local_band=max(lair_band, 2300))
+                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of)
             if len(wide[0]) > len(first[0]):
                 placed_lairs, lair_fairness = wide
             else:
@@ -454,6 +465,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         or bool(getattr(t, 'sea', None) is not None and t.sea.any())
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
                                                   height=height, seed=seed, water_available=bool(shore) and big_water)
+    if not (sym['sites'] >= 95 and copies_ok):
+        typed_sites = {k for k, v in (site_requests or {}).items() if not lairs.is_random(v)}
+        site_counts = fair_placement.even_kinds(site_counts, typed_sites, player_count, sym['sites'], seed + 6951, teams)
     lair_points = [(x, y) for _, x, y, _ in placed_lairs]
     if sym['sites'] >= 95 and copies_ok:
         placed_sites, site_fairness, left_sites = capturable_sites.place_sites_mirrored(
@@ -473,7 +487,7 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         placed_sites, site_fairness = capturable_sites.place_sites_fair_retrying(
             m, starts, site_counts, width, height, border, rivers=(), shore=shore,
             lair_positions=lair_points, seed=seed, fairness=sym['sites'], accept=accept,
-            clear_from_starts=SITE_CLEAR, local_band=site_band)
+            clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
         site_counts_land = None
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,

@@ -83,7 +83,8 @@ def _make(job):
         digest=_digest(t, r),
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
-        site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
+        site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
+        same_kinds=_same_kinds(r, teams))
 
 
 def _tally(items):
@@ -362,6 +363,11 @@ CHECKS = [
       for a, b in ((3, 5), (2, 4), (1, 3))]
      + [job('pocket-wild', players=8, teams=[3, 5], landmass='continent', symmetry=dict(terrain=10), seed=1335)],
      lambda m: _pockets(m)),
+    ('fairness: at Balanced every share gets the same kinds of sites and lairs',
+     [job(f'kinds-{tag}', players=p, teams=tm, fairness=85, seed=1500 + 10 * k, landmass='continent', realm='surface')
+      for k, (tag, p, tm) in enumerate((('3p', 3, None), ('4p', 4, None), ('6p', 6, None), ('8p', 8, None), ('2v2', 4, [2, 2]),
+                                       ('3v3', 6, [3, 3])))],
+     lambda m: _fair_kinds(m)),
     ("uneven teams: the lone side's way out stays open past lakes, seas and rivers",
      [job(f'exit-{a}v{b}-{tag}', players=a + b, teams=[a, b], seed=1400 + a * 10 + k, realm='surface', **cfg)
       for a, b in ((4, 1), (5, 1), (7, 1))
@@ -633,6 +639,31 @@ def _pocket(t):
     from companion.generation import pocket
     walk = (t.slope < .95) & ~t.deep & ~t.rock
     return info['passes'], pocket.count_passes(walk, info['band'])
+
+
+def _same_kinds(r, teams):
+    """(sites, lairs): whether every share (player; team for even teams) was
+    given the same kinds, by the generator's owner index."""
+    from collections import Counter
+    n = len(r.starts)
+    team = [k for k, size in enumerate(teams) for _ in range(size)] if teams else list(range(n))
+
+    def same(placed):
+        got = {}
+        for kind, _x, _y, owner, *_ in placed:
+            got.setdefault(team[owner], Counter())[kind] += 1
+        shares = [got.get(g, Counter()) for g in sorted(set(team))]
+        return all(c == shares[0] for c in shares)
+    return same([p for p in r.placed_sites if p[0] != 'ShipWright']), same(r.placed_lairs)
+
+
+def _fair_kinds(m):
+    odd_sites = [k for k, r in m.items() if not r['same_kinds'][0]]
+    odd_lairs = [k for k, r in m.items() if not r['same_kinds'][1]]
+    # Balanced evens the kinds on about 85% of maps (the dial is the chance): one odd map of six is allowed.
+    if len(odd_sites) > 1 or len(odd_lairs) > 1:
+        return f'different kinds per share - sites: {odd_sites}, lairs: {odd_lairs}'
+    return None
 
 
 def _exit_width(t, starts):

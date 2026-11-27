@@ -126,7 +126,7 @@ def _candidates_near(width, height, border, clear_from_starts, local_band, spaci
 
 def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_from_starts=400,
                                spacing=100, local_band=900, seed=None, fairness=85, tolerance=None, attempts=None,
-                               accept=None):
+                               accept=None, groups=None):
     """Lairs placed fairly, retried until the fairness dial's tolerance is
     met - see fair_placement.place_fair_retrying()."""
     guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
@@ -136,7 +136,8 @@ def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_fr
         items, starts, candidates_fn,
         place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
         min_separation_fn=min_separation, get_objects=m.objects, set_objects=m.set_objects,
-        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts)
+        clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
+        groups=groups)
 
 
 fairness_report = fair_placement.fairness_report
