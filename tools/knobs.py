@@ -68,6 +68,7 @@ def _make(job):
         walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
         cliff=_cliff_share(r), rock=r.features.get('rock'), ini=r.ini,
         rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
+        sea_mirror=_mask_mirror(t, getattr(t, 'sea', None), players if not teams else len(teams)),
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
         ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
         pocket=_pocket(t),
@@ -75,7 +76,7 @@ def _make(job):
         lair_kinds=_tally(k for k, *_ in r.placed_lairs), site_kinds=_tally(k for k, *_ in r.placed_sites),
         templates=_tally(o['template'] for o in r.map.objects()),
         digest=_digest(t, r),
-        natural=_natural(t, fairness, players, teams),
+        natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'])
 
@@ -146,8 +147,12 @@ def _rock_mirror(t, n):
     """How much of the impassable rock lands on rock again when the map is
     turned by each multiple of 2pi/n about the centre (lowest of them):
     1 when every share has the same rock."""
+    return _mask_mirror(t, getattr(t, 'rock', None), n)
+
+
+def _mask_mirror(t, rock, n):
+    """_rock_mirror for any mask (the rock, the sea)."""
     import numpy as np
-    rock = getattr(t, 'rock', None)
     if rock is None or n < 2 or not rock.any() or getattr(t, 'below', False):
         return None
     h, w = rock.shape
@@ -336,6 +341,12 @@ CHECKS = [
                        ('6p', dict(players=6)))]
      + [job('sea-continent', landmass='continent')],
      lambda m: _seas(m)),
+    ('land and sea: coast, isthmus and bay keep every base joined by land, its farms and a port, mirrored when fair',
+     [job(f'shore-{kind}-{tag}', landmass=kind, seed=1250 + k, **cfg) for kind in ('coast', 'isthmus', 'bay')
+      for k, (tag, cfg) in enumerate((('2p', dict(players=2, fairness=100)), ('3p', dict(players=3, fairness=100)),
+                                      ('4p', dict(players=4)), ('2v2', dict(players=4, teams=[2, 2], fairness=100)),
+                                      ('1v2', dict(players=3, teams=[1, 2]))))],
+     lambda m: _shores(m)),
     ('uneven teams: the smaller side gets a pocket with few passes, from the Terrain dial',
      [job(f'pocket-{a}v{b}', players=a + b, teams=[a, b], landmass='continent', seed=1300 + a * 10 + b)
       for a, b in ((3, 5), (2, 4), (1, 3))]
@@ -356,7 +367,8 @@ CHECKS = [
          (2, 85, dict(water='pools')), (4, 10, dict(water='lakes')), (3, 100, dict(water='lake')),
          (6, 50, dict(landmass='island_realm')), (4, 85, dict(landmass='inland_sea')),
          (4, 85, dict(landmass='island_chain')), (2, 10, dict(rock='lots')), (8, 85, dict(rock='lots')),
-         (3, 50, dict(water='marsh')), (5, 85, dict(landmass='islands'))])],
+         (3, 50, dict(water='marsh')), (5, 85, dict(landmass='islands')), (3, 85, dict(landmass='coast')),
+         (2, 85, dict(landmass='isthmus')), (4, 100, dict(landmass='bay'))])],
      lambda m: _natural_check(m)),
     ('underground layouts: every plan is playable (ring, crossroads, mine workings, caverns, dwarf city)',
      [job(f'ugl-{lay}-{n}', spot='moria', realm='underground', players=n, ug_layout=lay, seed=1700 + n)
@@ -556,6 +568,44 @@ def _seas(m):
             return f'{key}: the islands are joined by land'
         if min(r['farms']) < 6:
             return f'{key}: farms {r["farms"]}'
+        if kind in ('island_realm', 'inland_sea') and _round_coast(key, r):
+            return _round_coast(key, r)
+    return None
+
+
+def _arc(t):
+    """How much a sea's shore wanders about the map's middle (tools/natural.py)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import natural
+    return natural.shore_spread(t)
+
+
+def _round_coast(key, r):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import natural
+    if r['arc'] is not None and r['arc'] < natural.ARC:
+        return f'{key}: the coast is an arc round the middle (spread {r["arc"]})'
+    return None
+
+
+def _shores(m):
+    for key, r in m.items():
+        kind, tag = key.split('-')[1:]
+        if r['landmass'] != kind:
+            return f'{key}: made {r["landmass"]}'
+        if not .04 <= r['sea'] <= .55:
+            return f'{key}: {r["sea"]:.1%} sea'
+        if not r['connected'] or r['unreachable']:
+            return f'{key}: bases cut off over land ({r["unreachable"]} farm sites unreachable)'
+        if min(r['farms']) < 6:
+            return f'{key}: farms {r["farms"]}'
+        if not r['ports'] or min(r['ports']) < 1:
+            return f'{key}: ports per base/team {r["ports"]}'
+        if kind == 'coast' and _round_coast(key, r):
+            return _round_coast(key, r)
+        # Fair (fairness 100, even shares): every share the same coast.
+        if tag in ('2p', '3p', '2v2') and (r['sea_mirror'] is None or r['sea_mirror'] < .9):
+            return f'{key}: only {r["sea_mirror"]} of the sea is the same in every share'
     return None
 
 

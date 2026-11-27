@@ -257,7 +257,8 @@ class GenerateRequest(BaseModel):
     look: Literal['auto', 'mirrored', 'varied'] = 'auto'     # fair map: exact copies, or each share dressed its own way
     rock: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # impassable rock composing the map
     farm_min: int | Literal['random'] = 6           # the fewest AI farm sites a base gets (1-10)
-    landmass: Literal['auto', 'continent', 'island_realm', 'inland_sea', 'islands', 'island_chain'] = 'auto'
+    landmass: Literal['auto', 'continent', 'island_realm', 'inland_sea', 'islands', 'island_chain',
+                      'coast', 'isthmus', 'bay'] = 'auto'
     lair_requests: dict[str, int] = {}
     site_requests: dict[str, int] = {}
     width: int | None = None

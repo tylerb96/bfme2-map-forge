@@ -43,7 +43,7 @@ class Options:
     landform: str = 'auto'          # auto | open | hill | basin | ridges | terraces | plateau | highground | canyon
     rock: str = 'auto'              # auto | none | some | lots: impassable rock composing the map (landforms.massifs)
     farm_min: object = 6            # 1-10 or 'random': the fewest AI farm sites a base gets (economy.plan)
-    landmass: str = 'auto'          # auto | continent | island_realm | inland_sea | islands | island_chain (landmass.py)
+    landmass: str = 'auto'          # auto | continent | island_realm | inland_sea | islands | island_chain | coast | isthmus | bay (landmass.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
@@ -312,6 +312,12 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
             landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
             if options.water == 'auto' else 'auto')
+        if waterform == 'lake' and land_kind in ('isthmus', 'bay'):
+            # A great lake sits in the middle: just where the neck (or the
+            # way round the bays' heads) runs. Smaller lakes keep it open.
+            waterform = 'lakes'
+            warnings.append(f'A great lake would fill the middle of {"an isthmus" if land_kind == "isthmus" else "a bay"} '
+                            f'map, where the land route runs - it has smaller lakes instead.')
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,

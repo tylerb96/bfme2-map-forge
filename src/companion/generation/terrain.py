@@ -444,6 +444,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     from companion.generation import landmass as landmass_module
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
                                                    mirror >= .5 and symmetry > 1, teams, farm_min)
+    if landmass in ('isthmus', 'bay'):
+        form.pop('central_lake', None)    # the middle is the one land route round the seas
     if pocket_strength > 0 and landmass not in ('islands', 'island_chain'):
         from companion.generation import pocket as pocket_module
         z, hard, wall_lift, gaps, pocket_info = pocket_module.build(
@@ -464,8 +466,9 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         z = z + (MIN_GROUND - low)
         level += MIN_GROUND - low
 
-    # 3e. The sea (landmass.py): an island realm, an inland sea, islands. Its
-    # plane is the map's one water level, fixed here from the land as it stands.
+    # 3e. The sea (landmass.py): an island realm, an inland sea, islands, a
+    # coast, an isthmus, bays. Its plane is the map's one water level, fixed
+    # here from the land as it stands.
     sea_level = None
     if sea_mask.any():
         sea_level = max(8.0, float(math.floor(np.percentile(z[border:-border, border:-border], 1) - 6)))
@@ -479,8 +482,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             z = z - rock_lift * clear
             rock_lift = rock_lift * (1 - clear)
             rock_mask &= clear < .01
-        z = landmass_module.carve(z, sea_mask, bars, sea_level)
-    form['landmass'] = sea_info
+        z = landmass_module.carve(z, sea_mask, bars, sea_level, info=sea_info)
+    form['landmass'] = {k: v for k, v in sea_info.items() if not k.startswith('_')}   # (masks for carve only)
 
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
@@ -550,6 +553,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                 inner_min, mid_water = form['radius'] * (1.15 if form['form'] == 'plateau' else 1.05), False
             else:
                 inner_min, mid_water = 0.0, bool(central or great)
+            if landmass in ('isthmus', 'bay') and not mid_water:
+                inner_min = max(inner_min, 400.0)     # the seas lie down the gaps: rivers feed them, never cut the middle
             # Where pools, marsh or lakes are the point, any river is a stream
             # feeding them, so it doesn't steal the show.
             done = _radial_rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided',

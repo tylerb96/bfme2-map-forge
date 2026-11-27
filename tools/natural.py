@@ -15,6 +15,8 @@ impassable rock; its outline is read as distance from its centre by angle:
   (n-fold), so that alone isn't counted against a fair map.
 - straight: the longest stretch of outline within 12 of a straight line.
 - twins: two shapes with the same profile on a map that isn't mirrored.
+- arc: a sea's shore that keeps one radius round the map's middle (an
+  island realm drawn as a circle, a round inland sea): shore_spread.
 """
 import math
 import os
@@ -155,6 +157,14 @@ def analyse(t, fair=False, seed=0):
             found.append(item)
             if not touches_edge:
                 profiles.append((item, prof / max(prof.mean(), 1e-6)))
+    # (only for the seas drawn round the middle: islands' straits and an
+    # isthmus's seas are judged by their own shapes)
+    kind = ((getattr(t, 'form', None) or {}).get('landmass') or {}).get('kind')
+    arc = shore_spread(t) if kind in ('island_realm', 'inland_sea', 'coast') else None
+    if arc is not None:
+        found.append(dict(kind='sea', cells=int(t.sea.sum()), at=(t.width * 5.0, t.height * 5.0), spread=arc,
+                          lobes=0, lobe_share=0.0, edge=True, straight=0, straight_at=None,
+                          faults=[f'a coast drawn as an arc round the middle (spread {arc})'] if arc < ARC else []))
     if not fair:
         for i, (a, pa) in enumerate(profiles):
             for c, pc in profiles[i + 1:]:
@@ -163,6 +173,51 @@ def analyse(t, fair=False, seed=0):
                     if best > .985:
                         a['faults'].append('a twin of another shape')
     return found
+
+
+# A sea's shore whose radius about the map's middle varies less than this is
+# a drawn arc (measured 2026-11-26 on 6-16 maps a kind: the old ringed island
+# realms .033-.071; the reshaped ones .08-.24, most over .12; coasts .1-.18;
+# inland seas .13-.27 - the old round ones were .085-.116, a step the
+# measure can't split from a ragged 4-share island, so landmass._unround
+# guards those by construction).
+ARC = .075
+
+
+def shore_spread(t, bins=72):
+    """How much a sea's shore wanders in and out about the map's middle: the
+    shore's radius by angle (the sea's nearest cell when the sea lies
+    outside, its farthest when it fills the middle), as a coefficient of
+    variation over the angles (an angle where the land runs out past the
+    playing circle counts as shore at the circle). An island realm drawn as
+    a circle is ~.05; irregular coasts .11 and up. None without a sea."""
+    sea = getattr(t, 'sea', None)
+    if sea is None or not sea.any():
+        return None
+    b = t.border
+    sea = sea[b:-b, b:-b]
+    h, w = sea.shape
+    rows, cols = np.nonzero(sea)
+    dx, dy = cols - w / 2, rows - h / 2
+    rho = np.hypot(dx, dy) * CELL
+    inside = rho < min(h, w) / 2 * CELL               # the playing circle: beyond it the corners shape the sea
+    rows, cols, dx, dy, rho = rows[inside], cols[inside], dx[inside], dy[inside], rho[inside]
+    if rho.size < LEAST:
+        return None
+    k = ((np.arctan2(dy, dx) + math.pi) / (2 * math.pi) * bins).astype(int) % bins
+    centred = float((sea[h // 2 - 5:h // 2 + 5, w // 2 - 5:w // 2 + 5]).mean()) > .5 or \
+        float(np.median(rho)) < min(h, w) / 4 * CELL
+    prof = []
+    for i in range(bins):
+        sel = rho[k == i]
+        if sel.size:
+            prof.append(sel.max() if centred else sel.min())
+        elif not centred:
+            prof.append(min(h, w) / 2 * CELL)          # land out past the circle that way: the shore is beyond it
+    if sum(1 for i in range(bins) if (k == i).any()) < bins // 4:
+        return None
+    prof = np.array(prof)
+    return round(float(prof.std() / max(prof.mean(), 1e-6)), 3)
 
 
 def main():

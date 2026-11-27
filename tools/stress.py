@@ -35,7 +35,7 @@ CHOICES = dict(
     realm='auto surface underground', cave='auto abyss lake halls',
     atmosphere='auto clear haze rain snow dusk shadow',
     landform='auto open hill plateau crater basin ridges vales highground canyon terraces badlands drumlins dunes',
-    rock='auto none some lots', landmass='auto continent island_realm inland_sea islands island_chain',
+    rock='auto none some lots', landmass='auto continent island_realm inland_sea islands island_chain coast isthmus bay',
     look='auto mirrored varied')
 REGIONS = [(.83, .28), (.325, .615), (.655, .235), (.565, .37), (.655, .58), (.51, .545), (.565, .505),
            (.535, .44), (.485, .41), (.87, .06), (.89, .57), (.35, .72), (.715, .69), (.725, .65), (.445, .72)]
