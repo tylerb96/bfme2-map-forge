@@ -413,6 +413,7 @@ function resetAll() {
   $('max-lairs').value = '16';
   $('nests').value = 'auto';
   $('max-nests').value = '4';
+  $('ai-expansion').value = 'on';
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -584,6 +585,7 @@ function requestBody(seedOverride) {
     max_lairs: Number.isNaN(parseInt($('max-lairs').value, 10)) ? 16 : Math.max(0, Math.min(40, parseInt($('max-lairs').value, 10))),
     nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
+    ai_expansion: $('ai-expansion').value !== 'off',
   };
 }
 
@@ -1358,6 +1360,7 @@ function applySettings(s) {
   $('max-lairs').value = String(s.max_lairs ?? 16);
   $('nests').value = String(s.nests ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
+  $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
   // setSeg('layout') re-syncs the team chips, which may reset the sizes.
   syncTeams();
   if (s.teams) $('team-sizes').value = s.teams.join(',');

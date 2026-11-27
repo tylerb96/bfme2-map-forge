@@ -47,6 +47,7 @@ class Options:
     max_lairs: int = 16             # Auto lair counts never exceed this (typed counts aren't capped)
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
+    ai_expansion: bool = True       # markers showing the computer players where a new fortress fits (ai_hints.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
@@ -588,6 +589,12 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         forest = vegetation.forest_field(t, eco, hard, seed)
         labels = texturing.paint(m, t, eco, forest, worn, seed, field_mask=field_mask)
         veg = vegetation.populate(m, t, eco, forest, hard, soft, lair_points, seed)
+
+    # Where the computer players may build new fortresses: markers only, after every other object.
+    if options.ai_expansion and not below:
+        from companion.generation import ai_hints
+        passes = ((t.form or {}).get('pocket') or {}).get('passes_at') or ()
+        feature_report['ai_expansion'] = len(ai_hints.place(m, t, starts, seed, passes=passes))
 
     # Water, camera, map.ini ---------------------------------------------------------------------
     ini = ''
