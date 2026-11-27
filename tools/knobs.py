@@ -12,6 +12,10 @@ app, or `python run.py --check`).
 """
 import math
 import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor

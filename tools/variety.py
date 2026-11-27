@@ -16,6 +16,11 @@ landform, and a 16x16 land/water/rock thumbnail. Across maps:
   (0 = identical layouts, ~0.5 = unrelated);
 - the spread of water and rock shares.
 """
+import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import json
 import math
 import random

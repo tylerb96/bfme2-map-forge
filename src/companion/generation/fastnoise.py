@@ -16,7 +16,9 @@ import numpy as np
 
 # Leave a core for the app's window and the server; at most 8 (the gain
 # flattens out past memory bandwidth).
-WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+# BFME2_FBM_WORKERS overrides it: the test tools run many maps in processes
+# side by side and give each just a couple of threads.
+WORKERS = int(os.environ.get('BFME2_FBM_WORKERS') or max(1, min(8, (os.cpu_count() or 2) - 1)))
 SMALL = 20000          # cells: below this, one block on this thread
 _pool = None
 

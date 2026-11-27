@@ -13,6 +13,11 @@ sites unreachable or below the minimum, a lair at a base, a .map that won't
 read back, broken minimap files) fail the run; soft ones (lopsided
 territory on a fair map, very slow maps) are listed.
 """
+import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import json
 import math
 import random

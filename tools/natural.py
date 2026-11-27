@@ -18,6 +18,10 @@ impassable rock; its outline is read as distance from its centre by angle:
 """
 import math
 import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import random
 import sys
 from collections import deque
