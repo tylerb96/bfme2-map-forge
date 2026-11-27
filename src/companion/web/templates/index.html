@@ -303,6 +303,7 @@
           <button class="vtab" data-view="minimap">Lobby minimap</button>
           <button class="vtab" data-view="origin">Where it's from</button>
           <button class="vtab" data-view="3d" title="Look around the map in 3D, with the game's own ground textures">3D</button>
+          <button class="vtab" data-view="game" title="Pictures of the map as the game engine draws it - made in the background after Forge">Game view</button>
           <button id="enlarge-btn" class="ghost enlarge" title="Open the plan nearly full screen (or click the plan)">&#x2922; Enlarge</button>
         </nav>
         <div class="viewer-frame">
@@ -316,6 +317,12 @@
               <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
               <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
             </div>
+          </div>
+          <div id="view-game" class="view gameview" aria-label="The map as the game draws it">
+            <div id="game-status" class="view3d-status">Open the tab to see the map as the game draws it.</div>
+            <img id="game-main" class="game-main hidden" alt="The map as the game engine draws it">
+            <div id="game-caption" class="game-caption hidden"></div>
+            <div id="game-thumbs" class="game-thumbs"></div>
           </div>
         </div>
         <p class="help hover-hint">Hover over anything on the plan for details.</p>
