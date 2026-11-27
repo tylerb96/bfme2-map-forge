@@ -319,8 +319,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
             # A great lake sits in the middle: just where the neck (or the
             # way round the bays' heads) runs. Smaller lakes keep it open.
             waterform = 'lakes'
-            warnings.append(f'A great lake would fill the middle of {"an isthmus" if land_kind == "isthmus" else "a bay"} '
-                            f'map, where the land route runs - it has smaller lakes instead.')
+            if options.water == 'lake':       # Auto's own pick isn't worth a word
+                warnings.append(f'A great lake would fill the middle of {"an isthmus" if land_kind == "isthmus" else "a bay"} '
+                                f'map, where the land route runs - it has smaller lakes instead.')
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
@@ -472,7 +473,9 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
                             f'- a larger map size, or more lairs, gives them room.')
     elif nests_required and nests:
         warnings.append('No lair nests could be made: this map has no lairs for them to grow from.')
-    if len(placed_lairs) < wanted_lairs:
+    # Auto counts may come out anywhere from none to the most: fewer than the
+    # budget is the map, not a fault. Only counts the player typed warn.
+    if typed and len(placed_lairs) < wanted_lairs:
         warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
                         f'far enough from the bases and from each other. A larger map size fits more.')
     # Ports only on a generated lake: rivers are too narrow for ships to matter.
@@ -518,7 +521,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
     land_sites = sum(v for k, v in site_counts.items() if k != 'ShipWright') if site_counts_land is None \
         else site_counts_land
     land_placed = sum(1 for k, *_ in placed_sites if k != 'ShipWright')
-    if land_placed < land_sites:
+    typed_land = any(not lairs.is_random(v) for k, v in (site_requests or {}).items() if k != 'ShipWright')
+    if typed_land and land_placed < land_sites:
         warnings.append(f'Placed {land_placed} of {land_sites} capturable sites on land - there was no more open '
                         f'ground clear of the bases and lairs. A larger map size fits more.')
     # Only an explicit request warns: a random roll that finds too little
