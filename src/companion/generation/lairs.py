@@ -233,9 +233,20 @@ def plan_clusters(counts, seed, copies):
         return 0, 0
     n = 2 if rng.random() < .15 else 1
     extra = 2 if rng.random() < .35 else 1
-    take = n * extra * copies
-    if sum(counts.values()) - take < n * copies:
-        return 0, 0
+    total = sum(counts.values())
+    if copies > 1:
+        # A mirrored map's nest is a whole set of first lairs plus a whole set
+        # of extras (8 lairs on a 4-player map): allowed while the map ends up
+        # within ~30% of its usual count, smaller nests first.
+        while n * copies * (1 + extra) > total * 1.3 and (n > 1 or extra > 1):
+            n, extra = (1, extra) if n > 1 else (n, 1)
+        if n * copies * (1 + extra) > total * 1.3:
+            return 0, 0
+        take = min(n * extra * copies, total - 1)       # one whole set at least is still placed
+    else:
+        take = n * extra
+        if total - take < n:
+            return 0, 0
     for _ in range(take):                       # from the most numerous kind
         k = max(counts, key=lambda t: (counts[t], t))
         counts[k] -= 1

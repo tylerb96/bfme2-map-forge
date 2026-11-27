@@ -586,7 +586,21 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                         _sym_lake(t, wseed + 9, rng, center, min(ex, ey) * .075, n, central=True)
             else:
                 for k in range(rng.randint(2, 3) if waterform == 'lakes' else 1):
+                    # By chance a lake sits on a river's course (the river
+                    # widens into it and flows on), or a stream joins it to the
+                    # river; the rest are tarns of their own.
+                    lrng = random.Random(wseed + 777 + k)
+                    roll = lrng.random()
+                    r_ = lrng.uniform(260, 420)
+                    spot = _on_river(t, lrng, r_) if t.rivers and roll < .4 else None
+                    if spot is not None:
+                        _lake(t, wseed + 13 * k, rng, at=spot, radius=r_, central=False)
+                        t.lakes[-1]['on_river'] = True
+                        continue
+                    before = len(t.lakes)
                     _lake(t, wseed + 13 * k, rng, avoid=center)
+                    if t.rivers and roll < .72 and len(t.lakes) > before:
+                        _feeder(t, t.lakes[-1], lrng, wseed + 790 + k)
         if not t.rivers and not t.lakes and not getattr(t, 'marsh', False) and sea_level is None:
             t.water_level = None
     if hard.any() and t.water_level is not None:
@@ -736,6 +750,56 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
         cost = np.where(river_cells, cost + 40, cost)
 
 
+def _on_river(t, rng, radius):
+    """A spot on a river's middle reaches for a lake to sit on, as far from
+    every base as a lake must be; None if there's none."""
+    spots = []
+    sea = getattr(t, 'sea', None)
+    sea_dist = distance_to(sea) * CELL if sea is not None and sea.any() else None
+    for river in t.rivers:
+        if river.get('feeds_lake'):
+            continue
+        pts = resample(river['line'], 60.0)
+        for x_, y_ in pts[len(pts) // 4: 3 * len(pts) // 4]:
+            r, c = t.cell(x_, y_)
+            if t.start_dist[r, c] < radius + START_BLEND * .95:
+                continue
+            if sea_dist is not None and sea_dist[r, c] < radius + 400:      # not where the river meets the sea
+                continue
+            if any(math.hypot(x_ - lk['center'][0], y_ - lk['center'][1]) < radius + lk['radius'] + 300
+                   for lk in t.lakes):
+                continue
+            spots.append((x_, y_))
+    return rng.choice(spots) if spots else None
+
+
+def _feeder(t, lake, rng, seed):
+    """A stream joining a lake to the nearest river, when one is near enough
+    (150-1,500 from its shore) and the way keeps clear of the bases."""
+    cx, cy = lake['center']
+    best = None
+    for river in t.rivers:
+        for x_, y_ in resample(river['line'], 40.0):
+            d = math.hypot(x_ - cx, y_ - cy)
+            if best is None or d < best[0]:
+                best = (d, x_, y_)
+    if best is None or not 150 < best[0] - lake['radius'] < 1500:
+        return False
+    d, x_, y_ = best
+    a = math.atan2(y_ - cy, x_ - cx)
+    start = (cx + math.cos(a) * lake['radius'] * .7, cy + math.sin(a) * lake['radius'] * .7)
+    line = [start, ((start[0] + x_) / 2, (start[1] + y_) / 2), (x_, y_)]
+    width_ = rng.uniform(60, 95)
+    line = _meander(line, amplitude=width_ + 80, seed=seed)
+    for px, py in resample(line, 40.0):
+        r, c = t.cell(px, py)
+        if t.start_dist[r, c] < 900:
+            return False
+    _carve_channel(t, line, width_, FORD_DEPTH, seed + 1)
+    t.rivers.append(dict(name=f'Stream{len(t.rivers) + 1}', kind='stream', line=line, width=width_, feeds_lake=True))
+    return True
+
+
 def _meander(line, amplitude, seed):
     pts = resample(line, 40.0)
     if len(pts) < 4:
@@ -851,6 +915,33 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
         _lake(t, seed, random.Random(seed + 77), at=at, radius=radius, central=False,
               turn=2 * math.pi * i / n, shape_rng=random.Random(seed + 78 + (13 * i if varied else 0)),
               area=math.pi * radius ** 2 * .8 if varied else None, kind=kind)
+    frng = random.Random(seed + 4040)
+    if t.rivers and small != 'tiny' and frng.random() < .5:
+        # By chance a stream joins each pond to the river, the same way in
+        # every wedge (turned copies, carved with folded noise).
+        a0 = start_angle + off
+        at0 = (center[0] + frac * min(ex, ey) * math.cos(a0), center[1] + frac * min(ex, ey) * math.sin(a0))
+        near = min(((math.dist(at0, p), p) for rv in t.rivers if not rv.get('feeds_lake')
+                    for p in resample(rv['line'], 40.0)), default=None)
+        if near is not None and 150 < near[0] - radius < 1100:
+            p = near[1]
+            a = math.atan2(p[1] - at0[1], p[0] - at0[0])
+            start = (at0[0] + math.cos(a) * radius * .7, at0[1] + math.sin(a) * radius * .7)
+            line = _meander([start, ((start[0] + p[0]) / 2, (start[1] + p[1]) / 2), p],
+                            amplitude=frng.uniform(80, 150), seed=seed + 4041)
+            copies = []
+            for i in range(n):
+                turn = 2 * math.pi * i / n
+                cos_, sin_ = math.cos(turn), math.sin(turn)
+                copies.append([(center[0] + (x_ - center[0]) * cos_ - (y_ - center[1]) * sin_,
+                                center[1] + (x_ - center[0]) * sin_ + (y_ - center[1]) * cos_) for x_, y_ in line])
+            if all(t.start_dist[t.cell(*q)] >= 900 for ln in copies for q in resample(ln, 40.0)
+                   if 0 <= q[0] < ex and 0 <= q[1] < ey):
+                width_ = frng.uniform(60, 90)
+                _carve_channel(t, copies, width_, FORD_DEPTH, seed + 4042, folded=True)
+                for ln in copies:
+                    t.rivers.append(dict(name=f'Stream{len(t.rivers) + 1}', kind='stream', line=ln, width=width_,
+                                         feeds_lake=True))
     return 1
 
 
@@ -935,6 +1026,9 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
         r, c = t.cell(*at)
         best = (0, r, c)
     radius = radius or rng.uniform(260, 420)
+    # On a sea map the lowest ground is the sea: a lake there is lost in it.
+    sea = getattr(t, 'sea', None)
+    sea_dist = distance_to(sea) * CELL if at is None and sea is not None and sea.any() else None
     # Low ground with room for the whole lake clear of every base's level
     # ground. A big lake that finds no such room shrinks and looks again,
     # rather than silently not being made.
@@ -943,6 +1037,12 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
         for _ in range(500):
             r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
             if t.start_dist[r, c] < need:
+                continue
+            if sea_dist is not None and sea_dist[r, c] < radius + 350:
+                continue
+            # Not on top of a lake already made (the lowest ground draws them all).
+            if any(math.hypot(t.x[r, c] - lk['center'][0], t.y[r, c] - lk['center'][1]) < radius + lk['radius'] + 250
+                   for lk in t.lakes):
                 continue
             if avoid is not None and attempt < 2 and                     math.hypot(t.x[r, c] - avoid[0], t.y[r, c] - avoid[1]) < .16 * min(t.extent):
                 continue
