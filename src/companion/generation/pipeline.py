@@ -588,7 +588,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
 
     # Playability checks ----------------------------------------------------------------------------
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings,
-                            balanced=min(sym['terrain'], sym['bases']) >= 60)
+                            balanced=min(sym['terrain'], sym['bases']) >= 60,
+                            ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright'])
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
@@ -645,7 +646,7 @@ def _origin_text(profile):
     return ' and '.join(names)
 
 
-def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True):
+def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, ports=()):
     """Reachability (every start to every other, and to its farm sites) and
     territory balance. Returns (report, badness) - badness 0 is a clean map."""
     badness = 0.0
@@ -657,13 +658,21 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True):
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
     report['starts_connected'] = connected
-    by_sea = (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind') == 'islands'
+    land_kind = (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind')
+    by_sea = land_kind == 'islands'
+    if not connected and land_kind in ('island_chain', 'island_realm'):
+        # Any island map may leave sides apart by land, so long as every base
+        # can walk to a port of its own to build transport ships (owner's rule).
+        def has_port(x, y):
+            land = reached if reached[t.cell(x, y)] else flood(walk, [t.cell(x, y)])
+            return any(land[t.cell(px, py)] and math.dist((px, py), (x, y)) < 2600 for px, py in ports)
+        by_sea = all(has_port(x, y) for x, y in starts)
     report['by_sea'] = by_sea
     if by_sea:
         # Islands are meant to be apart: armies cross by ship from the ports.
         if not connected:
-            warnings.append('Islands: armies cross between them only by ship, from the port on every island. The '
-                            'computer players rarely do - this suits games between people (or pick Island chain).')
+            warnings.append('Some sides are apart by sea: armies cross only by ship, from the port each side has. '
+                            'The computer players rarely do - this suits games between people.')
     elif not connected:
         badness += 10
         warnings.append('Some bases cannot reach each other over land - regenerate with another seed.')
