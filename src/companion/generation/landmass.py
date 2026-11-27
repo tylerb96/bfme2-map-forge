@@ -39,6 +39,8 @@ import numpy as np
 
 from mapworkshop.mapkit.earth import fbm
 
+from companion.generation import odds
+
 KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
 # Left to the map: mostly continents, now and then a sea map. Islands with
 # deep straits only when chosen (the AI can't fight across water). The
@@ -66,7 +68,7 @@ def choose(option, seed, water='auto'):
         # one land route.
         weights.pop('isthmus', None)
         weights.pop('bay', None)
-    return rng.choices(list(weights), weights=list(weights.values()))[0]
+    return odds.draw('land_kind', list(weights), list(weights.values()), rng)
 
 
 def farm_reach(farm_min):

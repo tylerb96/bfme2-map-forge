@@ -20,7 +20,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming,
+from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -81,6 +81,7 @@ class GenerationResult:
     places: list = field(default_factory=list)     # (kind, x, y): hamlets, camps, ruins, monuments, battlefields
     fords: list = field(default_factory=list)      # (x, y) where roads cross deep rivers
     extent: tuple = (0.0, 0.0)                     # playable width, height in world units
+    odds: list = field(default_factory=list)       # every weighted Auto draw, its tilts and outcome (odds.py)
 
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
@@ -195,6 +196,23 @@ def auto_camera(width, height):
 
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
                    options):
+    """One attempt at a map inside its own odds session: every weighted Auto
+    draw goes through generation/odds.py, which applies the session's tilts
+    (none yet) and logs the draws into result.odds."""
+    with odds.session(_tilt_providers(options)) as session:
+        result, score = _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests,
+                                 sym, seed, options)
+    result.odds = session.log
+    return result, score
+
+
+def _tilt_providers(options):
+    """The odds tilts for this forge: (source, fn(name, outcomes) -> {outcome: multiplier}).
+    Geography (0.8), Wild and map flow plug in here."""
+    return []
+
+
+def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options):
     """One attempt at a map, start to finish: region blend, size, bases,
     terrain (surface or underground), economy, lairs and sites, features,
     textures, life, weather and the output files' images. Returns the
@@ -694,7 +712,7 @@ def _is_underground(profile, options, seed):
         return options.realm == 'underground'
     # Auto: the delvings are likeliest under Moria, possible under Erebor.
     chance = profile.weights.get('moria', 0) * .75 + profile.weights.get('erebor', 0) * .3
-    return random.Random(seed + 1200).random() < chance
+    return odds.chance('underground', chance, random.Random(seed + 1200))
 
 
 def _origin_text(profile):

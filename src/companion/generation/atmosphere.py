@@ -10,6 +10,8 @@ region can still feel different, and the seed makes it repeatable.
 """
 import random
 
+from companion.generation import odds
+
 # region -> [(preset or 'sun:<name>', weight)]
 MOODS = {
     'shire': [('clear', 5), ('dusk', 3), ('haze', 2), ('rain', 1)],
@@ -45,7 +47,7 @@ def choose(weights, option, seed):
         for mood, w in MOODS.get(region, MOODS['neutral']):
             pool[mood] = pool.get(mood, 0.0) + share * w
     moods = list(pool)
-    return rng.choices(moods, weights=[pool[k] for k in moods])[0]
+    return odds.draw('mood', moods, [pool[k] for k in moods], rng)
 
 
 def light_rain():
