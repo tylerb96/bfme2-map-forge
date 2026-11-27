@@ -85,15 +85,25 @@ def gaussian(a, sigma):
     weights = np.exp(-.5 * (offsets / sigma) ** 2)
     weights /= weights.sum()
     result = a.astype(float)
+    from companion.generation.fastnoise import blocks
     for axis in (0, 1):
         pad = [(0, 0), (0, 0)]
         pad[axis] = (radius, radius)
         padded = np.pad(result, pad, mode='edge')
         out = np.zeros_like(result)
-        for i, wgt in enumerate(weights):
-            sl = [slice(None), slice(None)]
-            sl[axis] = slice(i, i + result.shape[axis])
-            out += padded[tuple(sl)] * wgt
+
+        def run(span, axis=axis, padded=padded, out=out):
+            # One block of rows (for the blur across) or of columns (for the
+            # blur down): the same sums, in the same order, on fewer cells.
+            a_, b_ = span
+            for i, wgt in enumerate(weights):
+                sl = [slice(None), slice(None)]
+                sl[axis] = slice(i, i + result.shape[axis])
+                sl[1 - axis] = slice(a_, b_)
+                part = [slice(None), slice(None)]
+                part[1 - axis] = slice(a_, b_)
+                out[tuple(part)] += padded[tuple(sl)] * wgt
+        blocks(run, result.shape[1 - axis], 64)
         result = out
     return result
 
@@ -204,8 +214,10 @@ class Terrain:
     def cell(self, x, y):
         """(row, col) of a world point, clamped to the array."""
         h, w = self.z.shape
-        return (int(np.clip(round(y / CELL) + self.border, 0, h - 1)),
-                int(np.clip(round(x / CELL) + self.border, 0, w - 1)))
+        # Plain min/max: np.clip on one number costs ~50x more, and this runs
+        # tens of thousands of times a map.
+        return (min(max(round(y / CELL) + self.border, 0), h - 1),
+                min(max(round(x / CELL) + self.border, 0), w - 1))
 
     def window(self, x, y, radius):
         """Array slices covering a disc of `radius` world units, plus its local distance field."""
