@@ -85,6 +85,12 @@ def fbm(x, y, scale=900, seed=100, octaves=4):
     return out
 
 
+def map_processes():
+    """How many maps the test tools forge side by side: half the cores, each
+    with BFME2_FBM_WORKERS (2) noise threads, at most 8."""
+    return max(1, min(8, (os.cpu_count() or 2) // 2))
+
+
 def blocks(fn, count, size):
     """Run fn((start, stop)) over 0..count in spans of `size`, in parallel -
     for other elementwise work split the same way (terrain.gaussian)."""

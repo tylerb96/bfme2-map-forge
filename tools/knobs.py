@@ -246,6 +246,11 @@ def _mirrored_share(spots, starts, center, heads):
     return good / len(spots)
 
 
+def _processes():
+    from companion.generation.fastnoise import map_processes
+    return map_processes()
+
+
 def job(key, spot='rohan', players=4, teams=None, fairness=85, seed=777, **opts):
     return (key, spot, players, teams, fairness, seed, opts)
 
@@ -695,7 +700,7 @@ def main():
     jobs = {j[0]: j for _, js, _ in checks for j in js}
     t0 = time.time()
     results = {}
-    with ProcessPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 1))) as pool:
+    with ProcessPoolExecutor(max_workers=_processes()) as pool:
         for key, data in pool.map(_make, jobs.values()):
             results[key] = data
     failed = 0

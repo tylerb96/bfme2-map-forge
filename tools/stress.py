@@ -48,6 +48,11 @@ LAIRS = ['random']        # filled from the game's lair list in a worker
 SLOW = 300                 # seconds
 
 
+def _processes():
+    from companion.generation.fastnoise import map_processes
+    return map_processes()
+
+
 def draw_case(rng, i):
     """One random set of settings, as the app would send them."""
     players = rng.choice([2, 2, 3, 4, 4, 5, 6, 6, 7, 8, 8])
@@ -188,7 +193,7 @@ def summarise(rows):
 def main():
     args = sys.argv[1:]
     draw = int(args[args.index('--seed') + 1]) if '--seed' in args else int(time.time()) % 100000
-    workers = int(args[args.index('--workers') + 1]) if '--workers' in args else 10
+    workers = int(args[args.index('--workers') + 1]) if '--workers' in args else _processes()
     OUT.mkdir(parents=True, exist_ok=True)
     if '--replay' in args:
         last = sorted(OUT.glob('*.jsonl'), key=lambda p: p.stat().st_mtime)[-1]
