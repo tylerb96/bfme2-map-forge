@@ -60,9 +60,11 @@ def _bodies(mask, least=6):
     return count
 
 
-def _detour(t, starts, step=4):
-    """The worst land route between neighbouring bases, as a multiple of the
-    straight line (1.0 = straight; islands joined only by sea: inf)."""
+def _detour(t, starts, step=4, teams=None):
+    """The worst land route from a base to its nearest ENEMY, as a multiple of
+    the straight line (1.0 = straight; islands joined only by sea: inf). In
+    team games the nearest base is usually a teammate, which said nothing
+    about the way to the fight."""
     from collections import deque
     import numpy as np
     from companion.generation import texturing
@@ -73,7 +75,8 @@ def _detour(t, starts, step=4):
     h, w = g.shape
     worst = 1.0
     for i, a in enumerate(starts):
-        others = [j for j in range(len(starts)) if j != i]
+        tid = [k for k, n in enumerate(teams) for _ in range(n)] if teams else list(range(len(starts)))
+        others = [j for j in range(len(starts)) if j != i and tid[j] != tid[i]]
         if not others:
             continue
         j = min(others, key=lambda k: math.dist(a, starts[k]))
@@ -144,7 +147,7 @@ def one(job):
     per = [sum(1 for *_, s_ in r.farms if s_ == k) for k in range(players)]
     play = dict(connected=bool(r.checks.get('starts_connected')) or bool(r.checks.get('by_sea')),
                 farms_min=min(per), spread=r.checks.get('territory_spread'),
-                detour=_detour(t, r.starts) if not r.checks.get('by_sea') else None)
+                detour=_detour(t, r.starts, teams=teams) if not r.checks.get('by_sea') else None)
     fr = r.features
     extra = dict(teams=teams, spot=list(spot), seed=seed, size=int(z.shape[1]),
                  waterform=fr.get('waterform'), atmosphere=str(fr.get('atmosphere')), farm_min=fr.get('farm_min'),
@@ -154,6 +157,10 @@ def one(job):
                  seconds=round(time.time() - t0, 1), warnings=list(r.warnings),
                  lair_kinds=len([k for k, v in (r.lair_counts or {}).items() if v]),
                  spread_value=r.checks.get('territory_spread'))
+    if os.environ.get('VARIETY_PROBE'):
+        # How the map plays (tools/playability.py), measured on the same forge.
+        import playability
+        extra['play'] = playability.measure(t, r, players, teams)
     return dict(i=i, players=players, fairness=fairness, **play, **extra, landmass=landmass if not below else 'underground',
                 landform=r.features.get('landform'), water=round(float(water.mean()), 4),
                 sea=round(float(sea.mean()), 4), rock=round(float(rock.mean()), 4), bodies=bodies,

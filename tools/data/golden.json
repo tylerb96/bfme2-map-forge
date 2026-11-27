@@ -1,0 +1,701 @@
+[
+ {
+  "name": "continent-1",
+  "spot": [
+   0.17804444943175268,
+   0.044100692732628614
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 100,
+  "seed": 135645637,
+  "region": "wilds",
+  "from_skew_11": 4
+ },
+ {
+  "name": "continent-2",
+  "spot": [
+   0.81512056746534,
+   0.1711424244512353
+  ],
+  "players": 3,
+  "teams": null,
+  "fairness": 85,
+  "seed": 738456985,
+  "region": "mordor",
+  "from_skew_11": 370
+ },
+ {
+  "name": "continent-3",
+  "spot": [
+   0.16848964624744472,
+   0.8503660776879585
+  ],
+  "players": 4,
+  "teams": [
+   3,
+   1
+  ],
+  "fairness": 50,
+  "seed": 509944509,
+  "region": "wilds",
+  "from_skew_11": 1040
+ },
+ {
+  "name": "continent-4",
+  "spot": [
+   0.696635283677186,
+   0.6443108324279737
+  ],
+  "players": 5,
+  "teams": null,
+  "fairness": 10,
+  "seed": 575084581,
+  "region": "dale",
+  "from_skew_11": 1240
+ },
+ {
+  "name": "continent-5",
+  "spot": [
+   0.8471159133818401,
+   0.6575034446546991
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 100,
+  "seed": 383093751,
+  "region": "rhun",
+  "from_skew_11": 1760
+ },
+ {
+  "name": "continent-6",
+  "spot": [
+   0.8398813270285918,
+   0.8799277354277455
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 85,
+  "seed": 106446010,
+  "region": "wilds",
+  "from_skew_11": 2440
+ },
+ {
+  "name": "coast-1",
+  "spot": [
+   0.6092922705490759,
+   0.3416994093366248
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 50,
+  "seed": 55062547,
+  "region": "rohan",
+  "from_skew_11": 2811
+ },
+ {
+  "name": "coast-2",
+  "spot": [
+   0.950189777605497,
+   0.5053789889934545
+  ],
+  "players": 2,
+  "teams": [
+   1,
+   1
+  ],
+  "fairness": 10,
+  "seed": 825519335,
+  "region": "rhun",
+  "from_skew_11": 283
+ },
+ {
+  "name": "coast-3",
+  "spot": [
+   0.34505837917547105,
+   0.7281324042201225
+  ],
+  "players": 3,
+  "teams": [
+   2,
+   1
+  ],
+  "fairness": 100,
+  "seed": 345805182,
+  "region": "fornost",
+  "from_skew_11": 499
+ },
+ {
+  "name": "coast-4",
+  "spot": [
+   0.9759994564949629,
+   0.5599144270999463
+  ],
+  "players": 4,
+  "teams": null,
+  "fairness": 85,
+  "seed": 813428964,
+  "region": "rhun",
+  "from_skew_11": 712
+ },
+ {
+  "name": "coast-5",
+  "spot": [
+   0.5907400858566205,
+   0.5463557964065782
+  ],
+  "players": 5,
+  "teams": null,
+  "fairness": 50,
+  "seed": 1033533959,
+  "region": "lothlorien",
+  "from_skew_11": 1217
+ },
+ {
+  "name": "coast-6",
+  "spot": [
+   0.8320628614180141,
+   0.34199600933656543
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 10,
+  "seed": 403544591,
+  "region": "mordor",
+  "from_skew_11": 1754
+ },
+ {
+  "name": "bay-1",
+  "spot": [
+   0.5235399313894167,
+   0.45851308891254755
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 50,
+  "seed": 699474613,
+  "region": "fangorn",
+  "from_skew_11": 2355
+ },
+ {
+  "name": "bay-2",
+  "spot": [
+   0.8009451023694538,
+   0.5445753882237316
+  ],
+  "players": 8,
+  "teams": [
+   4,
+   4
+  ],
+  "fairness": 85,
+  "seed": 885257612,
+  "region": "rhun",
+  "from_skew_11": 2934
+ },
+ {
+  "name": "bay-3",
+  "spot": [
+   0.4605344766267665,
+   0.401851877742822
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 50,
+  "seed": 955262629,
+  "region": "isengard",
+  "from_skew_11": 1378
+ },
+ {
+  "name": "bay-4",
+  "spot": [
+   0.5903286286579448,
+   0.5466688258631863
+  ],
+  "players": 3,
+  "teams": null,
+  "fairness": 10,
+  "seed": 146392197,
+  "region": "lothlorien",
+  "from_skew_11": 459
+ },
+ {
+  "name": "bay-5",
+  "spot": [
+   0.39555653528921003,
+   0.5869371291419753
+  ],
+  "players": 4,
+  "teams": [
+   2,
+   2
+  ],
+  "fairness": 10,
+  "seed": 439301361,
+  "region": "shire",
+  "from_skew_11": 923
+ },
+ {
+  "name": "bay-6",
+  "spot": [
+   0.59596411031589,
+   0.38851362656610094
+  ],
+  "players": 5,
+  "teams": [
+   3,
+   2
+  ],
+  "fairness": 85,
+  "seed": 95817508,
+  "region": "rohan",
+  "from_skew_11": 1518
+ },
+ {
+  "name": "isthmus-1",
+  "spot": [
+   0.6647275600587464,
+   0.2235672255682089
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 50,
+  "seed": 154851145,
+  "region": "gondor",
+  "from_skew_11": 1683
+ },
+ {
+  "name": "isthmus-2",
+  "spot": [
+   0.044384093216572246,
+   0.2653488654667482
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 10,
+  "seed": 330519668,
+  "region": "wilds",
+  "from_skew_11": 2370
+ },
+ {
+  "name": "isthmus-3",
+  "spot": [
+   0.5971679394251442,
+   0.32753359977258234
+  ],
+  "players": 8,
+  "teams": [
+   4,
+   4
+  ],
+  "fairness": 100,
+  "seed": 171799388,
+  "region": "rohan",
+  "from_skew_11": 2880
+ },
+ {
+  "name": "isthmus-4",
+  "spot": [
+   0.506020082760171,
+   0.3910527278357447
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 85,
+  "seed": 945243330,
+  "region": "isengard",
+  "from_skew_11": 68
+ },
+ {
+  "name": "isthmus-5",
+  "spot": [
+   0.858634969420038,
+   0.5864194230690827
+  ],
+  "players": 3,
+  "teams": null,
+  "fairness": 50,
+  "seed": 687020706,
+  "region": "rhun",
+  "from_skew_11": 404
+ },
+ {
+  "name": "isthmus-6",
+  "spot": [
+   0.5583311111517559,
+   0.47172828624248286
+  ],
+  "players": 4,
+  "teams": [
+   3,
+   1
+  ],
+  "fairness": 10,
+  "seed": 949673366,
+  "region": "lothlorien",
+  "from_skew_11": 1107
+ },
+ {
+  "name": "inland_sea-1",
+  "spot": [
+   0.3883495036120362,
+   0.742256559904354
+  ],
+  "players": 5,
+  "teams": null,
+  "fairness": 100,
+  "seed": 751175297,
+  "region": "fornost",
+  "from_skew_11": 1130
+ },
+ {
+  "name": "inland_sea-2",
+  "spot": [
+   0.4752674675539317,
+   0.4021846960273884
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 85,
+  "seed": 693705772,
+  "region": "isengard",
+  "from_skew_11": 1820
+ },
+ {
+  "name": "inland_sea-3",
+  "spot": [
+   0.548379081169675,
+   0.36170551819280194
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 50,
+  "seed": 580109642,
+  "region": "rohan",
+  "from_skew_11": 2507
+ },
+ {
+  "name": "inland_sea-4",
+  "spot": [
+   0.4771481140407896,
+   0.7612974157441633
+  ],
+  "players": 8,
+  "teams": null,
+  "fairness": 10,
+  "seed": 406804244,
+  "region": "ettenmoors",
+  "from_skew_11": 2856
+ },
+ {
+  "name": "inland_sea-5",
+  "spot": [
+   0.6108960944861808,
+   0.32385727781568013
+  ],
+  "players": 2,
+  "teams": [
+   1,
+   1
+  ],
+  "fairness": 100,
+  "seed": 797920208,
+  "region": "rohan",
+  "from_skew_11": 166
+ },
+ {
+  "name": "inland_sea-6",
+  "spot": [
+   0.8924336638200209,
+   0.37020442665732645
+  ],
+  "players": 3,
+  "teams": [
+   2,
+   1
+  ],
+  "fairness": 85,
+  "seed": 697432325,
+  "region": "mordor",
+  "from_skew_11": 534
+ },
+ {
+  "name": "island_realm-1",
+  "spot": [
+   0.3402624269029404,
+   0.7655767912476935
+  ],
+  "players": 4,
+  "teams": null,
+  "fairness": 50,
+  "seed": 571306093,
+  "region": "fornost",
+  "from_skew_11": 726
+ },
+ {
+  "name": "island_realm-2",
+  "spot": [
+   0.5490262717810905,
+   0.3645800297372983
+  ],
+  "players": 5,
+  "teams": [
+   4,
+   1
+  ],
+  "fairness": 10,
+  "seed": 1036774358,
+  "region": "rohan",
+  "from_skew_11": 1401
+ },
+ {
+  "name": "island_realm-3",
+  "spot": [
+   0.6851446068006302,
+   0.2994600807119082
+  ],
+  "players": 6,
+  "teams": [
+   5,
+   1
+  ],
+  "fairness": 100,
+  "seed": 1065713641,
+  "region": "gondor",
+  "from_skew_11": 2103
+ },
+ {
+  "name": "island_realm-4",
+  "spot": [
+   0.42573299884091825,
+   0.7379535466734867
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 85,
+  "seed": 624467849,
+  "region": "ettenmoors",
+  "from_skew_11": 2293
+ },
+ {
+  "name": "island_realm-5",
+  "spot": [
+   0.8451550667338993,
+   0.13744009997479958
+  ],
+  "players": 8,
+  "teams": [
+   4,
+   4
+  ],
+  "fairness": 50,
+  "seed": 80042549,
+  "region": "harad",
+  "from_skew_11": 2971
+ },
+ {
+  "name": "island_realm-6",
+  "spot": [
+   0.36090513141318054,
+   0.6297075867124315
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 10,
+  "seed": 253327684,
+  "region": "shire",
+  "from_skew_11": 120
+ },
+ {
+  "name": "island_chain-1",
+  "spot": [
+   0.7117658490547645,
+   0.2770173981293831
+  ],
+  "players": 3,
+  "teams": null,
+  "fairness": 100,
+  "seed": 471557939,
+  "region": "gondor",
+  "from_skew_11": 352
+ },
+ {
+  "name": "island_chain-2",
+  "spot": [
+   0.8405426008952745,
+   0.4990070231512112
+  ],
+  "players": 4,
+  "teams": [
+   2,
+   2
+  ],
+  "fairness": 85,
+  "seed": 1027725073,
+  "region": "rhun",
+  "from_skew_11": 852
+ },
+ {
+  "name": "island_chain-3",
+  "spot": [
+   0.5805621313273805,
+   0.3698580850263994
+  ],
+  "players": 5,
+  "teams": [
+   3,
+   2
+  ],
+  "fairness": 50,
+  "seed": 828233406,
+  "region": "rohan",
+  "from_skew_11": 1527
+ },
+ {
+  "name": "island_chain-4",
+  "spot": [
+   0.7093294756893084,
+   0.6326580024495423
+  ],
+  "players": 6,
+  "teams": null,
+  "fairness": 10,
+  "seed": 483341645,
+  "region": "dale",
+  "from_skew_11": 1723
+ },
+ {
+  "name": "island_chain-5",
+  "spot": [
+   0.4841614839579409,
+   0.47170324743506553
+  ],
+  "players": 7,
+  "teams": null,
+  "fairness": 100,
+  "seed": 773002611,
+  "region": "isengard",
+  "from_skew_11": 2271
+ },
+ {
+  "name": "island_chain-6",
+  "spot": [
+   0.7548703247180707,
+   0.6449299205598459
+  ],
+  "players": 8,
+  "teams": [
+   7,
+   1
+  ],
+  "fairness": 85,
+  "seed": 652584789,
+  "region": "dale",
+  "from_skew_11": 3254
+ },
+ {
+  "name": "underground-1",
+  "spot": [
+   0.7108561388379888,
+   0.6467024324580074
+  ],
+  "players": 2,
+  "teams": null,
+  "fairness": 50,
+  "seed": 438658415,
+  "region": "dale",
+  "from_skew_11": 84
+ },
+ {
+  "name": "underground-2",
+  "spot": [
+   0.5214894230933633,
+   0.4666571478709991
+  ],
+  "players": 3,
+  "teams": [
+   2,
+   1
+  ],
+  "fairness": 10,
+  "seed": 595651196,
+  "region": "fangorn",
+  "from_skew_11": 604
+ },
+ {
+  "name": "underground-3",
+  "spot": [
+   0.5088018295047203,
+   0.5432782514581012
+  ],
+  "players": 4,
+  "teams": [
+   3,
+   1
+  ],
+  "fairness": 100,
+  "seed": 448557131,
+  "region": "moria",
+  "from_skew_11": 965
+ },
+ {
+  "name": "underground-4",
+  "spot": [
+   0.5096438902881403,
+   0.5033799259885056
+  ],
+  "players": 5,
+  "teams": null,
+  "fairness": 85,
+  "seed": 215781127,
+  "region": "moria",
+  "from_skew_11": 1171
+ },
+ {
+  "name": "underground-5",
+  "spot": [
+   0.5158218141307397,
+   0.5906998028872725
+  ],
+  "players": 6,
+  "teams": [
+   3,
+   3
+  ],
+  "fairness": 50,
+  "seed": 690620600,
+  "region": "moria",
+  "from_skew_11": 1848
+ },
+ {
+  "name": "underground-6",
+  "spot": [
+   0.5671391345676292,
+   0.5431427035659384
+  ],
+  "players": 7,
+  "teams": [
+   6,
+   1
+  ],
+  "fairness": 10,
+  "seed": 498562913,
+  "region": "lothlorien",
+  "from_skew_11": 2536
+ }
+]
