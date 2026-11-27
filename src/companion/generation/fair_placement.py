@@ -41,7 +41,7 @@ def attempts_for(fairness: float) -> int:
 
 
 def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_from_starts=400, seed=None,
-               avoid_points=(), avoid_clearance=0, fairness=85):
+               avoid_points=(), avoid_clearance=0, fairness=85, groups=None):
     """items: a list with one entry per thing to place (already expanded to
     the right count - e.g. ['WargLair', 'WargLair', 'Outpost', ...]).
     candidates_fn(sx, sy) -> candidate (x, y) points near a start, already
@@ -54,35 +54,60 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     avoid_points/avoid_clearance: extra points (e.g. already-placed lairs
     from a different placement pass) to also stay clear of - so a friendly
     outpost doesn't land inside a hostile lair's guarded zone.
+    groups: each start's team (even teams): at a fair dial kinds are shared
+    out team by team, then base by base within a team.
     Returns (placed, report); placed: [(kind, x, y, start_index), ...].
     """
     rng = random.Random(seed)
+    group = groups or list(range(len(starts)))
     items = list(items)
     rng.shuffle(items)
     placed = []
     fairness_fraction = min(max(fairness, 0), 100) / 100
 
-    def nearest_distance(start_index):
-        distances = [math.dist(starts[start_index], (x, y)) for _, x, y, _ in placed]
+    def nearest_distance(start_index, kind=None):
+        distances = [math.dist(starts[start_index], (x, y)) for k, x, y, _ in placed if kind is None or k == kind]
         return min(distances) if distances else float('inf')
 
+    # At a fair dial each kind is shared out on its own: the next inn goes to
+    # the base given fewest inns (then the one with no inn near it), not to
+    # whichever base has least of anything
+    # (that gave one base two inns and its neighbour the outpost).
+    by_kind = fairness >= 70
+
     for kind in items:
-        if rng.random() < fairness_fraction:
+        if rng.random() < fairness_fraction or by_kind:
             # Serve whichever start is currently least-covered - directly
             # minimizes the eventual nearest-distance spread.
-            target = max(range(len(starts)), key=lambda i: (nearest_distance(i), rng.random()))
+            if by_kind:
+                given = [sum(1 for k, *_, si in placed if si == i and k == kind) for i in range(len(starts))]
+                team_given = [sum(given[j] for j in range(len(starts)) if group[j] == group[i]) for i in range(len(starts))]
+                target = max(range(len(starts)), key=lambda i: (-team_given[i], -given[i], nearest_distance(i, kind),
+                                                                nearest_distance(i), rng.random()))
+            else:
+                target = max(range(len(starts)), key=lambda i: (nearest_distance(i), rng.random()))
         else:
             # fairness pulls toward uniform-random target selection - at
             # fairness=0 this is the only path taken, by construction.
             target = rng.randrange(len(starts))
-        sx, sy = starts[target]
-        candidates = [
-            (x, y) for x, y in (candidates_fn(sx, sy, kind) if getattr(candidates_fn, 'by_kind', False)
-                                else candidates_fn(sx, sy))
-            if all(math.dist((x, y), s) >= clear_from_starts for s in starts)
-            and all(math.dist((x, y), (px, py)) >= min_separation_fn(kind, pk) for pk, px, py, _ in placed)
-            and all(math.dist((x, y), p) >= avoid_clearance for p in avoid_points)
-        ]
+        def legal(i):
+            sx, sy = starts[i]
+            return [
+                (x, y) for x, y in (candidates_fn(sx, sy, kind) if getattr(candidates_fn, 'by_kind', False)
+                                    else candidates_fn(sx, sy))
+                if all(math.dist((x, y), s) >= clear_from_starts for s in starts)
+                and all(math.dist((x, y), (px, py)) >= min_separation_fn(kind, pk) for pk, px, py, _ in placed)
+                and all(math.dist((x, y), p) >= avoid_clearance for p in avoid_points)
+            ]
+        candidates = legal(target)
+        if not candidates and by_kind:
+            # No room left round that base: the next base short of this kind takes it.
+            for i in sorted(range(len(starts)), key=lambda i: (team_given[i], given[i], -nearest_distance(i, kind))):
+                if i != target and team_given[i] <= team_given[target] + 1:
+                    candidates = legal(i)
+                    if candidates:
+                        target = i
+                        break
         if not candidates:
             continue  # no legal site left under the spacing rules - skip rather than violate them (never optional)
         own = [(px, py) for pk, px, py, si in placed if si == target]
@@ -126,9 +151,20 @@ def check_fairness(report, tolerance=0.35):
         raise ValueError(f'Unfair placement: nearest-distance spread {spread:.2f} exceeds tolerance {tolerance}')
 
 
+def kind_gap(placed, n, groups=None):
+    """How unevenly the kinds were shared out: for each kind, the most any base
+    (any team, with groups) was given less the fewest, summed (0 when every
+    share has the same kinds)."""
+    group = groups or list(range(n))
+    ids = sorted(set(group))
+    kinds = {k for k, *_ in placed}
+    return sum(max(c) - min(c) for c in ([sum(1 for k2, *_, si in placed if k2 == k and group[si] == g) for g in ids]
+                                         for k in kinds))
+
+
 def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_fn, get_objects, set_objects,
                          clear_from_starts=400, seed=None, fairness=85, tolerance=None, attempts=None,
-                         avoid_points=(), avoid_clearance=0):
+                         avoid_points=(), avoid_clearance=0, groups=None):
     """place_fair(), retried with perturbed seeds until the fairness dial's
     tolerance is met, keeping the fairest attempt seen as a fallback - never
     a hard error with nothing placed. tolerance/attempts default to
@@ -145,16 +181,16 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         set_objects(starting_objects)
         placed, report = place_fair(items, starts, candidates_fn, place_fn, min_separation_fn,
                                      clear_from_starts, seed=base_seed + attempt, fairness=fairness,
-                                     avoid_points=avoid_points, avoid_clearance=avoid_clearance)
+                                     avoid_points=avoid_points, avoid_clearance=avoid_clearance, groups=groups)
         spread = spread_of(report)
         result_objects = list(get_objects())
         # Rank attempts by how many items they placed first, then by fairness:
         # an attempt that drops most of the items is trivially "even" and
         # must never beat one that places them all.
-        rank = (-len(placed), spread)
+        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 70 else 0, spread)
         if best is None or rank < best[3]:
             best = (placed, report, result_objects, rank)
-        if spread <= tolerance and len(placed) == len(items):
+        if spread <= tolerance and len(placed) == len(items) and (fairness < 70 or rank[1] == 0):
             return placed, report
     set_objects(best[2])
     return best[0], best[1]
@@ -265,3 +301,31 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
         leftover = []
     left_out += leftover
     return placed, fairness_report(starts, placed), left_out
+
+
+def even_kinds(counts, fixed, shares, dial, seed, teams=None):
+    """Auto counts by kind rounded to whole sets - one of each kind per share -
+    with a chance of dial/100 from 70 up (Balanced 85: most maps; Natural and Wild: never),
+    so at a fair dial every base can have the same kinds. The total stays
+    within half a set of the budget; kinds keep their shares of it, largest
+    first. Counts in `fixed` (typed by the player) and ports are left as they
+    are. Own random stream. Returns the new counts (or the same dict)."""
+    import random as _random
+    rng = _random.Random(seed)
+    auto = {k: v for k, v in counts.items() if k not in fixed and k != 'ShipWright' and v > 0}
+    total = sum(auto.values())
+    if teams and len(set(teams)) == 1 and total < shares * .5:
+        shares = len(teams)          # even teams with far too few for one each: the same kinds for every team
+    if dial < 70 or shares < 2 or total < shares * .5 or rng.random() >= dial / 100.0:      # Natural and Wild stay mixed
+        return counts
+    sets = max(1, round(total / shares))
+    share = {k: v * sets / total for k, v in auto.items()}
+    got = {k: int(share[k]) for k in auto}
+    order = sorted(auto, key=lambda k: (-(share[k] - got[k]), -auto[k], rng.random()))
+    for k in order[:sets - sum(got.values())]:
+        got[k] += 1
+    out = dict(counts)
+    for k in auto:
+        out[k] = got[k] * shares
+    return out
+

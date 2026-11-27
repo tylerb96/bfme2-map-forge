@@ -130,7 +130,7 @@ def _site_candidates_and_placer(m, width, height, border, clear_from_starts, loc
 
 def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(), lair_positions=(),
                                clear_from_starts=350, local_band=1100, spacing=100, seed=None,
-                               fairness=85, tolerance=None, attempts=None, accept=None, shore=None):
+                               fairness=85, tolerance=None, attempts=None, accept=None, shore=None, groups=None):
     guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
     items = [t for t, c in counts.items() for _ in range(c)]
     candidates_fn, place_fn = _site_candidates_and_placer(m, width, height, border, clear_from_starts,
@@ -139,7 +139,7 @@ def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(
         items, starts, candidates_fn, place_fn, min_separation,
         get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups)
 
 
 fairness_report = fair_placement.fairness_report

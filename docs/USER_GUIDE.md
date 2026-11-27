@@ -228,8 +228,13 @@ The result says how many passes it has. (Not on *Islands* maps, where every team
   same angle). If an exact copy lands on unusable ground it may shift slightly (up to
   200). A count that can't be shared evenly is rounded - the result says how many were
   left out.
-- *About 50-90*: each lair goes where it evens out the distance to the nearest lair for
-  every base.
+- *About 70-95*: every base (every team, in even-team games) usually gets the same kinds
+  of lair - the chance is the dial's value, so about 85% of *Balanced* maps - each at a
+  similar distance, though not in the same places. The count is rounded to whole sets
+  for this (one of each kind per base), so it can be a little more or less than usual.
+  Lair nests are left out of these maps.
+- *About 50*: each lair goes where it evens out the distance to the nearest lair for
+  every base; the kinds are a mix, by chance.
 - *0*: anywhere on usable ground, near or far.
 
 **Capturable sites** - outposts, inns and signal fires, the same way as lairs. Ports go
