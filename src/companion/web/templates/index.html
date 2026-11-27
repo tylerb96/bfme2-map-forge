@@ -224,8 +224,27 @@
         </select>
       </div>
       <p class="help">Leave a count blank for Random; 0 means none.</p>
-      <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per lair type. Blank is random (as many as suit the map, 15 at most), 0 is none. Counts you type are honoured: what doesn't fit the usual places is squeezed in, never within reach of a base or another lair's guards.">?</button></h3>
+      <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per lair type. Blank is random (as many as suit the map, up to Max lairs), 0 is none. Counts you type are honoured: what doesn't fit the usual places is squeezed in, never within reach of a base or another lair's guards.">?</button></h3>
       <div id="lair-inputs" class="counter-grid"></div>
+      <div class="field">
+        <div class="field-label"><span>Max lairs <button type="button" class="tip" aria-label="What is this?" data-tip="The most lairs a map gets when their counts are left blank (it may get fewer - lairs fill in round the map, they never reshape it). Counts you type aren't limited by this.">?</button></span></div>
+        <input type="number" id="max-lairs" min="0" max="40" step="1" value="16">
+      </div>
+      <div class="field">
+        <div class="field-label"><span>Lair nests <button type="button" class="tip" aria-label="What is this?" data-tip="A nest is 2-5 lairs of one kind packed together (3 most often) - a harder fight for a bigger reward. Auto: something special, most maps have none, a few have one or more. A number: that many nests, made wherever they can grow from the map's lairs.">?</button></span></div>
+        <select id="nests">
+          <option value="auto" selected>Auto</option>
+          <option value="0">None</option><option value="1">1</option><option value="2">2</option>
+          <option value="3">3</option><option value="4">4</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="field-label"><span>Max nests (Auto) <button type="button" class="tip" aria-label="What is this?" data-tip="The most nests Auto may make on one map. Each more nest is rarer than the last.">?</button></span></div>
+        <select id="max-nests">
+          <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+          <option value="3">3</option><option value="4" selected>4</option>
+        </select>
+      </div>
       <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type. Blank is random, 0 is none. Ports need a lake.">?</button> <span class="muted">(max 10)</span></h3>
       <div id="site-inputs" class="counter-grid"></div>
     </div>

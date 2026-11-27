@@ -27,7 +27,7 @@ BASE_LAIRS_PER_PLAYER = 1.1   # stock maps: 4-6 lairs on 2-player maps, 12 on 8-
 REFERENCE_AREA = 400 * 400  # the map size resolve_counts' density target was tuned against
 
 MIN_TOTAL_LAIRS = 0
-MAX_TOTAL_LAIRS = 15  # hard cap across every type combined, explicit or random
+MAX_TOTAL_LAIRS = 16  # Auto's cap across every type combined (the Max lairs setting; typed counts aren't capped)
 
 
 def is_random(value) -> bool:
@@ -36,7 +36,7 @@ def is_random(value) -> bool:
 
 def resolve_counts(requested: dict, profile, player_count: int, width: int, height: int,
                     seed=None, base_lairs_per_player=BASE_LAIRS_PER_PLAYER,
-                    reference_area=REFERENCE_AREA) -> dict:
+                    reference_area=REFERENCE_AREA, max_total=MAX_TOTAL_LAIRS) -> dict:
     """requested: {template: int} for an explicit count, or omitted/None/"random"
     for auto-resolved types - any of the 8 LAIRS templates not mentioned at
     all defaults to "random" too. Returns a fully-resolved {template: count}
@@ -62,7 +62,7 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     total_budget = round(base_lairs_per_player * player_count * ((width * height) / reference_area) ** .5 + .5)
     if player_count >= 7:
         total_budget = round(total_budget * .8)     # crowded: less free ground between the bases
-    total_budget = min(max(total_budget, MIN_TOTAL_LAIRS), MAX_TOTAL_LAIRS)
+    total_budget = min(max(total_budget, MIN_TOTAL_LAIRS), max(0, int(max_total)))
     remaining = max(0, total_budget - explicit_total)
 
     random_pool = [t for t in LAIRS if t not in explicit and t not in profile.climate_forbidden]
@@ -223,45 +223,60 @@ def squeeze(m, starts, items, width, height, border, placed, accept=None, spacin
     return out
 
 
-def plan_clusters(counts, seed, copies):
-    """Whether this map has lair clusters, by chance, and how many lairs they
-    take: (clusters, extra lairs per cluster), or (0, 0). Most maps have none;
-    about one in three has a nest of 2-3 lairs of one kind, now and then two
-    nests. The extra lairs come out of the map's count (taken here), so a
-    cluster doesn't add to what suits the map."""
+NEST_COUNTS = (0, 1, 2, 3, 4)
+NEST_COUNT_ODDS = (.78, .13, .05, .03, .01)     # most maps none; more nests rarer still
+NEST_SIZES = (2, 3, 4, 5)                        # lairs in a nest, its first one included
+NEST_SIZE_ODDS = (.25, .45, .2, .1)              # three the most likely
+
+
+def plan_clusters(counts, seed, copies, nests='auto', max_nests=4):
+    """Nests of lairs: how many, and how many extra lairs each brings
+    (clusters, [extras per nest]), or (0, []).
+
+    Auto (the default): something special - most maps have none; one now and
+    then, more rarely two to four (never more than max_nests); each 2-5 lairs,
+    three the most likely. Auto nests come out of the map's count (taken here,
+    from the most numerous kind), so they never add to what suits the map, and
+    are dropped if the count can't spare them. A number (the player requires
+    nests): that many, added on top of the count. copies > 1: a mirrored map,
+    where every share gets the same nest."""
     rng = random.Random(seed + 7300)
-    if rng.random() >= .3:
-        return 0, 0
-    n = 2 if rng.random() < .15 else 1
-    extra = 2 if rng.random() < .35 else 1
-    total = sum(counts.values())
-    if copies > 1:
-        # A mirrored map's nest is a whole set of first lairs plus a whole set
-        # of extras (8 lairs on a 4-player map): allowed while the map ends up
-        # within ~30% of its usual count, smaller nests first.
-        while n * copies * (1 + extra) > total * 1.3 and (n > 1 or extra > 1):
-            n, extra = (1, extra) if n > 1 else (n, 1)
-        if n * copies * (1 + extra) > total * 1.3:
-            return 0, 0
-        take = min(n * extra * copies, total - 1)       # one whole set at least is still placed
+    plan_clusters.taken = []
+    required = nests not in (None, 'auto')
+    if required:
+        n = max(0, int(nests))
     else:
-        take = n * extra
-        if total - take < n:
-            return 0, 0
-    for _ in range(take):                       # from the most numerous kind
+        n = min(rng.choices(NEST_COUNTS, weights=NEST_COUNT_ODDS)[0], max(0, int(max_nests)))
+    if n == 0:
+        return 0, []
+    extras = [rng.choices(NEST_SIZES, weights=NEST_SIZE_ODDS)[0] - 1 for _ in range(n)]
+    if required:
+        return n, extras
+    total = sum(counts.values())
+    while extras and (sum(extras) * copies > total * (1.3 if copies > 1 else 1) - len(extras) * copies):
+        extras.pop()          # the count can't spare it: a smaller map has fewer (or no) nests
+    if not extras:
+        return 0, []
+    taken = []
+    for _ in range(min(sum(extras) * copies, total - len(extras) * copies)):     # from the most numerous kind
         k = max(counts, key=lambda t: (counts[t], t))
         counts[k] -= 1
-    return n, extra
+        taken.append(k)
+    plan_clusters.taken = taken       # the caller places these as plain lairs if a nest doesn't grow
+    return len(extras), extras
 
 
-def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, frames=None, extent=None):
+def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, frames=None, extent=None,
+             required=False):
     """Grow `n` of the placed lairs into nests: `extra` more of the same kind
     each, CLUSTER_GAP from it - lairs belong to the creeps, so a nest never
     fights itself (stock Evendim has three barrow-wight lairs 354-391 apart;
     community maps far closer). The first lair of a nest is the one most
     contested (farthest from every base: more danger, so more reward), the
     region's own creatures preferred. With `frames` (a mirrored map) every
-    share gets the same nest, or none does. Returns the lairs added."""
+    share gets the same nest, or none does. `extra` may be a list (each
+    nest's own). required: the player asked for nests - every placed lair may
+    anchor one, with more tries and a closer pack. Returns the lairs added."""
     import math
     rng = random.Random(seed + 7310)
     affinity = affinity or {}
@@ -292,8 +307,11 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
 
     def rank(p):
         return min(math.dist((p[1], p[2]), s) for s in starts) * (1 + .4 * affinity.get(p[0], 1.0))
-    for _ in range(n):
-        for anchor in sorted((p for p in mine if (p[1], p[2]) not in used), key=rank, reverse=True)[:4]:
+    extras = list(extra) if isinstance(extra, (list, tuple)) else [extra] * n
+    for idx in range(n):
+        extra_n = extras[min(idx, len(extras) - 1)]
+        pool = sorted((p for p in mine if (p[1], p[2]) not in used), key=rank, reverse=True)
+        for anchor in pool if required else pool[:4]:
             kind = anchor[0]
             if frames:
                 # the same lair in every share: the placed one of its kind nearest its turned copy
@@ -307,9 +325,9 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
             else:
                 copies = [((anchor[1], anchor[2]), 0.0)]
             done = False
-            for _try in range(60):
+            for _try in range(150 if required else 60):
                 offs = []
-                for _k in range(extra):
+                for _k in range(extra_n):
                     r_, th = rng.uniform(*CLUSTER_GAP), rng.uniform(0, 2 * math.pi)
                     if offs:
                         th = math.atan2(offs[-1][1], offs[-1][0]) + rng.choice((-1, 1)) * rng.uniform(1.0, 2.2)
