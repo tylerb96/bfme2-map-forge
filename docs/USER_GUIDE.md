@@ -133,6 +133,14 @@ the other gives. On a crowded map not everything asked for may fit; the result t
 
 ### Objectives tab
 
+**AI fortress sites** - *On* (the default) puts invisible markers on the map that show the
+computer players where a new fortress fits: flat, open ground near each base, off the main
+routes, clear of farm sites, lairs and buildings (one or two per base where there's room;
+cramped maps may have none). They are the game's own markers for this (you never see them in
+a game); the computer players otherwise rarely build a second fortress except where a beaten
+player's stood. New and still being tested in games - turn it *Off* if the computer players
+behave oddly; Off makes exactly the map you'd get without them.
+
 **Farm sites per base (at least)** - 1 to 10, or *Random* (drawn from the seed: usually 4
 to 8, now and then as lean as 1 or as rich as 10; the result says which). The computer players build farms *only* on these marked sites, so fewer
 sites means a weaker AI economy; you build wherever you like, so they don't limit you.

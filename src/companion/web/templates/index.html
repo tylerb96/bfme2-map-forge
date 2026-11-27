@@ -223,6 +223,13 @@
           <option value="9">9</option><option value="10">10</option>
         </select>
       </div>
+      <div class="field">
+        <div class="field-label"><span>AI fortress sites <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible markers that show the computer players where a new fortress fits - flat, open ground near each base, off the main routes (the game's ExpansionLocatorTemplate; you never see them). The computer players otherwise rarely build a second fortress. New and still being tested in games: turn it off if the computer players behave oddly.">?</button></span></div>
+        <select id="ai-expansion">
+          <option value="on" selected>On</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
       <p class="help">Leave a count blank for Random; 0 means none.</p>
       <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per lair type. Blank is random (as many as suit the map, up to Max lairs), 0 is none. Counts you type are honoured: what doesn't fit the usual places is squeezed in, never within reach of a base or another lair's guards.">?</button></h3>
       <div id="lair-inputs" class="counter-grid"></div>
