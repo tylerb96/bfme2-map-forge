@@ -18,6 +18,10 @@ impassable rock; its outline is read as distance from its centre by angle:
 """
 import math
 import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import random
 import sys
 from collections import deque
@@ -172,7 +176,8 @@ def main():
     rnd = random.Random(7)
     jobs = [(i, rnd.choice([(.565, .37), (.655, .58), (.83, .28), (.325, .615), (.89, .57), (.655, .235)]), rnd.choice((2, 3, 4, 6, 8)),
              rnd.choice((10, 50, 85, 100)), rnd.randrange(1 << 20)) for i in range(n)]
-    with ProcessPoolExecutor(8) as ex:
+    from companion.generation.fastnoise import map_processes
+    with ProcessPoolExecutor(map_processes()) as ex:
         rows = list(ex.map(_one, jobs))
     tally = {}
     for i, label, items in rows:

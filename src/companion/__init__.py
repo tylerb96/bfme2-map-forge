@@ -10,3 +10,14 @@ __version__ = '0.6.0'
 # grow (and cost a hash and a file write per noise call) without ever being
 # reused. The toolkit's own asset catalog cache is separate and unaffected.
 os.environ.setdefault('MW_NO_CACHE', '1')
+
+# The generator's noise (fbm) in parallel row blocks - the same numbers, ~3x
+# faster (generation/fastnoise.py). Installed before any generation module
+# binds the toolkit's own; skipped if the toolkit isn't importable yet.
+# BFME2_NO_FASTNOISE=1 keeps the toolkit's (for checking they match).
+if os.environ.get('BFME2_NO_FASTNOISE', '') in ('', '0'):
+    try:
+        from companion.generation import fastnoise as _fastnoise
+        _fastnoise.install()
+    except ImportError:
+        pass

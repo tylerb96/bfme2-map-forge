@@ -16,6 +16,11 @@ landform, and a 16x16 land/water/rock thumbnail. Across maps:
   (0 = identical layouts, ~0.5 = unrelated);
 - the spread of water and rock shares.
 """
+import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import json
 import math
 import random
@@ -143,6 +148,11 @@ def one(job):
                 rivers=rivers, lakes=lakes, marsh=marsh, feats=feats, thumb=thumb.tolist())
 
 
+def _processes():
+    from companion.generation.fastnoise import map_processes
+    return map_processes()
+
+
 def summary(rows):
     import numpy as np
     sig = Counter('+'.join(r['feats']) or 'dry' for r in rows)
@@ -186,7 +196,7 @@ def main():
         players = rng.choice([2, 2, 3, 4, 4, 5, 6, 8])
         teams = [players // 2] * 2 if players >= 4 and rng.random() < .3 and players % 2 == 0 else None
         jobs.append((i, rng.choice(REGIONS), players, teams, rng.choice([50, 85, 85, 100]), rng.randrange(1 << 30)))
-    with ProcessPoolExecutor(int(args[args.index('--workers') + 1]) if '--workers' in args else 10) as ex:
+    with ProcessPoolExecutor(int(args[args.index('--workers') + 1]) if '--workers' in args else _processes()) as ex:
         rows = list(ex.map(one, jobs))
     if '--save' in args:
         json.dump(rows, open(args[args.index('--save') + 1], 'w'))

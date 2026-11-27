@@ -13,6 +13,11 @@ sites unreachable or below the minimum, a lair at a base, a .map that won't
 read back, broken minimap files) fail the run; soft ones (lopsided
 territory on a fair map, very slow maps) are listed.
 """
+import os
+
+# Many maps in processes side by side: a couple of noise threads each
+# (generation/fastnoise.py), not a full set per process.
+os.environ.setdefault('BFME2_FBM_WORKERS', '2')
 import json
 import math
 import random
@@ -41,6 +46,11 @@ REGIONS = [(.83, .28), (.325, .615), (.655, .235), (.565, .37), (.655, .58), (.5
            (.535, .44), (.485, .41), (.87, .06), (.89, .57), (.35, .72), (.715, .69), (.725, .65), (.445, .72)]
 LAIRS = ['random']        # filled from the game's lair list in a worker
 SLOW = 300                 # seconds
+
+
+def _processes():
+    from companion.generation.fastnoise import map_processes
+    return map_processes()
 
 
 def draw_case(rng, i):
@@ -183,7 +193,7 @@ def summarise(rows):
 def main():
     args = sys.argv[1:]
     draw = int(args[args.index('--seed') + 1]) if '--seed' in args else int(time.time()) % 100000
-    workers = int(args[args.index('--workers') + 1]) if '--workers' in args else 10
+    workers = int(args[args.index('--workers') + 1]) if '--workers' in args else _processes()
     OUT.mkdir(parents=True, exist_ok=True)
     if '--replay' in args:
         last = sorted(OUT.glob('*.jsonl'), key=lambda p: p.stat().st_mtime)[-1]
