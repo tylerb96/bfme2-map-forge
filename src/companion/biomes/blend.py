@@ -49,6 +49,46 @@ SHARPNESS = 3.0     # higher = crisper borders between neighbouring regions
 WILD_FROM, WILD_TO = 1.5, 2.6   # remote ground (in REACH units from every pin) fades to the wilds
 
 
+# Random spot (the GUI's Random, and the test tools): by chance -
+#   region      one region, each with the same chance, big or small (a
+#               spot anywhere on the board would be wilds a quarter of the
+#               time and small Moria or Lorien almost never), anywhere
+#               within most of its reach;
+#   borderland  between two neighbouring regions: a true mix of the two;
+#   anywhere    a spot anywhere on the board, wilds or not;
+#   wilds       deliberately far from every region.
+# The wilds lead as often as any one region (~1 in 16): the 'wilds' draw
+# plus the share of 'anywhere' spots that land in them.
+SPOT_ODDS = {'region': .785, 'borderland': .12, 'anywhere': .05, 'wilds': .045}
+
+
+def random_spot(rng=random):
+    """A random spot: (how it was drawn, the leading region or None for
+    the wilds, (x, y)). /api/random-spot serves it to the GUI."""
+    regions = list(load_regions().values())
+    clamp = lambda v: min(.98, max(.02, v))                     # noqa: E731
+    how = rng.choices(list(SPOT_ODDS), weights=list(SPOT_ODDS.values()))[0]
+    if how == 'region':
+        r = regions[rng.randrange(len(regions))]
+        a, d = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random()) * .9 * r.radius
+        pt = (clamp(r.center[0] + math.cos(a) * d), clamp(r.center[1] + math.sin(a) * d / _aspect()))
+    elif how == 'borderland':
+        r = regions[rng.randrange(len(regions))]
+        near = sorted((o for o in regions if o.id != r.id),
+                      key=lambda o: math.hypot(o.center[0] - r.center[0], (o.center[1] - r.center[1]) * _aspect()))
+        o = rng.choice(near[:3])
+        f = rng.uniform(.35, .65)
+        pt = (clamp(r.center[0] + f * (o.center[0] - r.center[0]) + rng.gauss(0, .012)),
+              clamp(r.center[1] + f * (o.center[1] - r.center[1]) + rng.gauss(0, .012)))
+    else:
+        pt = (rng.uniform(.03, .97), rng.uniform(.03, .97))
+        for _ in range(200 if how == 'wilds' else 0):
+            if sum(weights_at_point(pt).values()) < .5:
+                break
+            pt = (rng.uniform(.03, .97), rng.uniform(.03, .97))
+    w = weights_at_point(pt)
+    return how, (max(w, key=w.get) if w and sum(w.values()) >= .5 else None), pt
+
 def weights_at_point(point: tuple[float, float]) -> dict[str, float]:
     """region id -> weight at `point`. Every point belongs to the regions
     whose pins are nearest it - weighted by a soft nearest-neighbour rule,

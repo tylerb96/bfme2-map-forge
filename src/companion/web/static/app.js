@@ -47,13 +47,22 @@ function setSpot(p) {
   shapeChanged();
 }
 
-// A random spot: every region gets an equal chance, then a random spot
-// near its heart.
+// A random spot, drawn by the server (blend.random_spot): mostly a region,
+// each with the same chance, big or small; sometimes the borderland between
+// two; now and then anywhere, and the wilds as often as any one region. randomPoint is the offline
+// fallback: a region, equal chance, anywhere within most of its reach.
 function randomPoint() {
   const r = regions[Math.floor(Math.random() * regions.length)];
-  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.03;
+  const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.9 * r.radius;
   return [Math.min(.98, Math.max(.02, r.center[0] + Math.cos(a) * d)),
     Math.min(.98, Math.max(.02, r.center[1] + Math.sin(a) * d * (canvas.width / canvas.height)))];
+}
+async function drawRandomSpot() {
+  try {
+    const r = await fetch('/api/random-spot');
+    if (r.ok) return (await r.json()).point;
+  } catch (e) { /* fall back below */ }
+  return randomPoint();
 }
 // "Random spot" doesn't reveal where: the map says Random, and Forge draws
 // the spot (a new one for every map) - the result shows where it came from.
@@ -591,7 +600,7 @@ async function create(seedOverride, count) {
   try {
     for (let k = 0; k < total && !stopRequested; k++) {
       const body = requestBody(seedOverride);
-      if (randomMode) body.polygon = spotPolygon(randomPoint());
+      if (randomMode) body.polygon = spotPolygon(await drawRandomSpot());
       if (body.seed !== null && body.seed !== undefined && k > 0) body.seed += k;
       busyCount(k + 1, total);
       const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -1225,10 +1234,10 @@ $('maps-import').onchange = async (e) => {
   e.target.value = '';
   if (!file) return;
   mapsStatus(`Installing ${file.name}…`);
-  let res = await fetch('/api/maps/import', { method: 'POST', body: file });
+  let res = await fetch('/api/maps/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
   let text = await res.text();
   if (res.status === 400 && /already installed/.test(text) && confirm('A map with that folder name is already installed. Replace it with this one?')) {
-    res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', body: file });
+    res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
     text = await res.text();
   }
   if (!res.ok) { let m = text; try { m = JSON.parse(m).detail || m; } catch (_) { /* text */ } mapsStatus(m, true); return; }

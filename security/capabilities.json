@@ -1,0 +1,66 @@
+{
+ "run.py": [
+  "network",
+  "processes",
+  "writes-files"
+ ],
+ "src/companion/app.py": [
+  "archives",
+  "code-from-data",
+  "deletes-files"
+ ],
+ "src/companion/biomes/blend.py": [
+  "reflection"
+ ],
+ "src/companion/biomes/board.py": [
+  "writes-files"
+ ],
+ "src/companion/biomes/ecology.py": [
+  "reflection"
+ ],
+ "src/companion/bridge/build.py": [
+  "deletes-files",
+  "writes-files"
+ ],
+ "src/companion/config.py": [
+  "writes-files"
+ ],
+ "src/companion/generation/terrain.py": [
+  "decoding"
+ ],
+ "src/companion/maps_library.py": [
+  "archives",
+  "deletes-files",
+  "writes-files"
+ ],
+ "src/companion/presets.py": [
+  "writes-files"
+ ],
+ "src/companion/updates.py": [
+  "deletes-files",
+  "network",
+  "processes",
+  "writes-files"
+ ],
+ "tools/gui_test.py": [
+  "archives",
+  "deletes-files",
+  "network",
+  "processes",
+  "writes-files"
+ ],
+ "tools/stress.py": [
+  "writes-files"
+ ],
+ "tools/suite.py": [
+  "processes",
+  "writes-files"
+ ],
+ "tools/test_updates.py": [
+  "network",
+  "writes-files"
+ ],
+ "tools/variety.py": [
+  "writes-files"
+ ]
+}

@@ -1,0 +1,30 @@
+# The pull-request gate (tools/pr_gate.py, security/REVIEW_PROTOCOL.md).
+#
+# pull_request_target runs THIS file and the gate as they are on main, never
+# the pull request's copies - a pull request can't edit its own checks. That
+# trigger is only safe because nothing from the pull request is executed:
+# the gate reads its files with git and parses Python without running it.
+# Do not add steps that install, build, import or run the pull request's code.
+name: pr-gate
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main (the gate and its allowlist)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request as data (not checked out, not run)
+        run: git fetch origin "pull/${{ github.event.pull_request.number }}/head:pr"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Gate
+        run: python tools/pr_gate.py "origin/${{ github.event.pull_request.base.ref }}" pr
