@@ -97,7 +97,10 @@ def _detour(t, starts, step=4):
 
 
 def one(job):
-    i, spot, players, teams, fairness, seed = job
+    i, spot, players, teams, fairness, seed = job[:6]
+    retry = len(job) > 6 and job[6]          # the app's balance retry (tools/skew.py)
+    import time
+    t0 = time.time()
     import numpy as np
     import companion  # noqa: F401
     from shapely.geometry import Polygon
@@ -113,7 +116,7 @@ def one(job):
     cx, cy = spot
     r = pipeline.generate(Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006),
                                    (cx - .004, cy + .006)]), player_count=players, teams=teams, fairness=fairness,
-                          seed=seed, balance_retry=False)
+                          seed=seed, balance_retry=retry)
     t = cap['t']
     b = t.border
     z = t.z[b:-b, b:-b]
@@ -142,7 +145,16 @@ def one(job):
     play = dict(connected=bool(r.checks.get('starts_connected')) or bool(r.checks.get('by_sea')),
                 farms_min=min(per), spread=r.checks.get('territory_spread'),
                 detour=_detour(t, r.starts) if not r.checks.get('by_sea') else None)
-    return dict(i=i, players=players, fairness=fairness, **play, landmass=landmass if not below else 'underground',
+    fr = r.features
+    extra = dict(teams=teams, spot=list(spot), seed=seed, size=int(z.shape[1]),
+                 waterform=fr.get('waterform'), atmosphere=str(fr.get('atmosphere')), farm_min=fr.get('farm_min'),
+                 pocket=fr.get('pocket'), massif=fr.get('rock'), set_pieces=fr.get('set_pieces'),
+                 landmark=fr.get('landmark', 0), pass_ruins=fr.get('pass_ruins', 0),
+                 lairs=len(r.placed_lairs), sites=len(r.placed_sites), farms_mean=round(sum(per) / players, 2),
+                 seconds=round(time.time() - t0, 1), warnings=list(r.warnings),
+                 lair_kinds=len([k for k, v in (r.lair_counts or {}).items() if v]),
+                 spread_value=r.checks.get('territory_spread'))
+    return dict(i=i, players=players, fairness=fairness, **play, **extra, landmass=landmass if not below else 'underground',
                 landform=r.features.get('landform'), water=round(float(water.mean()), 4),
                 sea=round(float(sea.mean()), 4), rock=round(float(rock.mean()), 4), bodies=bodies,
                 rivers=rivers, lakes=lakes, marsh=marsh, feats=feats, thumb=thumb.tolist())
