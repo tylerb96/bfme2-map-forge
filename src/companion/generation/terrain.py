@@ -636,6 +636,15 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.refresh()
     if t.water_level is not None:
         t.rock &= t.z > t.water_level + 1.0
+    if form.get('pocket') and t.water_level is not None:
+        # The lone side's door stays open: water made after the pocket (a lake
+        # in its mouth, a river across the land beyond) can close the way the
+        # passes were cut for. If it did, ford it where the crossing is least.
+        fords = _open_pocket(t, form['pocket'], starts, hard)
+        if fords:
+            form['pocket']['causeways'] = fords
+            t.refresh()
+            t.rock &= t.z > t.water_level + 1.0
 
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
@@ -644,6 +653,129 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     _corridors(t, center, seed)
     t.refresh()
     return t
+
+
+def _open_pocket(t, info, starts, hard, k=4):
+    """Make sure an uneven-teams pocket opens onto the others' ground.
+
+    On a coarse grid (k cells a side) the walkable ground is thinned by half
+    the width a way must have (200; a lone pass 350); if the pocket's bases
+    then reach no other base, the cheapest way out is found - open ground
+    cheap, deep water dear, rock, cliffs and the wall itself barred - and the
+    deep water along it comes up to wading depth (a ford over a river, a
+    causeway over a lake) as wide as the way must be. Changes nothing when the
+    way is already open. Returns the fords made: [(x, y, x, y)] each crossing's ends."""
+    L = t.water_level
+    width = 500.0 if info.get('passes') == 1 else 200.0
+    walk = (t.slope < texturing_impassable()) & ~t.deep & ~hard
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    h, w = (walk.shape[0] // k) * k, (walk.shape[1] // k) * k
+
+    def coarse(m):
+        return m[:h, :w].reshape(h // k, k, w // k, k).mean(axis=(1, 3))
+    open_c = coarse(walk) >= .5
+    deep_c = (coarse(t.deep & ~hard) >= .5) & ~open_c
+    thin = max(1, int(round(width / 2 / (k * CELL))))
+    narrow = open_c.copy()
+    for _ in range(thin):
+        e = narrow.copy()
+        e[1:] &= narrow[:-1]
+        e[:-1] &= narrow[1:]
+        e[:, 1:] &= narrow[:, :-1]
+        e[:, :-1] &= narrow[:, 1:]
+        narrow = e
+    H, W = open_c.shape
+
+    def cc(px, py):
+        r, c = t.cell(px, py)
+        return min(H - 1, r // k), min(W - 1, c // k)
+    mine = [cc(*starts[i]) for i in info['team']]
+    foes = {cc(*s_) for i, s_ in enumerate(starts) if i not in info['team']}
+    yard = 1100.0 / (k * CELL)        # a base's own yard counts as open whatever stands in it
+    rr, cols = np.mgrid[0:H, 0:W]
+    near = np.zeros((H, W), bool)
+    for r0, c0 in list(mine) + list(foes):
+        near |= np.hypot(rr - r0, cols - c0) < yard
+    narrow |= near & open_c
+    # Already open at the width a way needs?
+    seen = np.zeros((H, W), bool)
+    todo = [m for m in mine if narrow[m]]
+    for m in todo:
+        seen[m] = True
+    while todo:
+        r, c = todo.pop()
+        if (r, c) in foes:
+            return []
+        for a, b in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+            if 0 <= a < H and 0 <= b < W and narrow[a, b] and not seen[a, b]:
+                seen[a, b] = True
+                todo.append((a, b))
+    # The cheapest way out: wide open ground 1, narrow ground 3, deep water 12.
+    cost = np.where(narrow, 1.0, np.where(open_c, 3.0, np.where(deep_c, 12.0, np.inf)))
+    dist = np.full((H, W), np.inf)
+    prev = {}
+    heap = []
+    for m in mine:
+        dist[m] = 0.0
+        heapq.heappush(heap, (0.0, m))
+    end = None
+    while heap:
+        d, (r, c) = heapq.heappop(heap)
+        if d > dist[r, c]:
+            continue
+        if (r, c) in foes:
+            end = (r, c)
+            break
+        for a, b in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1), (r + 1, c + 1), (r - 1, c - 1),
+                     (r + 1, c - 1), (r - 1, c + 1)):
+            if 0 <= a < H and 0 <= b < W and cost[a, b] < np.inf:
+                nd = d + cost[a, b] * (1.4142 if a != r and b != c else 1.0)
+                if nd < dist[a, b]:
+                    dist[a, b] = nd
+                    prev[(a, b)] = (r, c)
+                    heapq.heappush(heap, (nd, (a, b)))
+    if end is None:
+        return []
+    path = [end]
+    while path[-1] in prev:
+        path.append(prev[path[-1]])
+    # Only the stretches that cross water or squeeze between it are raised.
+    wet = [p_ for p_ in path if not narrow[p_]]
+    if not wet:
+        return []
+    # Wide: only water comes up, and the dry ground beside a crossing (a bank, a
+    # wall's slope) eats into it, so the shoal reaches well past the way's own width.
+    half = width + 100.0
+    ford = np.zeros(t.z.shape, bool)
+    for r, c in wet:
+        px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
+        r0, c0 = t.cell(px, py)
+        n_ = int(half / CELL) + 1
+        sl = (slice(max(0, r0 - n_), r0 + n_ + 1), slice(max(0, c0 - n_), c0 + n_ + 1))
+        ford[sl] |= np.hypot(t.x[sl] - px, t.y[sl] - py) < half
+    ford &= ~hard
+    wading = L - 2.5
+    t.z = np.where(ford & (t.z < wading), wading, t.z)
+    # Report each crossing (a run of consecutive wet cells along the way) by its two ends.
+    runs, cur = [], []
+    for p_ in path:
+        if not narrow[p_]:
+            cur.append(p_)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+
+    def world(p_):
+        return (round(float(t.x[0, 0] + (p_[1] * k + k / 2) * CELL)), round(float(t.y[0, 0] + (p_[0] * k + k / 2) * CELL)))
+    return [world(r_[0]) + world(r_[-1]) for r_ in runs]
+
+
+def texturing_impassable():
+    from companion.generation import texturing
+    return texturing.IMPASSABLE_SLOPE
 
 
 def _river_count(water_frequency, rng):
