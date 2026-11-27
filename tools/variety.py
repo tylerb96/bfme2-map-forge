@@ -55,6 +55,42 @@ def _bodies(mask, least=6):
     return count
 
 
+def _detour(t, starts, step=4):
+    """The worst land route between neighbouring bases, as a multiple of the
+    straight line (1.0 = straight; islands joined only by sea: inf)."""
+    from collections import deque
+    import numpy as np
+    from companion.generation import texturing
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    g = walk[::step, ::step]
+    h, w = g.shape
+    worst = 1.0
+    for i, a in enumerate(starts):
+        others = [j for j in range(len(starts)) if j != i]
+        if not others:
+            continue
+        j = min(others, key=lambda k: math.dist(a, starts[k]))
+        r0, c0 = (v // step for v in t.cell(*a))
+        r1, c1 = (v // step for v in t.cell(*starts[j]))
+        dist = np.full(g.shape, -1, np.int32)
+        dist[r0, c0] = 0
+        q = deque([(r0, c0)])
+        while q and dist[r1, c1] < 0:
+            r, c = q.popleft()
+            for rr, cc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1), (r + 1, c + 1), (r - 1, c - 1),
+                           (r + 1, c - 1), (r - 1, c + 1)):
+                if 0 <= rr < h and 0 <= cc < w and g[rr, cc] and dist[rr, cc] < 0:
+                    dist[rr, cc] = dist[r, c] + 1
+                    q.append((rr, cc))
+        if dist[r1, c1] < 0:
+            return float('inf')
+        straight = max(1.0, max(abs(r1 - r0), abs(c1 - c0)))      # in the same steps as the flood (diagonals 1)
+        worst = max(worst, float(dist[r1, c1]) / straight)
+    return round(worst, 2)
+
+
 def one(job):
     i, spot, players, teams, fairness, seed = job
     import numpy as np
@@ -97,7 +133,11 @@ def one(job):
         for xx in range(16):
             sl = (slice(yy * h // 16, (yy + 1) * h // 16), slice(xx * w // 16, (xx + 1) * w // 16))
             thumb[yy, xx] = 2 if rock[sl].mean() > .4 else 1 if water[sl].mean() > .4 else 0
-    return dict(i=i, players=players, fairness=fairness, landmass=landmass if not below else 'underground',
+    per = [sum(1 for *_, s_ in r.farms if s_ == k) for k in range(players)]
+    play = dict(connected=bool(r.checks.get('starts_connected')) or bool(r.checks.get('by_sea')),
+                farms_min=min(per), spread=r.checks.get('territory_spread'),
+                detour=_detour(t, r.starts) if not r.checks.get('by_sea') else None)
+    return dict(i=i, players=players, fairness=fairness, **play, landmass=landmass if not below else 'underground',
                 landform=r.features.get('landform'), water=round(float(water.mean()), 4),
                 sea=round(float(sea.mean()), 4), rock=round(float(rock.mean()), 4), bodies=bodies,
                 rivers=rivers, lakes=lakes, marsh=marsh, feats=feats, thumb=thumb.tolist())
@@ -121,7 +161,13 @@ def summary(rows):
                 multi_feature=round(sum(1 for r in rows if len(set(r['feats']) & {'sea', 'lake', 'river', 'marsh'}) >= 2)
                                     / n, 3),
                 landmass=dict(Counter(r['landmass'] for r in rows).most_common()),
-                top_signatures=sig.most_common(12))
+                top_signatures=sig.most_common(12),
+                # Playability: variety counts only if these hold.
+                cut_off=sum(1 for r in rows if not r['connected']),
+                farms_below_6=sum(1 for r in rows if r['farms_min'] < 6),
+                fair_spread_over_15=sum(1 for r in rows if r['fairness'] >= 85 and (r['spread'] or 0) > .15),
+                detour_p50_p90_max=[q(sorted(r['detour'] for r in rows if r['detour'] is not None), f)
+                                    for f in (.5, .9, 1.0)])
 
 
 def main():
