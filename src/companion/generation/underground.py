@@ -220,12 +220,6 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     s0 = starts[0]
     to_center = math.atan2(center[1] - s0[1], center[0] - s0[0])
     hall_r = START_HALL * (1 if n <= 4 else .88)
-    # Teammates stand close: their halls run together and share one floor, so
-    # each base's farm rings need the full hall and a little more (a team's
-    # middle base was left a farm site or two short).
-    nearest = min((math.dist(a, b) for k, a in enumerate(starts) for b in starts[k + 1:]), default=1e9)
-    if nearest < 2.2 * START_HALL:
-        hall_r = START_HALL * 1.08
     chambers = []      # (outline, kind)
     tunnels = []       # (polyline, width)
     side_specs = []

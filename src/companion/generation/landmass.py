@@ -272,15 +272,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
 
     if kind in ('coast', 'isthmus', 'bay'):
         shape = {'coast': _coast, 'isthmus': _isthmus, 'bay': _bay}[kind]
-        if kind == 'coast':
-            # A team's arc of bases shares its ground: each base's farms go to its
-            # sides and back, so the land kept round a base reaches most of its farm
-            # rings (a gulf behind a team's middle base left it a farm site short).
-            arcs = bool(teams) and max(teams) >= 3      # (a pair's bases have no middle; a wider keep rounds the shore)
-            water = _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info,
-                           keep_r=.9 * farm_reach(farm_min) if arcs else 780.0)
-        else:
-            water = shape(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info)
+        water = shape(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info)
         return water, none, info
 
     # islands and island_chain: land round each owner's bases, sea between.
@@ -427,7 +419,7 @@ def _from_edge(water):
     return flood(water, [p for p in rim if water[p]])
 
 
-def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info, keep_r=780.0):
+def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info):
     """The sea at every side's back: a coastline a little behind the bases'
     ring, turning out to the map's edge part way into each gap, so land
     reaches the edge between two sides' coasts (not an island realm)."""
@@ -451,7 +443,7 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
     shore = np.maximum(shore, base_r * .95)               # (never into the middle: a coast, not an inland sea)
     # Yard and inner farms stay land; the farms take the sides and front.
     # A base may stand on a headland: the land kept round it bent by the bays' noise too.
-    water = _from_edge((rho > shore) & ~(start_dist + 120 * np.clip(bays, -.5, 1) < keep_r))
+    water = _from_edge((rho > shore) & ~(start_dist + 120 * np.clip(bays, -.5, 1) < 780.0))
     info['cover'] = round(cover, 2)
     if water.any() and rng.random() < .5:
         # Skerries: a few rocky islets offshore, the same off every side.
