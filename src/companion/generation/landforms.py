@@ -47,6 +47,8 @@ import numpy as np
 
 from mapworkshop.mapkit.earth import fbm
 
+from companion.generation import odds
+
 FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon', 'crater', 'vales',
          'dunes', 'drumlins', 'badlands')
 
@@ -106,7 +108,7 @@ def choose(weights, roughness, option, seed):
         for form, extra in REGION_ADD.get(region, {}).items():
             pool[form] += extra * share
     forms = list(pool)
-    return rng.choices(forms, weights=[max(pool[f], .01) for f in forms])[0]
+    return odds.draw('landform', forms, [max(pool[f], .01) for f in forms], rng)
 
 
 WATER_BIAS = {
@@ -130,7 +132,7 @@ def choose_water(weights, water_frequency, seed):
         for kind, factor in WATER_BIAS.get(region, {}).items():
             pool[kind] *= 1 + (factor - 1) * share
     kinds = list(pool)
-    return rng.choices(kinds, weights=[max(pool[k], .001) for k in kinds])[0]
+    return odds.draw('water_form', kinds, [max(pool[k], .001) for k in kinds], rng)
 
 
 def terrace(u, steps, riser=.28):
@@ -537,11 +539,11 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         return none
     kinds = list(MASSIF_KINDS)
     weights = list(MASSIF_KINDS.values())
-    kind = rng.choices(kinds, weights=weights)[0]
+    kind = odds.draw('massif', kinds, weights, rng)
     if choice.startswith('kind:'):                 # a test hook: one kind, a middling amount
         kind, choice = choice[5:], 'some'
     if choice in ('some', 'lots') and kind == 'none':
-        kind = rng.choices(kinds[1:], weights=weights[1:])[0]
+        kind = odds.draw('massif_some', kinds[1:], weights[1:], rng)
     lo, hi = MASSIF_AMOUNT.get(choice) or (.3, 1.05)
     amount = rng.uniform(lo, hi)
     if kind == 'none':

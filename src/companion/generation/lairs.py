@@ -20,6 +20,7 @@ import random
 from mapworkshop.mapkit.sites import LAIRS, creep_lair
 
 from companion.generation import fair_placement, guardrails
+from companion.generation import odds
 
 RANDOM = 'random'  # sentinel for "resolve this type's count automatically"
 
@@ -73,7 +74,7 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     resolved = {t: 0 for t in LAIRS}
     resolved.update(explicit)
     if remaining > 0 and random_pool and sum(weights) > 0:
-        for template in rng.choices(random_pool, weights=weights, k=remaining):
+        for template in odds.draw_many('lair_kinds', random_pool, weights, rng, remaining):
             resolved[template] += 1
     return resolved
 

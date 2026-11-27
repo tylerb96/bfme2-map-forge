@@ -33,6 +33,7 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm, gradient_noise
 from mapworkshop.mapkit.relief import distance_to
 
+from companion.generation import odds
 from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
 FLOOR = 100.0
@@ -122,7 +123,7 @@ def place_bridges(m, t):
 
 def choose_layout(seed):
     """The delving's whole plan for a seed (build draws the same)."""
-    return FORCE_LAYOUT or random.Random(seed + 940).choices(LAYOUTS, weights=[.24, .2, .2, .2, .16])[0]
+    return FORCE_LAYOUT or odds.draw('cave_plan', LAYOUTS, [.24, .2, .2, .2, .16], random.Random(seed + 940))
 
 
 def start_radius(seed):
@@ -214,7 +215,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     center = (ex / 2, ey / 2)
     n = len(starts)
     if variant == 'auto':
-        variant = rng.choices(['abyss', 'lake', 'halls'], weights=[.5, .25, .25])[0]
+        variant = odds.draw('cave_variant', ['abyss', 'lake', 'halls'], [.5, .25, .25], rng)
 
     # --- Plan one wedge (start 0), then rotate it to every start --------------------------------
     s0 = starts[0]
@@ -300,7 +301,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         ring_rng = replay(seed + 911)
         for a_, b_ in (pairs if n > 2 else pairs[:1]):
             tunnels.append((_wander(starts[a_], starts[b_], ring_rng(), wander), tunnel_w))
-        layout = rng.choices(['great', 'gallery', 'warren'], weights=[.45, .3, .25])[0]
+        layout = odds.draw('cave_heart', ['great', 'gallery', 'warren'], [.45, .3, .25], rng)
         if layout == 'great':
             chambers.append((_blob(center, great, rng, .15, 36), 'great'))
         elif layout == 'gallery':

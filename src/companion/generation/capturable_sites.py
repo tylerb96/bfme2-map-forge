@@ -22,6 +22,7 @@ import random
 from mapworkshop.mapkit.sites import LINKED, neutral_site, shipwright
 
 from companion.generation import fair_placement, guardrails, lairs
+from companion.generation import odds
 
 RANDOM = 'random'
 CAPTURABLE_TYPES = tuple(LINKED)  # ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
@@ -67,7 +68,7 @@ def resolve_counts(requested: dict, player_count: int, width: int, height: int, 
     resolved = {t: 0 for t in CAPTURABLE_TYPES}
     resolved.update(explicit)
     if remaining > 0 and random_pool:
-        for template in rng.choices(random_pool, k=remaining):  # uniform - no lore affinity for civilian sites
+        for template in odds.draw_many('site_kinds', random_pool, None, rng, remaining):  # uniform - no lore affinity for civilian sites
             resolved[template] += 1
     return resolved
 
