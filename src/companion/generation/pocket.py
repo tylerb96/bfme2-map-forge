@@ -76,7 +76,14 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     n = passes_for(odds, how_strong)
     spread = {1: [0.0], 2: [-.62, .62], 3: [-.95, 0.0, .95], 4: [-1.2, -.4, .4, 1.2]}[n]
     inward = math.atan2(center[1] - cy, center[0] - cx)
-    gap_half = rng.uniform(110, 170) * (1.35 - .35 * how_strong)       # narrow when the help is strong
+    # How wide a pass is. A lone pass (steep odds, e.g. 1v7) is the outnumbered
+    # side's only door: wide enough for real battles (~400-500 of open
+    # ground), never a single-file slot; with more passes each may be
+    # narrower, and narrower again when the pocket's help is strong.
+    if n == 1:
+        gap_half = rng.uniform(255, 305)        # the wall's slopes eat ~80 a side
+    else:
+        gap_half = rng.uniform(130, 180) * (1.3 - .25 * how_strong)
     gaps = np.zeros(z.shape, bool)
     ex, ey = extent
     spots = []
