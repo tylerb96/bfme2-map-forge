@@ -723,3 +723,40 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
             b.put(rng.choice(accents), x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
     objectives.append((x, y, 260.0))
     return (region, x, y)
+
+
+def pass_ruins(m, t, eco_shares, blocked, seed):
+    """An uneven-teams pocket's passes drawn as 'ruin' (pocket.build): the
+    stubs of an old border wall either side of the way - the region's own
+    ruins, a few broken lengths and rubble, always outside the open way so
+    the pass stays as wide as it was made. Returns how many pieces."""
+    pocket = (getattr(t, 'form', None) or {}).get('pocket') or {}
+    ways = [w for w in pocket.get('ways', []) if w['style'] == 'ruin']
+    if not ways:
+        return 0
+    rng = random.Random(seed + 6750)
+    region = max(eco_shares, key=eco_shares.get)
+    kit = _kit(region).get('ruin') or _kit('neutral').get('ruin') or {}
+    main, rubble = _installed(kit.get('main', [])), _installed(kit.get('rubble', []))
+    if not main:
+        return 0
+    b = _Builder(m, t, np.zeros(t.z.shape, bool), rng, seed + 6751)
+    for w in ways:
+        (px, py), a, half = w['at'], w['angle'], w['width'] / 2
+        nx, ny = -math.sin(a), math.cos(a)           # across the way
+        for side in (-1, 1):
+            for k in range(rng.randint(2, 3)):
+                d = half + rng.uniform(50, 130)
+                f = rng.uniform(-w['length'] * .25, w['length'] * .25)
+                x = px + side * d * nx + f * math.cos(a)
+                y = py + side * d * ny + f * math.sin(a)
+                # Wall lengths run across the way's line, like the wall it was.
+                b.put(rng.choice(main), x, y, 'Ruins', radius=55, angle=a + math.pi / 2 + rng.uniform(-.25, .25),
+                      max_slope=.8)
+            if rubble:
+                for k in range(rng.randint(1, 3)):
+                    d = half + rng.uniform(10, 60)
+                    x = px + side * d * nx + rng.uniform(-80, 80) * math.cos(a)
+                    y = py + side * d * ny + rng.uniform(-80, 80) * math.sin(a)
+                    b.put(rng.choice(rubble), x, y, 'Ruins', radius=25, max_slope=.8)
+    return b.count

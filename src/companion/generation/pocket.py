@@ -50,6 +50,7 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     mine, odds = small_team(teams)
     if mine is None or how_strong <= 0:
         return none
+    from companion.generation.landforms import smoothstep
     rng = random.Random(seed + 6700)
     pts = [starts[i] for i in mine]
     others = [p for i, p in enumerate(starts) if i not in mine]
@@ -85,6 +86,9 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     else:
         gap_half = rng.uniform(130, 180) * (1.3 - .25 * how_strong)
     gaps = np.zeros(z.shape, bool)
+    walls = np.full(z.shape, -1e9)              # a defile's flanks: ridges drawn out along the way
+    saddle = np.zeros(z.shape)                  # a high pass: the way rises over a saddle
+    passes = []
     ex, ey = extent
     spots = []
     step_x, step_y = x[0, 1] - x[0, 0], y[1, 0] - y[0, 0]
@@ -126,9 +130,46 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
                  int(round(px / (x[0, 1] - x[0, 0]) - x[0, 0] / (x[0, 1] - x[0, 0]))))
             if edge[k] >= 0:
                 spots.append((px, py))
-                across = np.abs(-math.sin(a) * (x - cx) + math.cos(a) * (y - cy))      # off the pass's line
-                gaps |= (np.hypot(x - px, y - py) < thick * 1.6) & (across < gap_half)
+                # Each pass its own kind, by chance: a plain gap in the wall;
+                # a defile (the wall drawn out along a longer, winding way); a
+                # saddle (the way climbs over a low rise); or a gap framed by an
+                # old ruined wall (placed later, features.pass_ruins). Width
+                # and length vary too; a lone pass never narrower than above.
+                style = rng.choices(('gap', 'defile', 'saddle', 'ruin'), weights=(.3, .25, .2, .25))[0]
+                half = gap_half * rng.uniform(.95, 1.25) if n == 1 else gap_half * rng.uniform(.85, 1.3)
+                length = thick * 1.6 if style in ('gap', 'ruin') else rng.uniform(380, 780)
+                along = math.cos(a) * (x - px) + math.sin(a) * (y - py)
+                across_s = -math.sin(a) * (x - px) + math.cos(a) * (y - py)
+                # The way wanders and swells a little along its length.
+                # A defile winds: its line swings by up to about its own width.
+                bend = (rng.uniform(.6, 1.1) * half) * fbm(along / rng.uniform(450, 700), np.full_like(along, 1.3),
+                                                            scale=1.0, seed=seed + 6710 + len(spots),
+                                                            octaves=3) if style == 'defile' else 0.0
+                wide = half * (1 + .18 * fbm(along / 300.0, np.full_like(along, 3.7), scale=1.0,
+                                             seed=seed + 6720 + len(spots), octaves=2))
+                off = np.abs(across_s - bend)
+                # Rounded, ragged ends: a square-ended cut leaves ruler-straight
+                # edges where the way runs into rock.
+                end = np.maximum(np.abs(along) - length * .7, 0) / (length * .3)
+                ragged = 1 + .15 * fbm(x, y, scale=120, seed=seed + 6725 + len(spots), octaves=2)
+                way = (off / wide) ** 2 + end ** 2 < ragged
+                gaps |= way
+                if style == 'defile':
+                    # Ridges either side, crested not flat, thicker and thinner
+                    # along their length and tapering out at both ends.
+                    wall_t = thick * .5 * (1 + .45 * fbm(x, y, scale=rng.uniform(180, 300), seed=seed + 6730 + len(spots),
+                                                          octaves=2))
+                    reach_ = length * (.75 + .2 * fbm(x, y, scale=350, seed=seed + 6740 + len(spots), octaves=2))
+                    taper = 1 - smoothstep(reach_ * .55, reach_, np.abs(along))
+                    walls = np.maximum(walls, (wall_t - np.abs(off - wide - wall_t)) * taper - 25 * (1 - taper))
+                if style == 'saddle':
+                    rise = rng.uniform(35, 80)
+                    saddle = np.maximum(saddle, rise * np.exp(-(along / (length * .6)) ** 2)
+                                        * np.clip(1 - (off / (wide + 250)) ** 2, 0, 1))
+                passes.append(dict(at=(round(px), round(py)), angle=round(a, 3), style=style,
+                                   width=round(2 * half), length=round(2 * length)))
                 break
+    field = np.where(~gaps, np.maximum(field, walls), field)
     field = np.where(gaps, -1e9, field)
     # Never through another team's base yard (a base standing near the edge
     # just gets an opening there).
@@ -137,9 +178,9 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     from companion.generation.landforms import smoothstep
     lift = (120 + 110 * rough) * smoothstep(-40, 60, field)
     info = dict(team=mine, odds=round(odds, 2), passes=n, center=(cx, cy), passes_at=[(round(a), round(b)) for a, b in spots],
-                reach=round(reach_r), gap_half=round(gap_half), strength=round(how_strong, 2),
+                reach=round(reach_r), gap_half=round(gap_half), strength=round(how_strong, 2), ways=passes,
                 band=np.abs(edge + thick / 2) < thick / 2 - 30)      # the wall's core: any walkable patch in it is a way through
-    return z + lift, hard, lift, gaps, info
+    return z + lift + saddle, hard, lift, gaps, info
 
 
 def count_passes(walk, band, least=40):

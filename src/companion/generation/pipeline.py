@@ -498,6 +498,8 @@ def _generate_once(drawn_polygon, player_count, teams, width, height, lair_reque
         # The central landmark is a monument: the Ruins slider at 0 means none.
         mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0
+        if features.pass_ruins(m, t, shares, hard.copy(), seed):
+            feature_report['pass_ruins'] = 1
         if mark:
             places.append(('monument', mark[1], mark[2]))
 
