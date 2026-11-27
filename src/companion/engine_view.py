@@ -34,6 +34,10 @@ def status():
     'setup': the engine isn't built, or the RotWK 2.01 files it reads aren't found; the guide says what to do."""
     if os.environ.get('BFME2_COMPANION_ENGINE') == 'off':      # tests, or a player who doesn't want it
         return dict(state='unavailable', reason='The game view is switched off.', guide=[])
+    if getattr(sys, 'frozen', False):
+        return dict(state='unavailable', reason='The game view is coming as an optional add-on in a later version.',
+                    guide=["It will show the map with the game engine's own models and water. Meanwhile the 3D tab "
+                           'shows the map in 3D, and the Plan shows everything on it.'])
     try:
         from mapworkshop.native import openbfme
     except Exception as error:          # a release build without the toolkit's engine
