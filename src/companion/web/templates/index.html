@@ -283,12 +283,21 @@
           <button class="vtab active" data-view="preview">Plan</button>
           <button class="vtab" data-view="minimap">Lobby minimap</button>
           <button class="vtab" data-view="origin">Where it's from</button>
+          <button class="vtab" data-view="3d" title="Look around the map in 3D, with the game's own ground textures">3D</button>
           <button id="enlarge-btn" class="ghost enlarge" title="Open the plan nearly full screen (or click the plan)">&#x2922; Enlarge</button>
         </nav>
         <div class="viewer-frame">
           <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
           <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
           <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
+          <div id="view-3d" class="view view3d" aria-label="The map in 3D">
+            <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
+            <div class="view3d-tools">
+              <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
+              <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
+              <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
+            </div>
+          </div>
         </div>
         <p class="help hover-hint">Hover over anything on the plan for details.</p>
         <div class="legend key" id="plan-key">
