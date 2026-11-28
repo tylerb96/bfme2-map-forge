@@ -112,6 +112,8 @@ BALANCED = 55
 # the Ring boards go to 1.6, but there water across the middle leaves too narrow a way round the short
 # side), with the same area as the square it replaces - no map gets smaller.
 SHAPE_SHARE = .35
+# Island land kinds where a base short of farm sites is given outposts instead (capturable_sites.island_outposts).
+ISLAND_OUTPOST_KINDS = ('islands', 'island_chain', 'island_realm')
 ASPECT = (1.1, 1.4)
 
 
@@ -413,7 +415,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                          rings=underground.FARM_RINGS if below else economy.FARM_RINGS,
                          gap=underground.FARM_GAP if below else economy.FARM_GAP, minimum=farm_min)
     per_base = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
-    if min(per_base) < farm_min:
+    # Island maps short of farm sites get outposts instead (placed with the sites below), every base alike.
+    island_outposts = 0
+    if not below and land_kind in ISLAND_OUTPOST_KINDS:
+        short = max(farm_min, min(6, economy.wanted(farm_min))) - min(per_base)
+        island_outposts = 0 if short <= 0 else 1 if short <= 2 else 2
+    if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
                         f'map size, or less impassable rock, fits more.')
     economy.level_pads(t, farms)
@@ -421,7 +428,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     per_start = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
     # Short of a normal economy without having been asked for less (a low
     # farm setting already says so; 'another seed' wouldn't help it).
-    if farm_min <= min(per_start) < min(6, economy.wanted(farm_min)):
+    if farm_min <= min(per_start) < min(6, economy.wanted(farm_min)) and not island_outposts:
         warnings.append(f'Only {min(per_start)} farm sites fit around one of the bases (stock maps have ~9) - the AI '
                         f'economy may be slower there. Another seed may fit more.')
 
@@ -588,6 +595,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             lair_positions=lair_points, seed=seed, fairness=sym['sites'], accept=accept,
             clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
         site_counts_land = None
+    if island_outposts:
+        placed_sites = placed_sites + capturable_sites.island_outposts(
+            m, t, starts, island_outposts, width, height, border, accept,
+            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6960)
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,

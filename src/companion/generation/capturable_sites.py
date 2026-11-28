@@ -97,6 +97,33 @@ def _river_bank_candidates(rivers, spacing=80, offset=12):
     return candidates
 
 
+def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=(), seed=None):
+    """Island maps (owner, 2026-11-28: "It's okay for farm sites on island
+    maps to drop low if you add outposts fairly since they generate
+    resources quickly"): `extra` Outposts for EVERY base - the same for all,
+    so it stays fair - each on ground its own base reaches on foot (its own
+    island, not a neighbour's across the strait), clear of the base, its
+    farms (via `accept`), lairs and other sites (`avoid`). Placed base by
+    base, so a free (low-fairness) placement can't hand them all to one.
+    Returns [(kind, x, y, start_index), ...]."""
+    import numpy as np
+    from mapworkshop.mapkit.walkable import flood
+    land = ~np.asarray(t.water, bool)
+    placed = []
+    for i, (sx, sy) in enumerate(starts):
+        own = flood(land, [t.cell(sx, sy)])
+
+        def mine(x, y, _own=own):
+            r, c_ = t.cell(x, y)
+            return bool(_own[r, c_]) and accept(x, y)
+        here, _ = place_sites_fair_retrying(
+            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
+            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 37 * i,
+            fairness=100, accept=mine, clear_from_starts=650.0, local_band=1300)
+        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+    return placed
+
+
 def _site_candidates_and_placer(m, width, height, border, clear_from_starts, local_band, spacing, rivers, accept=None,
                                 shore=None):
     """The candidate spots for fair_placement (land points, plus shore points
