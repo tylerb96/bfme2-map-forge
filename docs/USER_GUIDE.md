@@ -431,6 +431,29 @@ minimap drawing; type in the filter to find one.
   works on a map a friend made and sent you, too. Maps made before this version, or with
   other tools, have no settings to load.
 
+### Manage maps
+
+**Manage maps** (beside *Import a map*) works on every custom map in your Maps folder - made
+with Map Forge or not - several at a time. Tick the maps (or **Select all** / **None**; the
+filter narrows the list), then:
+
+- **View** / **Use settings** - with one map picked: open it in Your maps, or load how it was
+  forged into the forge.
+- **Rename** - with one map picked, type the new name in the box. The map's folder, its
+  file and the name the lobby shows all change together (the game finds a map by them).
+- **Add prefix** / **Remove prefix** - type a prefix such as `[MF] ` and put it in front of
+  every picked map's name (maps that have it already are left alone), or take it off, so
+  your maps sort together in the lobby.
+- **Export** - the picked maps as one .zip, each in its own folder, to send to friends.
+- **Import** - one or more .zip files at once: a single map, or a pack of many (as Export
+  makes). Nothing is installed from a zip unless all of it checks out; maps already
+  installed are only replaced if you say so.
+- **Delete** - moves the picked maps into Map Forge's own trash (not the game's folder) after
+  asking. **Recently deleted** at the bottom brings any of them back for 30 days.
+
+Renamed or re-prefixed a map you play online? Everyone needs the same copy - export it
+again.
+
 ---
 
 ## Updates

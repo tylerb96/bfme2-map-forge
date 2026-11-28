@@ -178,6 +178,26 @@ def _run_window(port):
             except Exception as error:                      # shown to the player as is
                 return {'error': str(getattr(error, 'detail', error))}
 
+        def export_maps(self, folders):
+            """The map manager's Export: several installed maps as one .zip,
+            saved where the player chooses. {'path'} / {'error'} / None."""
+            try:
+                from companion import config, maps_library
+                filename, data = maps_library.export_many(config.user_maps_dir(), list(folders))
+                downloads = Path.home() / 'Downloads'
+                chosen = window.create_file_dialog(webview.SAVE_DIALOG,
+                                                   directory=str(downloads if downloads.is_dir() else Path.home()),
+                                                   save_filename=filename, file_types=('Zip file (*.zip)',))
+                if not chosen:
+                    return None
+                path = chosen if isinstance(chosen, str) else chosen[0]
+                if not path.lower().endswith('.zip'):
+                    path += '.zip'
+                Path(path).write_bytes(data)
+                return {'path': path}
+            except Exception as error:                      # shown to the player as is
+                return {'error': str(getattr(error, 'detail', error))}
+
         def show_in_folder(self, path):
             """Open Explorer at a file, selected."""
             import subprocess

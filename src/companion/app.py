@@ -947,7 +947,59 @@ async def map_import(request: Request, overwrite: bool = False):
     if kind not in ('application/octet-stream', 'application/zip', 'application/x-zip-compressed'):
         raise HTTPException(415, 'Send the map as application/octet-stream')
     data = await request.body()
-    return {'folder': _maps_call(maps_library.import_zip, data, overwrite=overwrite)}
+    folders = _maps_call(maps_library.import_zip, data, overwrite=overwrite)
+    return {'folder': folders[0], 'folders': folders}
+
+
+# The map manager (Your maps -> Manage maps): every custom map in the Maps folder, several at a time.
+
+class MapRename(BaseModel):
+    name: str
+
+
+class MapBatch(BaseModel):
+    folders: list[str]
+    prefix: str | None = None
+
+
+@app.post('/api/maps/{folder}/rename')
+def map_rename(folder: str, req: MapRename):
+    from companion import maps_library
+    return {'folder': _maps_call(maps_library.rename, folder, req.name)}
+
+
+@app.post('/api/maps/batch/prefix')
+def maps_prefix(req: MapBatch, remove: bool = False):
+    from companion import maps_library
+    done, problems = _maps_call(maps_library.prefix, req.folders, req.prefix or '', remove=remove)
+    return {'renamed': done, 'problems': problems}
+
+
+@app.post('/api/maps/batch/delete')
+def maps_delete(req: MapBatch):
+    """Into Map Forge's own trash (restorable for 30 days) - never deleted outright."""
+    from companion import maps_library
+    return {'trash': _maps_call(maps_library.delete, req.folders)}
+
+
+@app.post('/api/maps/batch/export')
+def maps_export(req: MapBatch):
+    from companion import maps_library
+    filename, data = _maps_call(maps_library.export_many, req.folders)
+    return StreamingResponse(io.BytesIO(data), media_type='application/zip',
+                             headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+
+@app.get('/api/maps-trash')
+def maps_trash():
+    from companion import maps_library
+    return maps_library.trash_list()
+
+
+@app.post('/api/maps-trash/{trash_id}/restore')
+def maps_restore(trash_id: str):
+    from companion import maps_library
+    return {'folder': _maps_call(maps_library.restore, trash_id)}
 
 
 class PresetBody(BaseModel):

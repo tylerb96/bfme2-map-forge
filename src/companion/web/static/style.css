@@ -290,3 +290,20 @@ body.view3d-full { overflow: hidden; }
 /* What lies around the spot (Geography) */
 .whats-here { margin-top: 6px; font-style: italic; }
 .whats-here:empty { display: none; }
+
+/* The map manager (Your maps -> Manage maps). */
+.manage-tools { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; padding: .6rem 1rem; border-bottom: 1px solid var(--line); }
+.manage-tools .group { display: inline-flex; gap: .35rem; align-items: center; }
+.manage-tools input[type=text] { width: 10rem; }
+#mg-name { width: 14rem; }
+.manage-tools .danger { color: #e08a7a; }
+.manage-list { flex: 1; overflow-y: auto; padding: .4rem 1rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: .35rem; align-content: start; }
+.manage-list label { display: grid; grid-template-columns: auto 44px 1fr; gap: .55rem; align-items: center; padding: .3rem .4rem;
+  border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.manage-list label.on { border-color: var(--gold); background: rgba(216, 179, 90, .08); }
+.manage-list img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; background: #e8d8ac; }
+.manage-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manage-list .forged { color: var(--gold-2); font-size: .72rem; }
+.mg-trash { padding: .3rem 1rem; border-top: 1px solid var(--line); max-height: 30vh; overflow-y: auto; }
+.mg-trash .row { display: flex; gap: .6rem; align-items: center; margin: .25rem 0; }
