@@ -1089,6 +1089,9 @@ def _on_river(t, rng, radius):
             if any(math.hypot(x_ - lk['center'][0], y_ - lk['center'][1]) < radius + lk['radius'] + 300
                    for lk in t.lakes):
                 continue
+            if getattr(t, 'funnels', False) and not (radius < x_ < t.width * CELL - radius
+                                                      and radius < y_ < t.height * CELL - radius):
+                continue        # a river bending out past the edge: the lake would be half off the map
             spots.append((x_, y_))
     return rng.choice(spots) if spots else None
 
@@ -1957,6 +1960,8 @@ def _corridors(t, center, seed):
                 lift = 1 - (smoothstep(210, 380, d) if big else smoothstep(110, 260, d))
                 patch = t.z[rs, cs]
                 ford = np.maximum(patch, L - FORD_DEPTH + .3)
+                if big:
+                    lift = lift * ~lake_water[rs, cs]     # a wide ford by a river's mouth leaves the lake deep
                 t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + ford * lift, patch)
             t.fords = pts
 
