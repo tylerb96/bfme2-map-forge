@@ -42,12 +42,15 @@ from mapworkshop.mapkit.earth import fbm
 from companion.generation import odds
 
 KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
-# Left to the map: mostly continents, now and then a sea map. Islands with
-# deep straits only when chosen (the AI can't fight across water). The
-# coast kinds follow continent so they take its tail of the draw: a seed
-# that drew an island realm before still does.
-AUTO_WEIGHTS = {'continent': .64, 'coast': .06, 'bay': .04, 'isthmus': .04,
-                'island_realm': .08, 'inland_sea': .08, 'island_chain': .06}
+# Left to the map: every land kind about as likely as the others over the
+# whole board (owner, 2026-11-27: "each kind of region and major feature ...
+# a fairly equal chance"), continent a little ahead - calibrated so that at
+# Geography 85 over random spots: continent ~20%, each other kind ~11.6%,
+# underground (decided first, by mountains) ~10%. The Geography dial then
+# leans them by what is really around the spot. Islands with deep straits
+# only when chosen (the AI can't fight across water).
+AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
+                'island_realm': .147, 'inland_sea': .130, 'island_chain': .147}
 STRAIT = 420.0                 # the narrowest deep water between two islands
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring

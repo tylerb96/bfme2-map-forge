@@ -122,21 +122,37 @@ def mood(g):
     cold = max(high, g['share'].get('snow', 0.0), _near(g.get('snow_dist', 1.0), .05))
     sea = min(1.0, max(_near(g['ocean_dist'], .05), g['share']['ocean'] * 1.5))
     damp = max(g['share'].get('marsh', 0.0) * 2, g['share'].get('forest', 0.0))
-    return {'snow': (1 + 4 * cold) * (1 - .95 * d) * (1 - .9 * v),
-            'rain': (1 + 1.5 * sea + damp) * (1 - .9 * d) * (1 - .5 * v),
+    # Falling weather is capped (owner: weather must never get annoying): at
+    # most ~2.5x likelier for snow in the high ranges, ~1.8x for rain.
+    return {'snow': min(2.5, 1 + 4 * cold) * (1 - .95 * d) * (1 - .9 * v),
+            'rain': min(1.8, 1 + 1.5 * sea + damp) * (1 - .9 * d) * (1 - .5 * v),
             'haze': 1 + sea + 1.5 * damp,
             'clear': (1 + .3 * p + d) * (1 - .7 * v),
             'dusk': 1 + .5 * d,
             'sun:ash': 1 + 2 * v, 'sun:ember': 1 + 2 * v}
 
 
-def underground(g):
-    """Raw odds multiplier for the delvings: high mountains around the spot."""
-    m = max(_near(g['mountain_high_dist'], .04), g['share']['mountain_high'])
-    return {'yes': 1 + 2 * m, 'no': 1.0}
+UNDERGROUND = .195         # the chance of the delvings right under a great range (calibrated: ~10% of maps)
+UNDERGROUND_ELSEWHERE = .004
 
 
-FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': water_form,
+def underground_chance(point, weights):
+    """The chance a map Auto makes goes underground: tied to mountains
+    (owner: "underground maps should almost always be tied to near a
+    mountain") - any range, high ones most; Moria and Erebor most of all; a
+    sliver elsewhere. Read at any Geography setting: it is where delvings are,
+    not a leaning."""
+    from companion.biomes import geography
+    moria, erebor = weights.get('moria', 0.0), weights.get('erebor', 0.0)
+    if point is None:
+        return moria * .75 + erebor * .3
+    g = geography.at(point, .03)
+    m = max(_near(g['mountain_high_dist'], .04), .7 * _near(g['mountain_mid_dist'], .035),
+            .25 * _near(g['mountain_low_dist'], .025))
+    return min(.85, UNDERGROUND_ELSEWHERE + UNDERGROUND * m + .45 * moria + .15 * erebor)
+
+
+FAMILIES = {'land_kind': land_kind, 'water_form': water_form,
             'massif': massif, 'massif_some': massif, 'landform': landform, 'mood': mood}
 
 

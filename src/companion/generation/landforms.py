@@ -121,6 +121,15 @@ WATER_BIAS = {
 }
 
 
+# Auto's overall mix of water characters, calibrated so that over the whole
+# board (random spots, Geography 85) each comes up about as often as the
+# others (owner: "each kind ... a fairly equal chance"; tools: scratchpad
+# calibration, recorded in the commit).
+# (Geography 85: the usual rivers and ponds ~28%, braided, pools, marsh and a
+# great lake ~18% each; before: ~71% / 6-10%.)
+WATER_SCALE = dict(auto=1.0, braided=8.64, pools=6.92, marsh=9.74, lake=5.06)
+
+
 def choose_water(weights, water_frequency, seed):
     """The map's water character when Water is Auto: the usual rivers and
     ponds ('auto'), or a braided river, scattered pools or marshland -
@@ -128,6 +137,7 @@ def choose_water(weights, water_frequency, seed):
     rng = random.Random(seed + 1650)
     wf = float(np.clip(water_frequency, 0, 1))
     pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf, lake=.3 * wf + .05)
+    pool = {k: v * WATER_SCALE.get(k, 1.0) for k, v in pool.items()}
     for region, share in weights.items():
         for kind, factor in WATER_BIAS.get(region, {}).items():
             pool[kind] *= 1 + (factor - 1) * share
