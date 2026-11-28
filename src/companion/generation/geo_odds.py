@@ -114,6 +114,22 @@ def landform(g):
     return out
 
 
+def mood(g):
+    """Raw multipliers for the mood (atmosphere.choose) - only reweights the
+    moods the region already has."""
+    m, p, d, v = _relief(g)
+    high = max(_near(g['mountain_high_dist'], .03), g['share']['mountain_high'])
+    cold = max(high, g['share'].get('snow', 0.0), _near(g.get('snow_dist', 1.0), .05))
+    sea = min(1.0, max(_near(g['ocean_dist'], .05), g['share']['ocean'] * 1.5))
+    damp = max(g['share'].get('marsh', 0.0) * 2, g['share'].get('forest', 0.0))
+    return {'snow': (1 + 4 * cold) * (1 - .95 * d) * (1 - .9 * v),
+            'rain': (1 + 1.5 * sea + damp) * (1 - .9 * d) * (1 - .5 * v),
+            'haze': 1 + sea + 1.5 * damp,
+            'clear': (1 + .3 * p + d) * (1 - .7 * v),
+            'dusk': 1 + .5 * d,
+            'sun:ash': 1 + 2 * v, 'sun:ember': 1 + 2 * v}
+
+
 def underground(g):
     """Raw odds multiplier for the delvings: high mountains around the spot."""
     m = max(_near(g['mountain_high_dist'], .04), g['share']['mountain_high'])
@@ -121,7 +137,7 @@ def underground(g):
 
 
 FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': water_form,
-            'massif': massif, 'massif_some': massif, 'landform': landform}
+            'massif': massif, 'massif_some': massif, 'landform': landform, 'mood': mood}
 
 
 def provider(point, dial):
