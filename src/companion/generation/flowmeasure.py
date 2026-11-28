@@ -23,8 +23,13 @@ From the barrier:
   water     share of its obstacle length that is water: high = the two are
             parted by a river, channel or sea, crossed at fords or bars;
   norm      frontage / the distance between the two bases.
+  sea       (sea_pairs) both sides have a port on the same water: the sea is
+            another way round (owner, 2026-11-28: "if both teams have a port
+            that can count as getting around the meat grinder rule because ...
+            that opens up other avenues of attack").
 classify() turns a map's pairs into G (meat grinder: one narrow way), M
-(mixed) or D (dynamic: open ground or several real ways).
+(mixed) or D (dynamic: open ground or several real ways); a pair with a sea
+lane is never G.
 
 Pure measurement: reads the terrain, changes nothing, draws no dice.
 """
@@ -244,11 +249,47 @@ def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
 
 
 G_BELOW, D_FROM = 250.0, 2200.0      # frontage bands: best agreement with the 40 F0 eye ratings (30/40, provisional)
+PORT_REACH = 250.0                   # a port's water: the nearest water cell within this of it
+
+
+def sea_pairs(t, starts, tid, ports):
+    """The neighbouring-enemy pairs (pairs_of) whose two sides can meet by
+    sea: each side has a port - one nearer its own bases than any other
+    side's - and the two ports float on the same connected water. `ports`:
+    world points of the ShipWrights. Returns a set of (i, j)."""
+    if not ports:
+        return set()
+    from mapworkshop.mapkit.walkable import flood
+    water = np.asarray(t.water, bool)
+    from companion.generation.terrain import CELL as cell
+    reach = int(PORT_REACH / cell) + 1
+    side_ports = {}
+    for x, y in ports:
+        owner = min(range(len(starts)), key=lambda q: math.dist(starts[q], (x, y)))
+        r0, c0 = t.cell(x, y)
+        rs, cs = slice(max(0, r0 - reach), r0 + reach + 1), slice(max(0, c0 - reach), c0 + reach + 1)
+        wr, wc = np.nonzero(water[rs, cs])
+        if not len(wr):
+            continue
+        k = int(np.argmin((wr + rs.start - r0) ** 2 + (wc + cs.start - c0) ** 2))
+        side_ports.setdefault(tid[owner], []).append((int(wr[k] + rs.start), int(wc[k] + cs.start)))
+    bodies = {}                      # side -> list of water masks its ports float on
+    for side, cells in side_ports.items():
+        bodies[side] = [flood(water, [c]) for c in cells]
+    out = set()
+    for i, j in pairs_of(starts, tid):
+        a, b = side_ports.get(tid[i]), side_ports.get(tid[j])
+        if not a or not b:
+            continue
+        if any(mask[c] for mask in bodies[tid[i]] for c in b):
+            out.add((i, j))
+    return out
 
 
 def classify(pairs):
-    """G / M / D for a map from its pairs (the narrowest pair decides)."""
+    """G / M / D for a map from its pairs (the narrowest pair decides; a pair
+    the sea joins - p['sea'] - counts as mixed at worst)."""
     if not pairs:
         return None
-    f = min(p['frontage'] for p in pairs)
+    f = min(max(p['frontage'], G_BELOW) if p.get('sea') else p['frontage'] for p in pairs)
     return 'G' if f < G_BELOW else ('M' if f < D_FROM else 'D')

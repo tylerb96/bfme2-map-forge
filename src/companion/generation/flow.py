@@ -30,7 +30,7 @@ def choose(option, seed, player_count, teams):
     return odds.draw('flow', list(AUTO_WEIGHTS), list(AUTO_WEIGHTS.values()), rng)
 
 
-def route_plan(t, starts, teams, kind, keep_cut=False):
+def route_plan(t, starts, teams, kind, keep_cut=False, ports=()):
     """The route plan (F2), recorded on every map: for each pair of
     neighbouring enemies, the lanes the flow kind intends (classic: no
     intention - the land decides) and what the land actually gives (frontage,
@@ -39,8 +39,10 @@ def route_plan(t, starts, teams, kind, keep_cut=False):
     Measurement only: the map is not changed."""
     tid = flowmeasure.team_ids(len(starts), teams)
     pairs = flowmeasure.measure(t, starts, tid, keep_cut=keep_cut)
+    sea = flowmeasure.sea_pairs(t, starts, tid, ports)
     for p in pairs:
         p['intended'] = None
+        p['sea'] = tuple(p['pair']) in sea
     return dict(pairs=pairs, grade=flowmeasure.classify(pairs))
 
 

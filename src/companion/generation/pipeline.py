@@ -740,7 +740,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     checks['flow'] = dict(kind=flow_kind)
     try:
         checks['flow'].update(flow.route_plan(t, starts, teams, flow_kind,
-                                              keep_cut=bool(os.environ.get('BFME2_FLOW_OVERLAY'))))
+                                              keep_cut=bool(os.environ.get('BFME2_FLOW_OVERLAY')),
+                                              ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright']))
     except Exception as e:          # a measurement must never cost the player a map
         checks['flow']['error'] = f'{type(e).__name__}: {e}'
 

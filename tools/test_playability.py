@@ -33,6 +33,21 @@ def flow(gw, a=(20, 5), b=(20, 54)):
     return p['frontage'], p['lanes']
 
 
+class _Sea:
+    """A 600 x 420 world (10-unit cells, no border): land below y=3,600, sea above it - split
+    down the middle at x=3,000 by a bar when `walled`."""
+    border = 0
+
+    def __init__(self, walled):
+        self.water = np.zeros((420, 600), bool)
+        self.water[360:, :] = True
+        if walled:
+            self.water[:, 295:305] = False
+
+    def cell(self, x, y):
+        return min(max(round(y / 10), 0), 419), min(max(round(x / 10), 0), 599)
+
+
 def main():
     failed = 0
     wall = (29, 31)
@@ -64,7 +79,15 @@ def main():
     ok = P.team_ids(5, [3, 2]) == [0, 0, 0, 1, 1] == fm.team_ids(5, [3, 2]) and P.team_ids(3, None) == [0, 1, 2]
     failed += not ok
     print(f"{'ok  ' if ok else 'FAIL'} team ids")
-    n = len(cases) + 3
+    # Ports (owner: a port on each side counts as a way round): a sea pair is never G; two ports on
+    # one connected water make a sea pair, on two separate waters (a sandbar walls them apart) they don't.
+    ok = fm.classify([dict(frontage=100, sea=True)]) == 'M' and fm.classify([dict(frontage=100, sea=False)]) == 'G'
+    ok = ok and fm.sea_pairs(_Sea(False), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800), (5000, 3800)]) == {(0, 1)}
+    ok = ok and fm.sea_pairs(_Sea(True), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800), (5000, 3800)]) == set()
+    ok = ok and fm.sea_pairs(_Sea(False), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800)]) == set()
+    failed += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} sea lanes: ports on one water join two sides, on two waters or one side only they don't")
+    n = len(cases) + 4
     print(f'{n - failed}/{n} flow measure tests passed')
     return 1 if failed else 0
 
