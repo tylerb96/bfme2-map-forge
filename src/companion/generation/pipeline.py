@@ -734,8 +734,8 @@ def _stock_sides(m):
 def _is_underground(profile, options, seed):
     if options.realm in ('surface', 'underground'):
         return options.realm == 'underground'
-    # Auto: the delvings are likeliest under Moria, possible under Erebor.
-    chance = profile.weights.get('moria', 0) * .75 + profile.weights.get('erebor', 0) * .3
+    # Auto: the delvings lie under the mountains - likeliest under Moria and Erebor.
+    chance = geo_odds.underground_chance(profile.origin, profile.weights)
     return odds.chance('underground', chance, random.Random(seed + 1200))
 
 

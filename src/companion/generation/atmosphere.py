@@ -62,6 +62,11 @@ def light_rain():
         weather.PRESETS['rain'], fog=((118, 125, 136), 3200, 11000), light=(.84, .88, .95, 1.0),
         particles=dict(texture='EXRainDrop.tga', box=1600, spacing=48, amplitude=0, quad=6, speed=700.0,
                        point=(3, 10)), lightning=0.04)
+    # Snow likewise at the light end of the stock maps' (every 30-60 units,
+    # 3-15 across): the toolkit's falls every 30 at 4-12; geography puts more
+    # maps in the snowy ranges, so keep each one easy on the eye.
+    weather.PRESETS['snow'] = dict(
+        weather.PRESETS['snow'], particles=dict(weather.PRESETS['snow']['particles'], spacing=42, point=(3, 10)))
 
 
 def apply(m, t, mood):
