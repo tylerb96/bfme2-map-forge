@@ -363,28 +363,83 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         pairs = list(zip(order, order[1:] + order[:1])) if len(order) > 2 else [(order[0], order[1])]
         width = rng.uniform(140, 200)
         wind = fbm(nx, ny, scale=500, seed=seed + 6312, octaves=2) * 90
-        # Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders): a second bar
-        # between neighbours, to one side of the first and not beside it (700-1,100 off, own dice),
-        # so the islands meet at two places; on a mirrored 1v1 one each side, so it stays a
-        # mirror image. A bar's line crosses land too - only the water on it is raised.
-        brng = random.Random(seed + 6330)
-        offsets = [0.0]
-        if second_bars:
-            shift = brng.uniform(700, 1100)
-            offsets = [0.0, shift, -shift] if fair and len(pairs) == 1 else [0.0, brng.choice((-1, 1)) * shift]
         for a, b in pairs:
             (ax, ay), (bx, by) = min(((p, q) for p in groups[a] for q in groups[b]), key=lambda pq: math.dist(*pq))
             vx, vy = bx - ax, by - ay
             L2 = vx * vx + vy * vy or 1.0
-            L = math.sqrt(L2)
-            for k, o in enumerate(offsets):
-                nx_, ny_ = -vy / L * o, vx / L * o            # (k: the main bar, then the side bars)
-                a2x, a2y = ax + nx_, ay + ny_
-                tt = np.clip(((x - a2x) * vx + (y - a2y) * vy) / L2, 0, 1)
-                off = np.hypot(x - (a2x + tt * vx), y - (a2y + tt * vy))
-                bars |= off + wind * np.sin(tt * math.pi + k) < width / 2   # the whole line; only water on it is raised
-        info['bars'] = len(pairs) * len(offsets)
+            tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
+            off = np.hypot(x - (ax + tt * vx), y - (ay + tt * vy))
+            bars |= off + wind * np.sin(tt * math.pi) < width / 2     # the whole line; only water on it is raised
+        info['bars'] = len(pairs)
+        if second_bars:
+            more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed)
+            bars |= more
+            info['bars'] += int(more.any())
     return water, bars, info
+
+
+def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed):
+    """Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders):
+    a second, short sandbar between two neighbouring islands, where their
+    shores come close a second time - at least 700 from the first bar's
+    crossing (so not beside it), up to 2,500 along. A real bar: a short
+    wading strip from shore to shore across the strait, never a line ruled
+    across open sea. On a mirrored map the first pair's bar is turned to
+    every pair (a 1v1: to the far side too). Own dice. Returns its mask."""
+    rng = random.Random(seed + 6330)
+    water = ~land
+    shore = land & (np.roll(water, 1, 0) | np.roll(water, -1, 0) | np.roll(water, 1, 1) | np.roll(water, -1, 1))
+    out = np.zeros(x.shape, bool)
+    lines = []
+    todo = pairs[:1] if fair else pairs
+    for a, b in todo:
+        crossing = bars & water
+        mine, theirs = shore & owned[a], shore & owned[b]
+        ra, ca = np.nonzero(mine)
+        rb, cb = np.nonzero(theirs)
+        if not len(ra) or not len(rb) or not crossing.any():
+            continue
+        # The first bar's crossing nearest these two islands.
+        rc, cc = np.nonzero(crossing)
+        pa = np.stack([x[ra, ca], y[ra, ca]], 1)[::3]
+        pb = np.stack([x[rb, cb], y[rb, cb]], 1)[::3]
+        pc = np.stack([x[rc, cc], y[rc, cc]], 1)
+        mid = pa.mean(0) / 2 + pb.mean(0) / 2
+        c0 = pc[np.argmin(np.hypot(*(pc - mid).T))]
+        far = np.hypot(*(pa - c0).T)
+        pa = pa[(far > 700) & (far < 2500)]
+        if not len(pa):
+            continue
+        d = np.hypot(pa[:, None, 0] - pb[None, :, 0], pa[:, None, 1] - pb[None, :, 1])
+        j = np.argmin(d, axis=1)
+        gap = d[np.arange(len(pa)), j]
+        first_gap = float(np.min(np.hypot(*(pb - c0).T)))      # the strait's width at the first bar
+        ok = gap < max(600.0, 2.5 * first_gap)
+        if not ok.any():
+            continue
+        score = gap + np.array([rng.uniform(0, 80) for _ in range(len(gap))])
+        k = int(np.argmin(np.where(ok, score, np.inf)))
+        p, q = pa[k], pb[j[k]]
+        u = (q - p) / max(float(np.hypot(*(q - p))), 1.0)
+        lines.append((p - 90 * u, q + 90 * u))           # a little onto each shore
+    if fair and lines:
+        (p, q), n = lines[0], len(groups)
+        lines = []
+        for k in range(n if n > 2 else 2):
+            ang = 2 * math.pi * k / (n if n > 2 else 2)
+            c_, s_ = math.cos(ang), math.sin(ang)
+            turn = lambda v: (center[0] + (v[0] - center[0]) * c_ - (v[1] - center[1]) * s_,   # noqa: E731
+                              center[1] + (v[0] - center[0]) * s_ + (v[1] - center[1]) * c_)
+            lines.append((np.array(turn(p)), np.array(turn(q))))
+    for p, q in lines:
+        vx, vy = q[0] - p[0], q[1] - p[1]
+        L2 = vx * vx + vy * vy or 1.0
+        tt = np.clip(((x - p[0]) * vx + (y - p[1]) * vy) / L2, 0, 1)
+        bow = rng.uniform(-.25, .25) * math.sqrt(L2)        # a bar bows with the current
+        cx_, cy_ = p[0] + tt * vx - vy / math.sqrt(L2) * bow * np.sin(tt * math.pi), \
+            p[1] + tt * vy + vx / math.sqrt(L2) * bow * np.sin(tt * math.pi)
+        out |= np.hypot(x - cx_, y - cy_) < width * .6     # a little broader than the first
+    return out
 
 
 def _smooth(a, b, v):
