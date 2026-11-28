@@ -57,13 +57,37 @@ def land_kind(g):
     return out
 
 
+def water_form(g):
+    """Raw multipliers for the water character (landforms.choose_water: the
+    usual rivers and ponds 'auto', or braided, pools, marsh, a great lake)."""
+    river = _near(g['river_dist'], .025)
+    lake = _near(g['lake_dist'], .03)
+    marsh = min(1.0, max(2 * g['share'].get('marsh', 0.0), .8 * _near(g.get('marsh_dist', 1.0), .02)))
+    desert = g['share'].get('desert', 0.0)
+    forest = g['share'].get('forest', 0.0)
+    out = {'auto': 1.0,
+           'braided': (1 + 3 * river) * (1 - .5 * (1 - river) * (g['river_dist'] > .08)),
+           'lake': 1 + 5 * lake,
+           'marsh': (1 + 9 * marsh) * (1 + .5 * forest),
+           'pools': 1 + .6 * forest + .5 * marsh}
+    if desert > 0:
+        # Dry land: wet characters fade; scattered pools (oases) belong there.
+        for k, f in (('braided', .85), ('lake', .9), ('marsh', .95)):
+            out[k] *= 1 - f * desert
+        out['pools'] *= 1 + 1.5 * desert
+    if g['share'].get('volcanic', 0.0) > 0:
+        out['marsh'] *= 1 - .9 * g['share']['volcanic']
+        out['pools'] *= 1 - .6 * g['share']['volcanic']
+    return out
+
+
 def underground(g):
     """Raw odds multiplier for the delvings: high mountains around the spot."""
     m = max(_near(g['mountain_high_dist'], .04), g['share']['mountain_high'])
     return {'yes': 1 + 2 * m, 'no': 1.0}
 
 
-FAMILIES = {'land_kind': land_kind, 'underground': underground}
+FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': water_form}
 
 
 def provider(point, dial):
