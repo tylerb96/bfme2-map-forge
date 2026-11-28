@@ -81,13 +81,47 @@ def water_form(g):
     return out
 
 
+def _relief(g):
+    """(mountains, plains, desert, volcanic) closeness, each 0..1."""
+    high = max(_near(g['mountain_high_dist'], .05), g['share']['mountain_high'])
+    mid = _near(g['mountain_mid_dist'], .04)
+    low = _near(g['mountain_low_dist'], .03)
+    mountains = min(1.0, max(high, .7 * mid, .4 * low))
+    plains = (1 - mountains) * (1 - g['share'].get('forest', 0.0) * .3)
+    return mountains, plains, g['share'].get('desert', 0.0), g['share'].get('volcanic', 0.0)
+
+
+def massif(g):
+    """Raw multipliers for the rock layout (landforms.massifs)."""
+    m, p, d, v = _relief(g)
+    big = 1 + 2.5 * m + 1.5 * v                     # layouts built from great rock masses
+    return {'none': (1 + 1.5 * p) * (1 - .7 * m), 'outcrops': 1 + .8 * p + d,
+            'spurs': 1 + 1.5 * m, 'spurs+outcrops': 1 + m + .5 * d,
+            'crown': big, 'crown+spurs': big, 'rim': 1 + 2 * m + v, 'divide': 1 + 2 * m}
+
+
+def landform(g):
+    """Raw multipliers for the landform (landforms.choose)."""
+    m, p, d, v = _relief(g)
+    wet = max(g['share'].get('marsh', 0.0) * 2, _near(g['lake_dist'], .02))
+    out = {'open': 1 + 1.2 * p, 'hill': 1 + .6 * p, 'drumlins': 1 + .8 * p, 'basin': 1 + .5 * p + wet,
+           'ridges': 1 + 2.5 * m, 'highground': 1 + 1.5 * m, 'terraces': 1 + 2 * m, 'plateau': 1 + m + d,
+           'canyon': 1 + 1.5 * m + 1.5 * d, 'vales': 1 + 2 * m,
+           'dunes': 1 + 9 * d, 'badlands': 1 + 4 * d + 6 * v, 'crater': 1 + 9 * v}
+    if m > .3:                                       # among ranges, flat open ground is rarer
+        out['open'] *= 1 - .5 * m
+        out['drumlins'] *= 1 - .5 * m
+    return out
+
+
 def underground(g):
     """Raw odds multiplier for the delvings: high mountains around the spot."""
     m = max(_near(g['mountain_high_dist'], .04), g['share']['mountain_high'])
     return {'yes': 1 + 2 * m, 'no': 1.0}
 
 
-FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': water_form}
+FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': water_form,
+            'massif': massif, 'massif_some': massif, 'landform': landform}
 
 
 def provider(point, dial):
