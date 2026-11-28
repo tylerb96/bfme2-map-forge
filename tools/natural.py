@@ -202,22 +202,25 @@ def shore_spread(t, bins=72):
     sea = sea[b:-b, b:-b]
     h, w = sea.shape
     rows, cols = np.nonzero(sea)
-    dx, dy = cols - w / 2, rows - h / 2
+    # On a rectangle, measured on the square of the same area (the sea's shapes are drawn there and stretched
+    # onto the map, landmass.sea) - else the coast beyond the short side's circle reads as one long arc.
+    side = math.sqrt(h * w)
+    dx, dy = (cols - w / 2) * side / w, (rows - h / 2) * side / h
     rho = np.hypot(dx, dy) * CELL
-    inside = rho < min(h, w) / 2 * CELL               # the playing circle: beyond it the corners shape the sea
+    inside = rho < side / 2 * CELL                     # the playing circle: beyond it the corners shape the sea
     rows, cols, dx, dy, rho = rows[inside], cols[inside], dx[inside], dy[inside], rho[inside]
     if rho.size < LEAST:
         return None
     k = ((np.arctan2(dy, dx) + math.pi) / (2 * math.pi) * bins).astype(int) % bins
     centred = float((sea[h // 2 - 5:h // 2 + 5, w // 2 - 5:w // 2 + 5]).mean()) > .5 or \
-        float(np.median(rho)) < min(h, w) / 4 * CELL
+        float(np.median(rho)) < side / 4 * CELL
     prof = []
     for i in range(bins):
         sel = rho[k == i]
         if sel.size:
             prof.append(sel.max() if centred else sel.min())
         elif not centred:
-            prof.append(min(h, w) / 2 * CELL)          # land out past the circle that way: the shore is beyond it
+            prof.append(side / 2 * CELL)          # land out past the circle that way: the shore is beyond it
     if sum(1 for i in range(bins) if (k == i).any()) < bins // 4:
         return None
     prof = np.array(prof)

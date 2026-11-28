@@ -53,6 +53,27 @@ def mirrored_positions(center, radius, teams, start_angle=-math.pi / 2):
     return positions
 
 
+def stretch(starts, teams, center, scale):
+    """A layout drawn on a square stretched onto a rectangle (`scale` = the
+    x and y factors): each team's middle moves with the stretch and its
+    bases keep their places round it, so teammates stay as far apart as on
+    a square map (a free-for-all base is its own team)."""
+    cx, cy = center
+    sx, sy = scale
+    groups, k = [], 0
+    for size in (teams or [1] * len(starts)):
+        groups.append(list(range(k, k + size)))
+        k += size
+    out = list(starts)
+    for g in groups:
+        mx = sum(starts[i][0] for i in g) / len(g)
+        my = sum(starts[i][1] for i in g) / len(g)
+        dx, dy = cx + (mx - cx) * sx - mx, cy + (my - cy) * sy - my
+        for i in g:
+            out[i] = (starts[i][0] + dx, starts[i][1] + dy)
+    return out
+
+
 def mirror_fold(xs, ys, center, count, start_angle=-math.pi / 2):
     """Kaleidoscope fold for `count`-player FFA terrain: every point maps into
     one half-wedge, mirrored across each start's ray and each gap's bisector.

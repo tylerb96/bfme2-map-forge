@@ -145,8 +145,19 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
     nx, ny = (sx, sy) if fair else (x, y)
     ex, ey = extent
     R = min(ex, ey) / 2
-    rho = np.hypot(x - center[0], y - center[1])
-    ang = np.arctan2(y - center[1], x - center[0])
+    # On a rectangle the sea's shapes (island, inland sea, coasts, bays) are drawn on the square of the same
+    # area and stretched onto it, as the bases were (pipeline: symmetry.stretch) - else a round island in an
+    # oblong map leaves the bases at its long ends on the shore. Distances to the bases stay true.
+    stretch = (1.0, 1.0)
+    X, Y, ring_starts = x, y, starts
+    if ex != ey:
+        k = math.sqrt(ex * ey)
+        stretch, R = (ex / k, ey / k), k / 2
+        X, Y = center[0] + (x - center[0]) / stretch[0], center[1] + (y - center[1]) / stretch[1]
+        ring_starts = [(center[0] + (px - center[0]) / stretch[0], center[1] + (py - center[1]) / stretch[1])
+                       for px, py in starts]
+    rho = np.hypot(X - center[0], Y - center[1])
+    ang = np.arctan2(Y - center[1], X - center[0])
     reach = farm_reach(farm_min) + SHORE_MARGIN
     coast = fbm(nx, ny, scale=rng.uniform(700, 1100), seed=seed + 6311, octaves=4)       # bays and headlands
     start_dist = np.full(x.shape, np.inf)
@@ -159,7 +170,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
     keep = start_dist < reach                                                            # never sea here
     info = dict(kind=kind)
 
-    base_r = float(np.mean([math.dist(s, center) for s in starts]))
+    base_r = float(np.mean([math.dist(s, center) for s in ring_starts]))
     folds = len(teams) if teams else len(starts)
     if kind in ('island_realm', 'inland_sea'):
         # A real coast, not a ring round the middle (Lune, Belfalas, the Sea
@@ -167,7 +178,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         # lobes, long headlands), gulfs cut deep into it, finer fray on top,
         # and the whole may lean into an oval or sit off-centre where the map
         # allows (a fair map of 3+ shares must stay n-fold alike).
-        rr = _stretched(rng, x, y, rho, ang, center, R, fair, folds)
+        rr = _stretched(rng, X, Y, rho, ang, center, R, fair, folds)
         big = fbm(nx, ny, scale=rng.uniform(1200, 2100), seed=seed + 6319, octaves=2)
         gulf = _smooth(.05, .45, fbm(nx, ny, scale=rng.uniform(600, 950), seed=seed + 6320, octaves=2))
         fray = fbm(nx, ny, scale=rng.uniform(200, 300), seed=seed + 6321, octaves=2)
@@ -186,7 +197,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         # Folded noise barely changes across a narrow share (6-8 players), so
         # the sea also pushes in between the sides (teams, or players - never
         # between teammates): by chance far, or hardly.
-        _, gaps = _ring(starts, teams, center)
+        _, gaps = _ring(ring_starts, teams, center)
         toward = np.min([np.abs(_wrap(ang - a)) / max(half, .05) for a, half in gaps], axis=0)
         between = (1 - np.clip(toward, 0, 1)) ** 1.5                                     # 1 mid-gap, 0 at a side's edge
         shore = shore - R * rng.uniform(.12, .3) * between * (1 + 2.5 * np.clip(coast, -.2, .5))
@@ -197,11 +208,12 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         # or the two coincide and the island is that ring again.
         band = (rho > R * .55) & (rho < R * .95)
         size = R * rng.uniform(.86, .98)
-        shore = _unround(shore + (size - float(np.median(shore[band]))), x, y, ang, center, size, rng, lobe_fold)
+        shore = _unround(shore + (size - float(np.median(shore[band]))), x, y, ang, center, size, rng, lobe_fold,
+                         stretch)
         # Great gulfs run deep into every side's coast (Lune, Belfalas) - one
         # mostly, now and then two, rarely none: the same turn off each
         # side's heading on a fair map, each its own way otherwise.
-        sides, _ = _ring(starts, teams, center)
+        sides, _ = _ring(ring_starts, teams, center)
         for _ in range(rng.choices((0, 1, 2), weights=(.1, .65, .25))[0]):
             wide, deep = rng.uniform(.1, .2) * R, rng.uniform(.45, .7) * R
             turn = rng.uniform(-1, 1)
@@ -258,14 +270,14 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
             frng = random.Random(seed + 6391)
             off, turn_ = frng.uniform(0, .45) * FREE * sea_r, frng.uniform(-math.pi, math.pi)
             ocx, ocy = center[0] + off * math.cos(turn_), center[1] + off * math.sin(turn_)
-            rho_off = np.hypot(x - ocx, y - ocy)
+            rho_off = np.hypot(X - ocx, Y - ocy)
             rr = rr * rho_off / np.maximum(rho, 1.0)          # the stretched distance, from the new middle
             rho = rho_off
-            ang = np.arctan2(y - ocy, x - ocx)
+            ang = np.arctan2(Y - ocy, X - ocx)
         coast = coast + .6 * fbm(nx, ny, scale=rng.uniform(300, 450), seed=seed + 6313, octaves=3)
         # The sea reaches out between the bases in bays (n lobes on a fair map).
         n = max(2, len(starts))
-        heads = [math.atan2(py - center[1], px - center[0]) for px, py in starts]
+        heads = [math.atan2(py - center[1], px - center[0]) for px, py in ring_starts]
         toward = np.full(x.shape, np.inf)
         for h in heads:
             toward = np.minimum(toward, np.abs((ang - h + math.pi) % (2 * math.pi) - math.pi))
@@ -275,7 +287,8 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         # middle value, or a high one fills it out to the cap below - a disc)
         band = (rho > sea_r * .5) & (rho < sea_r * 1.5)
         size = sea_r * rng.uniform(.82, 1.0)        # (a little inside the bases' kept ground, so the shore is its own)
-        edge = _unround(edge + (size - float(np.median(edge[band]))), x, y, ang, center, size, rng, lobe_fold)
+        edge = _unround(edge + (size - float(np.median(edge[band]))), x, y, ang, center, size, rng, lobe_fold,
+                        stretch)
         edge = np.maximum(edge, sea_r * .55)
         edge = np.minimum(edge, R - 800.0 + 400 * fray + 300 * coast)         # a ring of land stays round it
         water = (rr < edge) & ~keep
@@ -288,7 +301,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
 
     if kind in ('coast', 'isthmus', 'bay'):
         shape = {'coast': _coast, 'isthmus': _isthmus, 'bay': _bay}[kind]
-        water = shape(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, teams, seed, info)
+        water = shape(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, ring_starts, center, teams, seed, info)
         return water, none, info
 
     # islands and island_chain: land round each owner's bases, sea between.
@@ -381,7 +394,7 @@ def _stretched(rng, x, y, rho, ang, center, R, fair, folds):
     return rho * np.sqrt(np.cos(ang - turn) ** 2 + (np.sin(ang - turn) * squeeze) ** 2)
 
 
-def _unround(field, x, y, ang, center, radius, rng, fold):
+def _unround(field, x, y, ang, center, radius, rng, fold, stretch=(1.0, 1.0)):
     """A shore radius field made to swing at large scale: sampled round a
     circle at `radius` and smoothed over ~30 degrees (fray and small bays
     don't count), its spread (std / mean) is raised to a target drawn
@@ -393,8 +406,8 @@ def _unround(field, x, y, ang, center, radius, rng, fold):
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     h, w = field.shape
     a = np.linspace(0, 2 * math.pi, 180, endpoint=False)
-    cols = np.clip(((center[0] + radius * np.cos(a)) / cell).astype(int), 0, w - 1)
-    rows = np.clip(((center[1] + radius * np.sin(a)) / cell).astype(int), 0, h - 1)
+    cols = np.clip(((center[0] + radius * stretch[0] * np.cos(a)) / cell).astype(int), 0, w - 1)
+    rows = np.clip(((center[1] + radius * stretch[1] * np.sin(a)) / cell).astype(int), 0, h - 1)
     ring = field[rows, cols]
     k = np.ones(15) / 15
     broad = np.convolve(np.concatenate([ring[-7:], ring, ring[:7]]), k, mode='valid')

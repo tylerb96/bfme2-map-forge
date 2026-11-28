@@ -55,6 +55,7 @@ class Options:
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
+    shape: str = 'auto'             # internal for now (roadmap 0.9-d): auto (a rectangle by chance) | square
 
 
 @dataclass
@@ -106,6 +107,12 @@ SYMMETRY_KEYS = ('terrain', 'bases', 'lairs', 'sites')
 # From BALANCED up: balance retries and checks, the same KINDS of lairs and sites for every share.
 MIRROR = 90
 BALANCED = 55
+# Rectangles (roadmap 0.9-d): this share of the maps that can take one is longer one way, by 1.1-1.4 like
+# the official multiplayer maps (Grey Mountains 1.13, Fords of Isen 1.2, Withered Heath 1.38; the War of
+# the Ring boards go to 1.6, but there water across the middle leaves too narrow a way round the short
+# side), with the same area as the square it replaces - no map gets smaller.
+SHAPE_SHARE = .35
+ASPECT = (1.1, 1.4)
 
 
 def resolve_symmetry(fairness=60, symmetry=None):
@@ -296,6 +303,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                         f'need at least that much room.')
         size = least
     width_given = width is not None
+    below = _is_underground(profile, options, seed)
+    # A rectangle, by its own dice: the same area, the long side across the two sides' line.
+    aspect, wide = map_shape(options, seed, fold, below, width_given, mirror, ring=0 if teams else player_count)
+    if aspect > 1:
+        width = int(round(size * math.sqrt(aspect) / 10) * 10)
+        height = int(round(size * size / width / 10) * 10)
+        if not wide:
+            width, height = height, width
     width = width or size
     height = height or size
     title = naming.generate_title(profile.weights, seed=seed)
@@ -306,7 +321,6 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     border = m.heightmap()['border']
     ex, ey = width * 10.0, height * 10.0
     center = (ex / 2, ey / 2)
-    below = _is_underground(profile, options, seed)
     if below and options.map_size == 'auto' and not width_given:
         width, height = width + underground.SIZE_BONUS, height + underground.SIZE_BONUS
         m = blank.create(width=width, height=height, title=title, player_count=player_count,
@@ -317,18 +331,24 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     lay = random.Random(seed + 3)
     if below:
         land_kind = 'continent'
-    radius = min(ex, ey) * (underground.start_radius(seed) if below else
+    # On a rectangle the layout is drawn on the square of the same area, then stretched to fit.
+    radius = (math.sqrt(ex * ey) if aspect > 1 else min(ex, ey)) * (underground.start_radius(seed) if below else
                             landmass.start_radius(land_kind, lay.uniform(.32, .36) if player_count <= 4
                                                   else lay.uniform(.345, .37)))
     # The layout turns with the seed, so bases aren't always at the same
     # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
     start_angle = lay.uniform(-math.pi, math.pi)
+    if aspect > 1 and len(teams or [1] * player_count) == 2:
+        # Two sides face each other down the long side; a ring of 3+ keeps its turn (an oval of bases).
+        start_angle = _long_axis_angle(start_angle, wide, ex, ey, sym['bases'] >= MIRROR)
     if teams:
         if sum(teams) != player_count:
             raise ValueError(f'teams {teams} must sum to player_count {player_count}')
         starts = symmetry.mirrored_positions(center, radius, teams, start_angle)
     else:
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
+    if aspect > 1:
+        starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
     symmetric = not teams
     # Fortress symmetry: at 100 the bases stand on a perfect ring (or team
     # arcs); lower, they scatter - each turned and pushed in or out at random,
@@ -750,6 +770,43 @@ def _stock_sides(m):
             fixed.append((k, kind, v))
         player['properties'] = fixed
     sections.write(m, 'SidesList', value)
+
+
+def map_shape(options, seed, fold, below, width_given, mirror, ring=0):
+    """(aspect, wide): how much longer than broad the map is (1 = square) and
+    whether its long side runs east-west. Drawn from its own dice (seed +
+    2300), so the square maps are exactly as before. Taken only where a
+    rectangle stays fair and open (measured on the golden set and the hard
+    cases, 2026-11-28): two-sided games (a 1v1, or two equal teams) - the
+    half-turn that matches the two sides fits any rectangle - and free-for-
+    alls of 3-5 below the fold (`ring` = the free-for-all's player count),
+    their ring of bases an oval. A mirrored ring stays square (a turned copy
+    of a share wouldn't fit), and so do 6-8 player rings (the short side
+    squeezed neighbours into one narrow way: mixed maps became meat
+    grinders) and uneven teams (the lone side's share grew lopsided).
+    Underground stays square too."""
+    two_sided = fold == 2
+    small_ring = 3 <= ring <= 5 and mirror < terrain.FOLD
+    if options.shape != 'auto' or width_given or below or not (two_sided or small_ring):
+        return 1.0, True
+    r = random.Random(seed + 2300)
+    take, aspect, wide = r.random(), r.uniform(*ASPECT), r.random() < .5
+    return (aspect, wide) if take < SHAPE_SHARE else (1.0, True)
+
+
+def _long_axis_angle(drawn, wide, ex, ey, exact):
+    """The line between the two sides on a rectangle: along its long side,
+    pointing either way (from the drawn angle). Exactly along it on a
+    mirrored map - so the halves are true mirror images - else leaning by up
+    to most of the way to the corners."""
+    axis = 0.0 if wide else math.pi / 2
+    if math.cos(drawn - axis) < 0:
+        axis += math.pi
+    if exact:
+        return axis
+    corner = math.atan2(min(ex, ey), max(ex, ey))
+    lean = math.remainder(drawn - axis, math.pi / 2) / (math.pi / 4)      # -1..1
+    return axis + lean * corner * .8
 
 
 def _is_underground(profile, options, seed):
