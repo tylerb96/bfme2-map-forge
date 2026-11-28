@@ -261,7 +261,7 @@ class GenerateRequest(BaseModel):
     polygon: list[tuple[float, float]]
     player_count: int = 4
     teams: list[int] | None = None
-    fairness: int = 85              # sets all four symmetry dials, for anything that doesn't send them
+    fairness: int = 60              # sets all four symmetry dials, for anything that doesn't send them (Balanced)
     terrain_symmetry: int | None = None
     base_symmetry: int | None = None
     lair_symmetry: int | None = None

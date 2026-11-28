@@ -21,8 +21,9 @@ from mapworkshop.mapkit.earth import fbm
 
 
 def strength(terrain_symmetry):
-    """0 (no pocket) .. 1 (a tight one) from the Terrain symmetry dial."""
-    return float(np.clip((terrain_symmetry - 30) / 50.0, 0, 1))
+    """0 (no pocket) .. 1 (a tight one) from the Terrain symmetry dial: none
+    at Wild (10), a loose one at Natural (30), tight from Balanced (60) up."""
+    return float(np.clip((terrain_symmetry - 10) / 50.0, 0, 1))
 
 
 def small_team(teams):

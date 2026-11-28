@@ -47,7 +47,7 @@ def check(r, players, fairness):
     if min(per) < 6:
         problems.append(f'too few farm sites at a base: {per}')
     spread = r.checks.get('territory_spread')
-    if spread is not None and fairness >= 85 and spread > .25:
+    if spread is not None and fairness >= 55 and spread > .25:
         problems.append(f'territory {round(spread * 100)}% off an equal share')
     for _, x, y, _ in r.placed_lairs:
         if min(math.dist((x, y), s) for s in r.starts) < 700:

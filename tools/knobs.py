@@ -258,7 +258,7 @@ def _processes():
     return map_processes()
 
 
-def job(key, spot='rohan', players=4, teams=None, fairness=85, seed=777, **opts):
+def job(key, spot='rohan', players=4, teams=None, fairness=60, seed=777, **opts):
     return (key, spot, players, teams, fairness, seed, opts)
 
 
@@ -364,7 +364,7 @@ CHECKS = [
      + [job('pocket-wild', players=8, teams=[3, 5], landmass='continent', symmetry=dict(terrain=10), seed=1335)],
      lambda m: _pockets(m)),
     ('fairness: at Balanced every share gets the same kinds of sites and lairs',
-     [job(f'kinds-{tag}', players=p, teams=tm, fairness=85, seed=1500 + 10 * k, landmass='continent', realm='surface')
+     [job(f'kinds-{tag}', players=p, teams=tm, fairness=60, seed=1500 + 10 * k, landmass='continent', realm='surface')
       for k, (tag, p, tm) in enumerate((('3p', 3, None), ('4p', 4, None), ('6p', 6, None), ('8p', 8, None), ('2v2', 4, [2, 2]),
                                        ('3v3', 6, [3, 3])))],
      lambda m: _fair_kinds(m)),
@@ -438,7 +438,7 @@ CHECKS = [
     ('lair nests: rare by chance, made when required; never within a guard of a base',
      [job(f'nest-{i}', spot=('rohan', 'mirkwood', 'shire', 'mordor')[i % 4], players=(2, 3, 4, 6)[i % 4],
           fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)]
-     + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=85, seed=520 + i, nests=2) for i in range(2)],
+     + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=60, seed=520 + i, nests=2) for i in range(2)],
      lambda m: _nests(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),

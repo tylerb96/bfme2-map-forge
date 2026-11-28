@@ -290,12 +290,25 @@ def _sampling_coords(x, y, center, symmetry, start_angle):
     return x, y
 
 
+# Symmetry presets (owner, 2026-11-27): Mirror match 90, Balanced 60, Natural
+# 30, Wild 10. Exact copies - every share's rock, water, coast and features
+# the same shapes turned - only from FOLD up (Terrain ~75); below it each
+# share has its own shapes, and the relief keeps only a gentle echo of the
+# fold (Balanced looks natural, its fairness from the balance checks).
+FOLD = .78
+
+
 def mirror_strength(fairness):
     """How strongly free-for-all ground is mirrored between players, from the
-    Fairness setting: fully mirrored from 95 up, not at all at 20 or below,
-    and a blend between (mirrored and free relief mixed), so a lower
-    fairness gives each base genuinely different surroundings."""
-    return float(np.clip((fairness - 20.0) / 75.0, 0.0, 1.0))
+    Terrain dial: fully mirrored from 90 up (Mirror match), not at all at 20
+    or below, a blend between. Copies of shapes from FOLD (~75) up."""
+    return float(np.clip((fairness - 20.0) / 70.0, 0.0, 1.0))
+
+
+def relief_echo(mirror):
+    """The folded relief's weight in the blend: full at the fold and above,
+    fading faster below it, so a Balanced map's hills only echo each other."""
+    return mirror if mirror >= FOLD else mirror * (mirror / FOLD) ** 1.5
 
 
 def _relief(sx, sy, x, y, ex, ey, seed, style):
@@ -359,19 +372,20 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     style = (rough, ridge_w, billow_w, base_w, hs.elevation_bias, v)
 
     # 1-2. Landforms and rim: mirrored relief and free relief, blended by `mirror`.
-    if mirror >= .999:
+    echo = relief_echo(mirror)
+    if echo >= .999:
         z, ridged = _relief(fx, fy, x, y, ex, ey, seed, style)
-    elif mirror <= .001:
+    elif echo <= .001:
         z, ridged = _relief(x, y, x, y, ex, ey, seed, style)
     else:
         z1, r1 = _relief(fx, fy, x, y, ex, ey, seed, style)
         z0, r0 = _relief(x, y, x, y, ex, ey, seed + 101, style)
-        norm = math.sqrt(mirror ** 2 + (1 - mirror) ** 2)          # keep the relief's contrast
+        norm = math.sqrt(echo ** 2 + (1 - echo) ** 2)              # keep the relief's contrast
         mean = (z1.mean() + z0.mean()) / 2
-        z = mean + (mirror * (z1 - mean) + (1 - mirror) * (z0 - mean)) / norm
-        ridged = mirror * r1 + (1 - mirror) * r0
+        z = mean + (echo * (z1 - mean) + (1 - echo) * (z0 - mean)) / norm
+        ridged = echo * r1 + (1 - echo) * r0
     # Downstream noise (landforms, woods, stands) follows the mirror too.
-    sx, sy = (fx, fy) if mirror >= .5 else (x, y)
+    sx, sy = (fx, fy) if mirror >= FOLD else (x, y)
 
     z = thermal_erosion(np.clip(z, 0, 2400), iterations=14, spacing=CELL, talus=.55)
 
@@ -391,7 +405,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # the fortress and its buildings. On a fair map every base gets the same
     # outline, turned to face the middle.
     plateau = np.full((H, W), np.inf)
-    fair_edge = mirror >= .5 and symmetry > 1
+    fair_edge = mirror >= FOLD and symmetry > 1
     for i, (px, py) in enumerate(starts):
         heading = math.atan2(center[1] - py, center[0] - px)
         rng_ = random.Random(seed + 2200 + (0 if fair_edge else 17 * i))
@@ -404,14 +418,14 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # With little terrain symmetry the map's centrepiece needn't sit in the
     # middle: up to ~16% of the map off it at 0, in a direction set by the seed.
     lf_center = center
-    if mirror < .5:
-        push = (.5 - mirror) / .5 * min(ex, ey) * .16
+    if mirror < FOLD:
+        push = (FOLD - mirror) / FOLD * min(ex, ey) * .16
         turn = random.Random(seed + 1610).uniform(-math.pi, math.pi)
         lf_center = (center[0] + push * math.cos(turn), center[1] + push * math.sin(turn))
     z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
-                              START_BLEND, moat=waterform == 'lake' and mirror >= .5 and symmetry > 1)
+                              START_BLEND, moat=waterform == 'lake' and mirror >= FOLD and symmetry > 1)
     form['center'] = lf_center
-    varied = varied and mirror >= .5 and symmetry > 1
+    varied = varied and mirror >= FOLD and symmetry > 1
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
                                      START_BLEND, extra=form.get('extra_pieces'), varied=varied)
     form['pieces'] = pieces
@@ -430,7 +444,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # some wedges more ground (up to ~19% more, measured). On a fair map the corners rise into impassable peaks, so
     # the playing field is round and every base's share is the same.
     frame = None
-    if mirror >= .5 and symmetry > 1 and symmetry not in (2, 4):
+    if mirror >= FOLD and symmetry > 1 and symmetry not in (2, 4):
         rc = min(ex, ey) / 2 * .97
         rr = np.hypot(x - center[0], y - center[1])
         edge_r = rc * (1 + .03 * fbm(sx, sy, scale=420, seed=seed + 4490, octaves=3))
@@ -455,7 +469,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # now: the pocket must open onto land, not into an inland sea.
     from companion.generation import landmass as landmass_module
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
-                                                   mirror >= .5 and symmetry > 1, teams, farm_min)
+                                                   mirror >= FOLD and symmetry > 1, teams, farm_min)
     if landmass in ('isthmus', 'bay'):
         form.pop('central_lake', None)    # the middle is the one land route round the seas
     if pocket_strength > 0 and landmass not in ('islands', 'island_chain'):
@@ -515,7 +529,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # another landform doesn't repeat the same ponds and rivers.
     rng = random.Random(seed * 31 + zlib.crc32(str(form.get('form')).encode()) % 100003)
     wseed = rng.randrange(1 << 30)
-    fair = mirror >= .5 and symmetry > 1          # water must be the same for every share
+    fair = mirror >= FOLD and symmetry > 1        # water must be the same for every share
     n = symmetry if fair else len(starts)
     river_count = _river_count(hs.water_frequency, rng)
     if waterform == 'braided':
@@ -649,7 +663,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
     # their own share and the bases stand on the regular ring.
-    t.fair = mirror >= .5 and symmetry > 1 and symmetry == len(starts) and exact_bases
+    t.fair = mirror >= FOLD and symmetry > 1 and symmetry == len(starts) and exact_bases
     _corridors(t, center, seed)
     t.refresh()
     return t

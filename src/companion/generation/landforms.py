@@ -49,6 +49,8 @@ from mapworkshop.mapkit.earth import fbm
 
 from companion.generation import odds
 
+FOLD = .78            # = terrain.FOLD: exact copies from Terrain ~75 up (kept equal; terrain imports this module)
+
 FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon', 'crater', 'vales',
          'dunes', 'drumlins', 'badlands')
 
@@ -340,7 +342,7 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
     pieces = []
     kinds = ['butte', 'outcrop', 'hollow', 'spire', 'mesa', 'gully', 'knolls', 'dell']
     kind_w = [1 + rough, 1 + rough, 1.2 - rough * .6, .5 + rough, .4 + .6 * rough, .4 + .8 * rough, 1.0, .8]
-    free = mirror < .5 or n < 2
+    free = mirror < FOLD or n < 2
     a0 = math.atan2(starts[0][1] - cy, starts[0][0] - cx)
     if forced:
         forced = [forced[0]] * forced[1]
@@ -472,7 +474,7 @@ def hero(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirro
     under 50, or team layouts): a mountain massif standing off to one side,
     so the map has a lopsided, memorable geography. Returns (z, info)."""
     rng = random.Random(seed + 1700)
-    if mirror >= .5 or rng.random() > .7:
+    if mirror >= FOLD or rng.random() > .7:
         return z, None
     ex, ey = extent
     for _ in range(60):
@@ -540,7 +542,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
             start_angle=0.0, choice='auto', farm_min=6):
     """Raise impassable rock masses. Returns (z, rock mask, lift, info).
     Kept off every base's level ground (its farm sites are found round the
-    rock afterwards); on a fair map (mirror >= .5) every share gets the same
+    rock afterwards); on a fair map (mirror >= FOLD) every share gets the same
     rock - the same shapes turned, their outlines from folded noise. Roads
     later cut passes where they must cross (terrain._corridors)."""
     rng = random.Random(seed + 5100)
@@ -558,7 +560,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     amount = rng.uniform(lo, hi)
     if kind == 'none':
         return none
-    fair = mirror >= .5 and fold > 1
+    fair = mirror >= FOLD and fold > 1
     gaps = _gap_angles(starts, center, fold, start_angle, fair)
     parts = kind.split('+')
     if 'divide' in parts and len(gaps) != 2:

@@ -73,7 +73,7 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     # the base given fewest inns (then the one with no inn near it), not to
     # whichever base has least of anything
     # (that gave one base two inns and its neighbour the outpost).
-    by_kind = fairness >= 70
+    by_kind = fairness >= 55             # Balanced (60) and up: every share the same kinds
 
     for kind in items:
         if rng.random() < fairness_fraction or by_kind:
@@ -187,7 +187,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         # Rank attempts by how many items they placed first, then by fairness:
         # an attempt that drops most of the items is trivially "even" and
         # must never beat one that places them all.
-        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 70 else 0, spread)
+        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, spread)
         if best is None or rank < best[3]:
             best = (placed, report, result_objects, rank)
         if spread <= tolerance and len(placed) == len(items) and (fairness < 70 or rank[1] == 0):
@@ -305,7 +305,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
 
 def even_kinds(counts, fixed, shares, dial, seed, teams=None):
     """Auto counts by kind rounded to whole sets - one of each kind per share -
-    with a chance of dial/100 from 70 up (Balanced 85: most maps; Natural and Wild: never),
+    with a chance of dial/100 + .25 from 55 up (Balanced 60: 85% of maps; Mirror 90: all; Natural, Wild: never),
     so at a fair dial every base can have the same kinds. The total stays
     within half a set of the budget; kinds keep their shares of it, largest
     first. Counts in `fixed` (typed by the player) and ports are left as they
@@ -316,7 +316,7 @@ def even_kinds(counts, fixed, shares, dial, seed, teams=None):
     total = sum(auto.values())
     if teams and len(set(teams)) == 1 and total < shares * .5:
         shares = len(teams)          # even teams with far too few for one each: the same kinds for every team
-    if dial < 70 or shares < 2 or total < shares * .5 or rng.random() >= dial / 100.0:      # Natural and Wild stay mixed
+    if dial < 55 or shares < 2 or total < shares * .5 or rng.random() >= min(1.0, dial / 100.0 + .25):   # Natural/Wild stay mixed
         return counts
     sets = max(1, round(total / shares))
     share = {k: v * sets / total for k, v in auto.items()}

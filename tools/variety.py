@@ -194,7 +194,7 @@ def summary(rows):
                 # Playability: variety counts only if these hold.
                 cut_off=sum(1 for r in rows if not r['connected']),
                 farms_below_6=sum(1 for r in rows if r['farms_min'] < 6),
-                fair_spread_over_15=sum(1 for r in rows if r['fairness'] >= 85 and (r['spread'] or 0) > .15),
+                fair_spread_over_15=sum(1 for r in rows if r['fairness'] >= 55 and (r['spread'] or 0) > .15),
                 detour_p50_p90_max=[q(sorted(r['detour'] for r in rows if r['detour'] is not None), f)
                                     for f in (.5, .9, 1.0)])
 

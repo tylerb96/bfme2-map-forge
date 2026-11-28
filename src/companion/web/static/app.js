@@ -333,7 +333,7 @@ document.querySelectorAll('#sym-presets .chip').forEach((c) => {
   c.onclick = () => {
     setSymmetry(parseInt(c.dataset.sym, 10));
     // Mirror match means exact copies; the others leave the look to Auto.
-    setSeg('look', c.dataset.sym === '100' ? 'mirrored' : 'auto');
+    setSeg('look', c.dataset.sym === '90' ? 'mirrored' : 'auto');
   };
 });
 const refreshForest = bindRange('forest', 'forest-out', (v) => (v < 0 ? 'Auto' : `${v}%`));
@@ -407,7 +407,7 @@ function resetAll() {
   $('forest').value = -1; refreshForest();
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
-  setSymmetry(85);
+  setSymmetry(60);
   setSeg('look', 'auto');
   $('farm-min').value = '6';
   $('max-lairs').value = '16';
