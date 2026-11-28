@@ -57,6 +57,10 @@ INNER_LAND = 920.0             # an island's land from its base towards a neighb
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
 
+# Land kinds whose middle - where a great lake goes - is a neck, a bay's head or a strait.
+GREAT_LAKE_CLASH = ('isthmus', 'bay', 'islands', 'island_chain')
+
+
 def choose(option, seed, water='auto'):
     if option and option != 'auto':
         return option
@@ -69,9 +73,10 @@ def choose(option, seed, water='auto'):
     if water == 'lake':
         # A great lake fills the middle of a fair map: just where an
         # isthmus has its neck and the bays their heads - it would drown the
-        # one land route.
-        weights.pop('isthmus', None)
-        weights.pop('bay', None)
+        # one land route - and where islands have the strait between them
+        # (it only widened the sea: a "great lake" nobody could see).
+        for kind in GREAT_LAKE_CLASH:
+            weights.pop(kind, None)
     return odds.draw('land_kind', list(weights), list(weights.values()), rng)
 
 

@@ -389,13 +389,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
             landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
             if options.water == 'auto' else 'auto')
-        if waterform == 'lake' and land_kind in ('isthmus', 'bay'):
+        if waterform == 'lake' and land_kind in landmass.GREAT_LAKE_CLASH:
             # A great lake sits in the middle: just where the neck (or the
-            # way round the bays' heads) runs. Smaller lakes keep it open.
+            # way round the bays' heads) runs, or the strait between islands
+            # (where it only widens the sea). Smaller lakes on the land instead.
             waterform = 'lakes'
             if options.water == 'lake':       # Auto's own pick isn't worth a word
-                warnings.append(f'A great lake would fill the middle of {"an isthmus" if land_kind == "isthmus" else "a bay"} '
-                                f'map, where the land route runs - it has smaller lakes instead.')
+                where = {'isthmus': 'an isthmus map, where the land route runs',
+                         'bay': "a bay map, where the land route runs round the bays' heads",
+                         'islands': 'an islands map - the sea between the islands',
+                         'island_chain': 'an island chain - the sea between the islands'}[land_kind]
+                warnings.append(f'A great lake would fill the middle of {where} - it has smaller lakes instead.')
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
