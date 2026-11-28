@@ -100,7 +100,7 @@ updates; copy that file to take them to another PC.
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
-| **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (30), *Wild* (10) - set the four dials below together. |
+| **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
 | **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. |
@@ -193,18 +193,20 @@ keep the land natural but give everyone identical lairs.
   them (each "wedge" of the map is a mirror image of the next). Rivers run the same way
   past every base; lakes are shaped the same towards every base; roads are the same route
   turned, so their fords match too.
-- *About 75 and up*: the rock, water, coasts and roads are exact copies for every share;
+- *About 85 and up*: the rock, water, coasts and roads are exact copies for every share;
   the land itself blends from mostly mirrored to wholly mirrored.
-- *About 55-75* (*Balanced* is 60): each share has its own rock, water and coast - the
-  hills only echo each other - and the map is kept fair by checks instead: the balance of
+- *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - the
+  hills only faintly echo each other - and from about 55 up the map is kept fair by checks instead: the balance of
   land between players is measured and a lopsided map is made again (up to three tries),
   and every share gets the same kinds of lairs and sites at similar distances.
 - *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
-  give some players more ground), so a mirrored map (about 75 and up) gets a ring of mountains in the
+  give some players more ground), so a mirrored map (about 85 and up) gets a ring of mountains in the
   corners - the playing field becomes round and every share equal (measured within ~5%).
   The map is made a little larger to make up for it.
-- *Low*: natural, unmirrored land; the map's centrepiece (hill, crater, lake) moves
-  off-centre. At 0 nothing is mirrored.
+- *Low* (*Natural* 40, *Wild* 10): natural, unmirrored land, freer the lower the dial: the
+  centrepiece (hill, crater, lake) moves well off-centre, the rock masses run their own ways
+  about their own middle, and (with Fortress positions low) the bases leave the ring. At 0
+  nothing follows the ring.
 - Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
 
 **Uneven teams** (3 v 5, 1 v 3...) can't be mirrored. An uneven match is usually a few
@@ -221,7 +223,7 @@ or the ruins of an old wall with its broken stones strewn about. They vary in wi
 length, and a lone pass is always wide enough for a real fight - never a one-unit squeeze.
 The result says how many passes it has. (Not on *Islands* maps, where every team has its own island anyway.)
 
-**Look** - on a mirrored map (Terrain about 75 and up), how the matched shares are dressed.
+**Look** - on a mirrored map (Terrain about 85 and up), how the matched shares are dressed.
 
 - *Mirrored*: every share is an exact copy, turned - the classic tournament look.
 - *Varied*: each share is dressed its own way while playing the same. A rock that blocks

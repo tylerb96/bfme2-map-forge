@@ -164,7 +164,8 @@ def one(job):
     return dict(i=i, players=players, fairness=fairness, **play, **extra, landmass=landmass if not below else 'underground',
                 landform=r.features.get('landform'), water=round(float(water.mean()), 4),
                 sea=round(float(sea.mean()), 4), rock=round(float(rock.mean()), 4), bodies=bodies,
-                rivers=rivers, lakes=lakes, marsh=marsh, feats=feats, thumb=thumb.tolist())
+                rivers=rivers, lakes=lakes, marsh=marsh, feats=feats, thumb=thumb.tolist(),
+                starts=[(round(x / max(r.extent[0], 1), 3), round(y / max(r.extent[1], 1), 3)) for x, y in r.starts])
 
 
 def _processes():

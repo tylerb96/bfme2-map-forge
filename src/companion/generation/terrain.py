@@ -291,11 +291,13 @@ def _sampling_coords(x, y, center, symmetry, start_angle):
 
 
 # Symmetry presets (owner, 2026-11-27): Mirror match 90, Balanced 60, Natural
-# 30, Wild 10. Exact copies - every share's rock, water, coast and features
-# the same shapes turned - only from FOLD up (Terrain ~75); below it each
-# share has its own shapes, and the relief keeps only a gentle echo of the
-# fold (Balanced looks natural, its fairness from the balance checks).
-FOLD = .78
+# 40, Wild 10. Exact copies - every share's rock, water, coast and features
+# the same shapes turned - only from FOLD up (Terrain ~85: "I would only
+# expect to see that level of symmetry at levels above like 85"); below it
+# each share has its own shapes, the relief keeps only a faint echo of the
+# fold, and the lower the dial the freer the whole layout (rock masses,
+# centrepiece and bases wander off the ring).
+FOLD = .92
 
 
 def mirror_strength(fairness):
@@ -308,7 +310,7 @@ def mirror_strength(fairness):
 def relief_echo(mirror):
     """The folded relief's weight in the blend: full at the fold and above,
     fading faster below it, so a Balanced map's hills only echo each other."""
-    return mirror if mirror >= FOLD else mirror * (mirror / FOLD) ** 1.5
+    return mirror if mirror >= FOLD else mirror * (mirror / FOLD) ** 3
 
 
 def _relief(sx, sy, x, y, ex, ey, seed, style):
@@ -419,7 +421,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # middle: up to ~16% of the map off it at 0, in a direction set by the seed.
     lf_center = center
     if mirror < FOLD:
-        push = (FOLD - mirror) / FOLD * min(ex, ey) * .16
+        push = (FOLD - mirror) / FOLD * min(ex, ey) * .30
         turn = random.Random(seed + 1610).uniform(-math.pi, math.pi)
         lf_center = (center[0] + push * math.cos(turn), center[1] + push * math.sin(turn))
     z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
@@ -468,6 +470,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # The sea's outline depends only on where the bases stand, so it is drawn
     # now: the pocket must open onto land, not into an inland sea.
     from companion.generation import landmass as landmass_module
+    landmass_module.FREE = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2 if symmetry > 1 else 1.0
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
                                                    mirror >= FOLD and symmetry > 1, teams, farm_min)
     if landmass in ('isthmus', 'bay'):
@@ -664,7 +667,17 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # Roads are turned from one base to the next only when every player has
     # their own share and the bases stand on the regular ring.
     t.fair = mirror >= FOLD and symmetry > 1 and symmetry == len(starts) and exact_bases
-    _corridors(t, center, seed)
+    hub = center
+    if not t.fair and len(starts) > 2:
+        # Below the fold the roads needn't meet in the map's very middle: at
+        # the bases' own middle, moved off by up to a fifth of the map at Wild
+        # (own dice), so a free layout's road web isn't a "+".
+        free = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2
+        hrng = random.Random(seed + 8590)
+        mx, my = float(np.mean([p[0] for p in starts])), float(np.mean([p[1] for p in starts]))
+        off, turn = hrng.uniform(0, .2) * free * min(ex, ey), hrng.uniform(-math.pi, math.pi)
+        hub = (mx + off * math.cos(turn), my + off * math.sin(turn))
+    _corridors(t, hub, seed)
     t.refresh()
     return t
 

@@ -122,16 +122,16 @@
         <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 2,2,2">
       </div>
       <div class="field">
-        <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below. Mirror match 90: every share an exact turned copy, for competitive play. Balanced 60: natural land, each share its own, kept fair by balance checks - the same kinds of lairs and sites for everyone. Natural 30: freer, kinds mixed by chance. Wild 10: anything goes.">?</button></span></div>
+        <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below. Mirror match 90: every share an exact turned copy, for competitive play. Balanced 60: natural land, each share its own, kept fair by balance checks - the same kinds of lairs and sites for everyone. Natural 40: freer, kinds mixed by chance. Wild 10: anything goes - bases, rock and centrepiece all over the place.">?</button></span></div>
         <div class="chips" id="sym-presets">
           <button type="button" class="chip" data-sym="90">Mirror match</button>
           <button type="button" class="chip" data-sym="60">Balanced</button>
-          <button type="button" class="chip" data-sym="30">Natural</button>
+          <button type="button" class="chip" data-sym="40">Natural</button>
           <button type="button" class="chip" data-sym="10">Wild</button>
         </div>
       </div>
       <div class="field sym-field">
-        <div class="field-label"><span>Terrain <button type="button" class="tip" aria-label="What is this?" data-tip="How alike each player&#x27;s land is. 90 and up: identical, turned. From ~75 the rock, rivers, lakes and coasts are exact copies for every share, and 3, 5, 6, 7 or 8-player maps get a ring of mountains so every share is equal. Below: each share its own shapes - the hills only echo each other - kept fair by the balance checks from ~55 up; an outnumbered side gets a walled pocket from ~10 up, tighter the higher. Low: natural land, its centrepiece off-centre.">?</button></span><output id="sym-terrain-out">60</output></div>
+        <div class="field-label"><span>Terrain <button type="button" class="tip" aria-label="What is this?" data-tip="How alike each player&#x27;s land is. 90 and up: identical, turned. From ~85 the rock, rivers, lakes and coasts are exact copies for every share, and 3, 5, 6, 7 or 8-player maps get a ring of mountains so every share is equal. Below: each share its own shapes, the lower the freer - bases, rock and the centrepiece wander off the ring - kept fair by the balance checks from ~55 up; an outnumbered side gets a walled pocket from ~10 up, tighter the higher. Low: natural land, its centrepiece off-centre.">?</button></span><output id="sym-terrain-out">60</output></div>
         <input type="range" id="sym-terrain" min="0" max="100" value="60">
       </div>
       <div class="field sym-field">
@@ -151,7 +151,7 @@
         <input type="range" id="geography" min="0" max="100" value="85">
       </div>
       <div class="field">
-        <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On a fair map (Terrain 75+). Mirrored: every share an exact turned copy. Varied: each share dressed its own way - a crag where another has a butte, its own pond shape and river bends, its own woods - with the same room, routes and water to play on. Auto: Varied unless Terrain is 90 or more.">?</button></span></div>
+        <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On a mirrored map (Terrain 85+). Mirrored: every share an exact turned copy. Varied: each share dressed its own way - a crag where another has a butte, its own pond shape and river bends, its own woods - with the same room, routes and water to play on. Auto: Varied unless Terrain is 90 or more.">?</button></span></div>
         <div class="seg" data-name="look" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
       </div>
       <div class="field">

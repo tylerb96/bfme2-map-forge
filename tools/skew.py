@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import variety  # noqa: E402  (sets up the import paths)
 
-PRESETS = {90: 'mirror', 60: 'balanced', 30: 'natural', 10: 'wild'}   # the owner's presets (2026-11-27)
+PRESETS = {90: 'mirror', 60: 'balanced', 40: 'natural', 10: 'wild'}   # the owner's presets (2026-11-27)
 
 
 def team_options(n):

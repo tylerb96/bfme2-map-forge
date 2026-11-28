@@ -87,14 +87,19 @@ def scatter(starts, center, extent, loose, rng, min_gap=2300.0, strength=1.0):
     margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
     k = loose * strength
     for attempt in range(40):
-        # The whole layout a little off-centre, then each base in turn,
-        # redrawn until it keeps its distance from the ones already moved.
-        ox, oy = rng.uniform(-1, 1) * k * .07 * ex, rng.uniform(-1, 1) * k * .07 * ey
+        # The whole layout off-centre, then each base in turn, redrawn until
+        # it keeps its distance from the ones already moved. A loose layout
+        # (Wild) goes well off the ring - in and out by up to ~55% and the
+        # whole of it shifted; a failed draw tries again a little gentler
+        # (never straight back to the perfect ring).
+        wild = k * k
+        ox = rng.uniform(-1, 1) * (k * .07 + wild * .08) * ex
+        oy = rng.uniform(-1, 1) * (k * .07 + wild * .08) * ey
         moved = []
         for sx, sy in starts:
             for _ in range(40):
                 a = math.atan2(sy - cy, sx - cx) + rng.uniform(-1, 1) * k * .85 * math.pi / max(n, 2)
-                r = math.dist((sx, sy), center) * (1 + rng.uniform(-1, 1) * k * .3)
+                r = math.dist((sx, sy), center) * (1 + rng.uniform(-1, 1) * (k * .3 + wild * .25))
                 p = (cx + ox + r * math.cos(a), cy + oy + r * math.sin(a))
                 if margin <= p[0] <= ex - margin and margin <= p[1] <= ey - margin and                         all(math.dist(p, q) >= gap for q in moved):
                     moved.append(p)
@@ -103,6 +108,7 @@ def scatter(starts, center, extent, loose, rng, min_gap=2300.0, strength=1.0):
                 break
         if len(moved) == n:
             return moved
+        k *= .93
     return list(starts)
 
 

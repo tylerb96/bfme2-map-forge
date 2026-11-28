@@ -49,7 +49,7 @@ from mapworkshop.mapkit.earth import fbm
 
 from companion.generation import odds
 
-FOLD = .78            # = terrain.FOLD: exact copies from Terrain ~75 up (kept equal; terrain imports this module)
+FOLD = .92            # = terrain.FOLD: exact copies from Terrain ~85 up (kept equal; terrain imports this module)
 
 FORMS = ('open', 'hill', 'basin', 'ridges', 'terraces', 'plateau', 'highground', 'canyon', 'crater', 'vales',
          'dunes', 'drumlins', 'badlands')
@@ -216,7 +216,13 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         info.update(summit=(cx, cy), summit_radius=radius * .6, radius=radius)
     elif form == 'highground':
         pts = np.asarray(starts, float)
-        d = np.sort(np.stack([np.hypot(x - px, y - py) for px, py in pts]), axis=0)
+        # The valleys run where two bases' country meets - bent by noise, so
+        # they meander like real valleys instead of ruling straight lines
+        # between the bases (between four bases on a square: a "+").
+        bend = 380 + 160 * rough
+        wx = x + bend * fbm(sx, sy, scale=1400, seed=seed + 1561, octaves=3)
+        wy = y + bend * fbm(sx, sy, scale=1400, seed=seed + 1562, octaves=3)
+        d = np.sort(np.stack([np.hypot(wx - px, wy - py) for px, py in pts]), axis=0)
         gap = d[1] - d[0] if len(pts) > 1 else np.full_like(z, 1e4)
         drop = 55 + 60 * rough + rng.uniform(0, 25)
         # Each base's country stays high; the ground between territories
@@ -562,6 +568,16 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         return none
     fair = mirror >= FOLD and fold > 1
     gaps = _gap_angles(starts, center, fold, start_angle, fair)
+    if not fair:
+        # Below the fold the rock needn't follow the ring of bases: its
+        # directions wander and its middle moves off the map's middle, the
+        # more the lower the Terrain dial (own dice: the other draws keep).
+        free = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2
+        frng = random.Random(seed + 5190)
+        step = 2 * math.pi / max(2, len(gaps))
+        gaps = [g + frng.uniform(-.45, .45) * step * free for g in gaps]
+        off, turn = frng.uniform(0, .22) * free * min(extent), frng.uniform(-math.pi, math.pi)
+        center = (center[0] + off * math.cos(turn), center[1] + off * math.sin(turn))
     parts = kind.split('+')
     if 'divide' in parts and len(gaps) != 2:
         parts = ['spurs' if p_ == 'divide' else p_ for p_ in parts]

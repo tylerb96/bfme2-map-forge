@@ -27,7 +27,7 @@
    4,
    4
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 1061977008,
   "region": "isengard",
   "from_skew_11": 2998,
@@ -140,7 +140,7 @@
    4,
    3
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 1062434380,
   "region": "isengard",
   "from_skew_11": 2656,
@@ -171,7 +171,7 @@
    4,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 1056612092,
   "region": "harad",
   "from_skew_11": 1371,
@@ -202,7 +202,7 @@
    4,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 860469406,
   "region": "ettenmoors",
   "from_skew_11": 1388,
@@ -268,7 +268,7 @@
    2,
    2
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 998557315,
   "region": "moria",
   "from_skew_11": 2030,
@@ -547,7 +547,7 @@
    6,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 243262549,
   "region": "dale",
   "from_skew_11": 2483,
@@ -657,7 +657,7 @@
    4,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 783597642,
   "region": "lothlorien",
   "from_skew_11": 1383,
@@ -702,7 +702,7 @@
   ],
   "players": 6,
   "teams": null,
-  "fairness": 30,
+  "fairness": 40,
   "seed": 758752613,
   "region": "isengard",
   "from_skew_11": 1695,
@@ -719,7 +719,7 @@
    4,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 257031537,
   "region": "erebor",
   "from_skew_11": 1399,
@@ -775,7 +775,7 @@
   ],
   "players": 8,
   "teams": null,
-  "fairness": 30,
+  "fairness": 40,
   "seed": 786590019,
   "region": "erebor",
   "from_skew_11": 2802,
@@ -865,7 +865,7 @@
   ],
   "players": 6,
   "teams": null,
-  "fairness": 30,
+  "fairness": 40,
   "seed": 322931854,
   "region": "gondor",
   "from_skew_11": 1684,
@@ -910,7 +910,7 @@
    4,
    1
   ],
-  "fairness": 30,
+  "fairness": 40,
   "seed": 532582536,
   "region": "mirkwood",
   "from_skew_11": 1395,

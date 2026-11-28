@@ -331,7 +331,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     exact_bases = sym['bases'] >= MIRROR
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
-    loose = (1 - sym['bases'] / 100.0) ** 1.6
+    # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
+    # nearly all the way at Wild (~.92) - the coasts, islands and bays are built round the bases,
+    # so their layout loosens with them (owner: less symmetry below Mirror).
+    loose = (1 - sym['bases'] / 100.0) ** .8
     if not exact_bases and teams:
         starts = symmetry.scatter_teams(starts, teams, center, (ex, ey), loose, random.Random(seed + 4))
     elif not exact_bases:
