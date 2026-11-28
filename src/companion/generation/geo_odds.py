@@ -154,37 +154,6 @@ def forest_factor(point, dial):
     return math.exp(s * math.log(max(RAW_MIN, min(RAW_MAX, raw))))
 
 
-ORIENT_STREAM = 7410
-SEA_AT_SIDES = ('coast', 'island_realm', 'islands', 'island_chain')   # sea behind each side
-SEA_IN_GAPS = ('bay', 'isthmus')                                     # sea between the sides
-
-
-def orientation(point, dial, land_kind, sides, seed):
-    """The layout's turn (radians) so the sea lies where the real coast does
-    - a side's back (coast, islands) or a gap between sides (bay, isthmus)
-    facing the nearest sea - or None to keep the seed's own turn. By chance:
-    likelier the higher the dial and the nearer the sea (its own dice, seed +
-    ORIENT_STREAM, so nothing else on the map moves but the turn). Fair maps
-    stay fair: the whole layout turns."""
-    import random
-    if not dial or point is None or (land_kind not in SEA_AT_SIDES and land_kind not in SEA_IN_GAPS):
-        return None
-    from companion.biomes import geography
-    s = max(0.0, min(1.0, dial / 100.0))
-    g = geography.at(point, radius(s))
-    bearing = g.get('coast_bearing')
-    if bearing is None:
-        return None
-    near = _near(g['ocean_dist'], .12)
-    rng = random.Random(seed + ORIENT_STREAM)
-    if rng.random() >= s ** 1.5 * near:
-        return None
-    turn = bearing + rng.gauss(0, .2)
-    if land_kind in SEA_IN_GAPS:
-        turn -= math.pi / max(1, sides)          # the gap after side 0 faces the sea
-    return (turn + math.pi) % (2 * math.pi) - math.pi
-
-
 def provider(point, dial):
     """An odds provider (odds.Session) for a spot and a dial value, or None
     when the dial is 0 or the spot is unknown."""
