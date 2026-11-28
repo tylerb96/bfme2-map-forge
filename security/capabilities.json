@@ -76,6 +76,11 @@
   "processes",
   "writes-files"
  ],
+ "tools/test_maps.py": [
+  "archives",
+  "deletes-files",
+  "writes-files"
+ ],
  "tools/test_updates.py": [
   "network",
   "writes-files"
