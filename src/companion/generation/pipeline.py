@@ -305,7 +305,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     width_given = width is not None
     below = _is_underground(profile, options, seed)
     # A rectangle, by its own dice: the same area, the long side across the two sides' line.
-    aspect, wide = map_shape(options, seed, fold, below, width_given)
+    aspect, wide = map_shape(options, seed, fold, below, width_given, mirror, ring=0 if teams else player_count)
     if aspect > 1:
         width = int(round(size * math.sqrt(aspect) / 10) * 10)
         height = int(round(size * size / width / 10) * 10)
@@ -338,7 +338,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # The layout turns with the seed, so bases aren't always at the same
     # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
     start_angle = lay.uniform(-math.pi, math.pi)
-    if aspect > 1:
+    if aspect > 1 and len(teams or [1] * player_count) == 2:
+        # Two sides face each other down the long side; a ring of 3+ keeps its turn (an oval of bases).
         start_angle = _long_axis_angle(start_angle, wide, ex, ey, sym['bases'] >= MIRROR)
     if teams:
         if sum(teams) != player_count:
@@ -771,13 +772,22 @@ def _stock_sides(m):
     sections.write(m, 'SidesList', value)
 
 
-def map_shape(options, seed, fold, below, width_given):
+def map_shape(options, seed, fold, below, width_given, mirror, ring=0):
     """(aspect, wide): how much longer than broad the map is (1 = square) and
     whether its long side runs east-west. Drawn from its own dice (seed +
     2300), so the square maps are exactly as before. Taken only where a
-    rectangle stays fair: two-sided games (a 1v1, or two equal teams) - the
-    half-turn that matches the two sides fits any rectangle."""
-    if options.shape != 'auto' or width_given or below or fold != 2:
+    rectangle stays fair and open (measured on the golden set and the hard
+    cases, 2026-11-28): two-sided games (a 1v1, or two equal teams) - the
+    half-turn that matches the two sides fits any rectangle - and free-for-
+    alls of 3-5 below the fold (`ring` = the free-for-all's player count),
+    their ring of bases an oval. A mirrored ring stays square (a turned copy
+    of a share wouldn't fit), and so do 6-8 player rings (the short side
+    squeezed neighbours into one narrow way: mixed maps became meat
+    grinders) and uneven teams (the lone side's share grew lopsided).
+    Underground stays square too."""
+    two_sided = fold == 2
+    small_ring = 3 <= ring <= 5 and mirror < terrain.FOLD
+    if options.shape != 'auto' or width_given or below or not (two_sided or small_ring):
         return 1.0, True
     r = random.Random(seed + 2300)
     take, aspect, wide = r.random(), r.uniform(*ASPECT), r.random() < .5
