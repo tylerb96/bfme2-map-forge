@@ -521,6 +521,56 @@ def main():
                   f"seed {seed} vs {page.input_value('#seed-input')}")
             page.eval_on_selector('#seed-input', 'e => { e.value = ""; }')
 
+            # The map manager: several maps at a time (this test's own Maps folder) ------------
+            page.click('#maps-btn')
+            page.click('#manage-btn')
+            page.wait_for_selector('#manage-list label', timeout=15000)
+            page.click('#mg-all')
+            n_all = len(page.query_selector_all('#manage-list label.on'))
+            page.click('#mg-none')
+            check('Manage maps lists every map, Select all / None pick them all and none',
+                  n_all >= 1 and n_all == len(page.query_selector_all('#manage-list label'))
+                  and not page.query_selector_all('#manage-list label.on'), f'{n_all}')
+            page.check(f'#manage-list label[data-folder="{folder}"] input')
+            page.fill('#mg-prefix', '[T] ')
+            page.click('#mg-prefix-add')
+            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Added the prefix')",
+                                   timeout=15000)
+            pre = f'[T] {folder}'
+            if shots:
+                page.screenshot(path=str(shots / 'manage.png'))
+            check('Add prefix renames the folder and its map file', (maps_dir / pre / f'{pre}.map').is_file(),
+                  str(sorted(p_.name for p_ in maps_dir.iterdir())))
+            page.wait_for_function(f"() => document.querySelector('#mg-name').value === {pre!r}", timeout=15000)
+            check('picking one map puts its name in the rename box', page.input_value('#mg-name') == pre, page.input_value('#mg-name'))
+            page.fill('#mg-name', 'Renamed by test')
+            page.click('#mg-rename')
+            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Renamed')",
+                                   timeout=15000)
+            check('Rename gives the map a new name (folder, file)', (maps_dir / 'Renamed by test' / 'Renamed by test.map').is_file())
+            with page.expect_download(timeout=60000) as dl:
+                page.click('#mg-export')
+            names = zipfile.ZipFile(dl.value.path()).namelist()
+            check('Export saves the selected maps as one zip', 'Renamed by test/Renamed by test.map' in names, str(names))
+            page.evaluate("() => { window._confirm = window.confirm; window.confirm = () => true; }")   # (yes to the question)
+            page.click('#mg-delete')
+            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('trash')", timeout=15000)
+            gone = not (maps_dir / 'Renamed by test').exists()
+            page.click('#mg-trash summary')
+            page.click('#mg-trash-list button')
+            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Restored')",
+                                   timeout=15000)
+            check('Delete moves a map to the trash, and Restore brings it back',
+                  gone and (maps_dir / 'Renamed by test' / 'Renamed by test.map').is_file())
+            page.set_input_files('#mg-import', [str(share_zip)])
+            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Installed')",
+                                   timeout=30000)
+            check('Import takes one or more zips', (maps_dir / folder).is_dir(), page.inner_text('#manage-status'))
+            page.keyboard.press('Escape')
+            check('Esc closes the map manager', not page.is_visible('#manage'))
+            page.evaluate("() => { window.confirm = window._confirm; }")
+            page.click('#maps-close')
+
             # Name dice and New seed -----------------------------------------------------
             before = page.input_value('#map-name')
             page.click('#name-dice')

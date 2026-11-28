@@ -429,6 +429,7 @@
       <input type="search" id="maps-filter" placeholder="Filter by name">
       <label class="ghost button-like" title="Install a map a friend sent you (the .zip from Export)">Import a map (.zip)
         <input type="file" id="maps-import" accept=".zip" hidden></label>
+      <button id="manage-btn" class="ghost" title="Rename, prefix, export or delete many custom maps at once">Manage maps</button>
       <button id="maps-close" class="ghost">Close</button>
     </span>
   </div>
@@ -439,6 +440,35 @@
     </div>
   </div>
   <div id="maps-status" class="maps-status muted"></div>
+</div>
+
+<div id="manage" class="guide manage hidden" role="dialog" aria-label="Manage maps">
+  <div class="guide-bar"><strong>Manage maps</strong>
+    <span class="maps-tools">
+      <input type="search" id="manage-filter" placeholder="Filter by name">
+      <button id="manage-close" class="ghost">Close</button>
+    </span>
+  </div>
+  <div class="manage-tools">
+    <span class="group"><button id="mg-all" class="ghost small-btn">Select all</button><button id="mg-none" class="ghost small-btn">None</button>
+      <span id="mg-count" class="muted small">0 selected</span></span>
+    <span class="group"><button id="mg-view" class="ghost small-btn" title="Open the one selected map in Your maps">View</button>
+      <input type="text" id="mg-name" placeholder="Pick one map to rename" maxlength="120">
+      <button id="mg-rename" class="ghost small-btn" title="Rename the one selected map (folder, file and lobby name)">Rename</button>
+      <button id="mg-use" class="ghost small-btn" title="Load how the one selected map was forged into the forge">Use settings</button></span>
+    <span class="group"><input type="text" id="mg-prefix" placeholder="Prefix, e.g. [MF] " maxlength="40">
+      <button id="mg-prefix-add" class="ghost small-btn">Add prefix</button><button id="mg-prefix-remove" class="ghost small-btn">Remove prefix</button>
+      <button type="button" class="tip" aria-label="What is this?" data-tip="A prefix goes in front of the map's name - its folder, its file and the name the lobby shows - so your maps sort together. Add puts it on every selected map that hasn't got it; Remove takes it off the ones that have.">?</button></span>
+    <span class="group"><button id="mg-export" class="ghost small-btn" title="Save the selected maps as one .zip to send to friends">Export…</button>
+      <label class="ghost button-like small-btn" title="Install maps from one or more .zip files (a single map, or a pack of many)">Import…
+        <input type="file" id="mg-import" accept=".zip" multiple hidden></label>
+      <button id="mg-delete" class="ghost small-btn danger" title="Move the selected maps to Map Forge's trash (restorable for 30 days)">Delete…</button></span>
+  </div>
+  <div id="manage-list" class="manage-list"></div>
+  <details id="mg-trash" class="mg-trash"><summary>Recently deleted <span id="mg-trash-count" class="muted small"></span></summary>
+    <p class="muted small">Deleted maps wait here for 30 days, then go for good. They are kept in Map Forge's own folder, not the game's.</p>
+    <div id="mg-trash-list"></div></details>
+  <div id="manage-status" class="maps-status muted"></div>
 </div>
 
 <div id="guide" class="guide hidden">

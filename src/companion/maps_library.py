@@ -194,10 +194,12 @@ def _replace(path: Path, data: bytes):
 
 
 def import_zip(root: Path, data: bytes, overwrite=False):
-    """Install a map folder from a .zip (as Export makes:
-    <folder>/<folder>.map, map.ini, pictures, README.txt). Every entry is
-    checked first: map files only, all inside one folder, no paths that
-    climb out, sizes within limits. Returns the installed folder's name."""
+    """Install the map folder(s) in a .zip - one map as Export makes it
+    (<folder>/<folder>.map, map.ini, pictures, README.txt), or a pack of
+    several, each in its own folder. Every entry is checked first: map files
+    only, each inside its map's folder, no paths that climb out, sizes
+    within limits; nothing is written unless all of it can be. Returns the
+    installed folders' names."""
     if len(data) > MAX_ZIP_BYTES:
         raise MapError('That file is too big to be a map.')
     try:
@@ -208,30 +210,218 @@ def import_zip(root: Path, data: bytes, overwrite=False):
     if sum(e.file_size for e in entries) > MAX_UNPACKED_BYTES:
         raise MapError('That zip unpacks too big to be a map.')
     maps = [e for e in entries if e.filename.lower().endswith('.map')]
-    if len(maps) != 1:
-        raise MapError('The zip must hold exactly one map (.map file).')
-    parts = maps[0].filename.replace('\\', '/').split('/')
-    prefix = '/'.join(parts[:-1])
-    name = parts[-2] if len(parts) > 1 else Path(parts[-1]).stem
-    if not FOLDER_NAME.match(name) or name in ('.', '..'):
-        raise MapError('The map folder in the zip has an unusable name.')
-    plan = []
+    if not maps:
+        raise MapError('The zip holds no map (.map file).')
+    if len(maps) > MAX_PACK:
+        raise MapError(f'The zip holds {len(maps)} maps - at most {MAX_PACK} at a time.')
+    folders = {}                                     # the folder in the zip -> the installed name
+    for e in maps:
+        parts = e.filename.replace('\\', '/').split('/')
+        prefix = '/'.join(parts[:-1])
+        if prefix in folders:
+            raise MapError(f'Two maps share one folder in the zip: {prefix or "(the top)"}.')
+        name = parts[-2] if len(parts) > 1 else Path(parts[-1]).stem
+        if not FOLDER_NAME.match(name) or name in ('.', '..') or name.strip() != name:
+            raise MapError(f'A map folder in the zip has an unusable name: {name!r}.')
+        folders[prefix] = name
+    if '' in folders and len(folders) > 1:
+        raise MapError('With several maps in a zip, each must be in its own folder.')
+    plan = {prefix: [] for prefix in folders}
     for e in entries:
-        p = e.filename.replace('\\', '/')
-        if p == 'README.txt':
-            continue                                      # our share zips' own note, not part of the map
-        if prefix and not p.startswith(prefix + '/'):
-            raise MapError('The zip holds files outside the map folder.')
-        rest = p[len(prefix) + 1:] if prefix else p
-        if '/' in rest or rest in ('', '.', '..') or Path(rest).suffix.lower() not in ALLOWED_SUFFIXES:
-            raise MapError(f'The zip holds a file a map does not need: {p}')
-        plan.append((e, rest))
-    target = root / name
-    if target.exists():
-        if not overwrite:
-            raise MapError(f'A map folder "{name}" is already installed.')
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
-    for e, rest in plan:
-        (target / rest).write_bytes(archive.read(e))
+        path = e.filename.replace('\\', '/')
+        if path.rsplit('/', 1)[-1].lower() in ('readme.txt', 'readme.md') and path.count('/') <= 1 \
+                and path.rsplit('/', 1)[0] not in folders:
+            continue                                  # a share zip's own note, not part of a map
+        prefix = path.rsplit('/', 1)[0] if '/' in path else ''
+        if prefix not in folders:
+            raise MapError(f'The zip holds a file outside its map folders: {path}')
+        rest = path[len(prefix) + 1:] if prefix else path
+        if rest in ('', '.', '..') or Path(rest).suffix.lower() not in ALLOWED_SUFFIXES:
+            raise MapError(f'The zip holds a file a map does not need: {path}')
+        plan[prefix].append((e, rest))
+    names = list(folders.values())
+    if len(set(n.lower() for n in names)) < len(names):
+        raise MapError('Two maps in the zip have the same folder name.')
+    there = [n for n in names if (root / n).exists()]
+    if there and not overwrite:
+        raise MapError(f'Already installed: {", ".join(there)}.')
+    for prefix, name in folders.items():
+        target = root / name
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+        for e, rest in plan[prefix]:
+            (target / rest).write_bytes(archive.read(e))
+    return names
+
+
+# Managing maps (the map manager: rename, prefixes, delete, restore, export several) -------------------------
+
+MAX_PACK = 200                                       # maps in one import or export
+
+
+def _new_name(name: str) -> str:
+    """A folder name the game and Windows both accept, or MapError."""
+    name = (name or '').strip()
+    if not FOLDER_NAME.match(name) or name in ('.', '..') or name.endswith('.'):
+        raise MapError(f'"{name}" can\'t be a map name (no \\ / : * ? " < > |, and not ending in a dot).')
     return name
+
+
+def rename(root: Path, name: str, new_name: str) -> str:
+    """Rename a map: its folder, the files named after it (the .map and its
+    pictures - the game finds a map by its folder and file name, and shows
+    that name in the lobby) and the title line Map Forge keeps in map.ini.
+    Returns the new folder name."""
+    folder = _folder(root, name)
+    new = _new_name(new_name)
+    if new == folder.name:
+        return new
+    target = root / new
+    if target.exists() and target.resolve() != folder.resolve():
+        raise MapError(f'A map named "{new}" is already installed.')
+    stem = _map_file(folder).stem
+    for f in list(folder.iterdir()):
+        if f.suffix.lower() in ('.map', '.tga') and (f.stem == stem or f.stem.startswith(stem + '_')):
+            f.rename(folder / (new + f.name[len(stem):]))
+    ini = folder / 'map.ini'
+    if ini.is_file():
+        text = ini.read_text(encoding='cp1252', errors='replace')
+        if text.startswith('; ') and SETTINGS_TAG not in text.splitlines()[0]:
+            lines = text.splitlines(keepends=True)
+            lines[0] = f'; {new}\n'
+            _replace(ini, ''.join(lines).encode('cp1252', errors='replace'))
+    if target.exists():                                # only the case changes: Windows needs a step between
+        step = root / (new + '.renaming')
+        folder.rename(step)
+        folder = step
+    folder.rename(target)
+    return new
+
+
+def prefix(root: Path, names, text: str, remove=False):
+    """Add a prefix to each map's name (or, with remove, take it off where it
+    is there). Returns ({old: new}, [problems])."""
+    if not text or not text.strip() and not remove:
+        raise MapError('Type the prefix first.')
+    done, problems = {}, []
+    for name in names:
+        if remove:
+            if not name.startswith(text):
+                continue
+            new = name[len(text):].lstrip() or name
+        else:
+            if name.startswith(text):
+                continue
+            new = text + name
+        try:
+            done[name] = rename(root, name, new)
+        except MapError as error:
+            problems.append(f'{name}: {error}')
+    return done, problems
+
+
+def trash_dir() -> Path:
+    """Where deleted maps wait (Map Forge's own folder - not the game's), for 30 days."""
+    from companion import config
+    return config.STORE / 'deleted-maps'
+
+
+TRASH_DAYS = 30
+
+
+def delete(root: Path, names):
+    """Move maps out of the Maps folder into Map Forge's trash, where they can
+    be restored for 30 days. Every name is checked before anything moves.
+    Returns their trash ids."""
+    import time
+    folders = [_folder(root, n) for n in names]
+    if len(folders) > MAX_PACK:
+        raise MapError(f'At most {MAX_PACK} maps at a time.')
+    trash = trash_dir()
+    trash.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime('%Y-%m-%d %H%M%S')
+    ids = []
+    for folder in folders:
+        dest = trash / f'{stamp} {folder.name}'
+        k = 2
+        while dest.exists():
+            dest = trash / f'{stamp} {folder.name} ({k})'
+            k += 1
+        shutil.move(str(folder), str(dest))
+        ids.append(dest.name)
+    return ids
+
+
+def trash_list():
+    """Maps in the trash, newest first: [{id, folder, deleted}]; ones older
+    than 30 days are cleared out first."""
+    import time
+    trash = trash_dir()
+    if not trash.is_dir():
+        return []
+    out = []
+    for entry in trash.iterdir():
+        if not entry.is_dir():
+            continue
+        age = time.time() - entry.stat().st_mtime
+        if age > TRASH_DAYS * 86400:
+            shutil.rmtree(entry, ignore_errors=True)
+            continue
+        parts = entry.name.split(' ', 2)
+        folder = parts[2] if len(parts) == 3 else entry.name
+        folder = re.sub(r' \(\d+\)$', '', folder)
+        out.append(dict(id=entry.name, folder=folder, deleted=entry.stat().st_mtime))
+    return sorted(out, key=lambda e: -e['deleted'])
+
+
+def restore(root: Path, trash_id: str) -> str:
+    """Put a deleted map back in the Maps folder (numbered if its name is taken). Returns its folder."""
+    trash = trash_dir()
+    if not FOLDER_NAME.match(trash_id or '') or trash_id in ('.', '..'):
+        raise MapError('Not a deleted map.')
+    entry = trash / trash_id
+    if entry.resolve().parent != trash.resolve() or not entry.is_dir():
+        raise MapError('That map is no longer in the trash.')
+    item = next((e for e in trash_list() if e['id'] == trash_id), None)
+    name = item['folder'] if item else trash_id
+    target, k = root / name, 2
+    while target.exists():
+        target = root / f'{name} ({k})'
+        k += 1
+    shutil.move(str(entry), str(target))
+    if target.name != name:                           # the files follow the folder's new name
+        stem = _map_file(target).stem
+        if stem != target.name:
+            for f in list(target.iterdir()):
+                if f.suffix.lower() in ('.map', '.tga') and (f.stem == stem or f.stem.startswith(stem + '_')):
+                    f.rename(target / (target.name + f.name[len(stem):]))
+    return target.name
+
+
+PACK_README = """Maps from Map Forge
+===================
+
+{count} map(s), each in its own folder. Install them with Map Forge (Your maps -> Manage maps -> Import),
+or copy the folders into your BFME2 Maps folder (paste %APPDATA% into the Explorer address bar, then
+My Battle for Middle-earth II Files\\Maps). Everyone in an online game needs the same copy.
+"""
+
+
+def export_many(root: Path, names):
+    """Several maps as one .zip, each in its own folder (Import takes it
+    back as a pack). Returns (file name, bytes)."""
+    folders = [_folder(root, n) for n in names]
+    if not folders:
+        raise MapError('Pick the maps to export first.')
+    if len(folders) > MAX_PACK:
+        raise MapError(f'At most {MAX_PACK} maps at a time.')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for folder in folders:
+            for f in sorted(folder.iterdir()):
+                if f.is_file() and f.suffix.lower() in ALLOWED_SUFFIXES:
+                    archive.write(f, f'{folder.name}/{f.name}')
+        archive.writestr('README.txt', PACK_README.format(count=len(folders)).replace(chr(10), chr(13) + chr(10)))
+    filename = f'{folders[0].name}.zip' if len(folders) == 1 else f'{len(folders)} maps.zip'
+    return filename, buffer.getvalue()

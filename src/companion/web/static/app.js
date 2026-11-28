@@ -173,7 +173,11 @@ $('close-shape').onclick = closeShape;
 document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   if (typing) return;
-  // Over the forge, Your maps takes the keys: Esc closes it, nothing else acts.
+  // Over the forge, the map manager and Your maps take the keys: Esc closes the top one, nothing else acts.
+  if (!$('manage').classList.contains('hidden')) {
+    if (e.key === 'Escape') $('manage').classList.add('hidden');
+    return;
+  }
   if (!$('maps').classList.contains('hidden')) {
     if (e.key === 'Escape') $('maps').classList.add('hidden');
     return;
@@ -1407,6 +1411,180 @@ function useSettings(s) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('maps-btn').onclick = () => { $('maps').classList.remove('hidden'); loadMaps(mapShown); };
+
+// The map manager: every custom map in the Maps folder, picked several at a time.
+const manageSel = new Set();
+function manageStatus(text, isError) {
+  $('manage-status').textContent = text || '';
+  $('manage-status').style.color = isError ? '#e08a7a' : '';
+}
+async function errorText(res) {
+  let m = await res.text();
+  try { m = JSON.parse(m).detail || m; } catch (_) { /* text */ }
+  return m;
+}
+function manageVisible() {
+  const q = $('manage-filter').value.trim().toLowerCase();
+  return mapsCache.filter((m) => !q || m.title.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q));
+}
+function renderManage() {
+  const have = new Set(mapsCache.map((m) => m.folder));
+  [...manageSel].forEach((f) => { if (!have.has(f)) manageSel.delete(f); });
+  const list = manageVisible();
+  $('manage-list').innerHTML = '';
+  list.forEach((m) => {
+    const row = document.createElement('label');
+    row.className = manageSel.has(m.folder) ? 'on' : '';
+    row.dataset.folder = m.folder;
+    row.innerHTML = `<input type="checkbox" ${manageSel.has(m.folder) ? 'checked' : ''}>
+      <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
+      <span class="name" title="${escapeHtml(m.folder)}">${escapeHtml(m.folder)}${m.forged ? '<br><span class="forged">made with Map Forge</span>' : ''}</span>`;
+    row.querySelector('input').onchange = (e) => {
+      if (e.target.checked) manageSel.add(m.folder); else manageSel.delete(m.folder);
+      row.className = e.target.checked ? 'on' : '';
+      manageCount();
+    };
+    $('manage-list').appendChild(row);
+  });
+  if (!list.length) $('manage-list').innerHTML = '<p class="muted">No maps found.</p>';
+  manageCount();
+}
+function manageCount() {
+  const n = manageSel.size;
+  $('mg-count').textContent = `${n} selected`;
+  ['mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { $(id).disabled = n !== 1; });
+  const [one] = manageSel;
+  if (document.activeElement !== $('mg-name')) $('mg-name').value = n === 1 ? one : '';
+  ['mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { $(id).disabled = n === 0; });
+}
+async function reloadManage(keepStatus) {
+  const res = await fetch('/api/maps');
+  mapsCache = res.ok ? await res.json() : [];
+  renderManage();
+  renderMaps();
+  loadTrash();
+  if (!keepStatus) manageStatus('');
+}
+async function loadTrash() {
+  const res = await fetch('/api/maps-trash');
+  const items = res.ok ? await res.json() : [];
+  $('mg-trash-count').textContent = items.length ? `(${items.length})` : '';
+  $('mg-trash-list').innerHTML = items.length ? '' : '<p class="muted small">Nothing deleted.</p>';
+  items.forEach((it) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<span>${escapeHtml(it.folder)}</span><span class="muted small">deleted ${new Date(it.deleted * 1000).toLocaleString()}</span>
+      <button class="ghost small-btn">Restore</button>`;
+    row.querySelector('button').onclick = async () => {
+      const r = await fetch(`/api/maps-trash/${encodeURIComponent(it.id)}/restore`, { method: 'POST' });
+      if (!r.ok) { manageStatus(await errorText(r), true); return; }
+      const { folder } = await r.json();
+      manageStatus(`Restored "${folder}".`);
+      reloadManage(true);
+    };
+    $('mg-trash-list').appendChild(row);
+  });
+}
+async function postJson(url, body) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+$('manage-btn').onclick = () => { $('manage').classList.remove('hidden'); reloadManage(); };
+$('manage-close').onclick = () => $('manage').classList.add('hidden');
+$('manage-filter').oninput = renderManage;
+$('mg-all').onclick = () => { manageVisible().forEach((m) => manageSel.add(m.folder)); renderManage(); };
+$('mg-none').onclick = () => { manageSel.clear(); renderManage(); };
+$('mg-view').onclick = () => {
+  const [folder] = manageSel;
+  $('manage').classList.add('hidden');
+  $('maps').classList.remove('hidden');
+  loadMaps(folder);
+};
+$('mg-rename').onclick = async () => {
+  const [folder] = manageSel;
+  const name = $('mg-name').value;
+  if (!name.trim() || name.trim() === folder) { manageStatus('Type the new name in the box first.', true); return; }
+  const res = await postJson(`/api/maps/${encodeURIComponent(folder)}/rename`, { name: name.trim() });
+  if (!res.ok) { manageStatus(await errorText(res), true); return; }
+  const out = await res.json();
+  manageSel.clear(); manageSel.add(out.folder);
+  if (mapShown === folder) mapShown = out.folder;
+  manageStatus(`Renamed "${folder}" to "${out.folder}". Online, everyone needs the renamed copy.`);
+  reloadManage(true);
+};
+$('mg-use').onclick = async () => {
+  const [folder] = manageSel;
+  const res = await fetch(`/api/maps/${encodeURIComponent(folder)}`);
+  if (!res.ok) { manageStatus(await errorText(res), true); return; }
+  const d = await res.json();
+  if (!d.settings) { manageStatus(`"${folder}" wasn't made with Map Forge (or before maps remembered their settings) - no settings to load.`, true); return; }
+  $('manage').classList.add('hidden');
+  useSettings(d.settings);
+};
+async function managePrefix(remove) {
+  const text = $('mg-prefix').value;
+  if (!text.trim()) { manageStatus('Type the prefix first.', true); return; }
+  const res = await postJson(`/api/maps/batch/prefix?remove=${remove}`, { folders: [...manageSel], prefix: text });
+  if (!res.ok) { manageStatus(await errorText(res), true); return; }
+  const out = await res.json();
+  const n = Object.keys(out.renamed).length;
+  manageSel.clear(); Object.entries(out.renamed).forEach(([, nw]) => manageSel.add(nw));
+  manageStatus(`${remove ? 'Removed the prefix from' : 'Added the prefix to'} ${n} map${n === 1 ? '' : 's'}.` +
+    (out.problems.length ? ` Not renamed: ${out.problems.join('; ')}` : ''), out.problems.length > 0);
+  reloadManage(true);
+}
+$('mg-prefix-add').onclick = () => managePrefix(false);
+$('mg-prefix-remove').onclick = () => managePrefix(true);
+$('mg-delete').onclick = async () => {
+  const n = manageSel.size;
+  if (!confirm(`Move ${n} map${n === 1 ? '' : 's'} to Map Forge's trash? They leave the game's map list, and can be restored from "Recently deleted" for 30 days.`)) return;
+  const res = await postJson('/api/maps/batch/delete', { folders: [...manageSel] });
+  if (!res.ok) { manageStatus(await errorText(res), true); return; }
+  manageSel.clear();
+  manageStatus(`Moved ${n} map${n === 1 ? '' : 's'} to the trash - "Recently deleted" below brings them back.`);
+  reloadManage(true);
+};
+$('mg-export').onclick = async () => {
+  const folders = [...manageSel];
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.export_maps) {
+    const out = await api.export_maps(folders);
+    if (!out) return;
+    if (out.error) { manageStatus(out.error, true); return; }
+    manageStatus(`Saved ${folders.length} map${folders.length === 1 ? '' : 's'} to ${out.path} - friends install them with Import.`);
+    return;
+  }
+  const res = await postJson('/api/maps/batch/export', { folders });
+  if (!res.ok) { manageStatus(await errorText(res), true); return; }
+  const blob = await res.blob();
+  const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name ? name[1] : 'maps.zip';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  manageStatus(`Exported ${folders.length} map${folders.length === 1 ? '' : 's'} - the .zip is in your Downloads folder.`);
+};
+$('mg-import').onchange = async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  const got = [], problems = [];
+  for (const file of files) {
+    manageStatus(`Installing ${file.name}…`);
+    let res = await fetch('/api/maps/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    if (res.status === 400) {
+      const m = await errorText(res);
+      if (/Already installed/.test(m) && confirm(`${file.name}: ${m} Replace with the copy in this file?`)) {
+        res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      } else { problems.push(`${file.name}: ${m}`); continue; }
+    }
+    if (!res.ok) { problems.push(`${file.name}: ${await errorText(res)}`); continue; }
+    got.push(...(await res.json()).folders);
+  }
+  manageSel.clear(); got.forEach((f) => manageSel.add(f));
+  manageStatus((got.length ? `Installed ${got.length} map${got.length === 1 ? '' : 's'}.` : '') +
+    (problems.length ? ` Not installed: ${problems.join('; ')}` : ''), problems.length > 0);
+  reloadManage(true);
+};
 $('maps-close').onclick = () => $('maps').classList.add('hidden');
 $('maps-filter').oninput = renderMaps;
 $('maps-import').onchange = async (e) => {
