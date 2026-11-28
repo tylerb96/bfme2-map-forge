@@ -33,6 +33,9 @@ MOODS = {
 }
 
 
+ORDINARY = ('clear', 'haze', 'dusk', 'rain', 'snow')
+
+
 def choose(weights, option, seed):
     """The mood: a preset name, or 'sun:<name>' for a Mordor sun."""
     rng = random.Random(seed + 1300)
@@ -44,8 +47,19 @@ def choose(weights, option, seed):
         return option
     pool = {}
     for region, share in weights.items():
-        for mood, w in MOODS.get(region, MOODS['neutral']):
+        listed = MOODS.get(region, MOODS['neutral'])
+        for mood, w in listed:
             pool[mood] = pool.get(mood, 0.0) + share * w
+        # Moods breathe (roadmap 0.8-d): every region keeps a small chance (~3%
+        # each) of the ordinary moods it doesn't list - a clear day on the
+        # Ettenmoors, haze over Harad, rain on the Sea of Rhun. Not Mordor: its
+        # suns are its own. (The Geography dial still keeps snow out of deserts.)
+        if region != 'mordor':
+            have = {m for m, _ in listed}
+            floor = .03 * sum(w for _, w in listed)
+            for mood in ORDINARY:
+                if mood not in have:
+                    pool[mood] = pool.get(mood, 0.0) + share * floor
     moods = list(pool)
     return odds.draw('mood', moods, [pool[k] for k in moods], rng)
 
