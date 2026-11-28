@@ -1298,7 +1298,14 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
     elif kind == 'lobed':
         k = shape_rng.choice((2, 3, 4))
         amp, phase = shape_rng.uniform(.15, .28), shape_rng.uniform(0, math.tau)
-        d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * np.arctan2(v, u) + phase))
+        # Lobes of one size round the lake are a stamped flower (tools/natural.py: "equal scallops"):
+        # they swell on one side and shrink on the other, with a ripple between (own dice, so the
+        # lake's other draws stay as they were).
+        lr = random.Random(shape_seed + 7)
+        a_ = np.arctan2(v, u)
+        unequal = 1 + lr.uniform(.35, .6) * np.cos(a_ + lr.uniform(0, math.tau))
+        ripple = lr.uniform(.04, .08) * np.cos((k + 1) * a_ + lr.uniform(0, math.tau))
+        d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * a_ + phase) * unequal + ripple)
     elif kind == 'twin':
         off = radius * shape_rng.uniform(.55, .75)
         d1 = np.hypot(u + off, v) / (radius * .72)
