@@ -7,7 +7,8 @@
  "src/companion/app.py": [
   "archives",
   "code-from-data",
-  "deletes-files"
+  "deletes-files",
+  "processes"
  ],
  "src/companion/biomes/blend.py": [
   "reflection"
@@ -27,6 +28,9 @@
  ],
  "src/companion/engine_view.py": [
   "processes",
+  "writes-files"
+ ],
+ "src/companion/generation/pipeline.py": [
   "writes-files"
  ],
  "src/companion/generation/terrain.py": [
