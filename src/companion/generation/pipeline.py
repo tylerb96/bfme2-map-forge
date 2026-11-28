@@ -313,6 +313,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # The layout turns with the seed, so bases aren't always at the same
     # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
     start_angle = lay.uniform(-math.pi, math.pi)
+    # Geography: a coastal layout may turn so its sea lies where the real coast does.
+    turn = geo_odds.orientation(profile.origin, options.geography, land_kind,
+                                len(teams) if teams else player_count, seed)
+    if turn is not None:
+        start_angle = turn
     if teams:
         if sum(teams) != player_count:
             raise ValueError(f'teams {teams} must sum to player_count {player_count}')
