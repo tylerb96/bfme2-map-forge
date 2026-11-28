@@ -739,19 +739,30 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         if have:
             continue
         best = None
-        for x, y, angle in spots:
-            if not land[t.cell(x, y)]:
-                continue
-            d = near((x, y))
-            if not 650 < d < 2600 or not mine((x, y)):
-                continue
-            if any(math.dist((x, y), f) < PAD_CLEAR + 80 for f in farm_points):
-                continue
-            if any(math.dist((x, y), q) < 350 for q in taken):
-                continue
-            score = abs(d - 1200)                                                  # by the base, not in its yard
-            if best is None or score < best[0]:
-                best = (score, x, y, angle)
+        # First by the base and well clear of its farms; if its whole shore is farmed or built on
+        # (a lake nearby pushes the farm rings out), a little farther out and closer in between -
+        # a base is left without a port only when its shore truly has no room.
+        tall = None
+        for reach, farm_gap, gap, high in ((2600, PAD_CLEAR + 80, 350, False), (3200, PAD_CLEAR + 10, 250, False),
+                                           (3200, PAD_CLEAR + 10, 250, True)):
+            if high:
+                # Its whole shore stands high (cliffs, a raised landform): a deeper landing is cut.
+                tall = tall or shore_spots(t, bank=75.0, steep=.95)
+            for x, y, angle in (tall if high else spots):
+                if not land[t.cell(x, y)]:
+                    continue
+                d = near((x, y))
+                if not 650 < d < reach or not mine((x, y)):
+                    continue
+                if any(math.dist((x, y), f) < farm_gap for f in farm_points):
+                    continue
+                if any(math.dist((x, y), q) < gap for q in taken):
+                    continue
+                score = abs(d - 1200)                                              # by the base, not in its yard
+                if best is None or score < best[0]:
+                    best = (score, x, y, angle)
+            if best is not None:
+                break
         if best is None:
             continue
         _, x, y, angle = best
