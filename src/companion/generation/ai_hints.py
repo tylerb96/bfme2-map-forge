@@ -51,7 +51,14 @@ def place(m, t, starts, seed, passes=()):
     if getattr(t, 'rock', None) is not None:
         walk &= ~t.rock
     hard = getattr(t, 'hard', None)
-    reach = [flood(walk, [t.cell(*s)]) for s in starts]
+    # Each base's reachable ground - one flood per connected piece of land,
+    # not one per base (on a joined map they are all the same: 8 floods of the
+    # full-size map were ~2 s of a forge).
+    reach = []
+    for s in starts:
+        c = t.cell(*s)
+        same = next((r for r in reach if r[c]), None)
+        reach.append(same if same is not None else flood(walk, [c]))
     cand = []
     step = 120.0
     for y in np.arange(600.0, ey - 600.0, step):
