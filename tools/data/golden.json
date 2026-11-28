@@ -7,7 +7,7 @@
   ],
   "players": 2,
   "teams": null,
-  "fairness": 100,
+  "fairness": 90,
   "seed": 135645637,
   "region": "wilds",
   "from_skew_11": 4
@@ -20,7 +20,7 @@
   ],
   "players": 3,
   "teams": null,
-  "fairness": 85,
+  "fairness": 60,
   "seed": 738456985,
   "region": "mordor",
   "from_skew_11": 370
@@ -36,7 +36,7 @@
    3,
    1
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 509944509,
   "region": "wilds",
   "from_skew_11": 1040
@@ -65,7 +65,7 @@
    3,
    3
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 383093751,
   "region": "rhun",
   "from_skew_11": 1760
@@ -81,7 +81,7 @@
    6,
    1
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 106446010,
   "region": "wilds",
   "from_skew_11": 2440
@@ -94,7 +94,7 @@
   ],
   "players": 8,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 55062547,
   "region": "rohan",
   "from_skew_11": 2811
@@ -126,7 +126,7 @@
    2,
    1
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 345805182,
   "region": "fornost",
   "from_skew_11": 499
@@ -139,7 +139,7 @@
   ],
   "players": 4,
   "teams": null,
-  "fairness": 85,
+  "fairness": 60,
   "seed": 813428964,
   "region": "rhun",
   "from_skew_11": 712
@@ -152,7 +152,7 @@
   ],
   "players": 5,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 1033533959,
   "region": "lothlorien",
   "from_skew_11": 1217
@@ -178,7 +178,7 @@
   ],
   "players": 7,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 699474613,
   "region": "fangorn",
   "from_skew_11": 2355
@@ -194,7 +194,7 @@
    4,
    4
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 885257612,
   "region": "rhun",
   "from_skew_11": 2934
@@ -210,7 +210,7 @@
    4,
    1
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 955262629,
   "region": "isengard",
   "from_skew_11": 1378
@@ -255,7 +255,7 @@
    3,
    2
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 95817508,
   "region": "rohan",
   "from_skew_11": 1518
@@ -268,7 +268,7 @@
   ],
   "players": 6,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 154851145,
   "region": "gondor",
   "from_skew_11": 1683
@@ -297,7 +297,7 @@
    4,
    4
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 171799388,
   "region": "rohan",
   "from_skew_11": 2880
@@ -310,7 +310,7 @@
   ],
   "players": 2,
   "teams": null,
-  "fairness": 85,
+  "fairness": 60,
   "seed": 945243330,
   "region": "isengard",
   "from_skew_11": 68
@@ -323,7 +323,7 @@
   ],
   "players": 3,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 687020706,
   "region": "rhun",
   "from_skew_11": 404
@@ -352,7 +352,7 @@
   ],
   "players": 5,
   "teams": null,
-  "fairness": 100,
+  "fairness": 90,
   "seed": 751175297,
   "region": "fornost",
   "from_skew_11": 1130
@@ -368,7 +368,7 @@
    3,
    3
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 693705772,
   "region": "isengard",
   "from_skew_11": 1820
@@ -384,7 +384,7 @@
    6,
    1
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 580109642,
   "region": "rohan",
   "from_skew_11": 2507
@@ -413,7 +413,7 @@
    1,
    1
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 797920208,
   "region": "rohan",
   "from_skew_11": 166
@@ -429,7 +429,7 @@
    2,
    1
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 697432325,
   "region": "mordor",
   "from_skew_11": 534
@@ -442,7 +442,7 @@
   ],
   "players": 4,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 571306093,
   "region": "fornost",
   "from_skew_11": 726
@@ -474,7 +474,7 @@
    5,
    1
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 1065713641,
   "region": "gondor",
   "from_skew_11": 2103
@@ -487,7 +487,7 @@
   ],
   "players": 7,
   "teams": null,
-  "fairness": 85,
+  "fairness": 60,
   "seed": 624467849,
   "region": "ettenmoors",
   "from_skew_11": 2293
@@ -503,7 +503,7 @@
    4,
    4
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 80042549,
   "region": "harad",
   "from_skew_11": 2971
@@ -529,7 +529,7 @@
   ],
   "players": 3,
   "teams": null,
-  "fairness": 100,
+  "fairness": 90,
   "seed": 471557939,
   "region": "gondor",
   "from_skew_11": 352
@@ -545,7 +545,7 @@
    2,
    2
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 1027725073,
   "region": "rhun",
   "from_skew_11": 852
@@ -561,7 +561,7 @@
    3,
    2
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 828233406,
   "region": "rohan",
   "from_skew_11": 1527
@@ -587,7 +587,7 @@
   ],
   "players": 7,
   "teams": null,
-  "fairness": 100,
+  "fairness": 90,
   "seed": 773002611,
   "region": "isengard",
   "from_skew_11": 2271
@@ -603,7 +603,7 @@
    7,
    1
   ],
-  "fairness": 85,
+  "fairness": 60,
   "seed": 652584789,
   "region": "dale",
   "from_skew_11": 3254
@@ -616,7 +616,7 @@
   ],
   "players": 2,
   "teams": null,
-  "fairness": 50,
+  "fairness": 40,
   "seed": 438658415,
   "region": "dale",
   "from_skew_11": 84
@@ -648,7 +648,7 @@
    3,
    1
   ],
-  "fairness": 100,
+  "fairness": 90,
   "seed": 448557131,
   "region": "moria",
   "from_skew_11": 965
@@ -661,7 +661,7 @@
   ],
   "players": 5,
   "teams": null,
-  "fairness": 85,
+  "fairness": 60,
   "seed": 215781127,
   "region": "moria",
   "from_skew_11": 1171
@@ -677,7 +677,7 @@
    3,
    3
   ],
-  "fairness": 50,
+  "fairness": 40,
   "seed": 690620600,
   "region": "moria",
   "from_skew_11": 1848

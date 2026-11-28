@@ -195,7 +195,7 @@ def _wander(a, b, rng, amount):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-          variant='auto', warnings=None):
+          variant='auto', warnings=None, free=0.0):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -205,7 +205,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     a deep lake with an island, or halls only); grottos, inlets and falls;
     then the bridges, chosen few and ranked (place_bridges draws them later,
     once the map exists). Everything the floor isn't is rock (t.rock), so
-    the game's pathing follows the carving exactly."""
+    the game's pathing follows the carving exactly.
+
+    Not mirrored (free > 0, from the Terrain dial): every base draws its own
+    hall, side chambers and tunnels, the layout's gates and junctions stray
+    off the ring, and side caves branch off the network - one plan replayed
+    for every base made the delvings look stamped at every setting."""
     rng = random.Random(seed + 900)
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
@@ -241,13 +246,52 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     tunnel_w = rng.uniform(300, 380)
     wander = rng.uniform(140, 260)
     plan_rng_state = rng.getstate()
+    own = not symmetric             # every base its own plan (own dice: seed + 9100 + 37 i)
+    arch0 = choose_layout(seed)
+    if variant == 'lake' and arch0 == 'city':
+        arch0 = 'crossroads'
+    # Where the bases also join their neighbours, a base's own road to the
+    # middle may be missing on a free map (never the first base's: the
+    # middle always has a way in) - no spokes-of-a-wheel delving.
+    spokes_optional = own and arch0 in ('ring', 'caverns', 'veins')
+
+    def own_specs(i, local):
+        """A base's own side chambers: one to three, anywhere in the rock on
+        its side of the map, each its own kind and size."""
+        si = starts[i]
+        from_c = math.atan2(si[1] - center[1], si[0] - center[0])
+        r_si = math.dist(si, center)
+        count = local.choices((1, 2, 3), weights=(1, 2, 1 + 2 * free))[0]
+        specs = []
+        for _ in range(count):
+            a = from_c + local.uniform(-1, 1) * math.pi / n * (.6 + .5 * free)
+            d = r_si * local.uniform(.45, 1.25)
+            c = (center[0] + d * math.cos(a), center[1] + d * math.sin(a))
+            if math.dist(c, si) < hall_r * .9:
+                continue
+            kind = local.choice(outer_kinds + ['guard', 'guard'])
+            specs.append((c, local.uniform(300, 620), kind))
+        return specs or list(side_specs)
 
     def for_start(i):
         angle = (2 * math.pi * i / n) if symmetric else 0.0
         local = random.Random()
-        local.setstate(plan_rng_state)
+        if own:
+            local.seed(seed + 9100 + 37 * i)
+        else:
+            local.setstate(plan_rng_state)
         si = starts[i]
         out_ch, out_tn = [], []
+        if own:
+            hr = hall_r * local.uniform(1 - .12 * free, 1 + .08 * free)
+            out_ch.append((_blob(si, hr, local, hall_wobble * local.uniform(.8, 1.6)), 'start'))
+            for (cc, r, kind) in own_specs(i, local):
+                out_ch.append((_blob(cc, r, local, .25 + .1 * free), kind))
+                out_tn.append((_wander(si, cc, local, wander * (.6 + .6 * free)), tunnel_w * local.uniform(.65, .9)))
+            if spokes_optional and i > 0 and local.random() < .45 * free:
+                return out_ch, out_tn, None
+            out_tn.append((_wander(si, center, local, wander * (1 + .8 * free)), tunnel_w))
+            return out_ch, out_tn, out_tn[-1][0]
         if symmetric:
             out_ch.append((_blob(si, hall_r, local, hall_wobble), 'start'))
             for (c, r, kind) in side_specs:
@@ -264,14 +308,15 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                 out_ch.append((_blob(cc, r, local, .25), kind))
                 out_tn.append((_wander(si, cc, local, wander * .6), tunnel_w * .8))
         out_tn.append((_wander(si, center, local, wander), tunnel_w))
-        return out_ch, out_tn
+        return out_ch, out_tn, out_tn[-1][0]
 
     spokes = []        # each base's tunnel into the middle
     for i in range(n):
-        ch, tn = for_start(i)
+        ch, tn, spoke = for_start(i)
         chambers += ch
         tunnels += tn
-        spokes.append(tn[-1][0])
+        if spoke is not None:
+            spokes.append(spoke)
     order = sorted(range(n), key=lambda i: math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]))
     great = min(ex, ey) * rng.uniform(.09, .115)
     # The whole delving's plan, drawn per map (every one of them used to be a
@@ -284,15 +329,26 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     pairs = list(zip(order, order[1:] + order[:1])) if n > 2 else [(order[0], order[1]), (order[1], order[0])]
 
     def replay(seed_):
-        """A fresh copy of one random state: the same draws for every base."""
+        """A fresh copy of one random state: the same draws for every base -
+        or, when the delving isn't mirrored, a new state for each (so each
+        base's roads, veins and caves are its own)."""
         r0 = random.Random(seed_)
         state = r0.getstate()
+        count = [0]
 
         def fresh():
             r_ = random.Random()
-            r_.setstate(state)
+            if own:
+                count[0] += 1
+                r_.seed(seed_ * 7 + 1013 * count[0])
+            else:
+                r_.setstate(state)
             return r_
         return fresh
+
+    def stray(r_):
+        """How far a gate or junction strays off the exact gap (radians)."""
+        return r_.uniform(-.45, .45) * free * math.pi / n if own else 0.0
 
     layout = arch
     if arch == 'ring':
@@ -317,7 +373,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             wrng = replay(seed + 931)
             for i in range(n):
                 r_ = wrng()
-                a0 = angle_of[i] + math.pi / n
+                a0 = angle_of[i] + math.pi / n + stray(r_)
                 p0 = (center[0] + reach * .3 * math.cos(a0), center[1] + reach * .3 * math.sin(a0))
                 p1 = (center[0] + reach * .75 * math.cos(a0 + .5), center[1] + reach * .75 * math.sin(a0 + .5))
                 tunnels.append((_wander(p0, p1, r_, wander * .5), tunnel_w * .7))
@@ -330,8 +386,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         road = replay(seed + 941)
         for i in range(n):
             r_ = road()
-            g = angle_of[i] + math.pi / n
-            far = reach * r_.uniform(1.05, 1.18)
+            g = angle_of[i] + math.pi / n + stray(r_)
+            far = reach * r_.uniform(1.05, 1.18) * (r_.uniform(.85, 1.1) if own else 1.0)
             gate = (center[0] + far * math.cos(g), center[1] + far * math.sin(g))
             tunnels.append((_wander(center, gate, r_, wander * .25), tunnel_w * 1.3))
             chambers.append((_blob(gate, r_.uniform(330, 430), r_, .2), 'guard'))
@@ -343,8 +399,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         here, there, dig = replay(seed + 942), replay(seed + 943), replay(seed + 944)
         for a_, b_ in pairs:
             rj = here()
-            mid = angle_of[a_] + math.pi / n
-            jr = reach * rj.uniform(.68, .84)
+            mid = angle_of[a_] + math.pi / n + stray(rj)
+            jr = reach * rj.uniform(.68, .84) * (rj.uniform(.8, 1.15) if own else 1.0)
             junction = (center[0] + jr * math.cos(mid), center[1] + jr * math.sin(mid))
             chambers.append((_blob(junction, rj.uniform(260, 340), rj, .3), 'mine'))
             tunnels.append((_wander(starts[a_], junction, rj, wander * .9), tunnel_w * .72))
@@ -379,9 +435,15 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             ca, sa = math.cos(turn), math.sin(turn)
             to_map = lambda u, v: (center[0] + u * ca - v * sa, center[1] + u * sa + v * ca)    # noqa: E731
             steps = [-span, -span / 2, 0.0, span / 2, span]
+            grng = random.Random(seed + 9195)          # a free map's streets: some fallen in, some askew
             for v in steps:
-                tunnels.append(([to_map(-span, v), to_map(span, v)], tunnel_w * .7))
-                tunnels.append(([to_map(v, -span), to_map(v, span)], tunnel_w * .7))
+                for line in (([to_map(-span, v), to_map(span, v)]), ([to_map(v, -span), to_map(v, span)])):
+                    if own and v and grng.random() < .3 * free:
+                        continue
+                    if own:
+                        dx_, dy_ = (grng.uniform(-.12, .12) * span * free for _ in range(2))
+                        line = [(px + dx_, py + dy_) for px, py in line]
+                    tunnels.append((line, tunnel_w * .7))
             for i_, u in enumerate(steps):
                 for j_, v in enumerate(steps):
                     if (i_ + j_) % 2 == 0 and (u or v):
@@ -390,12 +452,29 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             for rr in (great * 1.15, span):
                 tunnels.append(([(center[0] + rr * math.cos(k / 64 * math.tau), center[1] + rr * math.sin(k / 64 * math.tau))
                                  for k in range(65)], tunnel_w * .7))
+            srng = random.Random(seed + 9190)
             for k in range(2 * n):
+                if own and srng.random() < .4 * free:
+                    continue                                  # a street fallen in
                 a0 = angle_of[0] + math.pi * k / n
                 p0 = (center[0] + great * .7 * math.cos(a0), center[1] + great * .7 * math.sin(a0))
                 p1 = (center[0] + span * math.cos(a0), center[1] + span * math.sin(a0))
                 tunnels.append(([p0, p1], tunnel_w * .7))
                 chambers.append((_blob(p1, 200, random.Random(seed + 947), .12, 20), 'guard'))
+    if own and free > 0:
+        # Side caves off the network: a few caverns out in the rock, each tied
+        # back to the nearest hall by its own winding passage - a delving that
+        # sprawls instead of a wheel (own dice).
+        xrng = random.Random(seed + 9150)
+        for _ in range(int(round(free * xrng.uniform(1, 3.4)))):
+            a = xrng.uniform(-math.pi, math.pi)
+            d = reach * xrng.uniform(.35, 1.2)
+            c = (center[0] + d * math.cos(a), center[1] + d * math.sin(a))
+            if min(math.dist(c, s_) for s_ in starts) < hall_r * 1.1:
+                continue
+            near = min([*starts, center], key=lambda p_: math.dist(p_, c))
+            chambers.append((_blob(c, xrng.uniform(220, 480), xrng, .3), xrng.choice(['cave', 'mine', 'tomb', 'cave'])))
+            tunnels.append((_wander(near, c, xrng, wander * 1.2), tunnel_w * xrng.uniform(.5, .75)))
     if variant == 'lake':
         # The underground lake needs a big cavern to fill, whatever the layout.
         lrng = random.Random(seed + 960)

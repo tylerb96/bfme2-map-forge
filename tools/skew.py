@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import variety  # noqa: E402  (sets up the import paths)
 
-PRESETS = {100: 'mirror', 85: 'balanced', 50: 'natural', 10: 'wild'}
+PRESETS = {90: 'mirror', 60: 'balanced', 40: 'natural', 10: 'wild'}   # the owner's presets (2026-11-27)
 
 
 def team_options(n):
@@ -138,7 +138,7 @@ def report(rows, out=print):
         d = [r['detour'] for r in g if r['detour'] is not None]
         out(f"| {setup_name(g[0])} | {PRESETS.get(key[2])} | {len(g)} | {min(r['farms_min'] for r in g)} | "
             f"{sum(r['farms_min'] < 6 for r in g)} | {sum(not r['connected'] for r in g)} | "
-            f"{max(d) if d else '-'} | {sum(r['fairness'] >= 85 and (r['spread'] or 0) > .15 for r in g)} | "
+            f"{max(d) if d else '-'} | {sum(r['fairness'] >= 55 and (r['spread'] or 0) > .15 for r in g)} | "
             f"{sum(bool(r.get('warnings')) for r in g)} | {sum(r['seconds'] for r in g) / len(g):.0f} |")
     # What the maps warned about.
     import re

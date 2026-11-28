@@ -286,3 +286,7 @@ body.view3d-full { overflow: hidden; }
 .spinner { display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: .5rem; vertical-align: -.2rem; border: 2px solid rgba(236, 228, 210, .25); border-top-color: var(--gold); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .viewer-frame:has(.view3d.active.full) { position: static; }
+
+/* What lies around the spot (Geography) */
+.whats-here { margin-top: 6px; font-style: italic; }
+.whats-here:empty { display: none; }

@@ -99,6 +99,8 @@ def main():
             check('picking a region enables Forge', page.is_enabled('#create-btn'))
             check('the spot shows its region mix', page.is_visible('#coverage') and 'Rohan' in page.inner_text('#coverage'),
                   page.inner_text('#coverage') if page.is_visible('#coverage') else 'coverage hidden')
+            check("the spot says what's around it (Geography)", page.inner_text('#whats-here').startswith('Around'),
+                  page.inner_text('#whats-here'))
             page.click('#random-spot')
             page.wait_for_timeout(800)
             check('random spot keeps Forge enabled', page.is_enabled('#create-btn'))
@@ -356,6 +358,17 @@ def main():
                 wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
+            page.click('.tab[data-tab="players"]')
+            if forge_body().get('geography') != 85:
+                wrong.append(f'geography default {forge_body().get("geography")}')
+            page.fill('#geography', '30')
+            page.dispatch_event('#geography', 'input')
+            if forge_body().get('geography') != 30 or page.inner_text('#geography-out') != '30':
+                wrong.append('geography 30')
+            page.click('#sym-presets .chip >> text=Wild')
+            if forge_body().get('geography') != 30:
+                wrong.append('a symmetry preset moved the Geography dial')
+            page.click('#sym-presets .chip >> text=Balanced')
             page.click('.tab[data-tab="objectives"]')
             for value, expect in (('3', 3), ('random', 'random'), ('6', 6)):
                 page.select_option('#farm-min', value)
@@ -364,6 +377,9 @@ def main():
             check('every slider, count, seed and camera value is sent as set', not wrong, '; '.join(wrong[:4]))
             page.unroute('**/api/generate')
             page.click('#preset-chips .chip >> text=Reset all')
+            check('Reset all puts Geography back to 85 and the symmetry dials to Balanced (60)',
+                  page.input_value('#geography') == '85' and page.input_value('#sym-terrain') == '60',
+                  f"{page.input_value('#geography')} {page.input_value('#sym-terrain')}")
             page.click('#preset-chips .chip >> text=1v1 duel')
             errors[:] = [e for e in errors if 'intercepted' not in e and '400' not in e]
 

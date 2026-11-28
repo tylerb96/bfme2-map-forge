@@ -387,7 +387,7 @@ def report(rows, out=print):
     out(f'## Playability and flow ({len(rows)} maps measured)\n')
     if not rows:
         return
-    pre = {100: 'mirror', 85: 'balanced', 50: 'natural', 10: 'wild'}
+    pre = {90: 'mirror', 60: 'balanced', 40: 'natural', 10: 'wild'}
     out('| group | maps | narrowest choke p10/p50 | route ratio p90 | lanes p50 | single-lane pairs | fronts p50 '
         '| alt p50 | frontage p10/p50 | grade G/M/D | objectives off route | same site kinds | same lair kinds |')
     out('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
@@ -408,7 +408,7 @@ def report(rows, out=print):
     line('all', rows)
     for lay in ('ffa', 'even', 'uneven'):
         line(lay, [r for r in rows if _layout(r) == lay])
-    for f in (100, 85, 50, 10):
+    for f in (90, 60, 40, 10):
         line(pre[f], [r for r in rows if r['fairness'] == f])
     for p in range(2, 9):
         g = [r for r in rows if r['players'] == p]
@@ -421,7 +421,7 @@ def report(rows, out=print):
     out('|---|---|---|---|---|')
     for k in ['all'] + sorted({r['landmass'] for r in rows}):
         g = rows if k == 'all' else [r for r in rows if r['landmass'] == k]
-        ev = [r['play']['tspread'] for r in g if _layout(r) == 'even' and r['fairness'] >= 85]
+        ev = [r['play']['tspread'] for r in g if _layout(r) == 'even' and r['fairness'] >= 55]
         out(f"| {k} | {_q([r['play']['walk_share'] for r in g])} | {_q([r['play']['cliff_share'] for r in g])} | "
             f"{_q([r['play']['deep_share'] for r in g], (50, 90))} | {_q(ev, (50, 100))} |")
 

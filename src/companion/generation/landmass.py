@@ -52,6 +52,7 @@ KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', '
 AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
                 'island_realm': .147, 'inland_sea': .130, 'island_chain': .147}
 STRAIT = 420.0                 # the narrowest deep water between two islands
+FREE = 0.0                     # set by terrain.build: 0 mirrored .. 1 Wild - how far each side's sea goes its own way
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
@@ -251,6 +252,16 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         # the sides and rear), and a ring of land stays round it.
         sea_r = max(R * .18, base_r - 800.0)
         keep = start_dist < 800.0
+        if FREE > 0:
+            # Below the fold the sea needn't sit in the middle: off towards one side
+            # (the bases' kept ground still holds it back; own dice).
+            frng = random.Random(seed + 6391)
+            off, turn_ = frng.uniform(0, .45) * FREE * sea_r, frng.uniform(-math.pi, math.pi)
+            ocx, ocy = center[0] + off * math.cos(turn_), center[1] + off * math.sin(turn_)
+            rho_off = np.hypot(x - ocx, y - ocy)
+            rr = rr * rho_off / np.maximum(rho, 1.0)          # the stretched distance, from the new middle
+            rho = rho_off
+            ang = np.arctan2(y - ocy, x - ocx)
         coast = coast + .6 * fbm(nx, ny, scale=rng.uniform(300, 450), seed=seed + 6313, octaves=3)
         # The sea reaches out between the bases in bays (n lobes on a fair map).
         n = max(2, len(starts))
@@ -434,11 +445,18 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
     inner = base_r + rng.uniform(350, 750)    # the shore behind the bases
     bays = coast + .55 * fbm(nx, ny, scale=rng.uniform(320, 480), seed=seed + 6315, octaves=3)
     shore = np.full(x.shape, np.inf)
+    # Below the fold each side's coast goes its own way: nearer or farther
+    # behind its base, wider or narrower along the edge (own dice).
+    frng = random.Random(seed + 6390)
+    side_k = [(1 + FREE * frng.uniform(-.3, .45), 1 + FREE * frng.uniform(-.6, .6)) for _ in sides]
     for k, (h, lo, hi) in enumerate(sides):
         d = _wrap(ang - h)
-        w = np.where(d >= 0, hi + cover * 2 * gaps[k][1], -lo + cover * 2 * gaps[k - 1][1])
+        far, wide = side_k[k]
+        ck = min(.48, max(.05, cover * wide))
+        w = np.where(d >= 0, hi + ck * 2 * gaps[k][1], -lo + ck * 2 * gaps[k - 1][1])
         turn = _smooth(.45, 1.0, np.abs(d) / np.maximum(w, 1e-6) + .18 * bays)
-        shore = np.minimum(shore, inner + (R * 1.6 - inner) * turn)
+        ik = base_r + (inner - base_r) * far
+        shore = np.minimum(shore, ik + (R * 1.6 - ik) * turn)
     shore = shore + rng.uniform(220, 340) * bays                                      # headlands and bays
     # ...and the shore behind the bases no arc round the middle: broad swings
     # in and out, and now and then a deep gulf.

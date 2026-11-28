@@ -100,7 +100,7 @@ updates; copy that file to take them to another PC.
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the sizes that add up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
-| **Symmetry** presets | *Mirror match* (100), *Balanced* (85, the default), *Natural* (50), *Wild* (10) - set the four dials below together. |
+| **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
 | **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. |
@@ -189,18 +189,24 @@ keep the land natural but give everyone identical lairs.
 
 **Terrain** - the ground, water and roads.
 
-- *100*: every player's share is the same land, turned to face them (each "wedge" of the
-  map is a mirror image of the next). Rivers run the same way past every base; lakes are
-  shaped the same towards every base; roads are the same route turned, so their fords
-  match too.
-- *About 60 and up*: the water and roads are fully matched; the land itself blends from
-  mostly mirrored to wholly mirrored.
+- *90 and up* (*Mirror match*): every player's share is the same land, turned to face
+  them (each "wedge" of the map is a mirror image of the next). Rivers run the same way
+  past every base; lakes are shaped the same towards every base; roads are the same route
+  turned, so their fords match too.
+- *About 85 and up*: the rock, water, coasts and roads are exact copies for every share;
+  the land itself blends from mostly mirrored to wholly mirrored.
+- *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - the
+  hills only faintly echo each other - and from about 55 up the map is kept fair by checks instead: the balance of
+  land between players is measured and a lopsided map is made again (up to three tries),
+  and every share gets the same kinds of lairs and sites at similar distances.
 - *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
-  give some players more ground), so a balanced map gets a ring of mountains in the
+  give some players more ground), so a mirrored map (about 85 and up) gets a ring of mountains in the
   corners - the playing field becomes round and every share equal (measured within ~5%).
   The map is made a little larger to make up for it.
-- *Low*: natural, unmirrored land; the map's centrepiece (hill, crater, lake) moves
-  off-centre. At 0 nothing is mirrored.
+- *Low* (*Natural* 40, *Wild* 10): natural, unmirrored land, freer the lower the dial: the
+  centrepiece (hill, crater, lake) moves well off-centre, the rock masses run their own ways
+  about their own middle, and (with Fortress positions low) the bases leave the ring. At 0
+  nothing follows the ring.
 - Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
 
 **Uneven teams** (3 v 5, 1 v 3...) can't be mirrored. An uneven match is usually a few
@@ -211,13 +217,13 @@ narrow passes - a small army can hold them while the larger side has more ground
 The roads go through the passes and never cut new ones; a river through the wall runs in a
 deep gorge. How much help depends on the **Terrain** dial: from *Balanced* up the pocket
 has one to three passes, fewer the steeper the odds (1 v 3: one pass; 3 v 5: two); lower
-it opens up, and under about 30 there's none - a raw map. Each pass is drawn its own way:
+it opens up (*Natural* has a loose one), and at about 10 (*Wild*) there's none - a raw map. Each pass is drawn its own way:
 a plain gap in the wall, a winding defile between steep walls, a low saddle over the ridge,
 or the ruins of an old wall with its broken stones strewn about. They vary in width and
 length, and a lone pass is always wide enough for a real fight - never a one-unit squeeze.
 The result says how many passes it has. (Not on *Islands* maps, where every team has its own island anyway.)
 
-**Look** - on a fair map (Terrain about 50 and up), how the matched shares are dressed.
+**Look** - on a mirrored map (Terrain about 85 and up), how the matched shares are dressed.
 
 - *Mirrored*: every share is an exact copy, turned - the classic tournament look.
 - *Varied*: each share is dressed its own way while playing the same. A rock that blocks
@@ -228,24 +234,23 @@ The result says how many passes it has. (Not on *Islands* maps, where every team
   landform, the mountain frame, the bases, roads, lairs and sites - stay matched, so the
   room to build, the routes and the distances are the same for everyone (measured: the
   walkable share of each base's land differs by under 3%).
-- *Auto* (the default): Varied, unless Terrain is 100. The *Mirror match* preset picks
+- *Auto* (the default): Varied, unless Terrain is 90 or more. The *Mirror match* preset picks
   Mirrored.
 
 **Fortress positions** - where the bases stand.
 
-- *100*: a perfect ring (or, for teams, matching arcs).
+- *90 and up*: a perfect ring (or, for teams, matching arcs).
 - Lower: scattered more and more - turned round the map and pushed in or out at random -
-  always keeping room for every base and its farms. Barely noticeable at 85, very
-  irregular at 0.
+  always keeping room for every base and its farms. Gentle at 60, very irregular at 0.
 
 **Creep lairs** - the neutral monster lairs.
 
-- *100*: every base gets the same lairs in the same places relative to it (same distance,
+- *90 and up*: every base gets the same lairs in the same places relative to it (same distance,
   same angle). If an exact copy lands on unusable ground it may shift slightly (up to
   200). A count that can't be shared evenly is rounded - the result says how many were
   left out.
-- *About 70-95*: every base (every team, in even-team games) usually gets the same kinds
-  of lair - the chance is the dial's value, so about 85% of *Balanced* maps - each at a
+- *About 55-89*: every base (every team, in even-team games) usually gets the same kinds
+  of lair - about 85% of *Balanced* maps - each at a
   similar distance, though not in the same places. The count is rounded to whole sets
   for this (one of each kind per base), so it can be a little more or less than usual.
   Lair nests are left out of these maps.
@@ -260,6 +265,27 @@ Lowering the dials makes a map look more natural and play less evenly; the app o
 about uneven territory when you asked for a balanced map.
 
 ---
+
+## The Geography dial
+
+Under the symmetry dials (but not moved by their presets). It says how much **Auto**
+listens to what really lies around your spot on the map of Middle-earth - the sea, the
+great lakes and rivers, the mountain ranges, the deserts, marshes and forests:
+
+- *100*: the spot decides the odds. A spot on the coast of Belfalas is very likely a coastal
+  map, one by the Sea of Rhûn an inland sea, the Misty Mountains rugged ridges and snow,
+  the Harad sands dunes and clear skies, Mirkwood dense forest.
+- *85* (the default): most maps fit their spot, and now and then one doesn't - an island
+  in the Harad sands is rare, not impossible.
+- *0*: the spot doesn't matter - every kind of map is as likely anywhere.
+
+Across the whole map of Middle-earth, Auto gives every kind of land (continent, coast, bay,
+isthmus, island realm, island chain, inland sea) and every water character (rivers and
+ponds, a braided river, scattered pools, marshland, a great lake) a comparable chance -
+the dial only decides *where* each one is likelier. Underground maps lie under the
+mountains (any range, Moria and Erebor most of all), whatever the dial. Anything you pick
+yourself is always used: the dial only leans the choices left to Auto. Under the spot, a
+line says what is around it ("The sea to the west · the Blue Mountains to the north-east").
 
 ## Water
 
