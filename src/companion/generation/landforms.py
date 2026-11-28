@@ -557,6 +557,11 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         return none
     kinds = list(MASSIF_KINDS)
     weights = list(MASSIF_KINDS.values())
+    if fold == 2:
+        # Two sides (a 1v1, two teams): the divide - a ridge between them with
+        # its passes, the official two-sided maps' classic - comes up more often
+        # (~24% instead of ~10%; elsewhere it can't be built and turns to spurs).
+        weights = [w * (2.5 if k == 'divide' else 1.0) for k, w in zip(kinds, weights)]
     kind = odds.draw('massif', kinds, weights, rng)
     if choice.startswith('kind:'):                 # a test hook: one kind, a middling amount
         kind, choice = choice[5:], 'some'
