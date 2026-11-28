@@ -140,6 +140,20 @@ FAMILIES = {'land_kind': land_kind, 'underground': underground, 'water_form': wa
             'massif': massif, 'massif_some': massif, 'landform': landform, 'mood': mood}
 
 
+def forest_factor(point, dial):
+    """A multiplier on the region's forest cover (a number, not a draw):
+    up to ~2x inside the great forests, down to ~1/4 in the desert; softened
+    by the dial like the odds. 1.0 at dial 0."""
+    if not dial or point is None:
+        return 1.0
+    from companion.biomes import geography
+    s = max(0.0, min(1.0, dial / 100.0))
+    g = geography.at(point, radius(s))
+    forest = max(g['share'].get('forest', 0.0), .5 * _near(g.get('forest_dist', 1.0), .03))
+    raw = (1 + 1.2 * forest) * (1 - .75 * g['share'].get('desert', 0.0)) * (1 - .5 * g['share'].get('volcanic', 0.0))
+    return math.exp(s * math.log(max(RAW_MIN, min(RAW_MAX, raw))))
+
+
 def provider(point, dial):
     """An odds provider (odds.Session) for a spot and a dial value, or None
     when the dial is 0 or the spot is unknown."""

@@ -189,6 +189,11 @@ def _apply_options(profile, eco, options, rng):
     if options.forest is not None:
         eco.numbers['forest_cover'] = float(np.clip(options.forest, 0, 100)) / 100 * .75
         eco.numbers['forest_user'] = float(np.clip(options.forest, 0, 100)) / 100
+    elif options.geography:
+        # Forest left to Auto: denser inside the great forests, sparse in the desert (Geography dial).
+        f = geo_odds.forest_factor(profile.origin, options.geography)
+        if f != 1.0:
+            eco.numbers['forest_cover'] = float(min(.75, eco.numbers.get('forest_cover', .2) * f))
     return profile
 
 
