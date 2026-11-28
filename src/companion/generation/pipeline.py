@@ -90,6 +90,7 @@ class GenerationResult:
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
 BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off equal is a fault (retried)
+GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
@@ -139,8 +140,11 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     # the user asked for a balanced map, and keep the best attempt.
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
     alt_seed = seed
-    for _ in range(tries):
-        if score <= 0:
+    for k in range(tries):
+        # Clean, or - once it has had to try again - fair within GOOD_ENOUGH (a
+        # balance fault only: badness = the spread): keep it. Chasing the last
+        # few percent on big sea maps cost up to four full forges (~2 minutes).
+        if score <= 0 or (k > 0 and score <= GOOD_ENOUGH):
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         alt, alt_score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests,
