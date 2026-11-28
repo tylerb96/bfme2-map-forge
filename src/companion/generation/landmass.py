@@ -140,7 +140,7 @@ def owners_of(starts, teams):
     return [[i] for i in range(len(starts))]
 
 
-def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min):
+def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min, second_bars=False):
     """Where the sea is (bool), where sandbars cross it (bool), and notes.
     Built round the bases so every base keeps its level ground and farm rings."""
     none = np.zeros(x.shape, bool)
@@ -363,14 +363,27 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
         pairs = list(zip(order, order[1:] + order[:1])) if len(order) > 2 else [(order[0], order[1])]
         width = rng.uniform(140, 200)
         wind = fbm(nx, ny, scale=500, seed=seed + 6312, octaves=2) * 90
+        # Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders): a second bar
+        # between neighbours, to one side of the first and not beside it (700-1,100 off, own dice),
+        # so the islands meet at two places; on a mirrored 1v1 one each side, so it stays a
+        # mirror image. A bar's line crosses land too - only the water on it is raised.
+        brng = random.Random(seed + 6330)
+        offsets = [0.0]
+        if second_bars:
+            shift = brng.uniform(700, 1100)
+            offsets = [0.0, shift, -shift] if fair and len(pairs) == 1 else [0.0, brng.choice((-1, 1)) * shift]
         for a, b in pairs:
             (ax, ay), (bx, by) = min(((p, q) for p in groups[a] for q in groups[b]), key=lambda pq: math.dist(*pq))
             vx, vy = bx - ax, by - ay
             L2 = vx * vx + vy * vy or 1.0
-            tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
-            off = np.hypot(x - (ax + tt * vx), y - (ay + tt * vy))
-            bars |= off + wind * np.sin(tt * math.pi) < width / 2     # the whole line; only water on it is raised
-        info['bars'] = len(pairs)
+            L = math.sqrt(L2)
+            for k, o in enumerate(offsets):
+                nx_, ny_ = -vy / L * o, vx / L * o            # (k: the main bar, then the side bars)
+                a2x, a2y = ax + nx_, ay + ny_
+                tt = np.clip(((x - a2x) * vx + (y - a2y) * vy) / L2, 0, 1)
+                off = np.hypot(x - (a2x + tt * vx), y - (a2y + tt * vy))
+                bars |= off + wind * np.sin(tt * math.pi + k) < width / 2   # the whole line; only water on it is raised
+        info['bars'] = len(pairs) * len(offsets)
     return water, bars, info
 
 
