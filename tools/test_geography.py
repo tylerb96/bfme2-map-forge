@@ -36,7 +36,26 @@ def main():
         bad += not good
         if not good:
             print(f'FAIL {name} {pt}: ' + ', '.join(f'{k}={v}' for k, v in a.items()))
-    print(f'geography: {len(PROBES) - bad}/{len(PROBES)} places read right')
+    # The dial's tilts (generation/geo_odds): none at 0; the right way at 100, within the clip.
+    from companion.generation import geo_odds
+    tilts = [
+        ('no tilt at dial 0', geo_odds.provider((.50, .205), 0) is None),
+        ('coast spot: coast maps likelier', (geo_odds.provider((.50, .205), 100)('land_kind', ['coast', 'continent'])
+                                             or {}).get('coast', 1) > 3),
+        ('desert spot: islands rarer', (geo_odds.provider((.85, .06), 100)('land_kind', ['island_realm']) or {})
+         .get('island_realm', 1) < .2),
+        ('Rhun shore: inland sea likelier', (geo_odds.provider((.885, .53), 85)('land_kind', ['inland_sea']) or {})
+         .get('inland_sea', 1) > 2),
+        ('every tilt within [1/20, 10]', all(geo_odds.RAW_MIN <= v <= geo_odds.RAW_MAX for pt in
+                                             ((.50, .205), (.85, .06), (.885, .53), (.515, .55), (.3, .9))
+                                             for v in (geo_odds.provider(pt, 100)('land_kind', list(geo_odds.SEA_KINDS)
+                                                                                  + ['continent', 'inland_sea'])).values())),
+    ]
+    for name, good in tilts:
+        bad += not good
+        if not good:
+            print(f'FAIL {name}')
+    print(f'geography: {len(PROBES) + len(tilts) - bad}/{len(PROBES) + len(tilts)} places and tilts right')
     return 1 if bad else 0
 
 

@@ -86,21 +86,28 @@ def _cell(point):
     return (min(GRID_H - 1, max(0, int((1 - y) * GRID_H))), min(GRID_W - 1, max(0, int(x * GRID_W))))
 
 
-def _bearing_to(mask, point, reach=.25):
-    """Direction (radians, board frame) from point to the nearest cell of
-    mask within `reach`, or None."""
+def _bearing_to(mask, point, reach=.15):
+    """Which way the mask lies from point (radians, board frame): the
+    direction of all its cells within `reach`, nearer ones counting more -
+    "the sea is to the west", not the nearest puddle of it. None if there is
+    none within reach (or it lies evenly all round)."""
     r0, c0 = _cell(point)
     k = int(reach * GRID_W)
     r1, r2, c1, c2 = max(0, r0 - k), min(GRID_H, r0 + k + 1), max(0, c0 - k), min(GRID_W, c0 + k + 1)
     rr, cc = np.nonzero(mask[r1:r2, c1:c2])
     if not len(rr):
         return None
-    d2 = (rr + r1 - r0) ** 2 + (cc + c1 - c0) ** 2
-    i = int(np.argmin(d2))
-    dr, dc = rr[i] + r1 - r0, cc[i] + c1 - c0
-    if dr == 0 and dc == 0:
+    dr = (rr + r1 - r0).astype(float)
+    dc = (cc + c1 - c0).astype(float)
+    d = np.hypot(dr, dc)
+    keep = (d <= k) & (d > 0)
+    if not keep.any():
         return None
-    return math.atan2(-dr, dc)          # rows grow southwards
+    w = 1.0 / (d[keep] + 4.0)
+    vx, vy = float((dc[keep] / d[keep] * w).sum()), float((-dr[keep] / d[keep] * w).sum())   # rows grow southwards
+    if math.hypot(vx, vy) < .05 * w.sum():
+        return None
+    return math.atan2(vy, vx)
 
 
 def _line_direction(lines, point):

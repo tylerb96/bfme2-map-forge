@@ -55,6 +55,14 @@ def session(providers=()):
         _current.reset(token)
 
 
+def add_provider(source, fn):
+    """Add a tilt provider to the running session (once the forge knows
+    what it needs, e.g. the spot); a no-op outside a session or for None."""
+    s = _current.get()
+    if s is not None and fn is not None:
+        s.providers.append((source, fn))
+
+
 def factor(outcome, tilts):
     """The clipped product of every tilt on one outcome."""
     m = 1.0
