@@ -408,7 +408,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < MIRROR),
                           rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
-                          pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0)
+                          pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
+                          funnels=flow_kind != 'classic')
 
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,

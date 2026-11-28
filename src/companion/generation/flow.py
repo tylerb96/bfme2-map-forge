@@ -17,8 +17,10 @@ import random
 from companion.generation import flowmeasure, odds
 
 STREAM = 8100
-KINDS = ('classic',)
-AUTO_WEIGHTS = {'classic': 1.0}
+# 'classic' - the generator before the flow track (kept reachable for comparison until 1.0);
+# 'natural' - classic plus the F3 funnel fixes (step 23): the meat grinders the land made, opened.
+KINDS = ('classic', 'natural')
+AUTO_WEIGHTS = {'natural': 1.0}
 
 
 def choose(option, seed, player_count, teams):

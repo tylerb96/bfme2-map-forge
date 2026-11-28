@@ -82,11 +82,13 @@ def main():
     # Ports (owner: a port on each side counts as a way round): a sea pair is never G; two ports on
     # one connected water make a sea pair, on two separate waters (a sandbar walls them apart) they don't.
     ok = fm.classify([dict(frontage=100, sea=True)]) == 'M' and fm.classify([dict(frontage=100, sea=False)]) == 'G'
+    ok = ok and fm.classify([dict(frontage=200, lanes=2, apart=1500)]) == 'M' and fm.classify([dict(frontage=200, lanes=1)]) == 'G'
+    ok = ok and fm.classify([dict(frontage=200, lanes=2, apart=400)]) == 'G'          # side by side: still one fight
     ok = ok and fm.sea_pairs(_Sea(False), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800), (5000, 3800)]) == {(0, 1)}
     ok = ok and fm.sea_pairs(_Sea(True), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800), (5000, 3800)]) == set()
     ok = ok and fm.sea_pairs(_Sea(False), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800)]) == set()
     failed += not ok
-    print(f"{'ok  ' if ok else 'FAIL'} sea lanes: ports on one water join two sides, on two waters or one side only they don't")
+    print(f"{'ok  ' if ok else 'FAIL'} sea lanes and two narrow lanes far apart aren't G (side by side are); ports on one water join two sides, on two waters or one side only they don't")
     n = len(cases) + 4
     print(f'{n - failed}/{n} flow measure tests passed')
     return 1 if failed else 0
