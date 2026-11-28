@@ -1,0 +1,87 @@
+"""Auto leans toward what is really around the spot: the Geography dial
+(roadmap 0.8-b). A spot on the coast makes a coastal map likelier, a spot in
+the deep desert makes islands rare, a spot by the Sea of Rhun an inland sea -
+by chance, never by rule, and never for anything the player chose.
+
+Each family of Auto draws (land kind, ...) gets RAW multipliers from the
+surroundings (biomes/geography.at), clipped to [0.05, 10], then softened by
+the dial: m = raw ** (dial / 100). At 100 an island in the deep desert keeps
+~1/20 of its usual odds; at 85 (the default) ~1/13; at 50 ~1/4.5; at 0
+exactly 1 - the map is the one Auto made before the dial existed. The odds
+composer (odds.py) multiplies these with any other tilt and clips the
+product again, and logs them: the map can say why it leaned.
+
+No dice here: the tilts change odds, never the number of draws, so every
+later choice on the map keeps its own stream.
+"""
+import math
+
+RAW_MIN, RAW_MAX = 0.05, 10.0
+SEA_KINDS = ('coast', 'bay', 'isthmus', 'island_realm', 'island_chain', 'islands')
+
+
+def _near(dist, reach):
+    """1 at the feature, falling to 0 at `reach` (board widths)."""
+    return max(0.0, min(1.0, 1.0 - dist / reach))
+
+
+def radius(strength):
+    """How wide around the spot to look: the exact surroundings at 100, the
+    wider land at low settings (where it matters less anyway)."""
+    return .08 - .06 * strength
+
+
+def land_kind(g):
+    """Raw multipliers for the land kind (landmass.choose) from geography.at."""
+    sea = max(_near(g['ocean_dist'], .07), g['share']['ocean'] * 1.5)
+    sea = min(1.0, sea)
+    inland = _near(min(g['inland_sea_dist'], g['lake_dist'] * 1.6), .05)
+    desert = g['share'].get('desert', 0.0)
+    far = max(0.0, min(1.0, (g['ocean_dist'] - .10) / .15))     # 0 near the sea .. 1 deep inland
+    out = {
+        'coast': 1 + 9 * sea, 'bay': 1 + 7 * sea, 'isthmus': 1 + 5 * sea,
+        'island_realm': 1 + 4 * sea, 'island_chain': 1 + 4 * sea, 'islands': 1 + 4 * sea,
+        'inland_sea': 1 + 9 * inland,
+        'continent': 1 - .6 * sea,
+    }
+    if sea < .05:
+        # Inland: sea maps grow rare the farther from any sea (unless there is
+        # an inland sea or lake to make one) - an island far inland is odd.
+        dry = (1 - inland) * (.4 + .6 * far)
+        for k in SEA_KINDS:
+            out[k] *= 1 - .55 * dry
+        out['inland_sea'] *= 1 - .8 * dry if inland < .05 else 1
+    if desert > 0:
+        for k in SEA_KINDS + ('inland_sea',):
+            out[k] *= 1 - .9 * desert
+    return out
+
+
+def underground(g):
+    """Raw odds multiplier for the delvings: high mountains around the spot."""
+    m = max(_near(g['mountain_high_dist'], .04), g['share']['mountain_high'])
+    return {'yes': 1 + 2 * m, 'no': 1.0}
+
+
+FAMILIES = {'land_kind': land_kind, 'underground': underground}
+
+
+def provider(point, dial):
+    """An odds provider (odds.Session) for a spot and a dial value, or None
+    when the dial is 0 or the spot is unknown."""
+    if not dial or point is None:
+        return None
+    from companion.biomes import geography
+    s = max(0.0, min(1.0, dial / 100.0))
+    g = geography.at(point, radius(s))
+    cache = {}
+
+    def tilt(name, outcomes):
+        fam = FAMILIES.get(name)
+        if fam is None:
+            return None
+        if name not in cache:
+            cache[name] = {k: max(RAW_MIN, min(RAW_MAX, math.exp(s * math.log(max(RAW_MIN, min(RAW_MAX, v))))))
+                           for k, v in fam(g).items()}
+        return {k: v for k, v in cache[name].items() if k in outcomes}
+    return tilt

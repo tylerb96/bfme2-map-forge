@@ -21,7 +21,7 @@ import numpy as np
 from mapworkshop.mapkit import blank
 
 from companion.biomes import blend, ecology, schematic
-from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds, flow,
+from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds, flow, geo_odds,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
@@ -49,6 +49,8 @@ class Options:
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
     flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
+    geography: int = 0              # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
+                                    # 0 = as before the dial (internal default until the GUI dial lands)
     ai_expansion: bool = True       # markers showing the computer players where a new fortress fits (ai_hints.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)
@@ -233,6 +235,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     mirror = terrain.mirror_strength(sym['terrain']) if fold > 1 else 0.0
     rng = random.Random(seed)
     profile = blend.blend(drawn_polygon, seed=seed)
+    # The Geography dial: Auto's draws lean on the land around the spot (no dice drawn here).
+    odds.add_provider('geography', geo_odds.provider(profile.origin, options.geography))
     eco = ecology.resolve(profile.weights)
     # The landform is chosen from the region's own ruggedness, so setting
     # Relief changes how rough the ground is, not which shape the map takes.
