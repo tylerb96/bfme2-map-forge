@@ -338,10 +338,8 @@ def generate(req: GenerateRequest):
 
     project_id = uuid.uuid4().hex
     project_dir = config.PROJECTS / project_id
-    pipeline.save(result, project_dir)
-    _PROJECTS[project_id] = {'result': result, 'dir': project_dir}
-    _warm_scene3d(project_dir, result)
-    _start_engine_view(project_dir)
+    _PROJECTS[project_id] = project = {'result': result, 'dir': project_dir}
+    _save_project(project_id, project)
 
     stats = _stats(result)
     return {
@@ -439,6 +437,74 @@ def _summary(result):
     )
 
 
+_LATEST = {'id': None}
+
+
+def _save_project(project_id, project):
+    """Write the result page's pictures now and the game's files in the
+    background: compressing the .map takes ~10 s that the page doesn't need
+    to wait for. Everything that needs the .map waits for it (_map_ready);
+    the 3D scene and the game view start once it is written."""
+    result, folder = project['result'], project['dir']
+    pipeline.save_pictures(result, folder)
+    done = threading.Event()
+    project['saved'] = done
+    _LATEST['id'] = project_id
+
+    def work():
+        try:
+            pipeline.save_map(result, folder, pack=_pack_in_worker)
+        except Exception as error:          # reported by whatever needs the map
+            project['save_error'] = error
+        finally:
+            done.set()
+        if 'save_error' not in project and _LATEST['id'] == project_id and project_id in _PROJECTS:
+            _warm_scene3d(folder, result)
+            _start_engine_view(folder)
+    threading.Thread(target=work, daemon=True).start()
+
+
+_PACKER = {'pool': None, 'lock': threading.Lock()}
+
+
+def _pack_in_worker(plain):
+    """RefPack-compress a map in a worker process: the compressor is pure
+    Python, and in a thread it would hold the interpreter and stall the
+    server while the page loads the new map's pictures."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    from companion.bridge.refpack import pack_map
+    with _PACKER['lock']:
+        if _PACKER['pool'] is None:
+            _PACKER['pool'] = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context('spawn'))
+        pool = _PACKER['pool']
+    try:
+        return pool.submit(pack_map, plain).result()
+    except (BrokenProcessPool, OSError):
+        with _PACKER['lock']:
+            _PACKER['pool'] = None
+        return pack_map(plain)          # the worker died: do it here, slower but sure
+
+
+def _stop_packer():
+    pool = _PACKER['pool']
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+atexit.register(_stop_packer)
+
+
+def _map_ready(project, timeout=180):
+    """Wait for a project's .map to be written (see _save_project)."""
+    done = project.get('saved')
+    if done is not None and not done.wait(timeout):
+        raise HTTPException(503, 'The map file is still being written - try again in a moment.')
+    if project.get('save_error') is not None:
+        raise HTTPException(500, f"Writing the map failed: {project['save_error']}")
+
+
 def _get_project(project_id: str) -> dict:
     project = _PROJECTS.get(project_id)
     if project is None:
@@ -493,6 +559,7 @@ def project_engine(project_id: str):
     forged before (or while the engine wasn't ready) when the tab asks."""
     from companion import engine_view
     project = _get_project(project_id)
+    _map_ready(project)
     data = engine_view.read(project['dir'])
     if data.get('state') in ('none', 'failed') and engine_view.status()['state'] == 'ready':
         _start_engine_view(project['dir'])
@@ -522,6 +589,7 @@ TEXTURE_CACHE = config.STORE / 'cache' / 'terrain-textures'
 def project_scene3d(project_id: str):
     from companion import scene3d
     project = _get_project(project_id)
+    _map_ready(project)
     try:
         scene, _ = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
     except Exception as error:
@@ -533,6 +601,7 @@ def project_scene3d(project_id: str):
 def project_scene3d_data(project_id: str):
     from companion import scene3d
     project = _get_project(project_id)
+    _map_ready(project)
     try:
         _, path = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
     except Exception as error:
@@ -591,6 +660,7 @@ def _apply_name(project, name):
     mapName) and its file/folder name, rewriting the project's files."""
     from mapworkshop.mapkit import blank
     from companion.generation import naming
+    _map_ready(project)
     result = project['result']
     name = naming.clean(name or '')
     if not name or name == result.title:
@@ -900,5 +970,7 @@ def project_discard(project_id: str):
     project = _PROJECTS.pop(project_id, None)
     if project is None:
         raise HTTPException(404, 'No such project')
+    if project.get('saved') is not None:
+        project['saved'].wait(180)          # don't pull the folder from under the writer
     shutil.rmtree(project['dir'], ignore_errors=True)
     return 'Discarded.'

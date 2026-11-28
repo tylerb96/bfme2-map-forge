@@ -808,12 +808,25 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
 def save(result: GenerationResult, store_dir: Path) -> Path:
     """Write the .map, map.ini, minimap, origin and preview images into a
     scratch project folder (bridge.build.install() copies it to Maps)."""
-    from companion.bridge import build
-    native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
+    save_pictures(result, store_dir)
+    return save_map(result, store_dir)
+
+
+def save_pictures(result: GenerationResult, store_dir: Path):
+    """The pictures the result page shows (quick)."""
     out_dir = Path(store_dir)
-    map_file = build.write_map(result.map, out_dir, native_name, result.title, ini=result.ini)
-    build.write_minimap(out_dir, native_name, result.minimap_image, picture=result.preview_image)
+    out_dir.mkdir(parents=True, exist_ok=True)
     result.minimap_image.save(out_dir / 'minimap.png')
     result.schematic_image.convert('RGB').save(out_dir / 'origin.jpg', quality=85)
     result.preview_image.convert('RGB').save(out_dir / 'preview.png')
+
+
+def save_map(result: GenerationResult, store_dir: Path, pack=None) -> Path:
+    """The game's files: the .map (RefPack-compressed - ~10 s of pure
+    Python for a big map), map.ini and the minimap TGAs."""
+    from companion.bridge import build
+    native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
+    out_dir = Path(store_dir)
+    map_file = build.write_map(result.map, out_dir, native_name, result.title, ini=result.ini, pack=pack)
+    build.write_minimap(out_dir, native_name, result.minimap_image, picture=result.preview_image)
     return map_file

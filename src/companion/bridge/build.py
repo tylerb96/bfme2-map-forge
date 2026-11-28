@@ -12,7 +12,7 @@ from pathlib import Path
 from companion import config
 
 
-def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', minimap=None):
+def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', minimap=None, pack=None):
     """Write <native_name>.map, a minimal map.ini and the minimap TGAs into
     out_dir. Mirrors project.Build.save() (project.py:172) and
     project._write_minimap() (project.py:197) - written here as the single
@@ -28,7 +28,7 @@ def write_map(m, out_dir: Path, native_name: str, title: str, ini: str = '', min
     from mapworkshop.mapkit.blank import set_world
     from companion.bridge.refpack import pack_map
     set_world(m, compression=1)
-    map_file.write_bytes(pack_map(m.encode()))
+    map_file.write_bytes((pack or pack_map)(m.encode()))   # pack: e.g. the app's worker process
     (out_dir / 'map.ini').write_text(f'; {title}\n{ini}' if ini else f'; {title}\n', encoding='ascii')
     if minimap is not None:
         write_minimap(out_dir, native_name, minimap)
