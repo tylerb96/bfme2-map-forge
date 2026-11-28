@@ -76,10 +76,11 @@ def draw_case(rng, i):
     opts['ruins'] = rng.choice([0, 50, 100, 100, 150, 200])
     opts['farm_min'] = rng.choice(['random', 6, 6, 1, 2, 3, 4, 5, 7, 8, 9, 10])
     opts['camera_height'] = rng.choice([None, None, 500, 650, 800])
-    fairness = rng.choice([0, 25, 50, 70, 85, 85, 100, 100])
+    fairness = rng.choice([0, 10, 30, 60, 60, 75, 90, 100])     # the presets (90/60/30/10) and between
     symmetry = None
     if rng.random() < .4:
-        symmetry = {k: rng.choice([0, 30, 60, 85, 100]) for k in ('terrain', 'bases', 'lairs', 'sites')}
+        symmetry = {k: rng.choice([0, 30, 60, 75, 90, 100]) for k in ('terrain', 'bases', 'lairs', 'sites')}
+    opts['geography'] = rng.choice([0, 30, 60, 85, 85, 100])
     cx, cy = rng.choice(REGIONS)
     cx, cy = cx + rng.uniform(-.03, .03), cy + rng.uniform(-.03, .03)
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
