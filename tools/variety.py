@@ -161,6 +161,22 @@ def one(job):
         # How the map plays (tools/playability.py), measured on the same forge.
         import playability
         extra['play'] = playability.measure(t, r, players, teams)
+        # ...and how it looks (tools/natural.py): stamped circles, equal scallops, twins, straight
+        # edges, straight creases in the ground - the faults only, to keep the rows small.
+        import natural
+        try:
+            # (as knobs._natural: a fair map's shares may repeat a shape; underground has its own walls)
+            found = [] if below else natural.analyse(t, fair=fairness >= 60 and players > 1 and (not teams or len(set(teams)) == 1),
+                                                     seed=i if isinstance(i, int) else 0)
+            extra['natural'] = [dict(kind=f['kind'], at=[round(v) for v in f['at']], faults=f['faults'])
+                                for f in found if f['faults']]
+        except Exception as e:      # a measurement never costs the run a map
+            extra['natural'] = [dict(kind='error', at=[0, 0], faults=[f'{type(e).__name__}: {e}'])]
+    if os.environ.get('VARIETY_IMG'):
+        # A small preview of every map, for eye sheets (land kind x landform x preset).
+        img = r.preview_image.convert('RGB')
+        img.thumbnail((220, 220))
+        img.save(Path(os.environ['VARIETY_IMG']) / f'{i}.jpg', quality=82)
     return dict(i=i, players=players, fairness=fairness, **play, **extra, landmass=landmass if not below else 'underground',
                 landform=r.features.get('landform'), water=round(float(water.mean()), 4),
                 sea=round(float(sea.mean()), 4), rock=round(float(rock.mean()), 4), bodies=bodies,
