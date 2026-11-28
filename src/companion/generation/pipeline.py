@@ -89,6 +89,7 @@ class GenerationResult:
 
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
+BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off equal is a fault (retried)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
@@ -136,7 +137,7 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
                                    sym, seed, options)
     # Lopsided or unreachable: try again with derived seeds, more times when
     # the user asked for a balanced map, and keep the best attempt.
-    tries = (3 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
+    tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
     alt_seed = seed
     for _ in range(tries):
         if score <= 0:
@@ -341,6 +342,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.scatter(starts, center, (ex, ey), loose,
                                   random.Random(seed + 4), min_gap=2300.0 if not below else 2600.0,
                                   strength=.5 if below else 1.0)
+        # A balanced map's bases each get about the same ground (the land itself is no longer copied
+        # between them): strong from Fortress ~80, half at Balanced (60), none at Natural (40) and below.
+        starts = symmetry.even_out(starts, (ex, ey), float(np.clip((sym['bases'] - 40) / 40.0, 0, 1)),
+                                   min_gap=2300.0 if not below else 2600.0)
 
     # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
     flow_kind = flow.choose(options.flow, seed, player_count, teams)
@@ -801,20 +806,28 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     if min(buildable) < .95:
         badness += 2
         warnings.append(f'Only {round(min(buildable) * 100)}% of the ground near one base is buildable.')
-    if not teams and player_count > 1:
+    even_teams = bool(teams) and len(teams) > 1 and len(set(teams)) == 1
+    if (not teams or even_teams) and player_count > 1:
         try:
             from mapworkshop.mapkit.checks import strategy
             analysis, *_ = strategy.analyse(m)
             shares = [p['territory_share'] for p in analysis['players']]
-            ideal = 1.0 / player_count
+            if even_teams:
+                # Teams are consecutive blocks of starts: each team's share against an equal one.
+                k = teams[0]
+                shares = [sum(shares[t * k:(t + 1) * k]) for t in range(len(teams))]
+            ideal = 1.0 / len(shares)
             spread = max(abs(s - ideal) for s in shares) / ideal
             report['territory_spread'] = round(spread, 3)
             rush = [p.get('nearest_opponent') for p in analysis['players']]
             report['rush_distance'] = rush
             # An uneven share is only a fault when a balanced map was asked for:
-            # low terrain or fortress symmetry is meant to be uneven.
-            if spread > TERRITORY_IMBALANCE_TOLERANCE and balanced:
+            # low terrain or fortress symmetry is meant to be uneven. Balanced maps
+            # no longer copy the land between shares, so the bar is tighter: a
+            # lopsided one is made again (generate keeps the best of its tries).
+            if balanced and spread > BALANCED_TOLERANCE:
                 badness += spread
+            if spread > TERRITORY_IMBALANCE_TOLERANCE and balanced:
                 warnings.append(f'Walkable territory is up to {round(spread * 100)}% off an equal share for some '
                                 f'starts.')
         except Exception:

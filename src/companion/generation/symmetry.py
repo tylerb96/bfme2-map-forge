@@ -1,6 +1,8 @@
 """Start-position layouts. FFA: N-fold rotational. Team: mirrored pairs."""
 import math
 
+import numpy as np
+
 
 def rotational_positions(center, radius, count, start_angle=-math.pi / 2):
     """FFA: `count` positions evenly spaced on a circle around `center`."""
@@ -150,3 +152,37 @@ def scatter_teams(starts, teams, center, extent, loose, rng, min_gap=2300.0):
         if inside and apart and spaced:
             return out
     return list(starts)
+
+
+def even_out(starts, extent, strength, min_gap=2300.0, iterations=12, grid=64):
+    """Nudge scattered bases so each one's own ground - the part of the map
+    nearer to it than to any other base - is about the same size, without
+    putting them back on a ring: a few Lloyd steps (each base a share of the
+    way towards the middle of its own ground), scaled by `strength` (0..1),
+    keeping every base `min_gap` apart and its farm room inside the map.
+    Balanced maps no longer copy the land, so their fairness starts here;
+    the balance check then measures the real (walkable) shares."""
+    n = len(starts)
+    if strength <= 0 or n < 2:
+        return list(starts)
+    ex, ey = extent
+    ys, xs = np.mgrid[0:grid, 0:grid]
+    px, py = (xs + .5) / grid * ex, (ys + .5) / grid * ey
+    pts = np.array(starts, float)
+    margin = min(1300.0, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))
+    gap = min(min_gap, .92 * min(math.dist(a, b) for i, a in enumerate(starts) for b in starts[i + 1:]))
+    for _ in range(iterations):
+        d = (px[None] - pts[:, 0, None, None]) ** 2 + (py[None] - pts[:, 1, None, None]) ** 2
+        own = d.argmin(axis=0)
+        areas = np.bincount(own.ravel(), minlength=n) / own.size
+        if areas.min() > 0 and areas.max() / areas.min() < 1.08:
+            break
+        for i in range(n):
+            mine = own == i
+            if not mine.any():
+                continue
+            cand = pts[i] + .5 * strength * (np.array([px[mine].mean(), py[mine].mean()]) - pts[i])
+            if margin <= cand[0] <= ex - margin and margin <= cand[1] <= ey - margin and \
+                    all(math.dist(cand, pts[j]) >= gap for j in range(n) if j != i):
+                pts[i] = cand
+    return [(float(x), float(y)) for x, y in pts]
