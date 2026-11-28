@@ -49,6 +49,9 @@
   "processes",
   "writes-files"
  ],
+ "tools/geo_overlay.py": [
+  "writes-files"
+ ],
  "tools/golden.py": [
   "writes-files"
  ],
