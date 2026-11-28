@@ -20,6 +20,7 @@ VENDOR = ROOT / 'vendor' / 'bfme2-map-studio'
 datas = [
     (str(ROOT / 'src' / 'companion' / 'web'), 'companion/web'),
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'regions.yaml'), 'companion/biomes'),
+    (str(ROOT / 'src' / 'companion' / 'biomes' / 'geography.yaml'), 'companion/biomes'),
     (str(ROOT / 'docs' / 'USER_GUIDE.md'), 'docs'),
 ]
 datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**', '**/viewer/**'])
