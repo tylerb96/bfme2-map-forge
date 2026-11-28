@@ -149,7 +149,10 @@ about 8 (the official maps have a median of 7, the stock ones about 9). A low nu
 needs less room round each base, so the impassable rock may crowd in closer and an Auto
 map is a little smaller - tighter, more cramped maps; 10 keeps the outer ring clear. If a
 base can't fit its minimum, the generator looks further out on rougher ground, and the
-result warns if it still falls short.
+result warns if it still falls short. On island maps (Islands, Island chain, Island realm) a
+shortfall is made up with Outposts instead - capturable sites that bring in resources
+quickly: every base gets one (two if it is three or more sites short) on its own island,
+the same for every player, and no warning.
 
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
