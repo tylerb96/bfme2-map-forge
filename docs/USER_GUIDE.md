@@ -264,6 +264,27 @@ about uneven territory when you asked for a balanced map.
 
 ---
 
+## The Geography dial
+
+Under the symmetry dials (but not moved by their presets). It says how much **Auto**
+listens to what really lies around your spot on the map of Middle-earth - the sea, the
+great lakes and rivers, the mountain ranges, the deserts, marshes and forests:
+
+- *100*: the spot decides the odds. A spot on the coast of Belfalas is very likely a coastal
+  map, one by the Sea of Rhûn an inland sea, the Misty Mountains rugged ridges and snow,
+  the Harad sands dunes and clear skies, Mirkwood dense forest.
+- *85* (the default): most maps fit their spot, and now and then one doesn't - an island
+  in the Harad sands is rare, not impossible.
+- *0*: the spot doesn't matter - every kind of map is as likely anywhere.
+
+Across the whole map of Middle-earth, Auto gives every kind of land (continent, coast, bay,
+isthmus, island realm, island chain, inland sea) and every water character (rivers and
+ponds, a braided river, scattered pools, marshland, a great lake) a comparable chance -
+the dial only decides *where* each one is likelier. Underground maps lie under the
+mountains (any range, Moria and Erebor most of all), whatever the dial. Anything you pick
+yourself is always used: the dial only leans the choices left to Auto. Under the spot, a
+line says what is around it ("The sea to the west · the Blue Mountains to the north-east").
+
 ## Water
 
 | Water setting | What you get |

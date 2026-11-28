@@ -72,6 +72,7 @@
       <div class="label">This shape covers</div>
       <div id="coverage-bar" class="stack-bar"></div>
       <div id="coverage-legend" class="legend"></div>
+      <div id="whats-here" class="help whats-here"></div>
     </div>
   </section>
 
@@ -144,6 +145,10 @@
       <div class="field sym-field">
         <div class="field-label"><span>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Outposts, inns and signal fires - the same way as lairs. Ports follow the lake shore.">?</button></span><output id="sym-sites-out">60</output></div>
         <input type="range" id="sym-sites" min="0" max="100" value="60">
+      </div>
+      <div class="field" id="geography-field">
+        <div class="field-label"><span>Geography <button type="button" class="tip" aria-label="What is this?" data-tip="How much Auto listens to the land around your spot. 100: the spot decides the odds - a spot on the coast is very likely a coastal map, one in the Harad sands very unlikely an island, the high ranges snowy and rugged. 0: the spot doesn&#x27;t matter - every kind of map as likely anywhere. 85 (the default): most maps fit their spot, now and then one doesn&#x27;t. Anything you pick yourself is always used. Not part of the Symmetry presets.">?</button></span><output id="geography-out">85</output></div>
+        <input type="range" id="geography" min="0" max="100" value="85">
       </div>
       <div class="field">
         <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On a fair map (Terrain 75+). Mirrored: every share an exact turned copy. Varied: each share dressed its own way - a crag where another has a butte, its own pond shape and river bends, its own woods - with the same room, routes and water to play on. Auto: Varied unless Terrain is 90 or more.">?</button></span></div>

@@ -49,8 +49,8 @@ class Options:
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
     flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
-    geography: int = 0              # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
-                                    # 0 = as before the dial (internal default until the GUI dial lands)
+    geography: int = 85             # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
+                                    # 0 = the spot doesn't matter (owner: default 85, like the other dials)
     ai_expansion: bool = True       # markers showing the computer players where a new fortress fits (ai_hints.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
                                     # its own way (auto: varied unless Terrain symmetry is 100)

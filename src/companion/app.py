@@ -243,6 +243,16 @@ def coverage(req: CoverageRequest):
     return out if total > 0 else []
 
 
+@app.get('/api/whats-here')
+def whats_here(x: float, y: float):
+    """A short line on what lies around a spot on the board (biomes/geography.describe),
+    shown under the spot so the player sees why Auto leans the way it does."""
+    from companion.biomes import geography
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise HTTPException(400, 'x and y are board coordinates, 0-1')
+    return {'text': geography.describe((x, y))}
+
+
 @app.get('/api/schematic.png')
 def schematic_png():
     """The War of the Ring board from the player's install (or the drawn
@@ -276,6 +286,7 @@ class GenerateRequest(BaseModel):
     nests: int | Literal['auto'] = 'auto'           # lair nests: by chance, or a number the player requires
     max_nests: int = 4                              # Auto never makes more nests than this
     ai_expansion: bool = True                       # mark fortress sites for the computer players
+    geography: int = 85                             # 0-100: how much Auto leans on what is around the spot
     site_requests: dict[str, int] = {}
     width: int | None = None
     height: int | None = None
@@ -318,7 +329,7 @@ def generate(req: GenerateRequest):
                                    landmass=req.landmass, max_lairs=max(0, min(40, req.max_lairs)),
                                    nests=req.nests if req.nests == 'auto' else max(0, min(8, req.nests)),
                                    max_nests=max(0, min(8, req.max_nests)),
-                                   ai_expansion=req.ai_expansion,
+                                   ai_expansion=req.ai_expansion, geography=max(0, min(100, req.geography)),
                                    camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,

@@ -151,3 +151,51 @@ def at(point, radius=.04):
                   mountain_high=L.mountain['high'], mountain=mountain | L.mountain['low'], **L.area)
     out['share'] = {k: round(_share(m, point, radius), 3) for k, m in shares.items()}
     return out
+
+
+RANGE_NAMES = dict(misty_north='the Misty Mountains', misty_south='the Misty Mountains', grey_mountains='the Grey Mountains',
+                   white_mountains='the White Mountains', ered_luin_north='the Blue Mountains',
+                   ered_luin_south='the Blue Mountains', ash_mountains='the Ash Mountains',
+                   mountains_of_shadow='the Mountains of Shadow', northern_waste='the northern heights',
+                   iron_hills='the Iron Hills', emyn_muil='the Emyn Muil', ettenmoors='the Ettenmoors',
+                   weather_hills='the Weather Hills', north_downs='the North Downs')
+RIVER_NAMES = dict(anduin='the Anduin', entwash='the Entwash', isen='the Isen', greyflood='the Greyflood',
+                   brandywine='the Brandywine', lhun='the Lhûn', celduin='the Celduin', poros='the Poros')
+_COMPASS = ('east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east')
+
+
+def _compass(angle):
+    return _COMPASS[int(round(angle / (math.pi / 4))) % 8]
+
+
+def describe(point):
+    """A short line on what lies around a spot - shown under the spot so the
+    player sees why Auto leans: "The sea to the west · the White Mountains
+    to the south · plains"."""
+    g = at(point, .03)
+    sh = g['share']
+    parts = []
+    if g['ocean_dist'] == 0:
+        parts.append('On the coast')
+    elif g['ocean_dist'] < .07 and g['coast_bearing'] is not None:
+        parts.append(f"The sea to the {_compass(g['coast_bearing'])}")
+    if g['inland_sea_dist'] < .04:
+        parts.append('an inland sea close by')
+    elif g['lake_dist'] < .03:
+        parts.append('a great lake close by')
+    if g['river_dist'] < .015 and g.get('river') in RIVER_NAMES:
+        parts.append(f"{RIVER_NAMES[g['river']]} close by")
+    if g['mountain_dist'] < .05 and g.get('range') in RANGE_NAMES:
+        name = RANGE_NAMES[g['range']]
+        if g['mountain_dist'] == 0:
+            parts.append(f'in {name}')
+        elif g['mountain_bearing'] is not None:
+            parts.append(f"{name} to the {_compass(g['mountain_bearing'])}")
+    for key, word, least in (('volcanic', 'volcanic waste', .3), ('desert', 'desert', .3), ('marsh', 'marshland', .15),
+                             ('forest', 'deep forest', .4), ('snow', 'snowfields', .3)):
+        if sh.get(key, 0) >= least:
+            parts.append(word)
+    if not parts:
+        parts.append('open country, far from sea and mountains')
+    text = ' · '.join(parts[:4])
+    return text[0].upper() + text[1:]

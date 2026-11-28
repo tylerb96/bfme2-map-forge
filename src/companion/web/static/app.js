@@ -250,8 +250,23 @@ async function updateCoverage() {
       $('coverage-legend').innerHTML = '<span>Outside the known regions: the wilds (neutral country).</span>';
     } else renderMix(mix, 'coverage-bar', 'coverage-legend');
     $('coverage').querySelector('.label').textContent = spot ? 'This spot is' : 'This shape covers';
+    showWhatsHere();
     $('coverage').classList.remove('hidden');
   } catch (_) { /* coverage is a nicety */ }
+}
+
+// What lies around the spot (or the middle of a drawn shape): why Auto leans the way it does.
+async function showWhatsHere() {
+  const box = $('whats-here');
+  let pt = spot;
+  if (!pt && points.length >= 3) {
+    pt = [points.reduce((a, p) => a + p[0], 0) / points.length, points.reduce((a, p) => a + p[1], 0) / points.length];
+  }
+  if (!pt) { box.textContent = ''; return; }
+  try {
+    const r = await fetch(`/api/whats-here?x=${pt[0].toFixed(4)}&y=${pt[1].toFixed(4)}`);
+    box.textContent = r.ok ? `Around ${spot ? 'here' : 'its middle'}: ${(await r.json()).text}` : '';
+  } catch (_) { box.textContent = ''; }
 }
 
 function renderMix(mix, barId, legendId) {
@@ -337,6 +352,7 @@ document.querySelectorAll('#sym-presets .chip').forEach((c) => {
   };
 });
 const refreshForest = bindRange('forest', 'forest-out', (v) => (v < 0 ? 'Auto' : `${v}%`));
+const refreshGeography = bindRange('geography', 'geography-out', (v) => v);
 const refreshSettlements = bindRange('settlements', 'settlements-out', (v) => `${v}%`);
 const refreshRuins = bindRange('ruins', 'ruins-out', (v) => `${v}%`);
 $('player-count').addEventListener('input', syncTeams);
@@ -408,6 +424,7 @@ function resetAll() {
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
   setSymmetry(60);
+  $('geography').value = 85; refreshGeography();
   setSeg('look', 'auto');
   $('farm-min').value = '6';
   $('max-lairs').value = '16';
@@ -432,6 +449,7 @@ function randomizeAll() {
   if (teamsOk.length && Math.random() < .4) { setSeg('layout', 'team'); syncTeams(); $('team-sizes').value = pick(teamsOk); }
   else setSeg('layout', 'ffa');
   SYM.forEach((k, i) => { $(`sym-${k}`).value = roll(0, 100); refreshSym[i](); });
+  $('geography').value = Math.random() < .75 ? roll(30, 90) : roll(0, 100); refreshGeography();
   ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'atmosphere', 'roads', 'look'].forEach((name) => {
     const opts = [...document.querySelectorAll(`.seg[data-name="${name}"] button`)].map((b) => b.dataset.value);
     if (opts.length) setSeg(name, pick(opts));
@@ -586,6 +604,7 @@ function requestBody(seedOverride) {
     nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
+    geography: parseInt($('geography').value, 10),
   };
 }
 
@@ -1358,6 +1377,7 @@ function applySettings(s) {
   $('camera-height').value = s.camera_height || '';
   $('farm-min').value = String(s.farm_min ?? 6);
   $('max-lairs').value = String(s.max_lairs ?? 16);
+  $('geography').value = s.geography ?? 85; refreshGeography();
   $('nests').value = String(s.nests ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
