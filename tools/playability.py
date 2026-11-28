@@ -198,6 +198,9 @@ def _flow(t, r, players, teams, tid, objectives):
     cells = [(t.cell(x, y)[0] / k, t.cell(x, y)[1] / k) for x, y in r.starts]
     _, own = _bfs(g, sc)
     measured = fm.measure_grid(cost, water, cells, r.starts, tid, keep_cut=True)
+    sea = fm.sea_pairs(t, r.starts, tid, [(x, y) for k_, x, y, *_ in r.placed_sites if k_ == 'ShipWright'])
+    for m in measured:
+        m['sea'] = tuple(m['pair']) in sea
     per = []
     routes = []
     for m in measured:

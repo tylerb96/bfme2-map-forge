@@ -339,7 +339,8 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
-          varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0):
+          varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
+          funnels=False):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -462,7 +463,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # from the edge, crags, broken ridges - or none. Roads cut passes later.
     z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
                                                         seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
-                                                        start_angle=start_angle, choice=rock, farm_min=farm_min)
+                                                        start_angle=start_angle, choice=rock, farm_min=farm_min,
+                                                        vary=funnels)
     form['massif'] = massif
     # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
     # rock with a few passes. Its passes clear any rock drawn above.
@@ -472,7 +474,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     from companion.generation import landmass as landmass_module
     landmass_module.FREE = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2 if symmetry > 1 else 1.0
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
-                                                   mirror >= FOLD and symmetry > 1, teams, farm_min)
+                                                   mirror >= FOLD and symmetry > 1, teams, farm_min,
+                                                   second_bars=funnels)
     if landmass in ('isthmus', 'bay'):
         form.pop('central_lake', None)    # the middle is the one land route round the seas
     if pocket_strength > 0 and landmass not in ('islands', 'island_chain'):
@@ -527,6 +530,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.frame = frame                 # where the mountain frame rises (0..1), or None
     t.start_angle = start_angle     # the regular layout's angle: first base, or the first team's middle
     t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
+    t.team_ids = [k for k, n in enumerate(teams) for _ in range(n)] if teams else list(range(len(starts)))
+    t.funnels = funnels             # map flow F3 (roadmap step 23): open the meat grinders the land made
     t.rock = rock_mask              # impassable rock (landforms.massifs); passes cut by _corridors
     t.sea = sea_mask                # the sea (landmass.py), or all False on a continent
     t.bars = bars                   # an island chain's wadeable sandbars
@@ -686,6 +691,87 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     _corridors(t, hub, seed)
     t.refresh()
     return t
+
+
+SECOND_CROSSING_APART = (900.0, 2400.0)    # the second ford this far from the first, drawn per map (own dice)
+SECOND_CROSSING_DETOUR = 1.8      # ...on a road at most this much longer than the first
+
+
+def _second_crossings(t, cost, lake_water, center, seed, same_land=None):
+    """Map flow F3 (roadmap step 23b; owner: "2 player maps should almost
+    never ever be meat grinders, and ffa in general should almost never be
+    meat grinders"): where a river parts two neighbouring enemies and the
+    road between them crosses it at one place - the commonest meat grinder
+    the F0 diagnosis found - a second road between them, crossing the river
+    well away from the first (SECOND_CROSSING_APART, drawn per map), so the ford
+    code gives it a ford of its own. The road is found, not drawn: the
+    cheapest way that keeps clear of the first crossing, so it follows the
+    land (round rises, along valleys) and may be refused if the land offers
+    no second crossing within a fair detour. On a mirrored ring the first
+    share's road is turned to every other share, as the main roads are.
+    Returns the new polylines."""
+    from companion.generation import flowmeasure
+    river = t.deep & ~lake_water
+    if not river.any():
+        return []
+    river_c = _coarse(t, river) > .3
+    hc, wc = river_c.shape
+    yy, xx = np.mgrid[0:hc, 0:wc]
+    pairs = flowmeasure.pairs_of(t.starts, t.team_ids)
+    fair = getattr(t, 'fair', False) and len(t.starts) > 1
+    n = len(t.starts)
+    order = sorted(range(n), key=lambda i: math.atan2(t.starts[i][1] - center[1], t.starts[i][0] - center[0]))
+    if fair:
+        first = order[0]
+        pairs = [pq for pq in pairs if first in pq][:1]
+    out = []
+    for i, j in pairs:
+        a, b = t.starts[i], t.starts[j]
+        if same_land is not None and not same_land(a, b):
+            continue                                   # across the sea: ports, not fords
+        ca, cb = _to_coarse(t, *a), _to_coarse(t, *b)
+        path = astar(cost, ca, {cb})
+        if len(path) < 2:
+            continue
+        wet = [(r, c) for r, c in path if river_c[r, c]]
+        if not wet:
+            continue                                   # no river between them
+        # How far along it goes is the map's own (seed + 8601): sometimes just down the river,
+        # sometimes far round - so the second way isn't the same move on every map (owner: "more
+        # dynamism and uniqueness in the pathing"); never side by side with the first.
+        apart = random.Random(seed + 8601 + i * 31 + j).uniform(*SECOND_CROSSING_APART) / (CELL * STRIDE)
+        # Only the river near the first crossing is closed to it: the second road may go anywhere
+        # on land (a disc of land round the crossing could take in a base, and leave no way out).
+        block = np.zeros((hc, wc), bool)
+        for r, c in wet:
+            block |= (yy - r) ** 2 + (xx - c) ** 2 < apart ** 2
+        block &= river_c
+        block[ca] = block[cb] = False
+        path2 = astar(np.where(block, cost + 1e5, cost), ca, {cb})
+        if len(path2) < 2 or any(block[r, c] for r, c in path2):
+            continue
+        wet2 = [(r, c) for r, c in path2 if river_c[r, c]]
+        length = lambda pth: sum(math.dist(p, q) for p, q in zip(pth, pth[1:]))  # noqa: E731
+        if not wet2 or length(path2) > SECOND_CROSSING_DETOUR * max(length(path), 1.0):
+            continue                                   # round the river's end, or too far round: leave it
+        line = [_from_coarse(t, r, c) for r, c in path2]
+        line = _wind(t, chaikin([a] + line[1::3] + [b], 3), seed + 8600 + len(out))
+        if fair:
+            k0 = order.index(i)
+            ring_pair = True
+            copies = 1 if n == 2 else n
+            for k in range(copies):
+                ang = 2 * math.pi * k / n
+                ca_, sa_ = math.cos(ang), math.sin(ang)
+                turned = [(center[0] + (px - center[0]) * ca_ - (py - center[1]) * sa_,
+                           center[1] + (px - center[0]) * sa_ + (py - center[1]) * ca_) for px, py in line]
+                turned[0] = t.starts[order[(k0 + k) % n]]
+                if ring_pair:
+                    turned[-1] = t.starts[order[(order.index(j) + k) % n]]
+                out.append(turned)
+        else:
+            out.append(line)
+    return out
 
 
 def _open_pocket(t, info, starts, hard, k=4):
@@ -888,6 +974,28 @@ def _rasterize(t, lines, width_cells=1):
     return np.asarray(img) > 0
 
 
+RIVER_COURSES = {'across': .3, 'diagonal': .35, 'bend': .35}
+
+
+def river_course(seed):
+    """Map flow F3 (step 23c; owner: "add more variation to the crossings"):
+    which way the map's river runs, by its own dice (seed + 8620) -
+    (kind, turn of both ends, turn of the far end). 'across': between the
+    sides from gap to gap, a front line down the middle (as before);
+    'diagonal': both ends turned 25-55 degrees, a front nearer each side at
+    one end; 'bend': the far end swung 70-110 degrees round, so the river
+    curls away along one side's flank instead of parting the sides - the
+    sides meet on dry ground, the river a flank to use or guard."""
+    r = random.Random(seed + 8620)
+    kind = r.choices(list(RIVER_COURSES), weights=list(RIVER_COURSES.values()))[0]
+    side = r.choice((-1, 1))
+    if kind == 'diagonal':
+        return kind, side * math.radians(r.uniform(25, 55)), 0.0
+    if kind == 'bend':
+        return kind, 0.0, side * math.radians(r.uniform(70, 110))
+    return kind, 0.0, 0.0
+
+
 def _rivers(t, eco, count, center, seed, rng, braided=False):
     """Rivers routed as least-cost paths over the coarse grid: low ground is
     cheap, ground near a base dear (no river through a fortress), and noise
@@ -906,10 +1014,13 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
     rng.shuffle(gaps)
     stream = rng.random() < eco.numbers.get('stream_bias', 0.0)
     first_path = None
+    course = river_course(seed) if getattr(t, 'funnels', False) else None
     for i in range(count):
         if not gaps:
             break
         a = gaps.pop()
+        if first_path is None and course:
+            a = a + course[1]                       # a diagonal course: both ends turned the same way
         source = _to_coarse(t, *_edge_point(a, center, t))
         if first_path is None:
             # Leave through the gap most nearly opposite.
@@ -917,6 +1028,18 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
             b = min(remaining, key=lambda g: abs(math.remainder(g - (a + math.pi), 2 * math.pi)))
             if b in gaps:
                 gaps.remove(b)
+            if course:
+                b = a + math.pi + course[2]         # turned with it - or bending away to one side's flank
+                if (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind') in ('isthmus', 'bay'):
+                    # The seas lie in the gaps and the land route runs between them: a river from gap
+                    # to gap cuts the one way across (step 23e). It rises in the hills behind a base
+                    # instead and runs down to the sea beside it, as rivers do (own dice).
+                    drng = random.Random(seed + 8621)
+                    heads = [math.atan2(py - center[1], px - center[0]) for px, py in t.starts]
+                    a = drng.choice(heads) + drng.choice((-1, 1)) * math.radians(drng.uniform(20, 40))
+                    source = _to_coarse(t, *_edge_point(a, center, t))
+                    sea_gaps = _gap_angles(t.starts, center)
+                    b = min(sea_gaps, key=lambda g: abs(math.remainder(g - a, 2 * math.pi)))
             goal = {_to_coarse(t, *_edge_point(b, center, t))}
         else:
             goal = set(first_path[len(first_path) // 5: -len(first_path) // 5 or None])   # a tributary joins mid-river
@@ -966,6 +1089,9 @@ def _on_river(t, rng, radius):
             if any(math.hypot(x_ - lk['center'][0], y_ - lk['center'][1]) < radius + lk['radius'] + 300
                    for lk in t.lakes):
                 continue
+            if getattr(t, 'funnels', False) and not (radius < x_ < t.width * CELL - radius
+                                                      and radius < y_ < t.height * CELL - radius):
+                continue        # a river bending out past the edge: the lake would be half off the map
             spots.append((x_, y_))
     return rng.choice(spots) if spots else None
 
@@ -1172,7 +1298,14 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
     elif kind == 'lobed':
         k = shape_rng.choice((2, 3, 4))
         amp, phase = shape_rng.uniform(.15, .28), shape_rng.uniform(0, math.tau)
-        d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * np.arctan2(v, u) + phase))
+        # Lobes of one size round the lake are a stamped flower (tools/natural.py: "equal scallops"):
+        # they swell on one side and shrink on the other, with a ripple between (own dice, so the
+        # lake's other draws stay as they were).
+        lr = random.Random(shape_seed + 7)
+        a_ = np.arctan2(v, u)
+        unequal = 1 + lr.uniform(.35, .6) * np.cos(a_ + lr.uniform(0, math.tau))
+        ripple = lr.uniform(.04, .08) * np.cos((k + 1) * a_ + lr.uniform(0, math.tau))
+        d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * a_ + phase) * unequal + ripple)
     elif kind == 'twin':
         off = radius * shape_rng.uniform(.55, .75)
         d1 = np.hypot(u + off, v) / (radius * .72)
@@ -1784,6 +1917,8 @@ def _corridors(t, center, seed):
             kept += [p_ for p_ in ring if p_ not in kept and same_land(*p_)]
         pairs = kept
         lines = [ln for ln in lines if same_land(ln[0], ln[-1])]
+    else:
+        same_land = None
     for a, b in pairs:
         path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *b)})
         if len(path) < 2:
@@ -1794,6 +1929,10 @@ def _corridors(t, center, seed):
         # Encourage later routes to share an existing road instead of running parallel.
         on_route = _coarse(t, _rasterize(t, [line], 2))
         cost = np.where(on_route, np.maximum(cost * .6, 1.0), cost)
+    second = []
+    if getattr(t, 'funnels', False) and t.water_level is not None:
+        second = _second_crossings(t, cost, lake_water, center, seed, same_land)
+        lines += second
     t.corridors = lines
 
     mask = _rasterize(t, lines)
@@ -1820,11 +1959,16 @@ def _corridors(t, center, seed):
                 p = (float(t.x[r, c]), float(t.y[r, c]))
                 if all(math.dist(p, q) > 120 for q in pts):
                     pts.append(p)
+            wide = _rasterize(t, second, 3) if second else None
             for px, py in pts:
-                (rs, cs), d = t.window(px, py, 260)
-                lift = 1 - smoothstep(110, 260, d)
+                r0, c0 = t.cell(px, py)
+                big = wide is not None and bool(wide[r0, c0])
+                (rs, cs), d = t.window(px, py, 380 if big else 260)
+                lift = 1 - (smoothstep(210, 380, d) if big else smoothstep(110, 260, d))
                 patch = t.z[rs, cs]
                 ford = np.maximum(patch, L - FORD_DEPTH + .3)
+                if big:
+                    lift = lift * ~lake_water[rs, cs]     # a wide ford by a river's mouth leaves the lake deep
                 t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + ford * lift, patch)
             t.fords = pts
 

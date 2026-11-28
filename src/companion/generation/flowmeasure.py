@@ -23,8 +23,13 @@ From the barrier:
   water     share of its obstacle length that is water: high = the two are
             parted by a river, channel or sea, crossed at fords or bars;
   norm      frontage / the distance between the two bases.
+  sea       (sea_pairs) both sides have a port on the same water: the sea is
+            another way round (owner, 2026-11-28: "if both teams have a port
+            that can count as getting around the meat grinder rule because ...
+            that opens up other avenues of attack").
 classify() turns a map's pairs into G (meat grinder: one narrow way), M
-(mixed) or D (dynamic: open ground or several real ways).
+(mixed) or D (dynamic: open ground or several real ways); a pair with a sea
+lane, or with two or more narrow lanes LANES_APART apart, is never G.
 
 Pure measurement: reads the terrain, changes nothing, draws no dice.
 """
@@ -162,24 +167,35 @@ def barrier(cost, a, b, limit=OPEN_AT / FLOW, seeds=3):
     return best, best_path
 
 
-def _lanes(cost, path):
+def _lane_runs(cost, path):
     """Passable stretches along a barrier (dry or wading, at full width),
-    joined across small obstacles."""
+    joined across small obstacles: the cells of each, those >= LANE_MIN only."""
     h, w = cost.shape
-    runs, cur, gap = [], 0.0, LANE_JOIN + 1
+    runs, cur, gap = [], [], LANE_JOIN + 1
     for r, q in path:
         v = cost[r, q] if 0 <= r < h and 0 <= q < w else 0.0
         if v > .2:
             if gap > LANE_JOIN and cur:
                 runs.append(cur)
-                cur = 0.0
-            cur += 1.0          # its full width: a ford is a lane, if a slow one
+                cur = []
+            cur.append((r, q))      # its full width: a ford is a lane, if a slow one
             gap = 0
         else:
             gap += 1
     if cur:
         runs.append(cur)
-    return sum(1 for x in runs if x * FLOW >= LANE_MIN)
+    return [run for run in runs if len(run) * FLOW >= LANE_MIN]
+
+
+def _lanes(cost, path):
+    return len(_lane_runs(cost, path))
+
+
+def _apart(cost, path):
+    """The farthest two lanes on a barrier are from each other (world units,
+    middle to middle): two fords side by side are one fight, not two ways."""
+    mids = [(sum(r for r, _ in run) / len(run), sum(q for _, q in run) / len(run)) for run in _lane_runs(cost, path)]
+    return int(max((math.dist(a, b) for k, a in enumerate(mids) for b in mids[k + 1:]), default=0.0) * FLOW)
 
 
 def team_ids(players, teams):
@@ -236,7 +252,8 @@ def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
         obst = [(r, q) for r, q in inside if cost[r, q] <= .2]
         wet = (sum(1 for p in obst if water[p] > .5) / len(obst)) if obst else 0.0
         front = min(length * FLOW, OPEN_AT)
-        out.append(dict(pair=[i, j], frontage=int(round(front)), lanes=_lanes(cost, path), water=round(wet, 2),
+        out.append(dict(pair=[i, j], frontage=int(round(front)), lanes=_lanes(cost, path), apart=_apart(cost, path),
+                        water=round(wet, 2),
                         norm=round(front / spacing, 3), open=front >= OPEN_AT))
         if keep_cut:
             out[-1]['cut'] = [p for p in inside if cost[p] > .2]
@@ -244,11 +261,56 @@ def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
 
 
 G_BELOW, D_FROM = 250.0, 2200.0      # frontage bands: best agreement with the 40 F0 eye ratings (30/40, provisional)
+LANES_APART = 700.0                  # two narrow lanes this far apart are two ways; side by side (fords touch at ~520), still one fight (owner)
+PORT_REACH = 250.0                   # a port's water: the nearest water cell within this of it
+
+
+def sea_pairs(t, starts, tid, ports):
+    """The neighbouring-enemy pairs (pairs_of) whose two sides can meet by
+    sea: each side has a port - one nearer its own bases than any other
+    side's - and the two ports float on the same connected water. `ports`:
+    world points of the ShipWrights. Returns a set of (i, j)."""
+    if not ports:
+        return set()
+    from mapworkshop.mapkit.walkable import flood
+    water = np.asarray(t.water, bool)
+    from companion.generation.terrain import CELL as cell
+    reach = int(PORT_REACH / cell) + 1
+    side_ports = {}
+    for x, y in ports:
+        owner = min(range(len(starts)), key=lambda q: math.dist(starts[q], (x, y)))
+        r0, c0 = t.cell(x, y)
+        rs, cs = slice(max(0, r0 - reach), r0 + reach + 1), slice(max(0, c0 - reach), c0 + reach + 1)
+        wr, wc = np.nonzero(water[rs, cs])
+        if not len(wr):
+            continue
+        k = int(np.argmin((wr + rs.start - r0) ** 2 + (wc + cs.start - c0) ** 2))
+        side_ports.setdefault(tid[owner], []).append((int(wr[k] + rs.start), int(wc[k] + cs.start)))
+    bodies = {}                      # side -> list of water masks its ports float on
+    for side, cells in side_ports.items():
+        bodies[side] = [flood(water, [c]) for c in cells]
+    out = set()
+    for i, j in pairs_of(starts, tid):
+        a, b = side_ports.get(tid[i]), side_ports.get(tid[j])
+        if not a or not b:
+            continue
+        if any(mask[c] for mask in bodies[tid[i]] for c in b):
+            out.add((i, j))
+    return out
 
 
 def classify(pairs):
-    """G / M / D for a map from its pairs (the narrowest pair decides)."""
+    """G / M / D for a map from its pairs (the narrowest pair decides). A meat
+    grinder is ONE narrow way: a narrow pair with two or more lanes at least
+    LANES_APART apart (two fords far apart: a choice of where to cross - owner,
+    2026-11-28: two chokes "right next to each other" is "cheating the rule")
+    or one the sea joins (p['sea']: ports on both sides) counts as mixed at worst."""
     if not pairs:
         return None
-    f = min(p['frontage'] for p in pairs)
+
+    def worst(p):
+        if p.get('sea') or ((p.get('lanes') or 0) >= 2 and (p.get('apart') or 0) >= LANES_APART):
+            return max(p['frontage'], G_BELOW)
+        return p['frontage']
+    f = min(worst(p) for p in pairs)
     return 'G' if f < G_BELOW else ('M' if f < D_FROM else 'D')

@@ -252,15 +252,27 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         info.update(summit=(cx, cy), summit_radius=radius * .4, radius=radius)
     elif form == 'vales':
         pts = np.asarray(starts, float)
-        d = np.stack([np.hypot(x - px, y - py) for px, py in pts])
-        own = np.argmin(d, axis=0)
+        # Each base's valley runs from it towards the middle. Where two valleys meet, the
+        # ground used to switch from one's shoulder to the other's along the straight line
+        # halfway between the bases: on a free layout (bases and middle off the ring) the two
+        # shoulders differ there, and the switch drew a ruler-straight crease across the map.
+        # Now the valleys blend over a few hundred units, and off a mirrored map the meeting
+        # line wanders with the land (the plane warped by noise before it is shared out).
+        # A mirrored map's valleys already matched where they met, and stay exact.
+        qx, qy = x, y
+        if sx is x:                                    # free (not folded): let the divides wander
+            qx = x + 380 * fbm(x, y, scale=1100, seed=seed + 1591, octaves=3)
+            qy = y + 380 * fbm(x, y, scale=1100, seed=seed + 1592, octaves=3)
+        d = np.stack([np.hypot(qx - px, qy - py) for px, py in pts])
+        share = np.exp(-(d - d.min(axis=0)) / 260.0)
+        share = share / share.sum(axis=0)
         across = np.zeros_like(z)
         for i, (px, py) in enumerate(pts):
             ux, uy = cx - px, cy - py
             length = math.hypot(ux, uy) or 1.0
             ux, uy = ux / length, uy / length
             dist_line = np.abs((x - px) * uy - (y - py) * ux)
-            across = np.where(own == i, dist_line, across)
+            across = across + share[i] * dist_line
         half = (520 + 160 * fbm(sx, sy, scale=900, seed=seed + 1590, octaves=2)) * rng.uniform(.85, 1.15)
         shoulder = (60 + 70 * rough + rng.uniform(0, 25)) * smoothstep(half, half + 520, across)
         z = z + shoulder * smoothstep(ex * .1, ex * .2, r) * keep
@@ -545,7 +557,7 @@ def _local(x, y, center, angle):
 
 
 def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, fold=1,
-            start_angle=0.0, choice='auto', farm_min=6):
+            start_angle=0.0, choice='auto', farm_min=6, vary=False):
     """Raise impassable rock masses. Returns (z, rock mask, lift, info).
     Kept off every base's level ground (its farm sites are found round the
     rock afterwards); on a fair map (mirror >= FOLD) every share gets the same
@@ -655,7 +667,19 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         pieces.append(('crown', cr))
     if 'divide' in parts:
         # A long ridge between the two sides, with two or three gaps.
-        u, v = _local(x, y, center, gaps[0])           # u runs along the ridge line
+        # Map flow F3 (step 23c, `vary`; own dice, seed + 8630): the ridge turns up to 40 degrees off the
+        # line between the sides, and half the time breaks into two offset spurs that overlap - a way
+        # weaving between them - so the divide isn't the same wall across the middle on every map. Both
+        # keep a fair map fair: a line through the middle and an offset that flips sign across it are
+        # both their own half-turn.
+        turn, stagger = 0.0, 0.0
+        if vary:
+            vr = random.Random(seed + 8630)
+            turn = vr.choice((-1, 1)) * math.radians(vr.uniform(0, 40))
+            stagger = vr.uniform(160, 320) if vr.random() < .5 else 0.0
+        u, v = _local(x, y, center, gaps[0] + turn)    # u runs along the ridge line
+        if stagger:
+            v = v - stagger * np.tanh(u / 250.0)       # two spurs, offset either side of the middle
         thick = rng.uniform(120, 190) * (.8 + .4 * amount)
         # A ridge is never a ruler line: it wanders (folded on a fair map, so
         # both sides still get the same ridge).
@@ -674,6 +698,11 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
                 holes |= np.abs(np.abs(u) - abs(at)) < wide     # the same gaps either side of the middle
             else:
                 holes |= np.abs(u - at - rng.uniform(-200, 200)) < wide
+        if vary and random.Random(seed + 8631).random() < .4:
+            # Now and then one more gap, anywhere along it (own dice: the shared ones stay as they were).
+            er = random.Random(seed + 8632)
+            at, wide = er.uniform(-span * .8, span * .8), er.uniform(180, 280)
+            holes |= (np.abs(np.abs(u) - abs(at)) < wide) if fair else (np.abs(u - at) < wide)
         field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
         pieces.append(('divide', gaps[0]))
 

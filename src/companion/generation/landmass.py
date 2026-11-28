@@ -140,7 +140,7 @@ def owners_of(starts, teams):
     return [[i] for i in range(len(starts))]
 
 
-def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min):
+def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min, second_bars=False):
     """Where the sea is (bool), where sandbars cross it (bool), and notes.
     Built round the bases so every base keeps its level ground and farm rings."""
     none = np.zeros(x.shape, bool)
@@ -371,7 +371,75 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min)
             off = np.hypot(x - (ax + tt * vx), y - (ay + tt * vy))
             bars |= off + wind * np.sin(tt * math.pi) < width / 2     # the whole line; only water on it is raised
         info['bars'] = len(pairs)
+        if second_bars:
+            more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed)
+            bars |= more
+            info['bars'] += int(more.any())
     return water, bars, info
+
+
+def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed):
+    """Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders):
+    a second, short sandbar between two neighbouring islands, where their
+    shores come close a second time - at least 700 from the first bar's
+    crossing (so not beside it), up to 2,500 along. A real bar: a short
+    wading strip from shore to shore across the strait, never a line ruled
+    across open sea. On a mirrored map the first pair's bar is turned to
+    every pair (a 1v1: to the far side too). Own dice. Returns its mask."""
+    rng = random.Random(seed + 6330)
+    water = ~land
+    shore = land & (np.roll(water, 1, 0) | np.roll(water, -1, 0) | np.roll(water, 1, 1) | np.roll(water, -1, 1))
+    out = np.zeros(x.shape, bool)
+    lines = []
+    todo = pairs[:1] if fair else pairs
+    for a, b in todo:
+        crossing = bars & water
+        mine, theirs = shore & owned[a], shore & owned[b]
+        ra, ca = np.nonzero(mine)
+        rb, cb = np.nonzero(theirs)
+        if not len(ra) or not len(rb) or not crossing.any():
+            continue
+        # The first bar's crossing nearest these two islands.
+        rc, cc = np.nonzero(crossing)
+        pa = np.stack([x[ra, ca], y[ra, ca]], 1)[::3]
+        pb = np.stack([x[rb, cb], y[rb, cb]], 1)[::3]
+        pc = np.stack([x[rc, cc], y[rc, cc]], 1)
+        mid = pa.mean(0) / 2 + pb.mean(0) / 2
+        c0 = pc[np.argmin(np.hypot(*(pc - mid).T))]
+        far = np.hypot(*(pa - c0).T)
+        pa = pa[(far > 700) & (far < 2500)]
+        if not len(pa):
+            continue
+        d = np.hypot(pa[:, None, 0] - pb[None, :, 0], pa[:, None, 1] - pb[None, :, 1])
+        j = np.argmin(d, axis=1)
+        gap = d[np.arange(len(pa)), j]
+        first_gap = float(np.min(np.hypot(*(pb - c0).T)))      # the strait's width at the first bar
+        ok = gap < max(600.0, 2.5 * first_gap)
+        if not ok.any():
+            continue
+        score = gap + np.array([rng.uniform(0, 80) for _ in range(len(gap))])
+        k = int(np.argmin(np.where(ok, score, np.inf)))
+        p, q = pa[k], pb[j[k]]
+        u = (q - p) / max(float(np.hypot(*(q - p))), 1.0)
+        lines.append((p - 90 * u, q + 90 * u))           # a little onto each shore
+    if fair and lines:
+        (p, q), n = lines[0], len(groups)
+        lines = []
+        for k in range(n if n > 2 else 2):
+            ang = 2 * math.pi * k / (n if n > 2 else 2)
+            c_, s_ = math.cos(ang), math.sin(ang)
+            turn = lambda v: (center[0] + (v[0] - center[0]) * c_ - (v[1] - center[1]) * s_,   # noqa: E731
+                              center[1] + (v[0] - center[0]) * s_ + (v[1] - center[1]) * c_)
+            lines.append((np.array(turn(p)), np.array(turn(q))))
+    for p, q in lines:
+        vx, vy = q[0] - p[0], q[1] - p[1]
+        L2 = vx * vx + vy * vy or 1.0
+        tt = np.clip(((x - p[0]) * vx + (y - p[1]) * vy) / L2, 0, 1)
+        bow = rng.uniform(-.25, .25) * math.sqrt(L2)        # a bar bows with the current
+        cx_, cy_ = p[0] + tt * vx - vy / math.sqrt(L2) * bow * np.sin(tt * math.pi), \
+            p[1] + tt * vy + vx / math.sqrt(L2) * bow * np.sin(tt * math.pi)
+        out |= np.hypot(x - cx_, y - cy_) < width * .6     # a little broader than the first
+    return out
 
 
 def _smooth(a, b, v):
@@ -671,19 +739,30 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         if have:
             continue
         best = None
-        for x, y, angle in spots:
-            if not land[t.cell(x, y)]:
-                continue
-            d = near((x, y))
-            if not 650 < d < 2600 or not mine((x, y)):
-                continue
-            if any(math.dist((x, y), f) < PAD_CLEAR + 80 for f in farm_points):
-                continue
-            if any(math.dist((x, y), q) < 350 for q in taken):
-                continue
-            score = abs(d - 1200)                                                  # by the base, not in its yard
-            if best is None or score < best[0]:
-                best = (score, x, y, angle)
+        # First by the base and well clear of its farms; if its whole shore is farmed or built on
+        # (a lake nearby pushes the farm rings out), a little farther out and closer in between -
+        # a base is left without a port only when its shore truly has no room.
+        tall = None
+        for reach, farm_gap, gap, high in ((2600, PAD_CLEAR + 80, 350, False), (3200, PAD_CLEAR + 10, 250, False),
+                                           (3200, PAD_CLEAR + 10, 250, True)):
+            if high:
+                # Its whole shore stands high (cliffs, a raised landform): a deeper landing is cut.
+                tall = tall or shore_spots(t, bank=75.0, steep=.95)
+            for x, y, angle in (tall if high else spots):
+                if not land[t.cell(x, y)]:
+                    continue
+                d = near((x, y))
+                if not 650 < d < reach or not mine((x, y)):
+                    continue
+                if any(math.dist((x, y), f) < farm_gap for f in farm_points):
+                    continue
+                if any(math.dist((x, y), q) < gap for q in taken):
+                    continue
+                score = abs(d - 1200)                                              # by the base, not in its yard
+                if best is None or score < best[0]:
+                    best = (score, x, y, angle)
+            if best is not None:
+                break
         if best is None:
             continue
         _, x, y, angle = best
