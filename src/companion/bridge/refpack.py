@@ -105,6 +105,26 @@ def compress(data: bytes) -> bytes:
     return bytes(out)
 
 
+def exit_with_parent(every=2.0):
+    """In the app's compression worker (app._pack_in_worker): end this
+    process when the app that started it is gone. A worker whose app was
+    killed - not closed - otherwise waited forever, holding memory and its
+    files (in the installed app: a stray BFME2MapForge.exe)."""
+    import multiprocessing
+    import os
+    import threading
+    import time
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def watch():
+        while parent.is_alive():
+            time.sleep(every)
+        os._exit(0)
+    threading.Thread(target=watch, name='exit-with-parent', daemon=True).start()
+
+
 def pack_map(plain: bytes) -> bytes:
     """A plain CkMp map as an EAR container, verified by decoding it again."""
     if plain[:4] != b'CkMp':

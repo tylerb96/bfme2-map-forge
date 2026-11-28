@@ -485,10 +485,11 @@ def _pack_in_worker(plain):
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
-    from companion.bridge.refpack import pack_map
+    from companion.bridge.refpack import exit_with_parent, pack_map
     with _PACKER['lock']:
         if _PACKER['pool'] is None:
-            _PACKER['pool'] = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context('spawn'))
+            _PACKER['pool'] = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context('spawn'),
+                                                  initializer=exit_with_parent)
         pool = _PACKER['pool']
     try:
         return pool.submit(pack_map, plain).result()
