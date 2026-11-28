@@ -482,9 +482,15 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             landmass_module.farm_reach(farm_min), rough, sea=sea_mask)
         if pocket_info:
             wall_z = z.copy()                     # the wall as built, restored after the water (below)
-            z = z - rock_lift * gaps
-            rock_lift = rock_lift * ~gaps + wall_lift
-            rock_mask = (rock_mask & ~gaps) | hard
+            # The passes, and the ground just before and behind them, stay clear of
+            # the map's rock masses: a door must open onto open ground (on a free
+            # layout the rock wanders, and could stand right in front of one).
+            clear = gaps
+            if gaps.any():
+                clear = gaps | ((distance_to(gaps) * CELL < 650.0) & ~hard)
+            z = z - rock_lift * clear
+            rock_lift = rock_lift * ~clear + wall_lift
+            rock_mask = (rock_mask & ~clear) | hard
             form['pocket'] = pocket_info
 
     # Keep the lowest ground well above zero: a landform that digs deep (the
@@ -784,6 +790,21 @@ def _open_pocket(t, info, starts, hard, k=4):
     ford &= ~hard
     wading = L - 2.5
     t.z = np.where(ford & (t.z < wading), wading, t.z)
+    # The dry banks beside the crossing (a bay's cliffs, a gorge's sides) ease
+    # down too: low beside the way, back to their own height towards the
+    # crossing's reach - a shelving shore, so the way is as wide on dry ground
+    # as in the water (raising the water alone left a 100-wide gap between
+    # cliffs at a bay head).
+    path_mask = np.zeros(t.z.shape, bool)
+    for r, c in wet:
+        px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
+        path_mask[t.cell(px, py)] = True
+    d = distance_to(path_mask) * CELL
+    cap = wading + 14.0 + 70.0 * np.clip((d - .45 * half) / (.55 * half), 0, 1)
+    bank = ford & ~hard & (t.z > cap)
+    if getattr(t, 'rock', None) is not None:
+        bank &= ~t.rock
+    t.z = np.where(bank, cap, t.z)
     # Report each crossing (a run of consecutive wet cells along the way) by its two ends.
     runs, cur = [], []
     for p_ in path:

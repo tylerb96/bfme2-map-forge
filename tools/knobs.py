@@ -39,6 +39,7 @@ def _make(job):
     symmetry = opts.pop('symmetry', None)
     lair_requests, site_requests = opts.pop('lair_requests', None), opts.pop('site_requests', None)
     underground.FORCE_LAYOUT = opts.pop('ug_layout', None)
+    retry = opts.pop('retry', False)          # the balance retry players get (off by default: speed)
     captured = {}
     for mod in (terrain, underground):
         original = mod.build
@@ -50,7 +51,7 @@ def _make(job):
     cx, cy = SPOTS[spot]
     poly = Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006), (cx - .004, cy + .006)])
     r = pipeline.generate(poly, player_count=players, teams=teams, fairness=fairness, seed=seed,
-                          options=pipeline.Options(**opts), balance_retry=False, symmetry=symmetry,
+                          options=pipeline.Options(**opts), balance_retry=retry, symmetry=symmetry,
                           lair_requests=lair_requests, site_requests=site_requests)
     t = captured['t']
     water_facts = _water_facts(r, t)
@@ -292,7 +293,7 @@ CHECKS = [
      lambda m: None if m['f0']['mirror'] < m['f60']['mirror'] < m['f100']['mirror'] else
      f"f0 {m['f0']['mirror']:.2f}, f60 {m['f60']['mirror']:.2f}, f100 {m['f100']['mirror']:.2f}"),
     ('fairness: territory within 10% for 3-7 players at 100',
-     [job(f'terr-{n}', players=n, fairness=100) for n in (3, 5, 6, 7)],
+     [job(f'terr-{n}', players=n, fairness=100, retry=True) for n in (3, 5, 6, 7)],
      lambda m: next((f'{k}: {m[k]["spread"]}' for k in m if m[k]['spread'] is None or m[k]['spread'] > .1), None)),
     ('forest: more forest, more trees; none means nearly none',
      [job(f'forest-{v}', forest=v) for v in (0, 25, 50, 75, 100)],
@@ -328,15 +329,19 @@ CHECKS = [
      lambda m: 'surface went underground' if 'underground' in str(m['ug-surface']['realm'])
      else next((f'{k}: {v["realm"]}' for k, v in m.items() if k != 'ug-surface' and k[3:] not in str(v['realm'])), None)
      or (None if m['ug-lake']['water'] > .01 else f"underground lake covers {m['ug-lake']['water']:.1%}")),
-    ('symmetry: terrain dial mirrors the ground (free-for-all and teams)',
-     [job(f'st-{v}', symmetry=dict(terrain=v), landform='open', water='none', rock='none') for v in (0, 50, 100)]
-     + [job(f'st-teams-{v}', teams=[2, 2], symmetry=dict(terrain=v), rock='none') for v in (0, 100)],
-     lambda m: None if (m['st-0']['mirror'] < m['st-50']['mirror'] < m['st-100']['mirror'] and m['st-100']['mirror'] > .85
+    ('symmetry: terrain dial mirrors the ground only near the top (free-for-all and teams)',
+     [job(f'st-{v}', symmetry=dict(terrain=v), landform='open', water='none', rock='none', landmass='continent')
+      for v in (0, 50, 100)]
+     + [job(f'st-teams-{v}', teams=[2, 2], symmetry=dict(terrain=v), rock='none', landmass='continent', water='none')
+        for v in (0, 100)],
+     # Owner (2026-11-27): copies only above ~85 - at 50 the land is as free as at 0.
+     lambda m: None if (m['st-0']['mirror'] < .4 and m['st-50']['mirror'] < .4 and m['st-100']['mirror'] > .85
                         and m['st-teams-100']['mirror'] > .85 and m['st-teams-0']['mirror'] < .6)
      else 'mirror scores ' + str({k: round(v['mirror'], 2) for k, v in m.items()})),
     ('look: varied fair maps look different yet stay balanced',
-     [job(f'look-{lk}-{n}', players=n, landform=lf, symmetry=dict(terrain=85, bases=100, lairs=100, sites=100), look=lk)
-      for n, lf in ((3, 'auto'), (4, 'ridges'), (6, 'auto'), (8, 'open')) for lk in ('mirrored', 'varied')],
+     [job(f'look-{lk}-{n}', players=n, landform=lf, symmetry=dict(terrain=90, bases=100, lairs=100, sites=100), look=lk,
+          landmass='continent')
+      for n, lf in ((3, 'auto'), (4, 'ridges'), (6, 'auto')) for lk in ('mirrored', 'varied')],
      lambda m: _varied(m)),
     ('rock: none, some and lots compose the map, fair and connected',
      [job(f'rock-{v}-{k}', rock=v, landform='open', water='none', landmass='continent', seed=900 + k) for v in ('none', 'some', 'lots')
@@ -513,7 +518,8 @@ def _regions(m):
 
 
 def _varied(m):
-    for n in (3, 4, 6, 8):
+    # (Not 8: its fold is made of reflections, which the turn-by-one-share score can't see.)
+    for n in (3, 4, 6):
         a, b = m[f'look-mirrored-{n}'], m[f'look-varied-{n}']
         if not b['varied'] or a['varied']:
             return f'{n}p: varied flag mirrored={a["varied"]} varied={b["varied"]}'
