@@ -117,6 +117,36 @@ def _straight(edge, rng, tries=1500):
     return best, where
 
 
+CREASE = 900.0       # a straight crease in the ground longer than this (world units) is drawn, not grown
+
+
+def crease(t, rng):
+    """The longest dead-straight crease in the ground: a line where the
+    slope changes abruptly (the ground's curvature in its top ~0.7%, not
+    on water, the map's rim or a base's level ground), lying along one
+    straight line - a ruled seam where two pieces of land were joined, not a
+    ridge that grew (owner, 2026-11-28: a Wild FFA's "perfectly straight
+    ridges in the middle dividing the teams"). Returns (length, ends)."""
+    b = t.border
+    z = t.z[b:-b, b:-b].astype(float)
+    lap = np.zeros_like(z)
+    lap[1:-1, 1:-1] = np.abs(z[1:-1, 2:] + z[1:-1, :-2] + z[2:, 1:-1] + z[:-2, 1:-1] - 4 * z[1:-1, 1:-1])
+    keep = np.zeros(z.shape, bool)
+    m = 25                                              # the map's rim: steep by design
+    keep[m:-m, m:-m] = True
+    if t.water_level is not None:
+        keep &= z > t.water_level + 1
+    sd = getattr(t, 'start_dist', None)
+    if sd is not None:
+        keep &= sd[b:-b, b:-b] > 700                     # a base's plateau edge
+    vals = lap[keep]
+    if vals.size < 1000:
+        return 0.0, None
+    thr = max(float(np.percentile(vals, 99.3)), 2.0)
+    pts = np.argwhere(keep & (lap > thr)).astype(float)
+    return _straight(pts, rng)
+
+
 def analyse(t, fair=False, seed=0):
     """Shapes on one map that look stamped rather than grown."""
     rng = np.random.default_rng(seed)
@@ -169,6 +199,11 @@ def analyse(t, fair=False, seed=0):
         found.append(dict(kind='sea', cells=int(t.sea.sum()), at=(t.width * 5.0, t.height * 5.0), spread=arc,
                           lobes=0, lobe_share=0.0, edge=True, straight=0, straight_at=None,
                           faults=[f'a coast drawn as an arc round the middle (spread {arc})'] if arc < ARC else []))
+    length_, seg = crease(t, rng)
+    if length_ > CREASE:
+        found.append(dict(kind='ground', cells=0, at=seg[0] if seg else (0.0, 0.0), spread=0.0, lobes=0, lobe_share=0.0,
+                          edge=False, straight=round(length_), straight_at=seg,
+                          faults=[f'a straight crease in the ground {round(length_)} long']))
     if not fair:
         for i, (a, pa) in enumerate(profiles):
             for c, pc in profiles[i + 1:]:
