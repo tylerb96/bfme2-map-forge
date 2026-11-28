@@ -1030,6 +1030,16 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
                 gaps.remove(b)
             if course:
                 b = a + math.pi + course[2]         # turned with it - or bending away to one side's flank
+                if (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind') in ('isthmus', 'bay'):
+                    # The seas lie in the gaps and the land route runs between them: a river from gap
+                    # to gap cuts the one way across (step 23e). It rises in the hills behind a base
+                    # instead and runs down to the sea beside it, as rivers do (own dice).
+                    drng = random.Random(seed + 8621)
+                    heads = [math.atan2(py - center[1], px - center[0]) for px, py in t.starts]
+                    a = drng.choice(heads) + drng.choice((-1, 1)) * math.radians(drng.uniform(20, 40))
+                    source = _to_coarse(t, *_edge_point(a, center, t))
+                    sea_gaps = _gap_angles(t.starts, center)
+                    b = min(sea_gaps, key=lambda g: abs(math.remainder(g - a, 2 * math.pi)))
             goal = {_to_coarse(t, *_edge_point(b, center, t))}
         else:
             goal = set(first_path[len(first_path) // 5: -len(first_path) // 5 or None])   # a tributary joins mid-river
