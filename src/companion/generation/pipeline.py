@@ -340,16 +340,20 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     elif not exact_bases:
         starts = symmetry.scatter(starts, center, (ex, ey), loose,
                                   random.Random(seed + 4), min_gap=2300.0 if not below else 2600.0,
-                                  strength=.5 if below else 1.0)
+                                  strength=.8 if below else 1.0)
 
     # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
     flow_kind = flow.choose(options.flow, seed, player_count, teams)
 
     # Landscape ---------------------------------------------------------------------------
     if below:
+        # How free the delving is from one plan turned to every base: by the Terrain dial
+        # (0 when mirrored; ~.15 Balanced, ~.5 Natural, 1 Wild).
+        mirror_t = terrain.mirror_strength(sym['terrain'])
+        delve_free = float(np.clip((terrain.FOLD - mirror_t) / terrain.FOLD, 0, 1)) ** 2
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
-                              start_angle=start_angle, variant=options.cave, warnings=warnings)
+                              start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free)
         eco = underground.palette(eco)
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)
