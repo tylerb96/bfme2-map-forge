@@ -45,8 +45,60 @@ def passes_for(odds, how_strong):
     return n
 
 
-def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_strong, reach, rough, sea=None):
-    """Raise the pocket's wall. Returns (z, hard rock mask, lift, gap mask, info)."""
+def _natural_edge(x, y, pts, others, cx, cy, reach, reach_r, wob, seed):
+    """The pocket's edge drawn as land, not a compass (roadmap 0.9-a): the
+    same two limits as the ring (out past the farms; no farther than halfway
+    to the others) measured on coordinates warped by noise at two scales, so
+    neither is a circle or a ruler-straight halfway line; 2-4 lobes bulge
+    out and bite in round the team's middle. Never into the team's own farm
+    rings. Own dice (seed + 6760...), so the passes and the rest keep theirs.
+    < 0 inside the pocket."""
+    rng = random.Random(seed + 6760)
+    amp = rng.uniform(.25, .4) * reach_r
+    big, small = rng.uniform(900, 1400), rng.uniform(350, 550)
+    wx = x + amp * (fbm(x, y, scale=big, seed=seed + 6761, octaves=2)
+                    + .35 * fbm(x, y, scale=small, seed=seed + 6763, octaves=2))
+    wy = y + amp * (fbm(x, y, scale=big, seed=seed + 6762, octaves=2)
+                    + .35 * fbm(x, y, scale=small, seed=seed + 6764, octaves=2))
+    own = np.full(x.shape, np.inf)
+    for px, py in pts:
+        own = np.minimum(own, np.hypot(wx - px, wy - py))
+    foe = np.full(x.shape, np.inf)
+    for px, py in others:
+        foe = np.minimum(foe, np.hypot(wx - px, wy - py))
+    k = rng.randint(2, 4)
+    la, p1, p2 = rng.uniform(.14, .22), rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
+    theta = np.arctan2(wy - cy, wx - cx)
+    lobes = la * (np.sin(k * theta + p1) + .5 * np.sin((k + 1) * theta + p2))
+    edge = np.maximum(own - reach_r * (1 + lobes + .05 * wob), (own - foe) / 2 + 40 * wob)
+    # The warp stretches and squeezes the field: divided by its own steepness it is a
+    # distance again, so the wall (a band of it) keeps its thickness - squeezed, it
+    # thinned to strips with holes in them (ways in that were never passes).
+    gy, gx = np.gradient(edge, y[1, 0] - y[0, 0], x[0, 1] - x[0, 0])
+    edge = edge / np.clip(np.hypot(gx, gy), .5, 3.0)
+    true_own = np.full(x.shape, np.inf)
+    for px, py in pts:
+        true_own = np.minimum(true_own, np.hypot(x - px, y - py))
+    true_foe = np.full(x.shape, np.inf)
+    for px, py in others:
+        true_foe = np.minimum(true_foe, np.hypot(x - px, y - py))
+    # Never into the team's own farm rings - unless the others stand close, where (as the
+    # ring does) the halfway line wins...
+    edge = np.minimum(edge, np.maximum(true_own - (reach + 60.0), (true_own - true_foe) / 2 + 20.0))
+    # ...and a bulge towards the others stops short of their yards: where the wall met one
+    # it was opened (build: foe < 1100), a way in that was never a pass...
+    # (never past the halfway line, though: that keeps the team's own bases inside it)
+    edge = np.maximum(edge, np.minimum(1250.0 - true_foe, (true_own - true_foe) / 2 + 20.0))
+    # ...but where the others stand so close the two can't both hold, the team's own base
+    # comes first: the wall never stands on it (an enemy yard just opens the wall there).
+    return np.minimum(edge, true_own - 800.0)
+
+
+def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_strong, reach, rough, sea=None,
+          natural=False):
+    """Raise the pocket's wall. Returns (z, hard rock mask, lift, gap mask, info).
+    natural: the wall drawn as land (_natural_edge, its thickness and crest
+    varying along it) - the 'natural' flow; off, the classic ring."""
     none = (z, np.zeros(z.shape, bool), np.zeros(z.shape), np.zeros(z.shape, bool), None)
     mine, odds = small_team(teams)
     if mine is None or how_strong <= 0:
@@ -69,10 +121,19 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
         foe = np.minimum(foe, np.hypot(x - px, y - py))
     reach_r = reach + 200.0
     wob = fbm(x, y, scale=rng.uniform(300, 500), seed=seed + 6701, octaves=3)
-    edge = np.maximum(own - reach_r * (1 + .05 * wob), (own - foe) / 2 + 40 * wob)   # < 0 inside the pocket
+    if natural:
+        edge = _natural_edge(x, y, pts, others, cx, cy, reach, reach_r, wob, seed)
+    else:
+        edge = np.maximum(own - reach_r * (1 + .05 * wob), (own - foe) / 2 + 40 * wob)   # < 0 inside the pocket
     if float((own < 1200).mean()) <= 0 or not (edge < 0).any():
         return none
     thick = rng.uniform(170, 250) * (.75 + .25 * how_strong)
+    thick_s = thick                             # the passes are cut to the wall's typical thickness
+    if natural:
+        # Thicker and thinner along its length (0.6-1.4x), as a range is.
+        vary = np.clip(1 + .5 * fbm(x, y, scale=random.Random(seed + 6765).uniform(450, 750), seed=seed + 6766,
+                                    octaves=2), .75, 1.4)   # never so thin the ragged edge breaks through
+        thick = thick * vary
     field = thick / 2 - np.abs(edge + thick / 2) + 40 * wob     # a band just outside the pocket's edge
     # The passes: on the pocket's edge, in the directions facing the others.
     n = passes_for(odds, how_strong)
@@ -107,12 +168,33 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
             if not (0 <= px < ex and 0 <= py < ey):
                 return False
             if edge[cell(px, py)] >= 0:
-                for more in np.arange(0.0, 520.0, 40.0):
+                for more in np.arange(0.0, 900.0 if natural else 520.0, 40.0):
                     qx, qy = px + more * math.cos(a), py + more * math.sin(a)
                     if not (0 <= qx < ex and 0 <= qy < ey) or sea[cell(qx, qy)]:
                         return False
                 return True
         return False
+
+    if natural:
+        egy, egx = np.gradient(edge, y[1, 0] - y[0, 0], x[0, 1] - x[0, 0])     # the wall's normal, outwards
+
+    def crossing(px, py, a_):
+        """How far the wall runs either side of (px, py) along a_: a pass cut
+        that long goes right through it (a lobed wall is met at a slant)."""
+        far = 0.0
+        for sign in (-1, 1):
+            d, inside, out = 0.0, False, 0.0
+            while d < 1600.0:
+                qx, qy = px + sign * d * math.cos(a_), py + sign * d * math.sin(a_)
+                if not (0 <= qx < ex and 0 <= qy < ey):
+                    break
+                if field[cell(qx, qy)] > 0:
+                    inside, out = True, d + 10.0
+                elif inside or d > 400.0:          # through it - or no wall this side
+                    break
+                d += 10.0
+            far = max(far, out)
+        return far
 
     for s_ in spread:
         a = inward + s_ + rng.uniform(-.08, .08)
@@ -138,7 +220,16 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
                 # and length vary too; a lone pass never narrower than above.
                 style = rng.choices(('gap', 'defile', 'saddle', 'ruin'), weights=(.3, .25, .2, .25))[0]
                 half = gap_half * rng.uniform(.95, 1.25) if n == 1 else gap_half * rng.uniform(.85, 1.3)
-                length = thick * 1.6 if style in ('gap', 'ruin') else rng.uniform(380, 780)
+                length = thick_s * 1.6 if style in ('gap', 'ruin') else rng.uniform(380, 780)
+                if natural:
+                    # Square across the wall where it stands (its normal there), and long
+                    # enough to go right through: met at a slant, a wall is far thicker
+                    # than its width, and a short cut left the door half shut.
+                    gx_, gy_ = float(egx[k]), float(egy[k])
+                    if math.hypot(gx_, gy_) > 1e-6:
+                        a_n = math.atan2(gy_, gx_)
+                        a = a_n if math.cos(a_n - a) > 0 else a_n + math.pi
+                    length = max(length, (crossing(px, py, a) + 120.0) / .7)
                 along = math.cos(a) * (x - px) + math.sin(a) * (y - py)
                 across_s = -math.sin(a) * (x - px) + math.cos(a) * (y - py)
                 # The way wanders and swells a little along its length.
@@ -158,7 +249,7 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
                 if style == 'defile':
                     # Ridges either side, crested not flat, thicker and thinner
                     # along their length and tapering out at both ends.
-                    wall_t = thick * .5 * (1 + .45 * fbm(x, y, scale=rng.uniform(180, 300), seed=seed + 6730 + len(spots),
+                    wall_t = thick_s * .5 * (1 + .45 * fbm(x, y, scale=rng.uniform(180, 300), seed=seed + 6730 + len(spots),
                                                           octaves=2))
                     reach_ = length * (.75 + .2 * fbm(x, y, scale=350, seed=seed + 6740 + len(spots), octaves=2))
                     taper = 1 - smoothstep(reach_ * .55, reach_, np.abs(along))
@@ -178,6 +269,11 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
     hard = field > 0
     from companion.generation.landforms import smoothstep
     lift = (120 + 110 * rough) * smoothstep(-40, 60, field)
+    if natural:
+        # Peaks and saddles along the crest (still hard rock all along: no new ways in).
+        crest = np.clip(.8 + .45 * fbm(x, y, scale=random.Random(seed + 6767).uniform(260, 420), seed=seed + 6768,
+                                       octaves=3), .5, 1.25)
+        lift = lift * crest
     info = dict(team=mine, odds=round(odds, 2), passes=n, center=(cx, cy), passes_at=[(round(a), round(b)) for a, b in spots],
                 reach=round(reach_r), gap_half=round(gap_half), strength=round(how_strong, 2), ways=passes,
                 band=np.abs(edge + thick / 2) < thick / 2 - 30)      # the wall's core: any walkable patch in it is a way through

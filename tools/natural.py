@@ -204,6 +204,12 @@ def analyse(t, fair=False, seed=0):
         found.append(dict(kind='ground', cells=0, at=seg[0] if seg else (0.0, 0.0), spread=0.0, lobes=0, lobe_share=0.0,
                           edge=False, straight=round(length_), straight_at=seg,
                           faults=[f'a straight crease in the ground {round(length_)} long']))
+    spread_p = pocket_spread(t)
+    if spread_p is not None:
+        info = t.form['pocket']
+        found.append(dict(kind='pocket', cells=int(t.hard.sum()), at=tuple(info['center']), spread=spread_p, lobes=0,
+                          lobe_share=0.0, edge=False, straight=0, straight_at=None,
+                          faults=[f'a pocket wall drawn as a ring (spread {spread_p})'] if spread_p < POCKET_RING else []))
     if not fair:
         for i, (a, pa) in enumerate(profiles):
             for c, pc in profiles[i + 1:]:
@@ -221,6 +227,29 @@ def analyse(t, fair=False, seed=0):
 # measure can't split from a ragged 4-share island, so landmass._unround
 # guards those by construction).
 ARC = .075
+
+
+# An uneven-teams pocket's wall whose distance from the small team's bases varies
+# less than this is a stamped ring (pocket.py before 0.9-a) - see pocket_spread.
+POCKET_RING = .09        # measured 2026-11-28: old rings .033-.074 (team of 2-4: up to .13), 0.9-a walls .10-.15
+
+
+def pocket_spread(t):
+    """How far an uneven-teams pocket's wall strays from one radius round the
+    small team's bases: the spread (std / mean) of the wall's distance from
+    the nearest of them - a compass ring is ~.03-.07. None without a pocket."""
+    info = (getattr(t, 'form', None) or {}).get('pocket')
+    hard = getattr(t, 'hard', None)
+    if not info or hard is None or not hard.any():
+        return None
+    b = t.border
+    rows, cols = np.nonzero(hard[b:-b, b:-b])
+    xs, ys = cols * CELL, rows * CELL
+    d = np.full(xs.shape, np.inf)
+    for i in info['team']:
+        px, py = t.starts[i]
+        d = np.minimum(d, np.hypot(xs - px, ys - py))
+    return round(float(d.std() / max(d.mean(), 1e-6)), 3)
 
 
 def shore_spread(t, bins=72):
