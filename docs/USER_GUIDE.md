@@ -358,12 +358,14 @@ Ports (ShipWright sites) appear only on lake shores.
   everything stands are the map's own. If your PC can't draw it (no WebGL 2), the tab says
   so and the Plan still shows the map.
 - **Game view** - pictures of the map as the game engine itself draws it: the game's own
-  models, trees, buildings, water and light (an overview, a view across the map, and each
-  base - the fortresses appear only once a game starts). They are made in the background
+  models, trees, buildings, water and light (an overview, a view across the map, the map
+  from each of its four sides, and each base - the fortresses appear only once a game starts). They are made in the background
   after Forge, so nothing waits for them: the tab shows *Creating 3D view...* with its
-  progress, then the pictures (click a thumbnail to see it large), usually 10-25 seconds
+  progress, then the pictures (click a thumbnail to see it large, or step through them with
+  the arrows on the picture or the Left and Right keys), usually 10-25 seconds
   after the map. A map you open again shows them at once. They come from OpenBFME's engine
-  reading The Rise of the Witch-king 2.01 files (with BFME2 1.06's): if those aren't found,
+  reading The Rise of the Witch-king 2.01 files (with BFME2 1.06's): if RotWK isn't installed
+  the tab says so first, with how to get it; if its files aren't found,
   or the engine isn't set up on your PC, the tab says what's needed and how to get it, with
   **Check again**; the 3D tab works without them. Map Forge only reads the game's files -
   it never installs, patches or downloads anything for the game, or writes to its folders.
