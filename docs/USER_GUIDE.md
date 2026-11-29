@@ -152,12 +152,14 @@ base can't fit its minimum, the generator looks further out on rougher ground, a
 result warns if it still falls short. On island maps (Islands, Island chain, Island realm) a
 shortfall is made up with Outposts instead - capturable sites that bring in resources
 quickly: every base gets one (two if it is three or more sites short) on its own island,
-the same for every player, and no warning.
+the same for every player. At the default minimum (6) or *Random* that comes with no warning;
+a minimum you chose yourself is answered plainly: the result says how many fit and that
+outposts were added.
 
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
 box blank for *Random* (the region's own creatures, at a stock-map density), or type a
-number; 0 means none. Up to 10 sites in all. Left to Random, a map gets as many lairs as
+number; 0 means none. A map holds up to 10 sites in all: ask for more and it takes 10, leaving out from the kinds you asked for most, and says so. Left to Random, a map gets as many lairs as
 suit its size, up to **Max lairs** (16 unless you change it) - sometimes fewer: lairs fill in
 round the map where they fit, they never reshape it.
 

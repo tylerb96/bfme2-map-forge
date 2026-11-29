@@ -45,7 +45,7 @@ def resolve_counts(requested: dict, player_count: int, width: int, height: int, 
                     base_sites_per_player=BASE_SITES_PER_PLAYER, reference_area=REFERENCE_AREA,
                     water_available=True) -> dict:
     """Same shape as lairs.resolve_counts: explicit counts honored as-is
-    (capped at MAX_TOTAL_SITES combined), the rest rolled from a map-size/
+    (trimmed to MAX_TOTAL_SITES combined, see `trimmed`), the rest rolled from a map-size/
     player-count-scaled budget, split evenly across eligible types (no lore
     affinity for these - they're civilian/neutral, not creature-specific).
     water_available=False excludes ShipWright from the random roll (explicit
@@ -56,8 +56,17 @@ def resolve_counts(requested: dict, player_count: int, width: int, height: int, 
     if any(v < 0 for v in explicit.values()):
         raise ValueError('Site counts cannot be negative')
     explicit_total = sum(explicit.values())
+    resolve_counts.trimmed = 0
     if explicit_total > MAX_TOTAL_SITES:
-        raise ValueError(f'Explicit site counts total {explicit_total}, over the {MAX_TOTAL_SITES}-site map maximum')
+        # Typed counts past the map maximum: keep what fits and say so (constitution IV - the
+        # player's choice is honoured as far as it can be, never refused; the stress test found
+        # 3 of each of four kinds failing the whole map). The most-asked kinds give way first;
+        # the pipeline warns with resolve_counts.trimmed.
+        resolve_counts.trimmed = explicit_total - MAX_TOTAL_SITES
+        for _ in range(resolve_counts.trimmed):
+            most = max(explicit, key=lambda t: (explicit[t], -CAPTURABLE_TYPES.index(t)))
+            explicit[most] -= 1
+        explicit_total = MAX_TOTAL_SITES
 
     total_budget = round(base_sites_per_player * player_count * (width * height) / reference_area)
     total_budget = min(max(total_budget, MIN_TOTAL_SITES), MAX_TOTAL_SITES)

@@ -425,6 +425,13 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
                         f'map size, or less impassable rock, fits more.')
+    elif min(per_base) < farm_min and options.farm_min not in (None, 'random', 6):
+        # Outposts make up for it quietly at the default; a minimum the player chose is
+        # answered plainly (constitution IV - the stress test found typed 9s and 10s unmet
+        # on island maps without a word).
+        warnings.append(f'Only {min(per_base)} farm sites fit at a base on these islands (you asked for at least '
+                        f'{farm_min}) - every base gets {"an Outpost" if island_outposts == 1 else "two Outposts"} '
+                        f'on its own island instead, which bring in resources quickly.')
     economy.level_pads(t, farms)
     t.regrade()
     per_start = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
@@ -573,6 +580,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         or bool(getattr(t, 'sea', None) is not None and t.sea.any())
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
                                                   height=height, seed=seed, water_available=bool(shore) and big_water)
+    if capturable_sites.resolve_counts.trimmed:
+        warnings.append(f'A map holds at most {capturable_sites.MAX_TOTAL_SITES} capturable sites in all, so '
+                        f'{capturable_sites.resolve_counts.trimmed} of the ones you asked for were left out '
+                        f'(from the kinds you asked for most).')
     if not (sym['sites'] >= MIRROR and copies_ok):
         typed_sites = {k for k, v in (site_requests or {}).items() if not lairs.is_random(v)}
         site_counts = fair_placement.even_kinds(site_counts, typed_sites, player_count, sym['sites'], seed + 6951, teams)
@@ -729,6 +740,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform
     feature_report['farm_min'] = farm_min
+    feature_report['island_outposts'] = island_outposts
     pocket_info = None if below else (t.form or {}).get('pocket')
     feature_report['pocket'] = pocket_info['passes'] if pocket_info else 0
     feature_report['landmass'] = 'continent' if below else t.form.get('landmass', {}).get('kind', 'continent')

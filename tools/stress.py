@@ -144,7 +144,8 @@ def check(r, case, secs):
     if min(per) < floor:
         # Where they can't fit the generator says so (a known limit, soft);
         # falling short without a word is a bug.
-        told = any('farm sites fit' in str(w) for w in r.warnings)
+        # Island maps make up a shortfall with outposts (pipeline: quiet at the default minimum).
+        told = any('farm sites fit' in str(w) for w in r.warnings) or bool(r.features.get('island_outposts'))
         (soft if told else hard).append(f'farm sites below the minimum ({floor}{", warned" if told else ""})')
         if min(per) < 3:
             hard.append(f'a base with only {min(per)} farm sites')
