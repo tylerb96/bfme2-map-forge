@@ -228,6 +228,20 @@ a plain gap in the wall, a winding defile between steep walls, a low saddle over
 or the ruins of an old wall with its broken stones strewn about. They vary in width and
 length, and a lone pass is always wide enough for a real fight - never a one-unit squeeze.
 The result says how many passes it has. (Not on *Islands* maps, where every team has its own island anyway.)
+A pocket of two or three players whose passes still make one way in (two passes side by side, or one
+blocked by water) gets one more pass cut through its wall elsewhere, so the smaller side always has a
+second door - a lone player's single pass stays as it is.
+
+**Ways through the land.** Neighbouring enemies never meet through just one way: where the land
+leaves only one - an isthmus neck, the one sandbar between two islands, the land round the heads of the
+bays, a gap in a ridge, a single tunnel out of a hall - a second way is found well away from the first
+(at least 1,000 or so apart) and opened in the land's own manner: a pass cut through rock, a shoal or
+a chain of sandbanks and islets across water, a ford over a river. It's a road like the others, it
+bends like one, and on a mirrored map every share gets the same. In a free-for-all of four or more,
+every player can also strike at the players across the map, not only at their two neighbours: where
+the land doesn't already allow it without marching through a third player's base, a way into the middle
+is opened - to an inland sea's isle, a holm raised in a lake, the floor of a crater - and the far
+players meet there, over ground worth holding.
 
 **Look** - on a mirrored map (Terrain about 85 and up), how the matched shares are dressed.
 

@@ -198,6 +198,13 @@ def _apart(cost, path):
     return int(max((math.dist(a, b) for k, a in enumerate(mids) for b in mids[k + 1:]), default=0.0) * FLOW)
 
 
+def _span(cost, path):
+    """How far the widest lane on a barrier stretches end to end (world units):
+    a marsh or a shoal of scattered wading cells is one lane, but one as long
+    as a front, not a choke."""
+    return int(max((math.dist(run[0], run[-1]) + 1 for run in _lane_runs(cost, path)), default=0.0) * FLOW)
+
+
 def team_ids(players, teams):
     """Team of each start: teams are consecutive blocks of starts (pipeline's share order)."""
     if not teams:
@@ -253,6 +260,7 @@ def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
         wet = (sum(1 for p in obst if water[p] > .5) / len(obst)) if obst else 0.0
         front = min(length * FLOW, OPEN_AT)
         out.append(dict(pair=[i, j], frontage=int(round(front)), lanes=_lanes(cost, path), apart=_apart(cost, path),
+                        span=_span(cost, path),
                         water=round(wet, 2),
                         norm=round(front / spacing, 3), open=front >= OPEN_AT))
         if keep_cut:
@@ -262,6 +270,20 @@ def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
 
 G_BELOW, D_FROM = 250.0, 2200.0      # frontage bands: best agreement with the 40 F0 eye ratings (30/40, provisional)
 LANES_APART = 700.0                  # two narrow lanes this far apart are two ways; side by side (fords touch at ~520), still one fight (owner)
+CHOKE_BELOW = 1600.0                 # one way narrower than this is a choke point, however it's graded (owner 2026-11-29)
+
+
+def single_way(p, below=CHOKE_BELOW):
+    """A pair whose sides meet through ONE way on land (one lane, or lanes side
+    by side) narrower than `below`: a choke point as a player sees it (owner,
+    2026-11-29: "a lot of single choke point maps") - an isthmus neck, a
+    sandbar, a hub every road runs through - whatever its grade, and a port on
+    each side doesn't excuse it (the AI rarely sails). Open ground (no barrier)
+    and sides with no land way at all (islands: ports) aren't single ways."""
+    lanes = p.get('lanes')
+    if not lanes or (p.get('span') or 0) >= below:          # (a lane that long is a front: a marsh, a shoal)
+        return False
+    return (lanes <= 1 or (p.get('apart') or 0) < LANES_APART) and p['frontage'] < below
 PORT_REACH = 250.0                   # a port's water: the nearest water cell within this of it
 
 
@@ -314,3 +336,90 @@ def classify(pairs):
         return p['frontage']
     f = min(worst(p) for p in pairs)
     return 'G' if f < G_BELOW else ('M' if f < D_FROM else 'D')
+
+
+ACROSS_CORE = 1400.0      # a third player's ground this near their base is theirs to pass through
+ACROSS_DETOUR = 1.6       # ...and a way across at most this much longer than the straight line
+
+
+def core_radii(starts):
+    """How far each base's own ground reaches for the across test: ACROSS_CORE,
+    or less on a crowded map - never more than 60% of the way to its nearest
+    neighbour, or 70% of the way to the bases' middle (the middle is no one's)."""
+    mid = (sum(p[0] for p in starts) / len(starts), sum(p[1] for p in starts) / len(starts))
+    return [min(ACROSS_CORE, .6 * min(math.dist(p, q) for q in starts if q is not p), .7 * math.dist(p, mid))
+            for p in starts]
+
+
+def ring_order(starts, center):
+    return sorted(range(len(starts)), key=lambda i: math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]))
+
+
+def far_pairs(starts, center):
+    """A free-for-all's pairs that aren't neighbours round the ring."""
+    n = len(starts)
+    pos = {b: q for q, b in enumerate(ring_order(starts, center))}
+    return [(i, j) for i in range(n) for j in range(i + 1, n) if (pos[i] - pos[j]) % n not in (1, n - 1)]
+
+
+def across(t, starts, teams):
+    """Free-for-alls of 4+ (owner, 2026-11-29: "teams forced to attack their
+    immediate neighbors with no way to attack opponents across the map
+    directly in some fashion. They all seem a little boring"): of the pairs
+    that aren't ring neighbours, those joined by a way on land - wading
+    counts - that keeps out of every third player's core (core_radii of
+    their base, where it's nearer them than both ends) and is at most
+    ACROSS_DETOUR the straight line. Returns (share joined, [pairs not
+    joined]), or (None, []) for teams or under 4 players."""
+    n = len(starts)
+    if teams or n < 4:
+        return None, []
+    from companion.generation import terrain
+    cost, _, k = grids(t)
+    g = cost > .2
+    h, w = g.shape
+    ex, ey = t.extent
+    step = k * terrain.CELL
+    yy, xx = np.mgrid[0:h, 0:w]
+    X, Y = (xx + .5) * step - t.border * terrain.CELL, (yy + .5) * step - t.border * terrain.CELL
+    dist = [np.hypot(X - sx, Y - sy) for sx, sy in starts]
+    pairs = far_pairs(starts, (ex / 2, ey / 2))
+    core = core_radii(starts)
+    fails = []
+    for i, j in pairs:
+        near = np.minimum(dist[i], dist[j])
+        block = np.zeros((h, w), bool)
+        for q in range(n):
+            if q not in (i, j):
+                block |= (dist[q] < core[q]) & (dist[q] < near)
+        m = g & ~block
+        limit = ACROSS_DETOUR * math.dist(starts[i], starts[j]) / step
+        if not _reaches(m, _cell_of(t, starts[i], k, h, w), _cell_of(t, starts[j], k, h, w), limit):
+            fails.append((i, j))
+    return round(1 - len(fails) / len(pairs), 3) if pairs else None, fails
+
+
+def _cell_of(t, p, k, h, w):
+    r, c = t.cell(*p)
+    return min(r // k, h - 1), min(c // k, w - 1)
+
+
+def _reaches(m, a, b, limit):
+    """Is b within `limit` steps of a on mask m (8-neighbour; a and b may stand on blocked ground: a yard)?"""
+    h, w = m.shape
+    dist = {a: 0.0}
+    pq = [(0.0, a)]
+    while pq:
+        d, (r, c) = heapq.heappop(pq)
+        if (r, c) == b:
+            return True
+        if d > dist.get((r, c), math.inf) or d > limit:
+            continue
+        for dr, dc, f in _N8:
+            u, v = r + dr, c + dc
+            if 0 <= u < h and 0 <= v < w and (m[u, v] or (u, v) == b):
+                nd = d + f
+                if nd <= limit and nd < dist.get((u, v), math.inf):
+                    dist[(u, v)] = nd
+                    heapq.heappush(pq, (nd, (u, v)))
+    return False

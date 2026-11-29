@@ -246,7 +246,8 @@ def _flow(t, r, players, teams, tid, objectives):
         a, b = cell(x, y)
         off.append(not any((a + da, b + db) in on_route for da in range(-reach, reach + 1)
                            for db in range(-reach, reach + 1)))
-    return dict(pairs=per, grade=fm.classify(per),
+    return dict(pairs=per, grade=fm.classify(per), chokes=sum(fm.single_way(p) for p in per),
+                across=fm.across(t, r.starts, teams)[0],
                 objectives_off_route=round(sum(off) / len(off), 3) if off else None)
 
 
@@ -386,14 +387,15 @@ def _grades(g):
 
 def report(rows, out=print):
     """Playability and flow tables for rows that carry `play` (skew.py --probe)."""
+    from companion.generation import flowmeasure as fm
     rows = [r for r in rows if r.get('play')]
     out(f'## Playability and flow ({len(rows)} maps measured)\n')
     if not rows:
         return
     pre = {90: 'mirror', 60: 'balanced', 40: 'natural', 10: 'wild'}
     out('| group | maps | narrowest choke p10/p50 | route ratio p90 | lanes p50 | single-lane pairs | fronts p50 '
-        '| alt p50 | frontage p10/p50 | grade G/M/D | objectives off route | same site kinds | same lair kinds |')
-    out('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+        '| alt p50 | frontage p10/p50 | grade G/M/D | objectives off route | same site kinds | same lair kinds | maps with a choke |')
+    out('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|')
 
     def line(name, g):
         pairs = [p for r in g for p in r['play'].get('flow', {}).get('pairs', [])]
@@ -407,7 +409,8 @@ def report(rows, out=print):
             f"{_q([p['fronts'] for p in pairs], (50,))} | {_q([p['alt'] for p in pairs], (50,))} | "
             f"{_q([p.get('frontage') for p in pairs], (10, 50))} | {_grades(g)} | "
             f"{_q([r['play']['flow'].get('objectives_off_route') for r in g if r['play'].get('flow')], (50,))} | "
-            f"{sum(sk) / max(1, len(sk)):.0%} | {sum(lk) / max(1, len(lk)):.0%} |")
+            f"{sum(sk) / max(1, len(sk)):.0%} | {sum(lk) / max(1, len(lk)):.0%} | "
+            f"{sum(any(fm.single_way(p) for p in r['play'].get('flow', {}).get('pairs', [])) for r in g) / max(1, len(g)):.0%} |")
     line('all', rows)
     for lay in ('ffa', 'even', 'uneven'):
         line(lay, [r for r in rows if _layout(r) == lay])
