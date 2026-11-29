@@ -214,9 +214,12 @@ keep the land natural but give everyone identical lairs.
 
 **Uneven teams** (3 v 5, 1 v 3...) can't be mirrored. An uneven match is usually a few
 people against more computer players, so the smaller team gets a *defensible pocket*:
-its bases and farm rings sit behind a wall of mountains that follows the halfway line to
-the other side (and the farms' edge where the other side is far), crossed by only a few
-narrow passes - a small army can hold them while the larger side has more ground to cover.
+its bases and farm rings sit behind a wall of mountains, crossed by only a few narrow
+passes - a small army can hold them while the larger side has more ground to cover. The
+wall is drawn as land, not with a compass: it runs out past the farms where the other side
+is far and nearer halfway where it is close, winding, bulging out and biting in, thicker
+and thinner along its length, its crest a chain of peaks and saddles; each pass is cut
+square across it.
 The roads go through the passes and never cut new ones; a river through the wall runs in a
 deep gorge. How much help depends on the **Terrain** dial: from *Balanced* up the pocket
 has one to three passes, fewer the steeper the odds (1 v 3: one pass; 3 v 5: two); lower
@@ -297,7 +300,7 @@ line says what is around it ("The sea to the west · the Blue Mountains to the n
 | *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad more often than not. |
 | *None* | A dry map. |
 | *Streams* | Shallow streams you can wade anywhere. |
-| *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. |
+| *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. Where a river parts two enemies there is a second way over - another ford down the river, or a road far round - so one crossing never decides the game. |
 | *Braided river* | A wide gravel bed of several shallow channels with islands - wadeable almost anywhere. |
 | *Rivers & lakes* | Rivers or streams, plus lakes for every player (ponds in each share of the map, or one in the middle). The water hangs together the way it does in nature: a lake may sit on a river's course, or a stream may flow from it down to the river; now and then one is a lone mountain tarn. |
 | *Great lake* | One big lake: round a central hill or plateau as a moat (the hill an island, a causeway facing each base), in a crater's floor, or in the middle of open country. |

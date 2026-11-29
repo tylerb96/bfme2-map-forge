@@ -482,7 +482,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         from companion.generation import pocket as pocket_module
         z, hard, wall_lift, gaps, pocket_info = pocket_module.build(
             z, x, y, sx, sy, starts, teams, center, (ex, ey), start_dist, seed, pocket_strength,
-            landmass_module.farm_reach(farm_min), rough, sea=sea_mask)
+            landmass_module.farm_reach(farm_min), rough, sea=sea_mask, natural=funnels)
         if pocket_info:
             wall_z = z.copy()                     # the wall as built, restored after the water (below)
             # The passes, and the ground just before and behind them, stay clear of

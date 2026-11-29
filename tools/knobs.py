@@ -397,7 +397,10 @@ CHECKS = [
          (6, 50, dict(landmass='island_realm')), (4, 85, dict(landmass='inland_sea')),
          (4, 85, dict(landmass='island_chain')), (2, 10, dict(rock='lots')), (8, 85, dict(rock='lots')),
          (3, 50, dict(water='marsh')), (5, 85, dict(landmass='islands')), (3, 85, dict(landmass='coast')),
-         (2, 85, dict(landmass='isthmus')), (4, 100, dict(landmass='bay'))])],
+         (2, 85, dict(landmass='isthmus')), (4, 100, dict(landmass='bay'))])]
+    # Uneven teams: the small side's pocket wall must not be a ring (natural.pocket_spread).
+    + [job(f'nat-pk-{k}', players=pl, teams=tm, fairness=f, seed=1650 + k) for k, (pl, tm, f) in enumerate([
+        (5, [4, 1], 85), (5, [3, 2], 60)])],
      lambda m: _natural_check(m)),
     ('underground layouts: every plan is playable (ring, crossroads, mine workings, caverns, dwarf city)',
      [job(f'ugl-{lay}-{n}', spot='moria', realm='underground', players=n, ug_layout=lay, seed=1700 + n)
