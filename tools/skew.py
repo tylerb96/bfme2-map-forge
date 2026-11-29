@@ -46,6 +46,10 @@ def team_options(n):
         out.append([n // 3] * 3)
     if n % 4 == 0 and n >= 8:
         out.append([2, 2, 2, 2])
+    if n in (6, 7):
+        out.append([n - 2, 2])          # 2 humans against the AI (owner 2026-11-29: 2v4, 2v5)
+    if n == 8:
+        out.append([5, 3])              # 3 humans against 5 AI (3v5)
     if n >= 3:
         out.append([n - 1, 1])
     if n >= 5 and n % 2 == 1:
@@ -57,8 +61,14 @@ def team_options(n):
     return seen
 
 
+# The lineups people play (owner 2026-11-29: 1v1, 2v2, 3v3, 4v4, FFA of all counts, 2v3, 3v4, 3v5 - and
+# 2-3 humans against 3-5 AI); a lone player against many is kept at two counts only (decision D10).
+LONE_KEPT = (4, 6)
+
+
 def setups():
-    return [(p, t) for p in range(2, 9) for t in [None] + team_options(p)]
+    return [(p, t) for p in range(2, 9) for t in [None] + team_options(p)
+            if not (t == [p - 1, 1] and p > 2 and p not in LONE_KEPT)]
 
 
 def jobs(per_cell, draw):
