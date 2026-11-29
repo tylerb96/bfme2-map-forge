@@ -9,6 +9,7 @@ from datetime import datetime
 from companion import config
 
 LIMIT = 100
+LAST_FORGE = 'Last forge'      # kept automatically by the page after every Forge; not one of the user's 100
 MAX_NAME = 40
 _BAD = set('/\\:*?"<>|')
 _lock = threading.Lock()
@@ -61,7 +62,7 @@ def save(name, settings):
     settings = {k: v for k, v in settings.items() if k not in ('polygon', 'seed')}
     with _lock:
         data = _read()
-        if name not in data and len(data) >= LIMIT:
+        if name not in data and name != LAST_FORGE and sum(n != LAST_FORGE for n in data) >= LIMIT:
             raise PresetError(f'You have {LIMIT} presets already - delete one first.')
         data[name] = {'settings': settings, 'saved': datetime.now().isoformat(timespec='seconds')}
         _write(data)
