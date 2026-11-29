@@ -1,4 +1,4 @@
-; Inno Setup script: builds dist\BFME2MapForge-Setup.exe from the PyInstaller folder.
+; Inno Setup script: builds dist\BFME2MapForge-<version>-Setup.exe from the PyInstaller folder.
 ; packaging\build_exe.bat runs this automatically when Inno Setup 6 is installed
 ; (winget install JRSoftware.InnoSetup).
 ;
@@ -8,7 +8,7 @@
 ; (%USERPROFILE%\.bfme2-companion, %LOCALAPPDATA%\BFME2MapCompanion) and are kept.
 #define AppName "BFME2 Map Forge"
 #define AppExe "BFME2MapForge.exe"
-#define AppVersion "0.9.0"
+#define AppVersion "0.9.5"
 
 [Setup]
 AppId={{6C3E2B9A-6B0E-4F43-9E3D-BF2E2C0A7A51}
@@ -20,7 +20,7 @@ UsePreviousAppDir=no
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=BFME2MapForge-Setup
+OutputBaseFilename=BFME2MapForge-{#AppVersion}-Setup
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
