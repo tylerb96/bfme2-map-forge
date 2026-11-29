@@ -277,6 +277,10 @@ body.view3d-full { overflow: hidden; }
 .gameview { position: relative; background: #0f0e0b; }
 .gameview.active { display: block; }
 .game-main { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 64px); object-fit: contain; }
+.game-step { position: absolute; top: calc(50% - 32px); transform: translateY(-50%); z-index: 2; width: 40px; height: 64px; border: 0; border-radius: 6px; background: rgba(0, 0, 0, .45); color: #fff; font-size: 34px; line-height: 1; cursor: pointer; }
+.game-step:hover { background: rgba(0, 0, 0, .7); }
+#game-prev { left: 8px; }
+#game-next { right: 8px; }
 .game-caption { position: absolute; left: .6rem; top: .5rem; font-size: .8rem; color: rgba(236, 228, 210, .9); text-shadow: 0 1px 2px #000; }
 .game-thumbs { position: absolute; left: 0; right: 0; bottom: 0; height: 60px; display: flex; gap: .3rem; padding: 2px .3rem; overflow-x: auto; z-index: 2; }
 .game-thumbs img { height: 56px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; opacity: .8; }
