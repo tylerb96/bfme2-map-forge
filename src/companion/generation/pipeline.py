@@ -702,6 +702,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)
+        # Stone bridges where a main route fords a river, in settled land (over the ford: pathing unchanged).
+        t.bridges = features.surface_bridges(t, shares, seed, center, len(starts))
+        if t.bridges:
+            feature_report['bridges'] = underground.place_bridges(m, t)
         # Textures and vegetation
         hard, soft = vegetation.masks(t, farms, objectives)
         hard |= field_mask | (t.track > .5)
@@ -718,6 +722,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     # Water, camera, map.ini ---------------------------------------------------------------------
     ini = ''
+    if not below and getattr(t, 'bridges', None):
+        ini += underground.bridge_ini()          # the surface bridges' type (features.surface_bridges)
     if t.water_level is not None:
         from mapworkshop.mapkit.rivers import add_river, bank_width
         L = int(t.water_level)
