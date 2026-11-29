@@ -35,6 +35,7 @@ included); world x = (col - border) * 10, world y = (row - border) * 10.
 """
 import heapq
 import math
+import os
 import random
 import zlib
 from dataclasses import dataclass, field
@@ -532,6 +533,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
     t.team_ids = [k for k, n in enumerate(teams) for _ in range(n)] if teams else list(range(len(starts)))
     t.funnels = funnels             # map flow F3 (roadmap step 23): open the meat grinders the land made
+    t.fold = symmetry if mirror >= FOLD and symmetry > 1 else 1     # the shares are turned copies (fair)
     t.rock = rock_mask              # impassable rock (landforms.massifs); passes cut by _corridors
     t.sea = sea_mask                # the sea (landmass.py), or all False on a continent
     t.bars = bars                   # an island chain's wadeable sandbars
@@ -690,6 +692,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         hub = (mx + off * math.cos(turn), my + off * math.sin(turn))
     _corridors(t, hub, seed)
     t.refresh()
+    if funnels and not os.environ.get('BFME2_NO_WAYS'):         # (the switch: before/after studies)
+        made = _second_ways(t, center, seed) + _ways_across(t, center, seed)
+        if made:
+            t.second_ways = made
+            t.corridors = list(t.corridors) + made
+            t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
+            _wear(t, seed)
     return t
 
 
@@ -772,6 +781,346 @@ def _second_crossings(t, cost, lake_water, center, seed, same_land=None):
         else:
             out.append(line)
     return out
+
+
+SECOND_WAY_APART = (1000.0, 1600.0)   # a second way keeps this far from the first's choke (own dice per map)
+SECOND_WAY_DETOUR = 2.6               # ...on a route at most this much longer than the straight line
+SECOND_WAY_WET = 2600.0               # ...wading at most this far (a long sandbar or shoal)
+SECOND_WAY_HALF = (170.0, 240.0)      # its half-width (varying along it)
+
+
+def _second_ways(t, center, seed, rounds=4):
+    """Several ways (owner, 2026-11-29: "a lot of single choke point maps" -
+    fix it now, in 0.9): where two neighbouring enemies meet through ONE way
+    narrower than flowmeasure.CHOKE_BELOW - an isthmus neck, the one sandbar
+    between two islands, the land round the heads of the bays, a gap in a
+    ridge - a second way between them, well clear of the first. Found, not
+    drawn: the cheapest route that keeps SECOND_WAY_APART from the choke,
+    over land where it can (round rises, along valleys), through rock as a
+    cut pass, across water as a wadeable shoal or sandbar - and refused if
+    it would be a long way round. It's a road like the others. On a
+    mirrored map the first share's way is turned to every share. An
+    uneven-teams pocket keeps the passes it was made with (pocket.py).
+    Changes nothing on a map without a single way. Own dice (seed + 8700)."""
+    from companion.generation import flowmeasure
+    pocket = set((t.form.get('pocket') or {}).get('team') or ())
+    # A lone player's pocket keeps the door it was made with (steep odds: one pass, by design);
+    # a pocket of two or three - the humans of a 2v3, 3v4 or 3v5 against the computer (owner,
+    # 2026-11-28) - gets a second pass cut through its wall where it's one way in.
+    lone = pocket if len(pocket) == 1 else set()
+    rng = random.Random(seed + 8700)
+    made, tries, walls_cut = [], {}, 0
+    for _ in range(rounds):
+        pairs = flowmeasure.measure(t, t.starts, t.team_ids, keep_cut=True)
+        todo = [p for p in pairs if flowmeasure.single_way(p) and not (set(p['pair']) & lone)
+                and tries.get(tuple(p['pair']), 0) < 2 and p.get('cut')]
+        new, this_round, chokes_seen = [], set(), []
+        for p in todo:
+            i, j = p['pair']
+            if (i, j) in this_round:
+                continue                   # a turned copy this round already went its way
+            mid = (float(np.mean([q[0] for q in p['cut']])), float(np.mean([q[1] for q in p['cut']])))
+            if any(math.dist(mid, m) < 900 for m in chokes_seen):
+                continue                   # the same choke as a pair already given a way: one way, then look again
+            chokes_seen.append(mid)
+            this_round.add((i, j))
+            tries[(i, j)] = tries.get((i, j), 0) + 1
+            wall = bool(set(p['pair']) & pocket)
+            if wall and walls_cut:
+                continue                   # one new pass per pocket: it stays a home worth holding
+            line = _way_round(t, i, j, p['cut'], rng, seed + 8701 + len(made) + len(new), wall)
+            if os.environ.get('BFME2_DEBUG_WAYS'):
+                print('second way', (i, j), p['frontage'], p['lanes'], p.get('apart'), 'made' if line else 'refused',
+                      getattr(t, '_why', ''), flush=True)
+            if line is None:
+                continue
+            if wall:
+                inwall = [q for q in resample(line, 20.0) if t.hard[t.cell(*q)]]
+                _open_ways(t, [line], rng, seed, through_wall=True)
+                made.append(line)
+                walls_cut += 1
+                if inwall:
+                    info = t.form['pocket']
+                    info['passes'] = info.get('passes', 0) + 1           # (the result counts it)
+                    mid = inwall[len(inwall) // 2]
+                    info.setdefault('passes_at', []).append((round(mid[0]), round(mid[1])))
+                continue
+            new.append(line)
+            for k in range(1, t.fold):
+                ang = 2 * math.pi * k / t.fold
+                ca, sa = math.cos(ang), math.sin(ang)
+                turned = [(center[0] + (px - center[0]) * ca - (py - center[1]) * sa,
+                           center[1] + (px - center[0]) * sa + (py - center[1]) * ca) for px, py in line]
+                ends = [min(range(len(t.starts)), key=lambda q: math.dist(t.starts[q], e)) for e in (turned[0], turned[-1])]
+                turned[0], turned[-1] = t.starts[ends[0]], t.starts[ends[1]]
+                new.append(turned)
+                this_round.add(tuple(sorted(ends)))
+                tries[tuple(sorted(ends))] = tries.get(tuple(sorted(ends)), 0) + 1
+        if not new:
+            break
+        _open_ways(t, new, rng, seed)
+        made += new
+    return made
+
+
+def _carve_cost(t, wseed, through_wall=False):
+    """The cost of a way that may be opened (second ways, ways across): open
+    ground cheap and wandering, steep ground dearer, water and rock dearer
+    still (they'll be waded and cut), a pocket's wall never, the map's edge
+    avoided. Coarse grid; returns (cost, x, y)."""
+    from companion.generation import texturing
+    xc, yc = _coarse(t, t.x), _coarse(t, t.y)
+    slope = _coarse(t, t.slope)
+    nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
+    wander = _coarse(t, fbm(nx, ny, scale=700, seed=wseed, octaves=2))
+    cost = 1 + 10 * slope + 3.0 * (wander + 1) ** 2 + 30 * (slope > texturing.IMPASSABLE_SLOPE)
+    if t.water_level is not None:
+        cost = cost + 6 * _coarse(t, t.water) + 10 * _coarse(t, t.deep)
+    if getattr(t, 'rock', None) is not None:
+        cost = cost + 25 * _coarse(t, t.rock.astype(float))
+    if getattr(t, 'hard', None) is not None:
+        # A pocket's wall: never - unless a pass is being cut through it (dear: at its thinnest).
+        cost = cost + (60.0 if through_wall else 1e6) * _coarse(t, t.hard.astype(float))
+    edge = np.minimum(np.minimum(xc, t.width * CELL - xc), np.minimum(yc, t.height * CELL - yc))
+    cost = cost + 30 * (1 - smoothstep(150, 600, edge))
+    return cost, xc, yc
+
+
+ACROSS_WET = 3200.0       # a way across wades at most this far (a long shoal to an isle)
+ACROSS_GOAL = .5          # ...until every base reaches a far opponent and this share of far pairs is joined
+
+
+def _bend(t, line, seed, keep_from=()):
+    """A way's meander (a new way over water or open ground bends like an old
+    road), kept only if it stays clear of the bases' yards it must keep out of."""
+    if len(line) < 4:
+        return line
+    amp = random.Random(seed).uniform(140, 240)
+    bent = _meander(line, amp, seed)
+    bent = [line[0]] + bent[1:-1] + [line[-1]]
+    for px, py in resample(bent, 40.0):
+        if any(math.dist((px, py), q) < 1000 for q in keep_from):
+            return line
+    return bent
+
+
+def _ways_across(t, center, seed):
+    """Ways across a free-for-all (owner, 2026-11-29: "I don't really like how
+    often I see the teams forced to attack their immediate neighbors with no
+    way to attack opponents across the map directly in some fashion. They
+    all seem a little boring"): where a base can reach none of the players
+    beyond its two neighbours without marching through a third player's
+    ground (flowmeasure.across), it gets a way into the middle of the map -
+    over the land where it can, through rock as a pass, over the water as a
+    shoal or a chain of fords - to the middle's own ground: the isle in an
+    inland sea, a holm raised in a lake, a hill in a crater. The middle is
+    where the far players meet: a ground worth holding. Only the bases that
+    need one get a way (a mirrored map: every share alike), until every base
+    reaches a far opponent and ACROSS_GOAL of the far pairs are joined. Own
+    dice (seed + 8800)."""
+    from companion.generation import flowmeasure as fm
+    n = len(t.starts)
+    if n < 4 or len(set(t.team_ids)) != n:
+        return []
+    rng = random.Random(seed + 8800)
+    debug = os.environ.get('BFME2_DEBUG_WAYS')
+    share, fails = fm.across(t, t.starts, None)
+    if debug:
+        print('across', share, len(fails), 'far pairs not joined', flush=True)
+    if share is None or not fails:
+        return []
+    hub = _middle_ground(t, center, rng, seed)
+    made, tried = [], set()
+    order = fm.ring_order(t.starts, center)
+    for _ in range(n):
+        bad = set(range(n))
+        for i, j in fm.far_pairs(t.starts, center):
+            if (i, j) not in fails:
+                bad -= {i, j}
+        if not bad and share >= ACROSS_GOAL:
+            break
+        pick = [q for q in order if q in bad and q not in tried] or \
+            [q for q in order if q not in tried and any(q in f for f in fails)]
+        if not pick:
+            break
+        i = order[0] if t.fold == n else pick[rng.randrange(len(pick))]
+        tried.add(i)
+        line = _way_in(t, i, hub, seed + 8801 + i)
+        if debug:
+            print('across: base', i, 'made' if line else 'refused', getattr(t, '_why', ''), flush=True)
+        if line is None:
+            if t.fold == n:
+                break
+            continue
+        new = [line]
+        if t.fold == n:
+            for k in range(1, n):
+                ang = 2 * math.pi * k / n
+                ca, sa = math.cos(ang), math.sin(ang)
+                turned = [(center[0] + (px - center[0]) * ca - (py - center[1]) * sa,
+                           center[1] + (px - center[0]) * sa + (py - center[1]) * ca) for px, py in line]
+                turned[0] = t.starts[min(range(n), key=lambda q: math.dist(t.starts[q], turned[0]))]
+                new.append(turned)
+        _open_ways(t, new, rng, seed + 8802)
+        made += new
+        share, fails = fm.across(t, t.starts, None)
+        if debug:
+            print('across now', share, len(fails), flush=True)
+        if t.fold == n:
+            break
+    return made
+
+
+def _middle_ground(t, center, rng, seed):
+    """Where the ways across meet: the dry ground nearest the bases' middle
+    (an inland sea's isle, a rise in a crater) - or, if the middle is all
+    water, a holm raised there (an islet, its shore bent by noise)."""
+    n = len(t.starts)
+    if t.fold == n:
+        mid = center
+    else:
+        mid = (float(np.mean([p[0] for p in t.starts])), float(np.mean([p[1] for p in t.starts])))
+    ring = float(np.mean([math.dist(p, mid) for p in t.starts]))
+    if t.water_level is None or not t.water[t.cell(*mid)]:
+        return mid
+    (rs, cs), d = t.window(mid[0], mid[1], ring * .35)
+    dry = (~t.water[rs, cs]) & (d < ring * .35)
+    if t.fold != n and dry.any():
+        k = int(np.argmin(np.where(dry, d, np.inf)))
+        r, c = np.unravel_index(k, d.shape)
+        return float(t.x[rs, cs][r, c]), float(t.y[rs, cs][r, c])
+    if t.fold == n and dry[d < ring * .2].any():
+        return mid                                   # a mirrored isle in the very middle
+    # A holm: an islet in the middle of the water, its shore bent by noise.
+    nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
+    rad = rng.uniform(260, 420) * (1 + .3 * fbm(nx, ny, scale=260, seed=seed + 8803, octaves=2))
+    (rs, cs), d = t.window(mid[0], mid[1], 700)
+    lift = t.water_level + 3.0 + 6.0 * np.clip(1 - d / np.maximum(rad[rs, cs], 1.0), 0, 1)
+    edge = 1 - smoothstep(.75, 1.15, d / np.maximum(rad[rs, cs], 1.0))
+    t.z[rs, cs] = np.where(edge > 0, np.maximum(t.z[rs, cs], t.z[rs, cs] * (1 - edge) + lift * edge), t.z[rs, cs])
+    t.refresh()
+    t.holm = (mid, float(np.median(rad[rs, cs][d < 400])))
+    return mid
+
+
+def _way_in(t, i, hub, wseed):
+    """The way from base i into the middle ground, keeping out of every other
+    player's core, or None (too far round, or too much water to wade)."""
+    from companion.generation import flowmeasure as fm
+    a = t.starts[i]
+    cost, xc, yc = _carve_cost(t, wseed)
+    d = [np.hypot(xc - s_[0], yc - s_[1]) for s_ in t.starts]
+    core = fm.core_radii(t.starts)
+    block = np.zeros(cost.shape, bool)
+    for q in range(len(t.starts)):
+        if q != i:
+            block |= (d[q] < core[q]) & (d[q] < d[i])
+    cost = np.where(block, cost + 1e6, cost)
+    path = astar(cost, _to_coarse(t, *a), {_to_coarse(t, *hub)})
+    t._why = ''
+    if len(path) < 2 or any(block[r, c] for r, c in path[1:-1]):
+        t._why = 'blocked'
+        return None
+    pts = [_from_coarse(t, r, c) for r, c in path]
+    length = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+    if length > fm.ACROSS_DETOUR * math.dist(a, hub):
+        t._why = f'detour {length / math.dist(a, hub):.2f}'
+        return None
+    if t.water_level is not None:
+        deep = _coarse(t, t.deep)
+        wet = sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE
+        if wet > ACROSS_WET:
+            t._why = f'wet {wet:.0f}'
+            return None
+    return _bend(t, chaikin([a] + pts[1:-1:3] + [hub], 3), wseed,
+                 [p for q, p in enumerate(t.starts) if q != i])
+
+
+def _way_round(t, i, j, cut, rng, wseed, through_wall=False):
+    """The second way between bases i and j: the cheapest route that keeps
+    clear of the choke (the cut's passable cells, world points), or None."""
+    from companion.generation import texturing
+    a, b = t.starts[i], t.starts[j]
+    cx, cy = float(np.mean([q[0] for q in cut])), float(np.mean([q[1] for q in cut]))
+    spread = max(math.dist((cx, cy), q) for q in cut)
+    reach = max(rng.uniform(*SECOND_WAY_APART), spread + 450.0)
+    # ...but short of either base: a choke at a base's door would else wall the base in.
+    reach = max(850.0, min(reach, .85 * min(math.dist((cx, cy), a), math.dist((cx, cy), b))))
+    cost, xc, yc = _carve_cost(t, wseed, through_wall)
+    for k, s in enumerate(t.starts):
+        if k not in (i, j):
+            cost = cost + 1e4 * (np.hypot(xc - s[0], yc - s[1]) < 900)       # never through a third base's yard
+    block = np.hypot(xc - cx, yc - cy) < reach
+    block &= (np.hypot(xc - a[0], yc - a[1]) > 700) & (np.hypot(xc - b[0], yc - b[1]) > 700)
+    cost = np.where(block, cost + 1e6, cost)
+    ca, cb = _to_coarse(t, *a), _to_coarse(t, *b)
+    path = astar(cost, ca, {cb})
+    t._why = ''
+    if len(path) < 2 or any(block[r, c] or cost[r, c] >= 1e4 for r, c in path[1:-1]):
+        t._why = 'blocked'
+        return None
+    pts = [_from_coarse(t, r, c) for r, c in path]
+    length = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+    if length > SECOND_WAY_DETOUR * math.dist(a, b):
+        t._why = f'detour {length / math.dist(a, b):.2f}'
+        return None
+    deep = _coarse(t, t.deep) if t.water_level is not None else None
+    if deep is not None and sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE > SECOND_WAY_WET:
+        t._why = f'wet {sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE:.0f}'
+        return None
+    return _bend(t, chaikin([a] + pts[1:-1:3] + [b], 3), wseed,
+                 [p for q, p in enumerate(t.starts) if q not in (i, j)])
+
+
+def _open_ways(t, lines, rng, seed, through_wall=False):
+    """Make second ways passable at their width: water along them comes up to
+    wading depth, shelving off either side (a sandbar, a shoal); rock is cut
+    down to the ground it stood on (a pass, as the roads' passes); the banks
+    beside a crossing ease down to the water; the band is graded like a road."""
+    fair = t.fold > 1
+    nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+    d = distance_to(_rasterize(t, lines)) * CELL
+    half = rng.uniform(*SECOND_WAY_HALF) * np.clip(1 + .35 * fbm(nx, ny, scale=500, seed=seed + 8703, octaves=2), .7, 1.35)
+    hard = getattr(t, 'hard', None)
+    if hard is None:
+        hard = np.zeros(t.z.shape, bool)
+    if through_wall and hard.any():
+        # A new pass through a pocket's wall: the wall is cut like rock (its lift is in rock_lift),
+        # and no longer hard along the pass.
+        t.hard = hard & (d > half * 1.5)
+        hard = t.hard
+    if getattr(t, 'rock', None) is not None and t.rock.any():
+        cut = (1 - smoothstep(half * .9, half * 1.8, d)) * ~hard
+        t.z = t.z - t.rock_lift * cut
+        t.rock_lift = t.rock_lift * (1 - cut)
+        t.rock &= (d > half * 1.5) | hard
+    if t.water_level is not None:
+        L = t.water_level
+        wading = L - 2.5
+        # Over open water the way is narrower than on land, and no even band: sandbanks along it
+        # rise now and then above the water (a chain of islets and fords, as a real crossing of a
+        # lake's narrows reads), the rest wading depth, shelving off to the deep either side.
+        wet_half = half * .75
+        banks = np.clip(fbm(nx, ny, scale=rng.uniform(150, 230), seed=seed + 8704, octaves=2) * 16.0 - .5, 0, 4.5)
+        crest = wading + banks * (1 - smoothstep(wet_half * .3, wet_half, d))
+        shoal = crest - 45.0 * smoothstep(wet_half, wet_half + 150, d)
+        near = (d < wet_half + 150) & ~hard
+        wet_before = t.water_dist < 320
+        t.z = np.where(near & (t.z < shoal), shoal, t.z)
+        # The banks by a crossing come down to it (a bay's cliffs, a gorge's sides).
+        cap = wading + 14.0 + 70.0 * np.clip((d - .45 * half) / (.55 * half), 0, 1)
+        bank = (d < half) & wet_before & ~hard & (t.z > cap)
+        if getattr(t, 'rock', None) is not None:
+            bank &= ~t.rock
+        t.z = np.where(bank, cap, t.z)
+    soft = gaussian(t.z, 5)
+    ramp = gaussian(t.z, 13)
+    steep = gaussian((t.slope > .45).astype(float), 4)
+    soft = soft * (1 - np.clip(steep * 3, 0, 1)) + ramp * np.clip(steep * 3, 0, 1)
+    band = (1 - smoothstep(half * .5, half * 1.4, d)) * ~hard
+    dry = np.ones(t.z.shape, bool) if t.water_level is None else (t.z > t.water_level + .8) & (soft > t.water_level + .8)
+    t.z = np.where(dry, t.z * (1 - band) + soft * band, t.z)
+    t.refresh()
 
 
 def _open_pocket(t, info, starts, hard, k=4):
@@ -1947,7 +2296,8 @@ def _corridors(t, center, seed):
         if hard is not None:
             cut = cut * ~hard                 # a pocket's wall keeps only the passes it was made with
         t.z = t.z - t.rock_lift * cut
-        t.rock &= (t.corridor_dist > CORRIDOR_HALF * 1.9) | (hard if hard is not None else False)
+        t.rock_lift = t.rock_lift * (1 - cut)     # (what's left, for a later cut: _second_ways)
+        t.rock &=(t.corridor_dist > CORRIDOR_HALF * 1.9) | (hard if hard is not None else False)
         t.refresh()
 
     # Fords: where a route crosses water too deep to wade, raise the bed.
@@ -1983,7 +2333,11 @@ def _corridors(t, center, seed):
     band = 1 - smoothstep(CORRIDOR_HALF * .5, CORRIDOR_HALF * 1.6, t.corridor_dist)
     dry = np.ones(t.z.shape, bool) if t.water_level is None else (t.z > t.water_level + .8) & (soft > t.water_level + .8)
     t.z = np.where(dry, t.z * (1 - band) + soft * band, t.z)
+    _wear(t, seed)
 
+
+def _wear(t, seed):
+    """The worn track along the corridors (t.track), from t.corridor_dist."""
     grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
     gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
     worn = 1 - smoothstep(10, 34 + 14 * grain, t.corridor_dist)

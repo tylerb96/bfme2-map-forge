@@ -384,7 +384,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         delve_free = float(np.clip((terrain.FOLD - mirror_t) / terrain.FOLD, 0, 1)) ** 2
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
-                              start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free)
+                              start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
+                              funnels=flow_kind != 'classic')
         eco = underground.palette(eco)
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)

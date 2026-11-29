@@ -195,7 +195,7 @@ def _wander(a, b, rng, amount):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-          variant='auto', warnings=None, free=0.0):
+          variant='auto', warnings=None, free=0.0, funnels=False):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -351,6 +351,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         return r_.uniform(-.45, .45) * free * math.pi / n if own else 0.0
 
     layout = arch
+    layout_from = len(tunnels)          # the layout's own tunnels follow the bases'
     if arch == 'ring':
         # Halls round a centre: a tunnel to each neighbour; the heart a
         # pillared great hall, a ring gallery round a shrine, or a warren.
@@ -461,6 +462,33 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                 p1 = (center[0] + span * math.cos(a0), center[1] + span * math.sin(a0))
                 tunnels.append(([p0, p1], tunnel_w * .7))
                 chambers.append((_blob(p1, 200, random.Random(seed + 947), .12, 20), 'guard'))
+    if funnels and arch in ('crossroads', 'city'):
+        # Several ways (owner, 2026-11-29: "a lot of single choke point maps"): here a base's only
+        # way out was its own road to the middle - one door for every hall. A flank tunnel from
+        # each base to the galleries or streets off to one side (now and then both), so every hall
+        # has two ways out and neighbours can meet without going through the middle.
+        net = [p for line, _ in tunnels[layout_from:] for p in resample(line, 60.0)]
+        flank = replay(seed + 948)
+        for i in range(n):
+            r_ = flank()
+            si = starts[i]
+            inward = math.atan2(center[1] - si[1], center[0] - si[0])
+            sides = [r_.choice((-1, 1))]
+            if r_.random() < .45:
+                sides.append(-sides[0])
+            for side in sides:
+                # It leaves by the hall's side wall, not beside the road in: two doors, not one.
+                door_a = inward + side * math.radians(r_.uniform(95, 125))
+                door = (si[0] + hall_r * .85 * math.cos(door_a), si[1] + hall_r * .85 * math.sin(door_a))
+                best = None
+                for p in net:
+                    d = math.dist(si, p)
+                    off = math.remainder(math.atan2(p[1] - si[1], p[0] - si[0]) - inward, math.tau) * side
+                    if 600 < d < reach * 1.3 and math.radians(50) < off < math.radians(130):
+                        if best is None or d < best[0]:
+                            best = (d, p)
+                if best is not None:
+                    tunnels.append(([si] + _wander(door, best[1], r_, wander * .7), tunnel_w * .75))
     if own and free > 0:
         # Side caves off the network: a few caverns out in the rock, each tied
         # back to the nearest hall by its own winding passage - a delving that

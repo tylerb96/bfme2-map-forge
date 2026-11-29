@@ -89,7 +89,15 @@ def main():
     ok = ok and fm.sea_pairs(_Sea(False), [(1000, 2000), (5000, 2000)], [0, 1], [(1000, 3800)]) == set()
     failed += not ok
     print(f"{'ok  ' if ok else 'FAIL'} sea lanes and two narrow lanes far apart aren't G (side by side are); ports on one water join two sides, on two waters or one side only they don't")
-    n = len(cases) + 4
+    # A choke point as a player sees it (owner 2026-11-29): one way on land under CHOKE_BELOW, ports or not;
+    # two ways far apart, open ground, or no land way at all (islands) aren't.
+    sw = fm.single_way
+    ok = sw(dict(frontage=900, lanes=1, sea=True)) and sw(dict(frontage=1200, lanes=2, apart=400)) and \
+        not sw(dict(frontage=1200, lanes=2, apart=1500)) and not sw(dict(frontage=2400, lanes=1)) and \
+        not sw(dict(frontage=0, lanes=0)) and not sw(dict(frontage=3600, lanes=None))
+    failed += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} choke points: one narrow way on land (ports don't excuse it); two far apart, wide, or none aren't")
+    n = len(cases) + 5
     print(f'{n - failed}/{n} flow measure tests passed')
     return 1 if failed else 0
 
