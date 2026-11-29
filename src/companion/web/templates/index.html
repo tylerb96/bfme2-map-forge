@@ -341,7 +341,11 @@
           </div>
           <div id="view-game" class="view gameview" aria-label="The map as the game draws it">
             <div id="game-status" class="view3d-status">Open the tab to see the map as the game draws it.</div>
-            <img id="game-main" class="game-main hidden" alt="The map as the game engine draws it">
+            <div class="game-stage">
+              <img id="game-main" class="game-main hidden" alt="The map as the game engine draws it">
+              <button type="button" id="game-prev" class="game-step hidden" aria-label="Previous picture" title="Previous picture (Left arrow)">&#8249;</button>
+              <button type="button" id="game-next" class="game-step hidden" aria-label="Next picture" title="Next picture (Right arrow)">&#8250;</button>
+            </div>
             <div id="game-caption" class="game-caption hidden"></div>
             <div id="game-thumbs" class="game-thumbs"></div>
           </div>

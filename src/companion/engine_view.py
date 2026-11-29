@@ -137,7 +137,7 @@ def _write(out, data):
 
 def shots_for(map_path):
     """The pictures to take, in the order they appear: [(group, [(name, caption, view)])]. The overview and a low
-    view first (one run, the quickest to the first picture), then each base."""
+    view first (one run, the quickest to the first picture), then the map from each side, then each base."""
     from mapworkshop.formats.map import Map
     from mapworkshop.render import godot
     from mapworkshop.render.camera import parse_view
@@ -158,10 +158,16 @@ def shots_for(map_path):
                                            'heading=0')),
              ('low', 'Across the map', view(f'target={cx:.0f},{cy:.0f}', f'distance={span * .5:.0f}', 'elevation=20',
                                             'heading=25'))]
+    # A ring round the whole map, a side at a time (owner 2026-11-29: "a few snapshots of the map from
+    # different angles and elevations").
+    ring = [(f'side{k + 1}', caption, view(f'target={cx:.0f},{cy:.0f}', f'distance={span * .8:.0f}',
+                                           f'elevation={elev}', f'heading={heading}'))
+            for k, (caption, heading, elev) in enumerate((('From the south', 0, 34), ('From the east', 90, 28),
+                                                          ('From the north', 180, 34), ('From the west', 270, 28)))]
     bases = [(f'base{i + 1}', f'Base {i + 1}', view(f'target={x:.0f},{y:.0f}', 'distance=1500', 'elevation=38',
                                                      f'heading={(i * 47) % 360}'))
              for i, (x, y) in enumerate(starts)]
-    return [first] + ([bases] if bases else [])
+    return [first, ring] + ([bases] if bases else [])
 
 
 def run(map_path, out):

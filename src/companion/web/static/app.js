@@ -873,8 +873,26 @@ function captionOf(shot) {
   if (!shot) return '';
   return shot.name.startsWith('base') ? `${shot.caption} - the fortress stands here once a game starts` : shot.caption;
 }
+// Cycle through the pictures: the arrows on the picture, or the Left/Right keys while the tab is open.
+function stepShot(by) {
+  const thumbs = [...$('game-thumbs').querySelectorAll('img')];
+  if (!thumbs.length) return;
+  const at = thumbs.findIndex((i) => i.classList.contains('on'));
+  thumbs[(at + by + thumbs.length) % thumbs.length].click();
+}
+$('game-prev').onclick = () => stepShot(-1);
+$('game-next').onclick = () => stepShot(1);
+document.addEventListener('keydown', (e) => {
+  if (!$('game-main') || $('game-main').classList.contains('hidden') || !$('game-main').offsetParent) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowLeft') { stepShot(-1); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { stepShot(1); e.preventDefault(); }
+});
 function showShot(id, shot, started) {
   gameView.shown = shot;
+  const several = $('game-thumbs').querySelectorAll('img').length > 1;
+  $('game-prev').classList.toggle('hidden', !several);
+  $('game-next').classList.toggle('hidden', !several);
   const main = $('game-main');
   main.src = `/api/projects/${id}/engine/${shot.name}.png?${started || ''}`;
   main.classList.remove('hidden');
