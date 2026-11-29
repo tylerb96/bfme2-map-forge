@@ -80,7 +80,7 @@ def render(t, size=SIZE, forest=None):
     # Roads: a pair of thin lines along each travel corridor, stopping at the bases.
     scale = size / (t.width * 10.0)
     keep_out = _resize(near_start, size) > .5
-    for line in t.corridors:
+    for line in (getattr(t, 'road_lines', None) if getattr(t, 'road_lines', None) is not None else t.corridors):
         pts = [(x * scale, size - 1 - y * scale) for x, y in line]
         if len(pts) < 2:
             continue

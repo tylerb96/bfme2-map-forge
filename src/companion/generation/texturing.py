@@ -51,7 +51,10 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     if field_mask is not None:
         labels[field_mask & (slope < .4)] = ri['field']
 
-    track = t.track if t.track is not None else np.zeros(z.shape)
+    # The painted path follows the drawn roads (features.roads_and_trails); t.track, which keeps
+    # trees off every route, is the fallback (underground, no roads asked for).
+    track = getattr(t, 'paint_track', None)
+    track = track if track is not None else t.track if t.track is not None else np.zeros(z.shape)
     labels[(track > .22 + .12 * fine) & (track <= .4 + .1 * fine) & (slope < .5)] = ri['dirt']
     labels[(track > .4 + .1 * fine) & (slope < .5)] = ri['track']
 
