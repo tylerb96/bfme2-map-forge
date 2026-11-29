@@ -745,7 +745,8 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
         return None
     form = getattr(t, 'form', {}) or {}
     ex, ey = t.extent
-    cx, cy = form.get('summit') or (ex / 2, ey / 2)
+    # Natural and Wild: where the landform's own middle is, off the centre (terrain.build, `loose`).
+    cx, cy = form.get('summit') or (form.get('center') if getattr(t, 'loose', False) else None) or (ex / 2, ey / 2)
     best = None
     for k in range(400):
         rr = 0 if k == 0 else (k / 400) ** .5 * 650

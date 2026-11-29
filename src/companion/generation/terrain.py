@@ -341,7 +341,7 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False):
+          funnels=False, loose=False):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -429,6 +429,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
                               START_BLEND, moat=waterform == 'lake' and mirror >= FOLD and symmetry > 1)
     form['center'] = lf_center
+    # Natural and Wild (`loose`, the terrain dial under 50): the map's main feature - a great lake,
+    # the inland sea, the crown of heights, the landmark - goes off the middle with the landform
+    # (owner 2026-11-29: "for balanced maps the centering is great, but for less fair maps like
+    # natural and wild I expect more variation"). Mirror and Balanced keep it centred.
+    t_loose = bool(loose)
     varied = varied and mirror >= FOLD and symmetry > 1
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
                                      START_BLEND, extra=form.get('extra_pieces'), varied=varied)
@@ -465,7 +470,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
                                                         seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
                                                         start_angle=start_angle, choice=rock, farm_min=farm_min,
-                                                        vary=funnels)
+                                                        vary=funnels, crown_at=lf_center if t_loose else None)
     form['massif'] = massif
     # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
     # rock with a few passes. Its passes clear any rock drawn above.
@@ -474,6 +479,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # now: the pocket must open onto land, not into an inland sea.
     from companion.generation import landmass as landmass_module
     landmass_module.FREE = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2 if symmetry > 1 else 1.0
+    landmass_module.LOOSE = t_loose
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
                                                    mirror >= FOLD and symmetry > 1, teams, farm_min,
                                                    second_bars=funnels)
@@ -528,6 +534,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                 start_level=level)
     t.start_dist = start_dist
     t.form = form
+    t.loose = t_loose
     t.frame = frame                 # where the mountain frame rises (0..1), or None
     t.start_angle = start_angle     # the regular layout's angle: first base, or the first team's middle
     t.varied = varied               # fair, but each share dressed its own way (see build's `varied`)
@@ -579,7 +586,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             if fair:
                 if _flood_lake(t, wseed, rng, area, at=center, central=True, name='great lake') is None:
                     _sym_lake(t, wseed, rng, center, span, n, central=True, great=True)
-            elif _flood_lake(t, wseed, rng, area * rng.uniform(.8, 1.1), name='great lake') is None:
+            elif ((not t_loose or _flood_lake(t, wseed, rng, area * rng.uniform(.8, 1.1), at=lf_center,
+                                              name='great lake') is None)
+                  and _flood_lake(t, wseed, rng, area * rng.uniform(.8, 1.1), name='great lake') is None):
+                # (Natural/Wild try the landform's off-centre middle first, then wherever the land is lowest.)
                 _lake(t, wseed, rng, avoid=center, radius=min(room * rng.uniform(1.0, 1.25), min(ex, ey) * .17))
         if great and fair and rise:
             moat = _moat(t, wseed, rng, center, form['radius'] * (1.12 if form['form'] == 'plateau' else 1.0))

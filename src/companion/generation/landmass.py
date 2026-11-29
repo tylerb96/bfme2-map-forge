@@ -53,6 +53,7 @@ AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
                 'island_realm': .147, 'inland_sea': .130, 'island_chain': .147}
 STRAIT = 420.0                 # the narrowest deep water between two islands
 FREE = 0.0                     # set by terrain.build: 0 mirrored .. 1 Wild - how far each side's sea goes its own way
+LOOSE = False                  # set by terrain.build: Natural/Wild - the inland sea well off the middle
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
@@ -274,6 +275,8 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             # (the bases' kept ground still holds it back; own dice).
             frng = random.Random(seed + 6391)
             off, turn_ = frng.uniform(0, .45) * FREE * sea_r, frng.uniform(-math.pi, math.pi)
+            if LOOSE:                    # owner 2026-11-29: Natural and Wild vary much more than Balanced
+                off = sea_r * frng.uniform(.3, .75)
             ocx, ocy = center[0] + off * math.cos(turn_), center[1] + off * math.sin(turn_)
             rho_off = np.hypot(X - ocx, Y - ocy)
             rr = rr * rho_off / np.maximum(rho, 1.0)          # the stretched distance, from the new middle
