@@ -34,6 +34,11 @@ def status():
     'setup': the engine isn't built, or the RotWK 2.01 files it reads aren't found; the guide says what to do."""
     if os.environ.get('BFME2_COMPANION_ENGINE') == 'off':      # tests, or a player who doesn't want it
         return dict(state='unavailable', reason='The game view is switched off.', guide=[])
+    # RotWK 2.01 first: it is what a player can act on (owner 2026-11-29: "the tab can just show a message
+    # about how it needs 2.01 RotWK installed for game engine view if it's missing").
+    if rotwk_install() is None:
+        return dict(state='setup', reason='The game view needs The Rise of the Witch-king (patch 2.01) installed.',
+                    guide=ROTWK_GUIDE)
     if getattr(sys, 'frozen', False):
         return dict(state='unavailable', reason='The game view is coming as an optional add-on in a later version.',
                     guide=["It will show the map with the game engine's own models and water. Meanwhile the 3D tab "
@@ -57,6 +62,28 @@ def status():
         return dict(state='setup', reason='The Rise of the Witch-king (patch 2.01) files were not found.',
                     guide=ROTWK_GUIDE)
     return dict(state='ready', reason='', guide=[])
+
+
+def rotwk_install():
+    """Where The Rise of the Witch-king is installed, or None: ROTWK_INSTALL, else the path the game's own
+    installer recorded in the registry (READ only - Map Forge never writes the registry or the game).
+    Found means its folder holds the game (lotrbfme2ep1.exe); the patch level isn't checked here."""
+    candidates = [os.environ.get('ROTWK_INSTALL')]
+    try:
+        import winreg
+        for root, key in ((winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\WOW6432Node\Electronic Arts\Electronic Arts\The Lord of the Rings, The Rise of the Witch-king'),
+                          (winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Electronic Arts\Electronic Arts\The Lord of the Rings, The Rise of the Witch-king')):
+            try:
+                with winreg.OpenKey(root, key) as k:
+                    candidates.append(winreg.QueryValueEx(k, 'InstallPath')[0])
+            except OSError:
+                pass
+    except ImportError:
+        pass
+    for c in candidates:
+        if c and (Path(c) / 'lotrbfme2ep1.exe').is_file():
+            return Path(c)
+    return None
 
 
 # Kept in one place so it can be updated. Map Forge never installs or patches the game itself.
