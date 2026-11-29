@@ -616,6 +616,36 @@ def _road_pairs(m, template, line, t, name, layer, step):
     return k
 
 
+def _roads_by_land(t, lines, civil, mode, seed):
+    """Which routes get a drawn road (owner 2026-11-29: "we don't NEED paths between every base
+    especially if the map is set in something like a marshland where it doesn't logically make
+    sense for there to be many, if any"). Asked-for roads or trails draw every route; Auto draws by
+    the land - settled land nearly all, the wilds fewer, a marsh few or none - and never a road whose
+    course lies mostly in the water (a bog; a ford or sandbar crossing is fine). The routes stay
+    walkable either way; only the drawing changes. Decided BEFORE merging (merge_parallel), so no
+    road joins one that is then left out. A mirrored route's copies (equal length) go together."""
+    if mode != 'auto':
+        return list(lines)
+    rng = random.Random(seed + 771)
+    keep_p = min(1.0, max(.3, .45 + .8 * civil)) * (.35 if getattr(t, 'marsh', False) else 1.0)
+    lens, wet = [], []
+    for ln in lines:
+        pts = resample(ln, 40.0)
+        lens.append(round(sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))))
+        wet.append(sum(1 for p in pts if t.water[t.cell(*p)]) / max(len(pts), 1))   # in the water, not beside it
+    keep, chosen = {}, []
+    for k in sorted(range(len(lines)), key=lambda k: -lens[k]):
+        g = lens[k]                                   # a route and its turned copies share a length
+        if g not in keep:
+            keep[g] = rng.random() < keep_p
+        if keep[g] and wet[k] < .45:
+            chosen.append(lines[k])
+    if not chosen and not getattr(t, 'marsh', False):
+        dry = [k for k in sorted(range(len(lines)), key=lambda k: -lens[k]) if wet[k] < .45]
+        chosen = [lines[k] for k in dry if lens[k] == lens[dry[0]]] if dry else []   # outside a marsh, at least one road
+    return chosen
+
+
 def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     """mode: 'auto' | 'roads' | 'trails' | 'none'. Main routes become a
     region-appropriate road (in settled lands, or when asked) or a worn
@@ -630,13 +660,20 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     civil = sum(w * _kit(r)['rates'].get('settlement', 0) for r, w in eco_shares.items())
     use_road = bool(road) and (mode == 'roads' or (mode == 'auto' and rng.random() < min(.95, .5 + .6 * civil)))
     road_n = trail_n = 0
-    for i, line in enumerate(t.corridors):
+    lines = [ln for _, ln in terrain_module.merge_parallel(_roads_by_land(t, t.corridors, civil, mode, seed))]
+    t.paint_track = None
+    t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
+    if lines or mode == 'auto':
+        mask = terrain_module._rasterize(t, lines) if lines else np.zeros(t.z.shape, bool)
+        from mapworkshop.mapkit.relief import distance_to
+        t.paint_track = terrain_module.worn_from(t, distance_to(mask) * CELL, seed) if lines else np.zeros(t.z.shape)
+    for i, line in enumerate(lines):
         if use_road:
             road_n += _road_pairs(m, road[0], line, t, f'Road{i + 1}', 'Roads', ROAD_SEGMENT)
         elif trail:
             trail_n += _road_pairs(m, trail[0], line, t, f'Trail{i + 1}', 'Trails', TRAIL_SEGMENT)
     # Spur trails to every feature.
-    if anchors and t.corridors:
+    if anchors and lines:
         zc = t.z[::terrain_module.STRIDE, ::terrain_module.STRIDE]
         dy, dx = np.gradient(zc, CELL * terrain_module.STRIDE)
         cost = 1 + 8 * np.hypot(dx, dy) + 80 * t.deep[::terrain_module.STRIDE, ::terrain_module.STRIDE]
@@ -648,7 +685,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
         wander = fbm(nx[::S, ::S], ny[::S, ::S], scale=650, seed=seed + 761, octaves=2)
         cost = cost + 4.0 * (wander + 1) ** 2
-        route = t.corridor_dist[::terrain_module.STRIDE, ::terrain_module.STRIDE] < 30
+        route = (t.paint_track > .5)[::terrain_module.STRIDE, ::terrain_module.STRIDE]   # the drawn roads, not every route
         goals = set(map(tuple, np.argwhere(route)))
         spurs = []
         for j, (ax, ay) in enumerate(anchors):
@@ -668,6 +705,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             from mapworkshop.mapkit.relief import distance_to
             d = distance_to(mask) * CELL
             t.track = np.maximum(t.track, (1 - smoothstep(10, 34, d)) * .75)
+            t.paint_track = np.maximum(t.paint_track, (1 - smoothstep(10, 34, d)) * .75)
     return dict(road_segments=road_n, trail_segments=trail_n, road=road[0] if use_road else None)
 
 

@@ -2339,13 +2339,78 @@ def _corridors(t, center, seed):
 
 
 def _wear(t, seed):
-    """The worn track along the corridors (t.track), from t.corridor_dist."""
+    """The worn track along the corridors (t.track), from t.corridor_dist. It also keeps trees and
+    objects off every route (vegetation.masks, pipeline) - what is PAINTED as a path can be less
+    (t.paint_track, features.roads_and_trails)."""
+    t.track = worn_from(t, t.corridor_dist, seed)
+
+
+def worn_from(t, dist, seed):
+    """A worn path's strength (0-1) from the distance to its line."""
     grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
     gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
-    worn = 1 - smoothstep(10, 34 + 14 * grain, t.corridor_dist)
+    worn = 1 - smoothstep(10, 34 + 14 * grain, dist)
     worn *= np.clip(1.05 + gaps, .35, 1.0)
     worn *= smoothstep(START_FLAT * .55, START_FLAT * .8, t.start_dist) * .7 + .3
-    t.track = worn
+    return worn
+
+
+ROAD_JOIN = 200.0      # roads closer than this run "side by side" and share one (owner 2026-11-29)
+
+
+def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
+    """Routes that run side by side share one road (owner 2026-11-29: "I don't like when multiple
+    paths run next to each other instead of joining up"). Lines are laid longest first; where a
+    later one comes within `join` of a road already laid it joins it - its own course resumes where
+    the two part, with a short link to the road at each end (a Y, not a double track). Lines of
+    equal length are laid together and never merge with each other: on a mirrored map they are the
+    turned copies of one route, so every share comes out the same. Runs under `stub` are dropped.
+    Returns [(group, line)]; a group is the lines laid together (a mirrored route's copies)."""
+    pts = [np.asarray(resample(ln, step), float) for ln in lines]
+    lens = [float(np.hypot(*np.diff(p, axis=0).T).sum()) if len(p) > 1 else 0.0 for p in pts]
+    order = sorted(range(len(lines)), key=lambda i: -lens[i])
+    groups, cur = [], []
+    for i in order:
+        if cur and abs(lens[cur[0]] - lens[i]) > 1.0:
+            groups.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        groups.append(cur)
+    laid = np.zeros((0, 2))
+    out = []
+    for g, members in enumerate(groups):
+        new = []
+        for i in members:
+            p = pts[i]
+            if len(p) < 2:
+                continue
+            if len(laid):
+                d2 = ((p[:, None, :] - laid[None, :, :]) ** 2).sum(-1)
+                near_at = d2.argmin(1)
+                near = np.sqrt(d2[np.arange(len(p)), near_at]) < join
+            else:
+                near_at, near = np.zeros(len(p), int), np.zeros(len(p), bool)
+            k = 0
+            while k < len(p):
+                if near[k]:
+                    k += 1
+                    continue
+                a = k
+                while k < len(p) and not near[k]:
+                    k += 1
+                run = [tuple(q) for q in p[a:k]]
+                if (k - a) * step < stub and (a > 0 or k < len(p)):
+                    continue
+                if a > 0:
+                    run.insert(0, tuple(laid[near_at[a - 1]]))
+                if k < len(p):
+                    run.append(tuple(laid[near_at[k]]))
+                new.append(run)
+        out += [(g, ln) for ln in new]
+        if new:
+            laid = np.concatenate([laid] + [np.asarray(ln, float) for ln in new])
+    return out
 
 
 def lake_shore(t, offset=14.0, step_deg=5):
