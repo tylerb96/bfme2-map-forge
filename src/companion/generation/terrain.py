@@ -692,7 +692,9 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         hub = (mx + off * math.cos(turn), my + off * math.sin(turn))
     _corridors(t, hub, seed)
     t.refresh()
-    if funnels and not os.environ.get('BFME2_NO_WAYS'):         # (the switch: before/after studies)
+    # (Not on Islands: every side on its own island across deep water is the point - ports, not fords.)
+    islands = (form.get('landmass') or {}).get('kind') == 'islands'
+    if funnels and not islands and not os.environ.get('BFME2_NO_WAYS'):     # (the switch: before/after studies)
         made = _second_ways(t, center, seed) + _ways_across(t, center, seed)
         if made:
             t.second_ways = made
