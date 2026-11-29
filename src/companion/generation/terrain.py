@@ -1858,14 +1858,16 @@ def _corridors(t, center, seed):
                 dry = step + 120
                 return center[0] + ux * dry, center[1] + uy * dry
         return center
-    for s in (t.starts if style != 'ring' else []):
-        pairs.append((s, landfall(s)))
-    if len(order) > 2 and style != 'ring' and any(b != center for _, b in pairs[-len(t.starts):]):
-        # The middle is water (a confluence pool, a lake): spokes stop at its
-        # shore, so nothing would cross the rivers that meet there and the
-        # bases could be cut apart. Neighbour roads cross them - with fords.
-        if style == 'star':
+    spokes = [(s, landfall(s)) for s in (t.starts if style != 'ring' else [])]
+    if any(b != center for _, b in spokes):
+        # The middle is water (a confluence pool, a lake): a spoke would stop
+        # at its shore - a road to nowhere - so there are none. Neighbour
+        # roads join the bases instead, round the water and across the rivers
+        # that meet there, with fords (a 1v1's road runs base to base already).
+        spokes = []
+        if len(order) > 2 and style == 'star':
             pairs += [(t.starts[a], t.starts[b]) for a, b in zip(order, order[1:] + order[:1])]
+    pairs += spokes
     lines = []
     if fair:
         # On a mirrored map one base's roads are routed and then turned to

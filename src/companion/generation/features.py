@@ -640,6 +640,14 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         zc = t.z[::terrain_module.STRIDE, ::terrain_module.STRIDE]
         dy, dx = np.gradient(zc, CELL * terrain_module.STRIDE)
         cost = 1 + 8 * np.hypot(dx, dy) + 80 * t.deep[::terrain_module.STRIDE, ::terrain_module.STRIDE]
+        # A path wanders like the roads do (terrain._corridors): on flat ground a
+        # plain slope cost ran it ruler-straight to the village or site.
+        from mapworkshop.mapkit.earth import fbm
+        S = terrain_module.STRIDE
+        fair = getattr(t, 'fair', False)          # a mirrored map: the same wander in every share
+        nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+        wander = fbm(nx[::S, ::S], ny[::S, ::S], scale=650, seed=seed + 761, octaves=2)
+        cost = cost + 4.0 * (wander + 1) ** 2
         route = t.corridor_dist[::terrain_module.STRIDE, ::terrain_module.STRIDE] < 30
         goals = set(map(tuple, np.argwhere(route)))
         spurs = []
@@ -650,6 +658,8 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             if len(path) < 3:
                 continue
             line = chaikin([terrain_module._from_coarse(t, r, c) for r, c in path][::2] + [terrain_module._from_coarse(t, *path[-1])], 3)
+            if not fair:
+                line = terrain_module._wind(t, line, seed + 762 + j)
             spurs.append(line)
             if trail:
                 trail_n += _road_pairs(m, trail[0], line, t, f'Path{j + 1}', 'Trails', TRAIL_SEGMENT)

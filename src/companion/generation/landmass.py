@@ -630,16 +630,23 @@ def _bay(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, team
     amp = l1 * rng.uniform(.04, .11)                    # gentle bends, never a zigzag
     l2, p1, p2 = l1 * rng.uniform(.45, .6), rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
     edge = fbm(nx, ny, scale=rng.uniform(220, 340), seed=seed + 6316, octaves=3)
+    # Where the room runs short (crowded maps) the windings ease out and an even-width
+    # channel ran ruler-straight like a canal: the inlet also swells and narrows along its
+    # length, and its banks wobble on their own (own dice, so nothing else moves).
+    srng = random.Random(seed + 6319)
+    l3, p3 = srng.uniform(650, 1100), srng.uniform(0, 2 * math.pi)
+    wobble = srng.uniform(70, 120) * fbm(nx, ny, scale=srng.uniform(420, 620), seed=seed + 6318, octaves=2)
     water = np.zeros(x.shape, bool)
     for a, half in gaps:
         d = _wrap(ang - a)
         along = rho * np.cos(d)
         lat = rho * np.sin(d)
         t = np.clip((along - head) / max(R - head, 1.0), 0, 1)
-        width = (tip + (mouth - tip) * t ** .8) * np.sqrt(np.clip((along - head) / 220, 0, 1)) * (1 + .25 * edge)
+        swell = 1 + .28 * np.sin(2 * math.pi * along / l3 + p3)
+        width = (tip + (mouth - tip) * t ** .8) * np.sqrt(np.clip((along - head) / 220, 0, 1)) * (1 + .4 * edge) * swell
         room = np.maximum(np.abs(rho) * math.sin(min(half, math.pi / 2)) - 760 - width, 0)  # clear of the bases' yards
         want = amp * (np.sin(2 * math.pi * along / l1 + p1) + .3 * np.sin(2 * math.pi * along / l2 + p2))
-        wind = room * np.tanh(want / np.maximum(room, 1.0))          # eased in where the room runs short
+        wind = room * np.tanh(want / np.maximum(room, 1.0)) + wobble  # eased in where the room runs short
         water |= (np.abs(lat - wind) < width) & (along > head - 60) & (np.abs(d) < math.pi / 2)
     water = _from_edge(water & ~(start_dist < 700.0))
     cliffy = _smooth(-.1, .35, fbm(nx, ny, scale=rng.uniform(450, 700), seed=seed + 6317, octaves=3))
@@ -708,6 +715,18 @@ def shore_spots(t, step=40.0, bank=6.0, steep=.35):
     return out
 
 
+def on_sea(t, x, y, reach=250.0):
+    """Whether a port at (x, y) floats on the sea: deep sea water within
+    `reach` (as flowmeasure.PORT_REACH), not just a lake or pond."""
+    sea = getattr(t, 'sea', None)
+    if sea is None:
+        return False
+    r0, c0 = t.cell(x, y)
+    k = int(reach / 10.0) + 1
+    rs, cs = slice(max(0, r0 - k), r0 + k + 1), slice(max(0, c0 - k), c0 + k + 1)
+    return bool((sea[rs, cs] & t.deep[rs, cs]).any())
+
+
 def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=False, center=None, start_angle=0.0):
     """A port for every island (every team's, or every player's) - and on an
     island realm or inland sea, one near every base - unless one already
@@ -734,8 +753,10 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         land = flood(walk, [t.cell(*bases[0])])
         near = lambda p: min(math.dist(p, b) for b in bases)                      # noqa: E731
         mine = lambda p: min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) in group   # noqa: E731
+        # Only a port on the sea counts: one on a pond or lake inside the island (Auto sites
+        # may put one there) can't take ships to anyone.
         have = [p for kd, *p, _ in placed_sites + added if kd == 'ShipWright'
-                and land[t.cell(*p)] and near(p) < 2600 and mine(p)]
+                and land[t.cell(*p)] and near(p) < 2600 and mine(p) and on_sea(t, *p)]
         if have:
             continue
         best = None
