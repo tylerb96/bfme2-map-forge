@@ -616,6 +616,66 @@ def _road_pairs(m, template, line, t, name, layer, step):
     return k
 
 
+def surface_bridges(t, eco_shares, seed, center, players):
+    """Stone bridges where a main route fords a river or stream, in settled land (owner 2026-11-29: "a
+    distinct lack of bridges on surface maps ... Bridges should be used intelligently based on the map
+    design and overall flavor and not overly done ... for more civilized areas and places where it
+    makes logical sense that someone took the time to make a bridge").
+    - Only over a crossing the route already fords (the ford stays under the deck): the bridge never
+      changes where armies can go, so it can't make a choke or seal a way. Not over the sea or a lake.
+    - Likelier the more settled the land (a Shire or Gondor crossing most often, the wilds hardly
+      ever), at most 1 + players // 3 crossings; the copies of a mirrored route decide together.
+    - Its own dice (seed + 7710). Returns [(bank, bank)] for underground.place_bridges."""
+    rivers = [r for r in getattr(t, 'rivers', None) or () if r.get('line')]
+    if not rivers or not getattr(t, 'corridors', None):
+        return []
+    civil = sum(w * _kit(r)['rates'].get('settlement', 0) for r, w in eco_shares.items())
+    chance = min(.85, max(.03, .55 * civil))
+    river_pts = [(np.asarray(resample(r['line'], 40.0)), r.get('width', 60)) for r in rivers]
+    sea = getattr(t, 'sea', None)
+    found = []
+    for line in t.corridors:
+        pts = resample(line, 15.0)
+        wet = [bool(t.water[t.cell(*p)]) for p in pts]
+        k = 0
+        while k < len(pts):
+            if not wet[k]:
+                k += 1
+                continue
+            a = k
+            while k < len(pts) and wet[k]:
+                k += 1
+            if a == 0 or k >= len(pts):
+                continue
+            (x0, y0), (x1, y1) = pts[a - 1], pts[k]
+            span = math.dist((x0, y0), (x1, y1))
+            mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+            if not 40 <= span <= 520 or min(t.start_dist[t.cell(x0, y0)], t.start_dist[t.cell(x1, y1)]) < START_FLAT:
+                continue
+            if sea is not None and sea[t.cell(mx, my)]:
+                continue
+            if not any(np.min(np.hypot(rp[:, 0] - mx, rp[:, 1] - my)) < w / 2 + 80 for rp, w in river_pts):
+                continue                                   # a lake or a sea shoal, not a river
+            ux, uy = (x1 - x0) / span, (y1 - y0) / span
+            ends = ((x0 - ux * 25, y0 - uy * 25), (x1 + ux * 25, y1 + uy * 25))
+            key = (round(math.dist((mx, my), center) / 60), round(span / 30))   # mirrored copies share it
+            found.append((key, ends))
+    if not found:
+        return []
+    rng = random.Random(seed + 7710)
+    keys = sorted(set(k for k, _ in found))
+    rng.shuffle(keys)
+    chosen = [k for k in keys if rng.random() < chance][:1 + players // 3]
+    out = [ends for k, ends in found if k in chosen]
+    # Never two bridges side by side (two routes fording at one place).
+    kept = []
+    for a, b in out:
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if all(math.dist(mid, ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)) > 300 for c, d in kept):
+            kept.append((a, b))
+    return kept
+
+
 def _roads_by_land(t, lines, civil, mode, seed):
     """Which routes get a drawn road (owner 2026-11-29: "we don't NEED paths between every base
     especially if the map is set in something like a marshland where it doesn't logically make
