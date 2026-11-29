@@ -17,7 +17,7 @@ from pathlib import Path
 REPO = 'tylerb96/bfme2-map-forge'
 LATEST_URL = f'https://api.github.com/repos/{REPO}/releases/latest'
 RELEASES_PAGE = f'https://github.com/{REPO}/releases'
-ASSET_NAME = 'BFME2MapForge-Setup.exe'
+ASSET_NAME = 'BFME2MapForge-Setup.exe'    # the name 0.9.0 and older look for: every release keeps a copy for them
 USER_AGENT = 'BFME2-Map-Forge'
 TIMEOUT = 5
 # Inno Setup: no wizard, no message boxes, close the running app (we are it).
@@ -49,6 +49,12 @@ def parse_sha256(notes):
     return match.group(1).lower() if match else None
 
 
+def asset_name(version):
+    """The installer people download, named by its version ('0.9.5' -> BFME2MapForge-0.9.5-Setup.exe), so
+    each release's download has its own name (owner, 2026-11-29)."""
+    return f'BFME2MapForge-{version}-Setup.exe'
+
+
 def fetch_latest():
     """GitHub's latest-release JSON. Raises on any network or HTTP error."""
     request = urllib.request.Request(LATEST_URL, headers={'User-Agent': USER_AGENT,
@@ -63,10 +69,14 @@ def _evaluate(release, current):
     tag = release.get('tag_name') or ''
     if not is_newer(tag, current):
         return dict(NO_UPDATE)
-    asset = next((a for a in release.get('assets') or [] if a.get('name') == ASSET_NAME), None)
+    version = '.'.join(map(str, parse_version(tag)))
+    assets = release.get('assets') or []
+    # The versioned installer first; the old name for releases made before it.
+    asset = (next((a for a in assets if a.get('name') == asset_name(version)), None)
+             or next((a for a in assets if a.get('name') == ASSET_NAME), None))
     return {
         'available': True,
-        'version': '.'.join(map(str, parse_version(tag))),
+        'version': version,
         'notes_url': release.get('html_url') or RELEASES_PAGE,
         'asset_url': asset.get('browser_download_url') if asset else None,
         'sha256': parse_sha256(release.get('body')),

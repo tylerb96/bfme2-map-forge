@@ -17,7 +17,7 @@ Middle-earth II Files` folder the game used most recently.
 ## Build the .exe (and installer)
 `packaging\build_exe.bat` builds `dist\BFME2MapForge\BFME2MapForge.exe`
 (one-folder PyInstaller build, ~85 MB). If Inno Setup 6 is installed
-(`winget install JRSoftware.InnoSetup`) it also builds `dist\BFME2MapForge-Setup.exe`
+(`winget install JRSoftware.InnoSetup`) it also builds `dist\BFME2MapForge-<version>-Setup.exe` (the version from installer.iss)
 from `packaging\installer.iss`. Ship the folder (zipped) or the setup exe.
 
 The frozen app keeps its data in `%LOCALAPPDATA%\BFME2MapCompanion` (a toolkit

@@ -82,6 +82,18 @@ def test_check():
     assert with_fetch(RuntimeError('offline')) == {'available': False}
     not_found = urllib.error.HTTPError(updates.LATEST_URL, 404, 'Not Found', {}, io.BytesIO(b''))
     assert with_fetch(not_found) == {'available': False}
+    # The versioned installer (BFME2MapForge-<version>-Setup.exe) is preferred over the old name, which
+    # releases keep for 0.9.0 and older; either alone is found.
+    v = newer[1:]
+    both = release(newer, assets=[{'name': updates.ASSET_NAME, 'size': 1, 'browser_download_url': 'old.exe'},
+                                  {'name': updates.asset_name(v), 'size': 2, 'browser_download_url': 'new.exe'}])
+    got = with_fetch(both)
+    assert got['asset_url'] == 'new.exe' and got['size'] == 2, got
+    only_new = release(newer, assets=[{'name': f'BFME2MapForge-{v}-Setup.exe', 'size': 3,
+                                       'browser_download_url': 'new.exe'}])
+    assert with_fetch(only_new)['asset_url'] == 'new.exe'
+    wrong = release(newer, assets=[{'name': 'BFME2MapForge-0.0.1-Setup.exe', 'size': 4, 'browser_download_url': 'x'}])
+    assert with_fetch(wrong)['asset_url'] is None          # another version's installer is never taken
     # No installer attached: still a notice, nothing to install.
     bare = with_fetch(release(newer, assets=[]))
     assert bare['available'] and bare['asset_url'] is None

@@ -15,7 +15,7 @@ from your install when the app runs (or a simple drawn schematic if the game can
 ## Download
 
 **[Download the latest release](https://github.com/tylerb96/bfme2-map-forge/releases/latest)** -
-take `BFME2MapForge-Setup.exe` from the release's *Assets*, run it, and launch
+take `BFME2MapForge-<version>-Setup.exe` (for example `BFME2MapForge-0.9.5-Setup.exe`) from the release's *Assets*, run it, and launch
 **BFME2 Map Forge**. No coding, Python or Git needed. Windows may say "Windows protected
 your PC" because the app isn't code-signed: click *More info*, then *Run anyway*. It
 installs for your Windows user only (no admin rights) and needs BFME2 installed on the
@@ -84,7 +84,7 @@ tracked. Your settings live in `%USERPROFILE%\.bfme2-companion`.
 
 `packaging\build_exe.bat` builds `dist\BFME2MapForge\BFME2MapForge.exe`
 (PyInstaller) and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed
-(`winget install JRSoftware.InnoSetup`), `dist\BFME2MapForge-Setup.exe`.
+(`winget install JRSoftware.InnoSetup`), `dist\BFME2MapForge-<version>-Setup.exe`.
 See [packaging/BUILD_EXE.md](packaging/BUILD_EXE.md).
 
 ## How it works
