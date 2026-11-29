@@ -624,7 +624,8 @@ def surface_bridges(t, eco_shares, seed, center, players):
     - Only over a crossing the route already fords (the ford stays under the deck): the bridge never
       changes where armies can go, so it can't make a choke or seal a way. Not over the sea or a lake.
     - Likelier the more settled the land (a Shire or Gondor crossing most often, the wilds hardly
-      ever), at most 1 + players // 3 crossings; the copies of a mirrored route decide together.
+      ever); each further one half as likely, one beside another seldom - chance, not fixed counts.
+      The copies of a mirrored route decide together.
     - Its own dice (seed + 7710). Returns [(bank, bank)] for underground.place_bridges."""
     rivers = [r for r in getattr(t, 'rivers', None) or () if r.get('line')]
     if not rivers or not getattr(t, 'corridors', None):
@@ -662,17 +663,20 @@ def surface_bridges(t, eco_shares, seed, center, players):
             found.append((key, ends))
     if not found:
         return []
+    # All by chance, no fixed counts (owner: "make these rules based on probabilities and not hard
+    # rules"): each further crossing half as likely as the last bridged one - a few at most, never a
+    # spray of them - and one beside another bridge (two routes fording at one place) seldom.
     rng = random.Random(seed + 7710)
     keys = sorted(set(k for k, _ in found))
     rng.shuffle(keys)
-    chosen = [k for k in keys if rng.random() < chance][:1 + players // 3]
-    out = [ends for k, ends in found if k in chosen]
-    # Never two bridges side by side (two routes fording at one place).
-    kept = []
-    for a, b in out:
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        if all(math.dist(mid, ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)) > 300 for c, d in kept):
-            kept.append((a, b))
+    kept, odds_now = [], chance
+    for key in keys:
+        group = [ends for k, ends in found if k == key]
+        mids = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in group]
+        near = any(math.dist(p, ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)) < 300 for p in mids for c, d in kept)
+        if rng.random() < odds_now * (.08 if near else 1.0):
+            kept += group
+            odds_now *= .5
     return kept
 
 
