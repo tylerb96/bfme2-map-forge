@@ -1735,7 +1735,8 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
             if any(math.hypot(t.x[r, c] - lk['center'][0], t.y[r, c] - lk['center'][1]) < radius + lk['radius'] + 250
                    for lk in t.lakes):
                 continue
-            if avoid is not None and attempt < 2 and                     math.hypot(t.x[r, c] - avoid[0], t.y[r, c] - avoid[1]) < .16 * min(t.extent):
+            if avoid is not None and attempt < 2 and \
+                    math.hypot(t.x[r, c] - avoid[0], t.y[r, c] - avoid[1]) < .16 * min(t.extent):
                 continue
             score = -t.z[r, c] + rng.uniform(0, 25)
             if best is None or score > best[0]:

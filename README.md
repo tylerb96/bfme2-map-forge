@@ -97,11 +97,11 @@ own module with a docstring explaining the why:
 | Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures |
 | Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
 | Land & sea | `generation/landmass.py` | continent, coast, bay, isthmus, island realm, inland sea, islands, island chain - drawn first, as it sets the map's size and where the bases stand |
-| Pockets | `generation/pocket.py` | uneven teams: the smaller side's walled pocket and its passes (gaps, defiles, saddles, ruined walls) |
+| Pockets | `generation/pocket.py` | uneven teams: the smaller side's walled pocket and its passes (gaps, defiles, saddles, ruined walls); Help for the smaller side adds outposts and ruined towers (`capturable_sites.side_outposts`, `pass_towers`) |
 | Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps; `generation/fastnoise.py` runs the noise on several cores (same result) |
 | Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms |
 | Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases (now and then a nest of one kind); ports on lakes and seas |
-| Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails |
+| Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails (drawn by the land, merged where they run side by side), stone bridges over fords in settled land |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
 | Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
