@@ -195,6 +195,10 @@ def main():
                 setSeg('landform', 'ridges'); setSeg('realm', 'surface'); setSeg('layout', 'team'); }''')
             page.click('.tab[data-tab="players"]')
             page.fill('#team-sizes', '3,3')
+            check('help for the smaller side: hidden for even teams', page.is_hidden('#underdog-row'))
+            page.fill('#team-sizes', '4,2')
+            check('help for the smaller side: shown for uneven teams', page.is_visible('#underdog-row'))
+            page.fill('#team-sizes', '3,3')
             for key, value in (('terrain', 40), ('bases', 55), ('lairs', 70), ('sites', 25)):
                 set_range(f'#sym-{key}', value)
             set_range('#forest', 30)
