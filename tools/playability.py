@@ -102,6 +102,49 @@ def _bfs(mask, srcs):
     return dist, own
 
 
+def _components_of(mask):
+    """Label the 4-connected open patches of a coarse grid: (labels, size of each label)."""
+    import numpy as np
+    from collections import deque
+    h, w = mask.shape
+    lab = np.zeros((h, w), np.int32)
+    sizes = [0]
+    for r0, c0 in zip(*np.nonzero(mask)):
+        if lab[r0, c0]:
+            continue
+        n = len(sizes)
+        lab[r0, c0] = n
+        q, size = deque([(r0, c0)]), 0
+        while q:
+            r, c = q.popleft()
+            size += 1
+            for rr, cc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= rr < h and 0 <= cc < w and mask[rr, cc] and not lab[rr, cc]:
+                    lab[rr, cc] = n
+                    q.append((rr, cc))
+        sizes.append(size)
+    return lab, sizes
+
+
+def _start_cell(rc, mask, rad, comps):
+    """A base's cell on the coarse grid: the open cell nearby on the LARGEST stretch of open ground,
+    nearest first. The nearest open cell alone can be a speck cut off by the coarse sampling (a pad
+    edge, a gap between two rocks): the base then 'owned' nothing and its neighbours took its land -
+    #1994 read a .69 team spread that was a probe artefact (the generator's own measure said .17)."""
+    lab, sizes = comps
+    r0, c0 = rc
+    h, w = mask.shape
+    best = None
+    for dr in range(-rad, rad + 1):
+        for dc in range(-rad, rad + 1):
+            a, b = r0 + dr, c0 + dc
+            if 0 <= a < h and 0 <= b < w and mask[a, b]:
+                key = (-sizes[lab[a, b]], dr * dr + dc * dc)
+                if best is None or key < best[0]:
+                    best = (key, (a, b))
+    return best[1] if best else None
+
+
 def _nearest_open(rc, mask, rad=10):
     r0, c0 = rc
     h, w = mask.shape
@@ -194,7 +237,8 @@ def _flow(t, r, players, teams, tid, objectives):
         rr, cc = t.cell(x, y)
         return min(rr // k, h - 1), min(cc // k, w - 1)
 
-    sc = [_nearest_open(cell(x, y), g) for x, y in r.starts]
+    comps = _components_of(g)
+    sc = [_start_cell(cell(x, y), g, 10, comps) for x, y in r.starts]
     cells = [(t.cell(x, y)[0] / k, t.cell(x, y)[1] / k) for x, y in r.starts]
     _, own = _bfs(g, sc)
     measured = fm.measure_grid(cost, water, cells, r.starts, tid, keep_cut=True)
@@ -265,7 +309,8 @@ def measure(t, r, players, teams, flow=True):
         rr, cc = t.cell(x, y)
         return min(rr // k, h - 1), min(cc // k, w - 1)
 
-    sc = [_nearest_open(cellof(x, y), g, 8) for x, y in r.starts]
+    comps = _components_of(g)
+    sc = [_start_cell(cellof(x, y), g, 8, comps) for x, y in r.starts]
     # Clearance by erosion (chessboard), for the widest path between two bases.
     depth = np.zeros(g.shape, np.int16)
     cur = g.copy()
