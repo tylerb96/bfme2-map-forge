@@ -210,7 +210,8 @@ keep the land natural but give everyone identical lairs.
   corners - the playing field becomes round and every share equal (measured within ~5%).
   The map is made a little larger to make up for it.
 - *Low* (*Natural* 40, *Wild* 10): natural, unmirrored land, freer the lower the dial: the
-  centrepiece (hill, crater, lake) moves well off-centre, the rock masses run their own ways
+  centrepiece (hill, crater, great lake, inland sea and its isle, the crown of heights, the
+  landmark) moves well off-centre, the rock masses run their own ways
   about their own middle, and (with Fortress positions low) the bases leave the ring. At 0
   nothing follows the ring.
 - Teams of equal size share the map between teams (a 2v2 is mirrored team against team).
