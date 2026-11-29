@@ -116,6 +116,9 @@ lobby-preview orientation, map transfer) are noted in the docstrings where they'
 
 Start with **[the project constitution](docs/CONSTITUTION.md)**: what Map Forge is for, what
 it values, and what no change may trade away. It applies to people and coding agents alike.
+Then **[CONTRIBUTING.md](CONTRIBUTING.md)** (setting up, making and showing a change, what can't be
+accepted), **[CLAUDE.md](CLAUDE.md)** (the same as working practice for coding agents) and
+**[SECURITY.md](SECURITY.md)** (what the app promises and how to report a problem privately).
 
 - Branch off `main`, keep commits focused, open a pull request.
 - Run `tools\suite.py` (or at least `tools\smoke.py`) before pushing changes to generation; it catches crashes and
