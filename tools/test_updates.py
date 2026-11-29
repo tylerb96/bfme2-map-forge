@@ -56,6 +56,8 @@ def test_versions():
     assert not updates.is_newer('v0.5.1', '0.5.2')
     assert not updates.is_newer('v0.9.9', '0.10.0')
     assert not updates.is_newer('nightly', '0.5.2')
+    assert updates.parse_version('0.9.6.1') == (0, 9, 6, 1) and updates.is_newer('v0.9.6.1', '0.9.6')
+    assert updates.is_newer('v0.9.7', '0.9.6.1') and not updates.is_newer('v0.9.6', '0.9.6.1')
 
 
 def test_sha_from_notes():
@@ -68,7 +70,7 @@ def test_sha_from_notes():
 
 def test_check():
     current = companion.__version__
-    major, minor, patch = updates.parse_version(current)
+    major, minor, patch = updates.parse_version(current)[:3]
     newer = f'v{major}.{minor}.{patch + 1}'
     got = with_fetch(release(newer))
     assert got['available'] and got['version'] == newer[1:], got

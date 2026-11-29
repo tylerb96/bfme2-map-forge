@@ -1,6 +1,7 @@
-"""Draws the BFME2 Map Forge icon: a parchment map disc - mountains and a
-river - in a gold ring, with the forge's four-pointed gold star, on a dark
-rounded tile. Writes packaging/icon.ico (every size Windows asks for) and
+"""Draws the BFME2 Map Forge icon: a hammer striking an anvil, with a parchment map of mountains, a
+river and a route laid behind them and sparks flying - forging maps (owner 2026-11-29: "Forge makes me
+think of a hammer and anvil and map making"). Bold shapes, so it still reads at 16-32 px. Writes
+packaging/icon.ico (every size Windows asks for), packaging/icon-512.png and
 src/companion/web/static/icon.png (the page's icon).
 
     local\\winvenv\\Scripts\\python packaging\\make_icon.py
@@ -35,49 +36,42 @@ def star(draw, cx, cy, r_out, r_in, fill, rotation=0.0):
 def draw():
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # Dark rounded tile with a fine gold edge.
-    d.rounded_rectangle((24, 24, S - 24, S - 24), radius=200, fill=DARK, outline=GOLD_DEEP, width=10)
-    # The map disc: parchment shading towards its rim.
-    cx, cy, R = S / 2, S / 2 + 20, 360
-    disc = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(disc)
-    for k in range(40):
-        t = k / 39
-        col = tuple(int(PARCHMENT_EDGE[i] + (PARCHMENT[i] - PARCHMENT_EDGE[i]) * t) for i in range(3)) + (255,)
-        r = R * (1 - .55 * t)
-        dd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col)
-    mask = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(mask).ellipse((cx - R, cy - R, cx + R, cy + R), fill=255)
-    # Mountains across the disc on one foothill line, with snow on the peaks.
-    md = ImageDraw.Draw(disc)
-    base = cy + 110
-    peaks = [(-.82, .30), (-.50, .52), (-.12, .70), (.26, .55), (.58, .40), (.88, .30)]
-    for px, h in peaks:
-        x0 = cx + px * R
-        w = h * R * .85
-        top = (x0, base - h * R * 1.15)
-        md.polygon([(x0 - w, base), top, (x0 + w, base)], fill=INK)
-        sw, sh = w * .3, h * R * 1.15 * .3
-        md.polygon([(top[0] - sw, top[1] + sh), top, (top[0] + sw, top[1] + sh),
-                    (top[0] + sw * .35, top[1] + sh * .7), (top[0] - sw * .2, top[1] + sh * .85)], fill=SNOW)
-    # Lowland and a river winding out of the hills.
-    river = []
-    for k in range(60):
-        t = k / 59
-        y = base - 6 + t * (R + 40)
-        x = cx - 40 + math.sin(t * 5.2) * 90 * (1 - .3 * t) + t * 70
-        river.append((x, y))
-    md.line(river, fill=RIVER, width=34, joint='curve')
-    img.paste(disc, (0, 0), mask)
-    # Gold ring round the map.
-    d.ellipse((cx - R - 6, cy - R - 6, cx + R + 6, cy + R + 6), outline=GOLD, width=30)
-    d.ellipse((cx - R + 22, cy - R + 22, cx + R - 22, cy + R - 22), outline=GOLD_DEEP, width=6)
-    # The forge's star, breaking the ring at the top right, with a glow.
+    d.rounded_rectangle((24, 24, S - 24, S - 24), radius=190, fill=DARK)
+    # Forge glow behind everything.
     glow = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    star(ImageDraw.Draw(glow), S * .76, S * .25, 190, 60, (255, 214, 120, 150))
-    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(28)))
-    star(d, S * .76, S * .25, 170, 46, GOLD)
-    star(d, S * .76, S * .25, 92, 26, (255, 236, 180, 255))
+    ImageDraw.Draw(glow).ellipse((170, 300, 860, 900), fill=(230, 120, 40, 120))
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(90)))
+    # The map: a parchment sheet, slightly turned, with mountains, a river and a dotted route.
+    sheet = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sheet)
+    sd.rounded_rectangle((170, 120, 860, 640), radius=26, fill=PARCHMENT, outline=PARCHMENT_EDGE, width=14)
+    ink = (96, 66, 34, 255)
+    for mx, my, w_ in ((300, 330, 90), (400, 300, 110), (520, 340, 80)):
+        sd.polygon([(mx - w_, my + 70), (mx, my - 60), (mx + w_, my + 70)], outline=ink, fill=(196, 164, 106, 255), width=12)
+    river = [(640, 160), (610, 260), (680, 360), (640, 460), (700, 600)]
+    sd.line(river, fill=(70, 110, 150, 255), width=26, joint='curve')
+    for k in range(9):
+        x = 230 + k * 60
+        sd.ellipse((x - 9, 540 - 9 + (k % 2) * 8, x + 9, 540 + 9 + (k % 2) * 8), fill=(150, 40, 30, 255))
+    img.alpha_composite(sheet.rotate(-6, resample=Image.Resampling.BICUBIC, center=(S / 2, S / 2)))
+    # The anvil: a dark iron silhouette with a gold top edge.
+    iron, edge = (46, 44, 48, 255), GOLD
+    anvil = [(250, 640), (820, 640), (820, 690), (770, 720), (640, 720), (610, 800), (700, 860), (380, 860),
+             (470, 800), (440, 720), (330, 720), (250, 680)]
+    d.polygon(anvil, fill=iron)
+    d.polygon([(190, 640), (250, 640), (250, 680)], fill=iron)                      # the horn
+    d.line([(190, 640), (820, 640)], fill=edge, width=16)
+    # The hammer: a head and a handle, raised over the anvil at an angle.
+    hammer = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hammer)
+    hd.rounded_rectangle((498, 200, 546, 560), radius=18, fill=(132, 88, 46, 255))   # handle, rising
+    hd.rounded_rectangle((410, 510, 634, 636), radius=22, fill=(70, 68, 74, 255), outline=edge, width=12)  # head
+    img.alpha_composite(hammer.rotate(-28, resample=Image.Resampling.BICUBIC, center=(522, 636)))
+    # Sparks where hammer meets anvil.
+    for cx, cy, r in ((660, 610, 26), (740, 570, 18), (380, 600, 16), (790, 620, 12), (700, 520, 10)):
+        sp = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+        star(ImageDraw.Draw(sp), cx, cy, r * 3, r, (255, 214, 120, 255))
+        img.alpha_composite(sp)
     return img
 
 

@@ -29,12 +29,13 @@ _lock = threading.Lock()
 
 
 def parse_version(text):
-    """'v1.2.3' -> (1, 2, 3). None for anything else, pre-releases
-    ('1.2.0-beta') included, so they are never offered."""
-    match = re.fullmatch(r'v?(\d+)(?:\.(\d+))?(?:\.(\d+))?', (text or '').strip())
+    """'v1.2.3' -> (1, 2, 3); a fourth part for a small follow-up release ('0.9.6.1' -> (0, 9, 6, 1), newer
+    than 0.9.6). None for anything else, pre-releases ('1.2.0-beta') included, so they are never offered."""
+    match = re.fullmatch(r'v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?', (text or '').strip())
     if not match:
         return None
-    return tuple(int(part or 0) for part in match.groups())
+    *main, extra = match.groups()
+    return tuple(int(part or 0) for part in main) + ((int(extra),) if extra else ())
 
 
 def is_newer(tag, current):
