@@ -286,6 +286,7 @@ class GenerateRequest(BaseModel):
     nests: int | Literal['auto'] = 'auto'           # lair nests: by chance, or a number the player requires
     max_nests: int = 4                              # Auto never makes more nests than this
     ai_expansion: bool = True                       # mark fortress sites for the computer players
+    underdog: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # uneven teams: help for the smaller side
     geography: int = 85                             # 0-100: how much Auto leans on what is around the spot
     site_requests: dict[str, int] = {}
     width: int | None = None
@@ -329,7 +330,8 @@ def generate(req: GenerateRequest):
                                    landmass=req.landmass, max_lairs=max(0, min(40, req.max_lairs)),
                                    nests=req.nests if req.nests == 'auto' else max(0, min(8, req.nests)),
                                    max_nests=max(0, min(8, req.max_nests)),
-                                   ai_expansion=req.ai_expansion, geography=max(0, min(100, req.geography)),
+                                   ai_expansion=req.ai_expansion, underdog=req.underdog,
+                                   geography=max(0, min(100, req.geography)),
                                    camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
         result = pipeline.generate(
             drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,
@@ -697,6 +699,7 @@ SITE_NAMES = {
     'Inn': ('Inn', 'A capturable inn: send a unit to take it.'),
     'SignalFire': ('Signal fire', 'A capturable signal fire: send a unit to take it.'),
     'ShipWright': ('Port (ShipWright)', 'A capturable port on the lake shore: take it to build ships.'),
+    'RuinedTower': ('Ruined tower', 'An old tower by a pass: garrison it with troops and it shoots at whoever comes through.'),
 }
 PLACE_NAMES = {
     'settlement': ('Hamlet', 'Houses and fields - scenery.'),

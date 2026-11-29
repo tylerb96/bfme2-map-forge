@@ -56,6 +56,7 @@ class Options:
                                     # its own way (auto: varied unless Terrain symmetry is 100)
     camera_height: float | None = None  # None: by map size (auto_camera)
     shape: str = 'auto'             # internal for now (roadmap 0.9-d): auto (a rectangle by chance) | square
+    underdog: str = 'auto'          # uneven teams - help for the smaller side: auto (as before) | none | some | lots
 
 
 @dataclass
@@ -612,6 +613,24 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
             avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6960)
+    # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
+    # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
+    # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
+    # garrison beside each of the pocket's passes. Auto and None: as before (no extra).
+    help_level = options.underdog if options.underdog in ('some', 'lots') else None
+    if help_level and teams and len(set(teams)) > 1:
+        small, k = [], 0
+        for size in teams:
+            if size == min(teams):
+                small += list(range(k, k + size))
+            k += size
+        placed_sites = placed_sites + capturable_sites.side_outposts(
+            m, t, starts, small, 1 if help_level == 'some' else 2, width, height, border, accept,
+            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6980)
+        pocket_here = None if below else (t.form or {}).get('pocket')
+        if help_level == 'lots' and pocket_here:
+            placed_sites = placed_sites + capturable_sites.pass_towers(
+                m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,

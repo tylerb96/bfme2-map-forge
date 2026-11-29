@@ -316,6 +316,12 @@ CHECKS = [
                                                 'badlands', 'highground')],
      lambda m: next((f'{k} gave {v["landform"]}' for k, v in m.items() if v['landform'] != k[3:]), None)
      or next((f'{k}: {v["water"]:.0%} of the map flooded' for k, v in m.items() if v['water'] > .15), None)),
+    # Owner 2026-11-29: the smaller side of an uneven game may have less land if it gets help.
+    ('help for the smaller side: Some adds an Outpost per small base, Lots two and towers at the pocket passes',
+     [job(f'ud-{v}', players=8, teams=[5, 3], underdog=v) for v in ('auto', 'some', 'lots')],
+     lambda m: 'Some adds no outposts' if m['ud-some']['site_kinds'].get('Outpost', 0) - m['ud-auto']['site_kinds'].get('Outpost', 0) < 3
+     else 'Lots adds fewer than Some' if m['ud-lots']['site_kinds'].get('Outpost', 0) - m['ud-auto']['site_kinds'].get('Outpost', 0) < 6
+     else 'Lots has no tower at the passes' if not m['ud-lots']['site_kinds'].get('RuinedTower') else None),
     ('roads, atmosphere, camera',
      [job('roads-none', roads='none'), job('roads-trails', roads='trails'), job('roads-roads', roads='roads'),
       job('atmo-snow', atmosphere='snow'), job('atmo-shadow', atmosphere='shadow'), job('cam', camera_height=1200.0)],

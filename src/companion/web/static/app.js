@@ -380,7 +380,16 @@ function syncTeams() {
   const sum = $('team-sizes').value.split(',').map((s) => parseInt(s, 10) || 0).reduce((a, b) => a + b, 0);
   if (sum !== n && opts.length) $('team-sizes').value = opts[0];
   $('team-presets').innerHTML = opts.map((o) => `<button type="button" class="chip" data-teams="${o}">${o.split(',').join(' v ')}</button>`).join('');
-  $('team-presets').querySelectorAll('.chip').forEach((c) => { c.onclick = () => { $('team-sizes').value = c.dataset.teams; }; });
+  $('team-presets').querySelectorAll('.chip').forEach((c) => { c.onclick = () => { $('team-sizes').value = c.dataset.teams; syncUnderdog(); }; });
+  syncUnderdog();
+}
+// "Help for the smaller side" means something only when the teams are uneven.
+$('team-sizes').addEventListener('input', () => syncUnderdog());
+function syncUnderdog() {
+  const teamRow = $('team-row');
+  const sizes = $('team-sizes').value.split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
+  const uneven = teamRow && !teamRow.classList.contains('hidden') && sizes.length > 1 && new Set(sizes).size > 1;
+  $('underdog-row').classList.toggle('hidden', !uneven);
 }
 
 document.querySelectorAll('.tab').forEach((tab) => {
@@ -439,6 +448,7 @@ function resetAll() {
   $('nests').value = 'auto';
   $('max-nests').value = '4';
   $('ai-expansion').value = 'on';
+  $('underdog').value = 'auto';
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -454,7 +464,7 @@ function randomizeAll() {
   $('player-count').value = roll(2, 8); refreshPlayers();
   const n = parseInt($('player-count').value, 10);
   const teamsOk = teamOptions(n);
-  if (teamsOk.length && Math.random() < .4) { setSeg('layout', 'team'); syncTeams(); $('team-sizes').value = pick(teamsOk); }
+  if (teamsOk.length && Math.random() < .4) { setSeg('layout', 'team'); syncTeams(); $('team-sizes').value = pick(teamsOk); syncUnderdog(); }
   else setSeg('layout', 'ffa');
   SYM.forEach((k, i) => { $(`sym-${k}`).value = roll(0, 100); refreshSym[i](); });
   $('geography').value = Math.random() < .75 ? roll(30, 90) : roll(0, 100); refreshGeography();
@@ -496,7 +506,7 @@ document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
     $('ruins').value = 100; refreshRuins();
     if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
     ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSeg(k, p[k]); });
-    if (p.teams) $('team-sizes').value = p.teams;
+    if (p.teams) { $('team-sizes').value = p.teams; syncUnderdog(); }
     if (p.region && !closed) pickRegion(p.region);
     chip.classList.add('on');
     setTimeout(() => chip.classList.remove('on'), 600);
@@ -612,6 +622,7 @@ function requestBody(seedOverride) {
     nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
+    underdog: $('underdog').value,
     geography: parseInt($('geography').value, 10),
   };
 }
@@ -1370,7 +1381,7 @@ function applySettings(s) {
   segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSeg(n, s[n]); });
   $('player-count').value = s.player_count; refreshPlayers();
   setSeg('layout', s.teams ? 'team' : 'ffa');
-  if (s.teams) $('team-sizes').value = s.teams.join(',');
+  if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();
   const dial = (k, v) => { if (v !== null && v !== undefined) { $(`sym-${k}`).value = v; } };
   dial('terrain', s.terrain_symmetry ?? s.fairness); dial('bases', s.base_symmetry ?? s.fairness);
   dial('lairs', s.lair_symmetry ?? s.fairness); dial('sites', s.site_symmetry ?? s.fairness);
@@ -1389,9 +1400,10 @@ function applySettings(s) {
   $('nests').value = String(s.nests ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
+  $('underdog').value = s.underdog || 'auto';
   // setSeg('layout') re-syncs the team chips, which may reset the sizes.
   syncTeams();
-  if (s.teams) $('team-sizes').value = s.teams.join(',');
+  if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();
 }
 // A map's recorded settings back into the forge, with its seed and the spot
 // or area it came from - Forge then makes the same map again.

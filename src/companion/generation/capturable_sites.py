@@ -133,6 +133,65 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     return placed
 
 
+def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoid=(), seed=None):
+    """Help for the smaller side of an uneven game (pipeline, Options.underdog): `extra` Outposts
+    for each base in `mine`, each on ground that base reaches on foot and nearer it than any foe's
+    base (inside its pocket, not out in the field). Returns [(kind, x, y, start_index), ...]."""
+    import numpy as np
+    from mapworkshop.mapkit.walkable import flood
+    land = ~np.asarray(t.water, bool)
+    foes = [p for j, p in enumerate(starts) if j not in mine]
+    placed = []
+    for i in mine:
+        sx, sy = starts[i]
+        own = flood(land, [t.cell(sx, sy)])
+
+        def ours(x, y, _own=own, _s=(sx, sy)):
+            r, c_ = t.cell(x, y)
+            return bool(_own[r, c_]) and accept(x, y) and                 (not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes))
+        here, _ = place_sites_fair_retrying(
+            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
+            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 41 * i,
+            fairness=100, accept=ours, clear_from_starts=650.0, local_band=1300)
+        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+    return placed
+
+
+TOWER = 'RuinedTower'          # a neutral tower to garrison (GARRISONABLE_UNTIL_DESTROYED, CAN_ATTACK); Tournament Hills
+
+
+def pass_towers(m, t, pocket_info, accept, avoid=()):
+    """Lots of help: a ruined tower beside each pass of the pocket's wall, on the pocket's side and
+    off the way itself (never in the pass: it must not narrow it). Returns [(kind, x, y, nearest base), ...]."""
+    from mapworkshop.mapkit.blank import add_object
+    cx, cy = pocket_info['center']
+    out = []
+    for px, py in pocket_info.get('passes_at') or ():
+        d = math.dist((px, py), (cx, cy)) or 1.0
+        ux, uy = (cx - px) / d, (cy - py) / d
+        spot, best = None, None
+        for ahead in range(220, 821, 75):             # inside the pass, off its ramp, beside the way
+            for lateral in range(120, 481, 60):
+                for side in (1, -1):
+                    x, y = px + ux * ahead - uy * lateral * side, py + uy * ahead + ux * lateral * side
+                    r, c = t.cell(x, y)
+                    if not (0 <= r < t.z.shape[0] and 0 <= c < t.z.shape[1]):
+                        continue
+                    if t.water[r, c] or t.slope[r, c] > .3 or t.corridor_dist[r, c] < 130 or not accept(x, y):
+                        continue
+                    if any(math.dist((x, y), q) < 260 for q in list(avoid) + [(a, b) for _, a, b, _ in out]):
+                        continue
+                    d_ = math.dist((x, y), (px, py))
+                    if best is None or d_ < best:
+                        spot, best = (x, y), d_
+        if spot:
+            add_object(m, TOWER, spot[0], spot[1], math.atan2(py - spot[1], px - spot[0]), layer='Objectives',
+                       extra=[('originalOwner', 3, 'PlyrNeutral/teamPlyrNeutral')])
+            near = min(range(len(t.starts)), key=lambda j: math.dist(spot, t.starts[j]))   # the base it guards
+            out.append((TOWER, spot[0], spot[1], near))
+    return out
+
+
 def _site_candidates_and_placer(m, width, height, border, clear_from_starts, local_band, spacing, rivers, accept=None,
                                 shore=None):
     """The candidate spots for fair_placement (land points, plus shore points

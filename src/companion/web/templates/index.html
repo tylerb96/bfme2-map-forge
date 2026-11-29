@@ -121,6 +121,15 @@
         <div class="chips" id="team-presets"></div>
         <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 2,2,2">
       </div>
+      <div class="field hidden" id="underdog-row">
+        <div class="field-label"><span>Help for the smaller side <button type="button" class="tip" aria-label="What is this?" data-tip="Uneven teams only (3,5 or 2,2,3...). Some: every base of the smaller side gets an Outpost on its own ground. Lots: two Outposts each, and a ruined tower beside each pass into their pocket for them to garrison. Auto: no extra help (as before).">?</button></span></div>
+        <select id="underdog">
+          <option value="auto" selected>Auto</option>
+          <option value="none">None</option>
+          <option value="some">Some</option>
+          <option value="lots">Lots</option>
+        </select>
+      </div>
       <div class="field">
         <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below. Mirror match 90: every share an exact turned copy, for competitive play. Balanced 60: natural land, each share its own, kept fair by balance checks - the same kinds of lairs and sites for everyone. Natural 40: freer, kinds mixed by chance. Wild 10: anything goes - bases, rock and centrepiece all over the place.">?</button></span></div>
         <div class="chips" id="sym-presets">
