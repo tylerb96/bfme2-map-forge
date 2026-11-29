@@ -1,4 +1,5 @@
-"""Draws the BFME2 Map Forge icon: a hammer striking an anvil, with a parchment map of mountains, a
+"""The BFME2 Map Forge icon. From packaging/icon-source.png (the owner's painted hammer, anvil and
+map in a gold knotwork frame) when it is there; otherwise drawn here: a hammer striking an anvil, with a parchment map of mountains, a
 river and a route laid behind them and sparks flying - forging maps (owner 2026-11-29: "Forge makes me
 think of a hammer and anvil and map making"). Bold shapes, so it still reads at 16-32 px. Writes
 packaging/icon.ico (every size Windows asks for), packaging/icon-512.png and
@@ -75,7 +76,34 @@ def draw():
     return img
 
 
+SOURCE = ROOT / 'packaging' / 'icon-source.png'      # the owner's painted icon (2026-11-29)
+
+
+def from_source():
+    """The painted icon: the whole picture for large sizes; for 16-32 px a close crop of the hammer, the
+    sparks and the anvil (the frame and the map's detail turn to mush that small)."""
+    art = Image.open(SOURCE).convert('RGBA')
+    side = min(art.size)
+    art = art.crop(((art.width - side) // 2, (art.height - side) // 2, (art.width + side) // 2,
+                    (art.height + side) // 2)).resize((S, S), Image.Resampling.LANCZOS)
+    close = art.crop((int(S * .14), int(S * .17), int(S * .96), int(S * .99))).resize((S, S), Image.Resampling.LANCZOS)
+    return art, close
+
+
 def main():
+    if SOURCE.is_file():
+        big, close = from_source()
+        sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+        frames = [(close if n <= 32 else big).resize((n, n), Image.Resampling.LANCZOS) for n in sizes]
+        frames[-1].save(ROOT / 'packaging' / 'icon.ico', sizes=[(n, n) for n in sizes], append_images=frames[:-1])
+        big.resize((192, 192), Image.Resampling.LANCZOS).save(ROOT / 'src' / 'companion' / 'web' / 'static' / 'icon.png')
+        big.resize((512, 512), Image.Resampling.LANCZOS).save(ROOT / 'packaging' / 'icon-512.png')
+        print('wrote packaging/icon.ico, packaging/icon-512.png, src/companion/web/static/icon.png (from icon-source.png)')
+        return
+    _drawn()
+
+
+def _drawn():
     big = draw()
     sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
     big.resize((256, 256), Image.Resampling.LANCZOS).save(ROOT / 'packaging' / 'icon.ico',
