@@ -711,9 +711,11 @@ def _roads_by_land(t, lines, civil, mode, seed):
 
 
 def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
-    """mode: 'auto' | 'roads' | 'trails' | 'none'. Main routes become a
-    region-appropriate road (in settled lands, or when asked) or a worn
-    footpath; each feature gets a trail to the nearest route."""
+    """mode: 'auto' | 'roads' | 'trails' | 'none'. The routes chosen to be drawn (_roads_by_land: by
+    the land on Auto, all when asked) are merged where they run side by side (terrain.merge_parallel)
+    and become a region-appropriate road (in settled lands, or when asked) or a worn footpath; each
+    feature gets a trail to the nearest drawn road. Sets t.road_lines (what the preview and lobby
+    minimap draw) and t.paint_track (the painted path; t.track still keeps trees off every route)."""
     rng = random.Random(seed + 760)
     if mode == 'none':
         return dict(road_segments=0, trail_segments=0)

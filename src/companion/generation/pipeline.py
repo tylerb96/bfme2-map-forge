@@ -786,7 +786,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
-    preview_image = preview_module.render(t, eco.textures, labels, m.objects(), routes=t.corridors if getattr(t, 'road_lines', None) is None else t.road_lines,
+    drawn_roads = t.corridors if getattr(t, 'road_lines', None) is None else t.road_lines   # features.roads_and_trails
+    preview_image = preview_module.render(t, eco.textures, labels, m.objects(), routes=drawn_roads,
                                           route_kind=None if below else kind_of_route,
                                           bridges=getattr(t, 'bridges', ()))
     if os.environ.get('BFME2_FLOW_OVERLAY'):           # development: the route plan's cuts on the preview

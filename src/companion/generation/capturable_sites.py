@@ -148,7 +148,8 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
 
         def ours(x, y, _own=own, _s=(sx, sy)):
             r, c_ = t.cell(x, y)
-            return bool(_own[r, c_]) and accept(x, y) and                 (not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes))
+            near_mine = not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes)
+            return bool(_own[r, c_]) and accept(x, y) and near_mine
         here, _ = place_sites_fair_retrying(
             m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
             lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 41 * i,
