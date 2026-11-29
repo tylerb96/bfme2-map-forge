@@ -8,7 +8,7 @@
 ; (%USERPROFILE%\.bfme2-companion, %LOCALAPPDATA%\BFME2MapCompanion) and are kept.
 #define AppName "BFME2 Map Forge"
 #define AppExe "BFME2MapForge.exe"
-#define AppVersion "0.9.6.1"
+#define AppVersion "0.9.6.2"
 
 [Setup]
 AppId={{6C3E2B9A-6B0E-4F43-9E3D-BF2E2C0A7A51}
