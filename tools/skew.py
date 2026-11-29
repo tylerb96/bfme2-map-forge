@@ -50,6 +50,8 @@ def team_options(n):
         out.append([n - 2, 2])          # 2 humans against the AI (owner 2026-11-29: 2v4, 2v5)
     if n == 8:
         out.append([5, 3])              # 3 humans against 5 AI (3v5)
+    if n in (7, 8):
+        out.append([3, n - 5, 2])       # three sides, not all equal: 2v2v3, 2v3v3 (owner 2026-11-29)
     if n >= 3:
         out.append([n - 1, 1])
     if n >= 5 and n % 2 == 1:
@@ -62,7 +64,7 @@ def team_options(n):
 
 
 # The lineups people play (owner 2026-11-29: 1v1, 2v2, 3v3, 4v4, FFA of all counts, 2v3, 3v4, 3v5 - and
-# 2-3 humans against 3-5 AI); a lone player against many is kept at two counts only (decision D10).
+# 2v2v2, 2v2v2v2, 2v2v3, 2v3v3, and 2-3 humans against 3-5 AI); a lone player against many is kept at two counts only (decision D10).
 LONE_KEPT = (4, 6)
 
 

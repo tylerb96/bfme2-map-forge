@@ -99,7 +99,7 @@ updates; copy that file to take them to another PC.
 |---|---|
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
-| **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
+| **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`) and three uneven sides (`3,2,2`, `3,3,2`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
 | **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |

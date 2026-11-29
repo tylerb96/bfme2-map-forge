@@ -369,6 +369,7 @@ function teamOptions(n) {
   // A few people against more computer players - the common uneven games (2v4, 2v5, 3v5).
   if (n === 6 || n === 7) out.push(`${n - 2},2`);
   if (n === 8) out.push('5,3');
+  if (n === 7 || n === 8) out.push(`3,${n - 5},2`);   // 2v2v3, 2v3v3
   if (n >= 3) out.push(`${n - 1},1`);
   if (n >= 5 && n % 2 === 1) out.push(`${Math.ceil(n / 2)},${Math.floor(n / 2)}`);
   return [...new Set(out)];
