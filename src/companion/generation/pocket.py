@@ -172,6 +172,13 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
                     qx, qy = px + more * math.cos(a), py + more * math.sin(a)
                     if not (0 <= qx < ex and 0 <= qy < ey) or sea[cell(qx, qy)]:
                         return False
+                if natural:
+                    # ...and inside it too: a lobed wall can stand with the sea at its back,
+                    # leaving the way to its door a strip along the shore.
+                    for back in np.arange(0.0, 800.0, 40.0):
+                        qx, qy = px - back * math.cos(a), py - back * math.sin(a)
+                        if 0 <= qx < ex and 0 <= qy < ey and sea[cell(qx, qy)]:
+                            return False
                 return True
         return False
 
