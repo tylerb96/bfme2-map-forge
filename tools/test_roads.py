@@ -1,6 +1,7 @@
 """Road merging (terrain.merge_parallel) on drawn lines whose answer is known: routes that run side
 by side share one road (owner 2026-11-29: "I don't like when multiple paths run next to each other
-instead of joining up"), and a mirrored route's turned copies never merge with each other."""
+instead of joining up"), and a mirrored route's turned copies never merge with each other; and stone
+bridges (features.surface_bridges): likelier in settled land, on dry banks across a ford, never at sea."""
 import math
 import sys
 from pathlib import Path
@@ -40,7 +41,36 @@ def main():
     out = terrain.merge_parallel([long_, twin])
     check('equal-length lines (turned copies of one route) never merge', len(out) == 2 and
           abs(lengths(out) - 2 * lengths([(0, long_)])) < 50)
-    print(f'{4 - failed}/4 road tests passed')
+    # Bridges (features.surface_bridges) on a drawn map: one river, one road fording it.
+    import numpy as np
+    from companion.generation import features
+
+    class Ford:
+        def __init__(self, sea=False):
+            n = 600                                           # 6,000 x 6,000 at 10 a cell
+            self.water = np.zeros((n, n), bool)
+            self.water[:, 288:312] = True                     # a river 240 wide down x = 3,000
+            self.sea = self.water.copy() if sea else None
+            self.start_dist = np.full((n, n), 1e6)
+            self.rivers = [dict(line=[(3000.0, 0.0), (3000.0, 6000.0)], width=240)]
+            self.corridors = [[(x, 3000.0) for x in range(500, 5501, 50)]]
+
+        def cell(self, x, y):
+            return min(max(round(y / 10), 0), 599), min(max(round(x / 10), 0), 599)
+
+    def bridged(region, sea=False, n=300):
+        return [features.surface_bridges(Ford(sea), {region: 1.0}, s, (3000.0, 3000.0), 2) for s in range(n)]
+    gondor, wilds = bridged('gondor'), bridged('fangorn')
+    rate_g, rate_w = sum(map(bool, gondor)) / len(gondor), sum(map(bool, wilds)) / len(wilds)
+    check(f'bridges are likelier in settled land than the wilds (Gondor {rate_g:.0%}, Fangorn {rate_w:.0%})',
+          rate_g > 3 * rate_w and .2 < rate_g < .8)
+    t = Ford()
+    ends = [e for b in gondor for e in b]
+    check('a bridge stands on dry banks either side of the ford, square across it',
+          ends and all(not t.water[t.cell(*a)] and not t.water[t.cell(*b)] and a[0] < 2880 < 3120 < b[0]
+                       for a, b in ends))
+    check('never over the sea', not any(bridged('gondor', sea=True, n=60)))
+    print(f'{7 - failed}/7 road and bridge tests passed')
     return 1 if failed else 0
 
 
