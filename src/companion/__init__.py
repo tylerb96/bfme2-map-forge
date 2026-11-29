@@ -3,7 +3,7 @@ import os
 
 # The one place the version is set: the app shows it (title bar, header,
 # /api/status); keep pyproject.toml and packaging/installer.iss in step.
-__version__ = '0.8.9'
+__version__ = '0.8.10'
 
 # The vendored toolkit's @pure memo keeps every large array result on disk,
 # keyed by its inputs. Each generated map is unique, so that cache would only
