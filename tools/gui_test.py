@@ -399,6 +399,11 @@ def main():
             tags = page.inner_text('#result-tags')
             check('a forged map shows its title and tags', page.inner_text('#result-title').strip() and '2 players' in tags, tags)
             check('Great lake is named in the tags', 'Great lake' in tags, tags)
+            page.wait_for_selector('#last-forge-chip', timeout=10000)
+            first_chip = page.eval_on_selector('#preset-chips', 'el => el.firstElementChild && el.firstElementChild.id')
+            mine = page.eval_on_selector_all('#user-presets .up-load', 'els => els.map(e => e.dataset.name)')
+            check('a forge is kept as "Last forge": the first preset chip, not among your own',
+                  first_chip == 'last-forge-chip' and 'Last forge' not in mine, f'{first_chip} {mine}')
             check('the preview loads', page.eval_on_selector('#view-preview', 'i => i.complete && i.naturalWidth > 0'))
             check('the facts list lairs and farms', page.inner_text('#lair-list').strip() != '' and
                   len(page.query_selector_all('#farm-bars .bar')) == 2)

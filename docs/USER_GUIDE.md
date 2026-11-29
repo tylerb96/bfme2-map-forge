@@ -88,6 +88,11 @@ setting is put back exactly, while the spot you picked and any seed you typed st
 they are, so you can try one recipe across many places. The small **×** on a chip deletes
 it (after asking). You can keep up to 100.
 
+**Last forge** comes first in the preset row, before the ready-made presets: every time you
+forge, its settings are kept under that name automatically, so you can always go back to
+them. Like your own presets it puts the settings back and leaves the spot and seed alone; it
+isn't one of your 100.
+
 They live in `presets.json` in the app's settings folder -
 `%LOCALAPPDATA%\BFME2MapCompanion\presets.json` for the installed app
 (`%USERPROFILE%\.bfme2-companion\presets.json` when run from source) - so they survive

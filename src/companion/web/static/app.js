@@ -529,8 +529,35 @@ async function loadUserPresets() {
   } catch (_) { /* the built-in presets still work */ }
   renderUserPresets();
 }
+// "Last forge" (owner 2026-11-29): the settings of the most recent Forge, kept automatically as a preset
+// (under this reserved name in presets.json), shown first - before the ready-made ones and your own.
+const LAST_FORGE = 'Last forge';
+function renderLastForge() {
+  const last = userPresets.find((p) => p.name === LAST_FORGE);
+  let chip = $('last-forge-chip');
+  if (!last) { chip?.remove(); return; }
+  if (!chip) {
+    chip = document.createElement('button');
+    chip.type = 'button'; chip.id = 'last-forge-chip'; chip.className = 'chip last-forge';
+    chip.textContent = LAST_FORGE;
+    chip.title = 'The settings of your most recent Forge (the spot and seed stay as they are)';
+    chip.onclick = () => {
+      const p = userPresets.find((x) => x.name === LAST_FORGE);
+      if (!p) return;
+      applySettings(p.settings);
+      toast('Last forge loaded - the spot and seed are as they were.');
+    };
+    $('preset-chips').prepend(chip);
+  }
+}
+function rememberLastForge(settings) {
+  fetch(`/api/presets/${encodeURIComponent(LAST_FORGE)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings }) })
+    .then((res) => { if (res.ok) loadUserPresets(); }).catch(() => { /* not kept this time; nothing else depends on it */ });
+}
 function renderUserPresets() {
-  $('user-presets').innerHTML = userPresets.map((p) => {
+  renderLastForge();
+  $('user-presets').innerHTML = userPresets.filter((p) => p.name !== LAST_FORGE).map((p) => {
     const n = escapeHtml(p.name);
     return `<span class="chip user-preset"><button type="button" class="up-load" data-name="${n}" title="Load these settings (the spot and seed stay)">${n}</button>`
       + `<button type="button" class="up-del" data-name="${n}" aria-label="Delete preset ${n}" title="Delete this preset">×</button></span>`;
@@ -643,6 +670,7 @@ async function create(seedOverride, count) {
   busy(true, total);
   $('create-btn').disabled = true;
   const made = [];
+  const lastSettings = presetSettings();          // kept as "Last forge" once the first map is made
   try {
     for (let k = 0; k < total && !stopRequested; k++) {
       const body = requestBody(seedOverride);
@@ -658,6 +686,7 @@ async function create(seedOverride, count) {
         break;
       }
       const result = await response.json();
+      if (!made.length) rememberLastForge(lastSettings);
       made.push(result);
       history.splice(made.length - 1, 0, result);     // this run's maps first, in the order made
       if (made.length === 1) show(result); else renderHistory();
