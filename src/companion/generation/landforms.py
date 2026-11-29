@@ -557,7 +557,7 @@ def _local(x, y, center, angle):
 
 
 def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, fold=1,
-            start_angle=0.0, choice='auto', farm_min=6, vary=False):
+            start_angle=0.0, choice='auto', farm_min=6, vary=False, crown_at=None):
     """Raise impassable rock masses. Returns (z, rock mask, lift, info).
     Kept off every base's level ground (its farm sites are found round the
     rock afterwards); on a fair map (mirror >= FOLD) every share gets the same
@@ -654,16 +654,18 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         # An inner ring of heights round the middle, open where each base's road comes in.
         cr = base_r * rng.uniform(.38, .5)
         thick = rng.uniform(140, 210) * (.8 + .4 * amount)
-        ang = np.arctan2(y - center[1], x - center[0])
+        cc = crown_at or center              # Natural/Wild: round the landform's off-centre middle (terrain.build)
+        ang = np.arctan2(y - cc[1], x - cc[0])
+        rho_c = rho if crown_at is None else np.hypot(x - cc[0], y - cc[1])
         if fair:
             heads = [g - math.pi / len(gaps) for g in gaps]
         else:
-            heads = [math.atan2(sy_ - center[1], sx_ - center[0]) for sx_, sy_ in starts]
+            heads = [math.atan2(sy_ - cc[1], sx_ - cc[0]) for sx_, sy_ in starts]
         opening = rng.uniform(.28, .42) * 2 * math.pi / max(len(heads), 2)
         near = np.full(z.shape, np.inf)
         for b in heads:
             near = np.minimum(near, np.abs((ang - b + math.pi) % (2 * math.pi) - math.pi))
-        field = np.maximum(field, np.where(near > opening / 2, thick - np.abs(rho - cr), -1e9) + 90 * wob)
+        field = np.maximum(field, np.where(near > opening / 2, thick - np.abs(rho_c - cr), -1e9) + 90 * wob)
         pieces.append(('crown', cr))
     if 'divide' in parts:
         # A long ridge between the two sides, with two or three gaps.
