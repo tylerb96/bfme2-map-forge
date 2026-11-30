@@ -31,6 +31,10 @@ DisableProgramGroupPage=yes
 ; replaced (an install over a running 0.4.0 left the old app in place).
 CloseApplications=force
 RestartApplications=no
+; Tell Explorer to refresh its icons once installed: the exe's path never changes, so
+; without this the desktop and Start menu kept showing an older version's icon from
+; Windows' icon cache (seen after 0.9.6.1's new icon). It writes nothing itself.
+ChangesAssociations=yes
 WizardStyle=modern
 
 [InstallDelete]
@@ -38,13 +42,20 @@ WizardStyle=modern
 Type: filesandordirs; Name: "{localappdata}\Programs\BFME2MapCompanion"
 Type: filesandordirs; Name: "{userprograms}\BFME2 Map Companion"
 Type: files; Name: "{userdesktop}\BFME2 Map Companion.lnk"
+; An earlier version's shortcut icon (see [Icons]).
+Type: files; Name: "{app}\icon-*.ico"
 
 [Files]
 Source: "..\dist\BFME2MapForge\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; The shortcuts' icon, under a name that changes with every version (see [Icons]).
+Source: "icon.ico"; DestDir: "{app}"; DestName: "icon-{#AppVersion}.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+; Windows caches a shortcut's icon by the file it comes from. Taking it from a file
+; named for this version means a new version's icon always shows; taking it from the
+; exe (same path every version) kept an old icon on show after 0.9.6.1.
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\icon-{#AppVersion}.ico"
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\icon-{#AppVersion}.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
