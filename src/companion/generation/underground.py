@@ -984,6 +984,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         want, tries = frng.randint(2, 3), []
         for m_ in mids:
             tries.append([m_ + d for d in (0, .15, -.15, .3, -.3, .45, -.45)])
+        inlet_half = None
         for options_ in tries:
             if len(falls) >= want:
                 break
@@ -1002,15 +1003,16 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                             break                     # a tunnel lies that way: no inlet across it
                         run = 0
                 if wall is not None:
-                    break
+                    along = (x - center[0]) * ca + (y - center[1]) * sa
+                    across = np.abs(-(x - center[0]) * sa + (y - center[1]) * ca)
+                    if inlet_half is None:
+                        inlet_half = 60 + 12 * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
+                    arm = (along > lake_r * .6) & (along < wall + 6) & (across < inlet_half) & (start_dist > hall_r + 150)
+                    if not (arm & open_mask & bridge_keep).any():
+                        break
+                    wall = None                   # it would cut a bridge or its banks: the next direction
             if wall is None:
                 continue
-            along = (x - center[0]) * ca + (y - center[1]) * sa
-            across = np.abs(-(x - center[0]) * sa + (y - center[1]) * ca)
-            half = 60 + 12 * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
-            arm = (along > lake_r * .6) & (along < wall + 6) & (across < half) & (start_dist > hall_r + 150)
-            if (arm & open_mask & bridge_keep).any():
-                continue                      # it would cut a bridge's end: no inlet here
             z = np.where(arm & open_mask, np.minimum(z, water_level - 9.0), z)
             # The fall's foot: the inlet's end, where its water meets the wall
             # (stepping back from the wall until the ground is under water).
