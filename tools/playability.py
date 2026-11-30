@@ -67,6 +67,8 @@ def _walk(t):
     walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
     if getattr(t, 'rock', None) is not None:
         walk = walk & ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk = walk | t.deck              # crossed on the bridge (underground.seat_bridges)
     return np.asarray(walk, bool)
 
 

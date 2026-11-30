@@ -1,7 +1,8 @@
 """Road merging (terrain.merge_parallel) on drawn lines whose answer is known: routes that run side
 by side share one road (owner 2026-11-29: "I don't like when multiple paths run next to each other
 instead of joining up"), and a mirrored route's turned copies never merge with each other; and stone
-bridges (features.surface_bridges): likelier in settled land, on dry banks across a ford, never at sea."""
+bridges (features.surface_bridges): likelier in settled land, on dry banks across a ford, never at sea;
+seated with level ends and deep water under the deck (underground.seat_bridges)."""
 import math
 import sys
 from pathlib import Path
@@ -70,7 +71,29 @@ def main():
           ends and all(not t.water[t.cell(*a)] and not t.water[t.cell(*b)] and a[0] < 2880 < 3120 < b[0]
                        for a, b in ends))
     check('never over the sea', not any(bridged('gondor', sea=True, n=60)))
-    print(f'{7 - failed}/7 road and bridge tests passed')
+    # Seating (underground.seat_bridges, owner's game 2026-11-29: ground under a deck at its height made
+    # units stack, stall and fall through): level ends at one height, nothing walkable under the deck.
+    from companion.generation import underground
+    n = 600
+    yy, xx = np.indices((n, n))
+    x, y = xx * 10.0, yy * 10.0
+    z = np.where(xx < 300, 100.0, 103.0)                      # banks at 100 and 103
+    river = (xx >= 288) & (xx < 312)
+    z = np.where(river, 97.0, z)                              # a ford 2 deep under water at 99
+    a, b = (2850.0, 3000.0), (3150.0, 3000.0)
+    seated, deck = underground.seat_bridges(z, x, y, [(a, b)], river, ~river, 99 - 8.0, 0)
+    under = river & (np.abs(y - 3000) < underground.BRIDGE_HALF)
+    check('a seated bridge: both ends level at one height, the ground under the deck 8 or more below it',
+          seated[300, 285] == seated[300, 315] == 103.0 and seated[under].max() <= 103.25 - 8
+          and deck[300, 290:310].all())
+    check('the ford beside the deck still wades (only the width of the deck is deepened)',
+          (seated[river & (np.abs(y - 3000) > underground.BRIDGE_HALF + 30)] == 97.0).all())
+    steep = np.where(xx < 300, 90.0, 103.0)
+    far = (a, (a[0] + 800, a[1]))
+    check('a bridge with uneven banks or longer than any crossed in the game is not built',
+          underground.check_bridges(steep, [(a, b)], river, 0) == ([], [(a, b)])
+          and underground.check_bridges(z, [far], river, 0)[0] == [])
+    print(f'{10 - failed}/10 road and bridge tests passed')
     return 1 if failed else 0
 
 

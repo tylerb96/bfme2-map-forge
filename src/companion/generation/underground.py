@@ -48,12 +48,23 @@ FARM_GAP = 400.0     # a little tighter than the surface's 480: cave halls are s
 # The bridges over the lakes and chasms: the game's stone arch (CBWBrdgeArc,
 # the one spanned-bridge model whose deck matches its walking line) as the
 # map's own Bridge type, scaled up from TEST_EuropeanBridgeWide's 0.6 (a deck
-# 84 wide) to carry an army. Under each, a spine of living rock exactly the
-# deck's width (Durin's Bridge was one narrow arch of stone), so crossing
-# never depends on the bridge's own walking layer.
+# 84 wide) to carry an army.
+# The deck is the only way across (seat_bridges): the game walks a spanned
+# bridge on its own layer, a straight line 0.25 above its two ends, and ground
+# under that line at about its height (the rock spine that stood under every
+# deck up to 0.9.6.2) made two layers in one place - units stood inside one
+# another and stalled, and where the rock rose over the line a unit on the
+# deck was under the floor (owner's game, 2026-11-29: Gimli's leap fell
+# through). So the ends get one level pad each, at one height, and under the
+# deck there is only deep water or the drop. A bridge that can't be seated so
+# is not built (the way stays a plain rock causeway).
 BRIDGE_TYPE = 'ForgeStoneBridge'
 BRIDGE_MODEL, BRIDGE_SCALE = 'CBWBrdgeArc', 1.4
-BRIDGE_HALF = 142 * BRIDGE_SCALE / 2 - 8          # the spine's half-width (the deck is ~142 wide at scale 1)
+BRIDGE_HALF = 142 * BRIDGE_SCALE / 2 - 8          # the deck's walked half-width (the deck is ~142 wide at scale 1)
+BRIDGE_PAD = 90.0      # each end's level pad (the end stands 25-50 inside the bank)
+BRIDGE_CLEAR = 8.0     # the ground under a deck lies at least this far below its walking line
+BRIDGE_STEP = 6.0      # banks further apart in height than this: no bridge (the deck would slope)
+BRIDGE_LONGEST = 700.0  # the longest span seen crossed in the game (mapkit.bridges' native tests)
 LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
 FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 
@@ -99,6 +110,78 @@ def _segment_dist(x, y, a, b):
     L2 = vx * vx + vy * vy or 1.0
     tt = np.clip(((x - a[0]) * vx + (y - a[1]) * vy) / L2, 0, 1)
     return np.hypot(x - (a[0] + tt * vx), y - (a[1] + tt * vy))
+
+
+def _at(z, p, border):
+    return float(z[int(round(p[1] / CELL)) + border, int(round(p[0] / CELL)) + border])
+
+
+def check_bridges(z, bridges, gap, border):
+    """(kept, dropped): a bridge is kept when both ends stand on dry ground
+    (not over `gap`, what the deck spans) within BRIDGE_STEP of each other,
+    and it is no longer than BRIDGE_LONGEST."""
+    kept, dropped = [], []
+    for a, b in bridges:
+        ra, ca = int(round(a[1] / CELL)) + border, int(round(a[0] / CELL)) + border
+        rb, cb = int(round(b[1] / CELL)) + border, int(round(b[0] / CELL)) + border
+        ok = (0 <= ra < z.shape[0] and 0 <= ca < z.shape[1] and 0 <= rb < z.shape[0] and 0 <= cb < z.shape[1]
+              and not gap[ra, ca] and not gap[rb, cb] and abs(z[ra, ca] - z[rb, cb]) <= BRIDGE_STEP
+              and math.dist(a, b) <= BRIDGE_LONGEST)
+        (kept if ok else dropped).append((a, b))
+    return kept, dropped
+
+
+def seat_bridges(z, x, y, bridges, gap, level, low, border):
+    """Seat the bridges (see BRIDGE_PAD): each end on a level pad, both ends of
+    a bridge at one height (the higher bank; bridges whose ends meet - several
+    to one island - share it), only cells in `level` raised or cut (never a
+    wall); under the rest of every deck the ground dropped to `low` or below
+    (deep water, the drop), never into any bridge's pad, so nothing walkable
+    lies under a deck. Returns (z, deck): deck marks the cells walked on a deck."""
+    z = z.copy()
+    deck = np.zeros(z.shape, bool)
+    if not bridges:
+        return z, deck
+    # Bridges whose ends lie within two pads of each other stand at one height.
+    group = list(range(len(bridges)))
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+    ends = [e for ab in bridges for e in ab]
+    for i in range(len(ends)):
+        for j in range(i + 1, len(ends)):
+            if math.dist(ends[i], ends[j]) < 2 * BRIDGE_PAD:
+                group[root(i // 2)] = root(j // 2)
+    height = {}
+    for k, (a, b) in enumerate(bridges):
+        r = root(k)
+        height[r] = max(height.get(r, -1e9), _at(z, a, border), _at(z, b, border))
+    pad_reach = np.full(z.shape, 1e9)
+    target = np.zeros(z.shape)
+    for k, (a, b) in enumerate(bridges):
+        for e in (a, b):
+            d = np.hypot(x - e[0], y - e[1])
+            nearer = d < pad_reach
+            target = np.where(nearer, height[root(k)], target)
+            pad_reach = np.minimum(pad_reach, d)
+    pads = pad_reach <= BRIDGE_PAD
+    for a, b in bridges:
+        seg = _segment_dist(x, y, a, b)
+        deck |= seg < BRIDGE_HALF
+    span = np.zeros(z.shape, bool)
+    for a, b in bridges:
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        along = ((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy or 1.0)
+        between = (along > 0) & (along < 1)                  # beside the deck, not behind an end
+        span |= (_segment_dist(x, y, a, b) < BRIDGE_HALF + 20) & between & (gap | ~pads)
+    span &= (pad_reach > 30) | gap                         # never under an end on land; water always
+    w = (1 - smoothstep(0, 60, np.maximum(pad_reach - BRIDGE_PAD, 0))) * (level & ~span)
+    z = z * (1 - w) + target * w
+    floor_low = min(low, min(height.values()) + .25 - BRIDGE_CLEAR)
+    z = np.where(span, np.minimum(z, floor_low), z)
+    return z, deck
 
 
 def bridge_ini():
@@ -582,7 +665,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     water_level = None
     fords = []
     falls = []          # waterfalls for decorate(): into the lake off the walls, into the abyss off its lips
-    bridges = []        # (bank, bank): stone bridges over a chasm or the lake, each on a rock spine
+    bridges = []        # (bank, bank): stone bridges over a chasm or the lake (seat_bridges)
+    deck = np.zeros(z.shape, bool)
     if variant == 'abyss':
         crack = (np.asarray(chasm_img) > 0)
         signed_crack = np.where(crack, distance_to(~crack), -distance_to(crack)) * CELL
@@ -597,7 +681,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         # allows (a polished dwarf city more, rough natural caverns hardly
         # any); at every other crossing the chasm stops short of the tunnel,
         # a natural rock passage. On a fair map a crossing is chosen for every
-        # share or none. Each bridge stands on a spine of rock (BRIDGE_HALF).
+        # share or none. The deck is the only way across (seat_bridges); one
+        # that can't be seated is a plain rock causeway instead.
         spine = np.zeros(crack.shape, bool)
         crossing = crack & (tunnel_core < 110)
         side_w = tunnel_w * .8
@@ -678,7 +763,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                     chosen.append(c)
         for c in chosen:
             bridges.append(tuple(c['ends']))
-            spine |= _segment_dist(x, y, c['ends'][0], c['ends'][1]) < BRIDGE_HALF
+        bridges, dropped = check_bridges(z, bridges, crack, border)
+        if dropped and symmetric:
+            bridges, dropped = [], bridges + dropped        # fair: every share the same crossing
+        for a_, b_ in dropped:
+            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
         # Everywhere else the chasm stops short of the tunnel (all along the
         # patch it shared with the tunnel, however long).
         left = np.zeros(crack.shape, bool)
@@ -692,6 +781,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         abyss = crack & ~spine
         fords = []
         z = np.where(abyss, FLOOR - ABYSS_DEPTH * smoothstep(0, 60, distance_to(~abyss) * CELL), z)
+        z, deck = seat_bridges(z, x, y, bridges, abyss, open_mask & ~abyss, FLOOR - 60.0, border)
         # Falls into the dark: a few thin streams pour off the chasms' lips,
         # away from the bridges and the halls, at least 700 apart.
         frng = random.Random(seed + 975)
@@ -725,7 +815,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         bed = _bed(water_level, np.clip(1 - u, 0, 1) * lake_r, 14.0, shelf=28.0, drop=60.0)
         # No causeways: the lake is deep all across, with a small island in
         # the middle (a shrine where the bridges meet). Each tunnel reaches
-        # the shore and crosses on a stone bridge, on its spine of rock.
+        # the shore and crosses on a stone bridge over the deep (seat_bridges).
         isle_r = max(170.0, lake_r * .16)
         isle = np.hypot(x - center[0], y - center[1]) < isle_r * (1 + .12 * fbm(x, y, scale=120, seed=seed + 951, octaves=2))
         spine = np.zeros(z.shape, bool)
@@ -762,12 +852,22 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                     continue
                 b_ = (center[0] + (isle_r - 40) * math.cos(a2), center[1] + (isle_r - 40) * math.sin(a2))
                 bridges.append((a_, b_))
-                spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
         if not bridges:
             isle = np.zeros(z.shape, bool)
-        lake = (u < 1) & open_mask & ~isle & ~spine
+        lake = (u < 1) & open_mask & ~isle
         z = np.where(lake, bed, z)
-        z = np.where((isle | spine) & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
+        z = np.where(isle & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
+        bridges, dropped = check_bridges(z, bridges, lake, border)
+        if dropped and symmetric:
+            bridges, dropped = [], bridges + dropped        # fair: every share the same crossing
+        for a_, b_ in dropped:                              # a plain rock causeway instead
+            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+        lake &= ~spine
+        z = np.where(spine & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
+        z, deck = seat_bridges(z, x, y, bridges, lake, open_mask & ~lake, water_level - 9.0, border)
+        bridge_keep = deck.copy()                           # no inlet through a bridge or its ends' pads
+        for e in (e for ab in bridges for e in ab):
+            bridge_keep |= np.hypot(x - e[0], y - e[1]) < BRIDGE_PAD + 30
         # Inlets: here and there the lake reaches the cavern wall in a narrow
         # arm, and a fall pours into it off the wall's top (the walls stand
         # WALL_HEIGHT over the floor - the stock falls' own 72 drop). Each
@@ -808,6 +908,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             across = np.abs(-(x - center[0]) * sa + (y - center[1]) * ca)
             half = 60 + 12 * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
             arm = (along > lake_r * .6) & (along < wall + 6) & (across < half) & (start_dist > hall_r + 150)
+            if (arm & open_mask & bridge_keep).any():
+                continue                      # it would cut a bridge's end: no inlet here
             z = np.where(arm & open_mask, np.minimum(z, water_level - 9.0), z)
             # The fall's foot: the inlet's end, where its water meets the wall
             # (stepping back from the wall until the ground is under water).
@@ -858,6 +960,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.variant = variant
     t.falls = falls
     t.bridges = bridges
+    t.deck = deck
     t.great_hall = (center, great)
     t.layout = layout
     t.refresh()

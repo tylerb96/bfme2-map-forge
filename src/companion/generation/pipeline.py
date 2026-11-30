@@ -682,6 +682,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if mark:
             places.append(('monument', mark[1], mark[2]))
 
+    if not below:
+        # Stone bridges where a main route fords a river, in settled land, seated while the heights can
+        # still change: level ends, deep water under the deck (underground.seat_bridges - ground under a
+        # deck at its height made units stack and stall, owner's game 2026-11-29). Where the ford is wider
+        # than the deck it still wades beside the bridge. A crossing that can't be seated - and its
+        # mirrored copies - keeps its plain ford. Planned on the current water (refresh first, as before).
+        t.refresh()
+        t.bridges = _seat_surface_bridges(t, features.surface_bridges(t, shares, seed, center, len(starts)),
+                                          center)
+
     # Heights are final: refresh derived fields and write them ----------------------------------
     t.refresh()
     blank.set_heights(m, np.clip(t.z, 0, 2559))
@@ -702,9 +712,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)
-        # Stone bridges where a main route fords a river, in settled land (over the ford: pathing unchanged).
-        t.bridges = features.surface_bridges(t, shares, seed, center, len(starts))
-        if t.bridges:
+        if t.bridges:                    # seated above (_seat_surface_bridges)
             feature_report['bridges'] = underground.place_bridges(m, t)
         # Textures and vegetation
         hard, soft = vegetation.masks(t, farms, objectives)
@@ -881,6 +889,25 @@ def _origin_text(profile):
     return ' and '.join(names)
 
 
+def _seat_surface_bridges(t, planned, center):
+    """The planned surface bridges that can be seated (underground.check_bridges), seated in t.z; sets
+    t.deck. When one can't be, its mirrored copies (same distance from the middle, same span) go too."""
+    if not planned or t.water_level is None:
+        return []
+    kept, dropped = underground.check_bridges(t.z, planned, t.water, t.border)
+
+    def key(ab):
+        (a, b) = ab
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        return round(math.dist(mid, center) / 60), round(math.dist(a, b) / 30)
+    gone = {key(ab) for ab in dropped}
+    kept = [ab for ab in kept if key(ab) not in gone]
+    if kept:
+        level = ~t.water if getattr(t, 'rock', None) is None else ~t.water & ~t.rock
+        t.z, t.deck = underground.seat_bridges(t.z, t.x, t.y, kept, t.water, level, t.water_level - 8.0, t.border)
+    return kept
+
+
 def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, ports=()):
     """Reachability (every start to every other, and to its farm sites) and
     territory balance. Returns (report, badness) - badness 0 is a clean map."""
@@ -889,6 +916,8 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
     if getattr(t, 'rock', None) is not None:
         walk &= ~t.rock                   # the impassable rock is flagged so in the map (texturing._commit)
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck                    # crossed on the bridge (underground.seat_bridges)
     from mapworkshop.mapkit.walkable import flood
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
