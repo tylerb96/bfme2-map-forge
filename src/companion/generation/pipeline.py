@@ -689,8 +689,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # than the deck it still wades beside the bridge. A crossing that can't be seated - and its
         # mirrored copies - keeps its plain ford. Planned on the current water (refresh first, as before).
         t.refresh()
-        t.bridges = _seat_surface_bridges(t, features.surface_bridges(t, shares, seed, center, len(starts)),
-                                          center)
+        _seat_surface_bridges(t, features.surface_bridges(t, shares, seed, center, len(starts)), center)
 
     # Heights are final: refresh derived fields and write them ----------------------------------
     t.refresh()
@@ -712,7 +711,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)
-        if t.bridges:                    # seated above (_seat_surface_bridges)
+        if getattr(t, 'bridge_objects', None):                 # seated above (_seat_surface_bridges)
             feature_report['bridges'] = underground.place_bridges(m, t)
         # Textures and vegetation
         hard, soft = vegetation.masks(t, farms, objectives)
@@ -730,8 +729,6 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     # Water, camera, map.ini ---------------------------------------------------------------------
     ini = ''
-    if not below and getattr(t, 'bridges', None):
-        ini += underground.bridge_ini()          # the surface bridges' type (features.surface_bridges)
     if t.water_level is not None:
         from mapworkshop.mapkit.rivers import add_river, bank_width
         L = int(t.water_level)
@@ -760,8 +757,6 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         low, high = underground.camera_ground()
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
         ini += underground.lighting(m)
-        if getattr(t, 'bridges', None):
-            ini += underground.bridge_ini()
         underground.add_cave_sky(m, t)
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
@@ -890,22 +885,33 @@ def _origin_text(profile):
 
 
 def _seat_surface_bridges(t, planned, center):
-    """The planned surface bridges that can be seated (underground.check_bridges), seated in t.z; sets
-    t.deck. When one can't be, its mirrored copies (same distance from the middle, same span) go too."""
+    """Seat the planned surface bridges that can stand (underground.check_bridges, seat_bridges) in t.z;
+    sets t.bridge_objects, t.bridges (ramp end to ramp end) and t.deck. When one can't be, its mirrored
+    copies (same distance from the middle, same span) go too, and those crossings keep their fords."""
+    t.bridge_objects, t.bridges = [], []
     if not planned or t.water_level is None:
-        return []
-    kept, dropped = underground.check_bridges(t.z, planned, t.water, t.border)
+        return
 
     def key(ab):
         (a, b) = ab
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         return round(math.dist(mid, center) / 60), round(math.dist(a, b) / 30)
-    gone = {key(ab) for ab in dropped}
-    kept = [ab for ab in kept if key(ab) not in gone]
-    if kept:
-        level = ~t.water if getattr(t, 'rock', None) is None else ~t.water & ~t.rock
-        t.z, t.deck = underground.seat_bridges(t.z, t.x, t.y, kept, t.water, level, t.water_level - 8.0, t.border)
-    return kept
+    kept, dropped = underground.check_bridges(t.z, planned, t.water, t.border)
+    level = ~t.water if getattr(t, 'rock', None) is None else ~t.water & ~t.rock
+    for _ in range(3):
+        gone = {key(ab) for ab in dropped}
+        kept = [ab for ab in kept if key(ab) not in gone]
+        if not kept:
+            return
+        z, deck, placed, _ = underground.seat_bridges(t.z, t.x, t.y, kept, t.water, level, t.water_level - 8.0,
+                                                      t.border, below=False)
+        seated = {o[7] for o in placed}
+        missing = [ab for ab in kept if ab not in seated]
+        if not missing:
+            t.z, t.deck, t.bridge_objects = z, deck, placed
+            t.bridges = [o[6] for o in placed]
+            return
+        dropped += missing
 
 
 def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, ports=()):
