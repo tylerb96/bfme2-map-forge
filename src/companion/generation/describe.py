@@ -1,0 +1,422 @@
+"""What a forged map is, in words: the facts measured from the finished map (facts), and from them its title
+(naming.title_for) and the description written into it (text).
+
+Owner 2026-12-01: "I want the names and descriptions to be really good and somewhat accurate to the map and
+unique". So both are written last, from the map as made - where its river runs, where the ground stands
+high, which lairs sit where - never from the settings alone. Everything here only measures: it draws no
+dice the map uses (its own random.Random), so a map's ground and objects are the same with or without it.
+ASCII only: the game's map list and our file names are happiest that way."""
+import math
+import random
+
+import numpy as np
+
+DIRS = ('east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east')
+MIDDLE = .16          # within this share of the map's size from the centre: "the middle"
+
+LAIR_WORDS = {        # one, several
+    'WargLair': ('a warg den', 'warg dens'),
+    'CaveTrollLair': ('a troll cave', 'troll caves'),
+    'CaveTrollLairSnow': ('a snow-troll cave', 'snow-troll caves'),
+    'SpiderLair': ('a spider nest', 'spider nests'),
+    'FireDrakeLair': ('a fire-drake lair', 'fire-drake lairs'),
+    'BarrowWightLair': ('a barrow of wights', 'wight barrows'),
+    'MoriarGoblinLair': ('a goblin hole', 'goblin holes'),
+    'MoriarGoblinLairSnow': ('a goblin hole', 'goblin holes'),
+}
+SITE_WORDS = {
+    'Outpost': ('an outpost', 'outposts'),
+    'Inn': ('an inn', 'inns'),
+    'SignalFire': ('a signal fire', 'signal fires'),
+    'ShipWright': ('a shipyard', 'shipyards'),
+    'RuinedTower': ('a ruined tower', 'ruined towers'),
+}
+PLACE_WORDS = {
+    'battlefield': ('an old battlefield', 'old battlefields'),
+    'ruin': ('old ruins', 'scattered ruins'),
+    'monument': ('a lone monument', 'old monuments'),
+    'settlement': ('a hamlet', 'hamlets'),
+    'camp': ('a camp', 'camps'),
+}
+NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+
+
+def compass(x, y, extent):
+    """'the middle' or 'the north-east' for a point on the map (y grows northward)."""
+    ex, ey = extent
+    dx, dy = (x - ex / 2) / ex, (y - ey / 2) / ey
+    if math.hypot(dx, dy) < MIDDLE:
+        return 'the middle'
+    return 'the ' + DIRS[int(round(math.atan2(dy, dx) / (math.pi / 4))) % 8]
+
+
+def _side(mask, t, extent):
+    """Where a mask's cells mostly are: a compass phrase, or None if spread all round."""
+    ex, ey = extent
+    inside = (t.x >= 0) & (t.x <= ex) & (t.y >= 0) & (t.y <= ey)
+    sel = mask & inside
+    if sel.sum() < 30:
+        return None
+    mx, my = float(t.x[sel].mean()), float(t.y[sel].mean())
+    dx, dy = (mx - ex / 2) / ex, (my - ey / 2) / ey
+    if math.hypot(dx, dy) < .08:                         # balanced all round: the middle, or no one side
+        cx, cy = t.x[sel] - ex / 2, t.y[sel] - ey / 2
+        return 'the middle' if float(np.hypot(cx / ex, cy / ey).mean()) < .2 else None
+    return compass(mx, my, extent) if math.hypot(dx, dy) >= MIDDLE else \
+        'the ' + DIRS[int(round(math.atan2(dy, dx) / (math.pi / 4))) % 8]
+
+
+def facts(t, result, teams=None, forest=None, below=False):
+    """The map as made, measured: a plain dict (also kept on the result for the page)."""
+    extent = result.extent
+    ex, ey = extent
+    f = result.features
+    out = dict(players=len(result.starts), teams=_team_sizes(teams), realm='underground' if below else 'surface',
+               landform=f.get('landform', 'open'), landmass=f.get('landmass', 'continent'),
+               waterform=f.get('waterform', 'auto'), rock=f.get('rock', 'none'), mood=f.get('atmosphere', 'clear'),
+               pocket=f.get('pocket', 0), size=max(ex, ey))
+    w = sorted(result.profile.weights.items(), key=lambda kv: -kv[1])
+    out['regions'] = [k for k, v in w[:2] if v >= .2] or [w[0][0]] if w else ['neutral']
+    form = getattr(t, 'form', None) or {}
+    # water: rivers (their course), lakes (the largest, where), the sea's side, marsh
+    rivers = []
+    for rv in getattr(t, 'rivers', []) or []:
+        line = rv.get('line') or []
+        if len(line) >= 2:
+            a, b = compass(*line[0][:2], extent), compass(*line[-1][:2], extent)
+            mid = compass(*line[len(line) // 2][:2], extent)
+            rivers.append(dict(kind=rv['kind'], a=a, b=b, mid=mid, wide=rv.get('width', 0) > 150))
+    out['rivers'] = rivers
+    lakes = [lk for lk in result.lakes if not lk.get('tarn') and not lk.get('moat')]
+    out['lakes'] = len(lakes)
+    if lakes:
+        big = max(lakes, key=lambda lk: lk['radius'])
+        out['lake_at'] = 'the middle' if big.get('central') else compass(*big['center'], extent)
+        out['great_lake'] = big['radius'] / min(ex, ey) >= .08
+    out['moat'] = any(lk.get('moat') for lk in result.lakes)
+    out['marsh'] = bool(getattr(t, 'marsh', False))
+    if t.water_level is not None and out['landmass'] in ('coast', 'bay', 'isthmus', 'inland_sea'):
+        out['sea_at'] = _side(t.deep, t, extent)
+    # ground: levels and where the raised ground is, the landmark, forest
+    lv = form.get('levels') or {}
+    out['levels'] = int(lv.get('count', 1) or 1)
+    land = ~t.water if t.water is not None else np.ones(t.z.shape, bool)
+    land &= (t.x >= 0) & (t.x <= ex) & (t.y >= 0) & (t.y <= ey) & (t.slope < .3)
+    if land.sum() > 500:
+        z = t.z[land]
+        lo, hi = np.percentile(z, [10, 90])
+        out['relief'] = float(hi - lo)
+        out['high_at'] = _side(land & (t.z > hi - .25 * (hi - lo)), t, extent)
+    hero = form.get('hero')
+    if hero and hero.get('at'):
+        out['massif_at'] = compass(*hero['at'], extent)
+    if forest is not None:
+        share = float((forest > .5)[land].mean()) if land.any() else 0.0
+        out['forest'] = round(share, 2)
+        if share > .08:
+            out['forest_at'] = _side(forest > .5, t, extent)
+    out['bridges'] = len(getattr(t, 'bridges', None) or [])
+    out['fords'] = len(result.fords)
+    out['road'] = result.roads.get('road')
+    pairs = (result.checks.get('flow') or {}).get('pairs') or []
+    lanes = [p.get('lanes') for p in pairs if p.get('lanes')]
+    out['lanes'] = min(lanes) if lanes else None
+    # prizes: lairs, sites and places, by kind, with where the single ones stand
+    out['lairs'] = _where(result.placed_lairs, extent)
+    out['sites'] = _where(result.placed_sites, extent)
+    out['places'] = _where([(k, x, y) for k, x, y in result.places], extent)
+    if below:
+        out['cave'] = getattr(t, 'variant', None)
+        out['layout'] = getattr(t, 'layout', None)
+    return out
+
+
+def _team_sizes(teams):
+    """Per-team player counts, largest first (None: a free-for-all)."""
+    if not teams or len(teams) < 2:
+        return None
+    return sorted((int(k) for k in teams), reverse=True)
+
+
+def _where(items, extent):
+    """{kind: [compass, ...]} for placed things given as (kind, x, y, ...)."""
+    out = {}
+    for kind, x, y, *_ in items:
+        out.setdefault(kind, []).append(compass(x, y, extent))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ prose
+def _num(n):
+    return NUMBERS[n] if 0 <= n < len(NUMBERS) else str(n)
+
+
+def _and(parts):
+    parts = [p for p in parts if p]
+    if len(parts) <= 1:
+        return ''.join(parts)
+    return ', '.join(parts[:-1]) + ' and ' + parts[-1]
+
+
+def _cap(s):
+    return s[:1].upper() + s[1:] if s else s
+
+
+def _things(found, words, rng, limit=3, counts=True):
+    """('a warg den in the west and troll caves', plural?) from {kind: [where...]}."""
+    parts, plural, middle_said = [], False, False
+    kinds = sorted(found, key=lambda k: (-len(found[k]), k))
+    for kind in kinds[:limit]:
+        where = found[kind]
+        one, many = words.get(kind, (kind.lower(), kind.lower() + 's'))
+        if len(where) == 1:
+            w = where[0]
+            parts.append(f'{one} in {w}' if rng.random() < .75 else one)
+            plural = plural or one.endswith('s')
+        else:
+            plural = True
+            n = len(where)
+            word = f'{_num(n)} {many}' if counts and n <= 6 and rng.random() < .5 else many
+            if counts and where.count('the middle') == 1 and not middle_said and rng.random() < .4:
+                word += ' (one in the middle)'
+                middle_said = True
+            parts.append(word)
+    return _and(parts), plural or len(parts) > 1
+
+
+REGION_PROSE = {
+    'shire': 'the Shire', 'rohan': 'Rohan', 'gondor': 'Gondor', 'mordor': 'Mordor', 'moria': 'Moria',
+    'mirkwood': 'Mirkwood', 'lothlorien': 'Lothlorien', 'fangorn': 'Fangorn', 'isengard': 'Isengard',
+    'erebor': 'Erebor', 'dale': 'Dale', 'ettenmoors': 'the Ettenmoors', 'fornost': 'the fields of Fornost',
+    'harad': 'Harad', 'rhun': 'Rhun', 'neutral': 'the wild lands',
+}
+
+
+def _region_text(regions):
+    names = [REGION_PROSE.get(r, 'the wild lands') for r in regions]
+    return ' and '.join(dict.fromkeys(names))
+
+
+LANDFORM = {
+    'open': ['open country', 'wide, open land', 'broad open ground'],
+    'hill': ['hill country', 'land gathered about a high hill'],
+    'basin': ['a low basin ringed by higher ground', 'a sunken basin'],
+    'ridges': ['ridged country', 'land folded into long ridges'],
+    'terraces': ['terraced land', 'land that falls away in broad steps'],
+    'plateau': ['a high plateau', 'tableland raised above the lowlands'],
+    'highground': ['rising country', 'land that climbs toward high ground'],
+    'canyon': ['canyon country', 'land split by deep ravines'],
+    'crater': ['the floor of a great crater', 'a vast crater'],
+    'vales': ['a land of vales', 'valleys threading between the hills'],
+    'dunes': ['rolling dunes', 'drifted sand-hills'],
+    'drumlins': ['a field of low, rounded hills', 'drumlin country'],
+    'badlands': ['broken badlands', 'gullied, broken waste'],
+}
+# the landform said as a clause, when the first sentence is about the sea
+LANDFORM_CLAUSE = {
+    'hill': 'a great hill rises inland', 'basin': 'inland the ground sinks into a basin',
+    'ridges': 'long ridges fold the land', 'terraces': 'the land falls away in terraces',
+    'plateau': 'a high plateau stands above the shore', 'highground': 'the land climbs to high ground',
+    'canyon': 'deep ravines split the land', 'crater': 'the walls of an old crater ring the land',
+    'vales': 'valleys thread between the hills', 'dunes': 'dunes roll inland',
+    'drumlins': 'low, rounded hills dot the land', 'badlands': 'gullies break up the ground',
+}
+LANDMASS = {
+    'island_realm': ['an island realm', 'a realm of islands'], 'islands': ['scattered islands', 'a scatter of islands'],
+    'island_chain': ['a chain of islands', 'islands strung across the water'],
+    'coast': ['a stretch of coast', 'a rugged coastline'], 'isthmus': ['a narrow neck of land between two waters'],
+    'bay': ['the shores of a deep bay', 'land wrapped round a deep bay'],
+    'inland_sea': ['the shores of an inland sea', 'land round a wide inland sea'],
+}
+ROCK = {
+    'spurs': ['spurs of rock reach into the land', 'rocky spurs break the open ground'],
+    'outcrops': ['rocky outcrops break the ground', 'outcrops of bare rock stand about'],
+    'crown': ['a crown of crags rises in the middle'],
+    'divide': ['a mountain divide parts the sides', 'a wall of mountains runs between the sides'],
+    'rim': ['a ragged ring of mountains walls it in'],
+    'spurs+outcrops': ['rock spurs and outcrops break the ground'],
+    'crown+spurs': ['a crown of crags rises in the middle, its spurs reaching out'],
+}
+MOOD = {
+    'clear': ['under a clear sky', 'in plain daylight'],
+    'dusk': ['in the failing light of dusk', 'as evening falls', 'under a low, golden sun'],
+    'haze': ['in drifting haze', 'under a pale, misty sky', 'half-hidden in haze'],
+    'rain': ['under steady rain', 'in grey, rain-soaked weather', 'beneath heavy rain clouds'],
+    'snow': ['under snow', 'in deep winter snow'],
+}
+SUNS = {'ash': 'ashen', 'ember': 'ember-red', 'sulphur': 'sulphur-yellow', 'copper': 'copper',
+        'blood': 'blood-red', 'violet': 'violet'}
+CAVE = {
+    'abyss': ['a bottomless abyss', 'a black chasm'],
+    'lake': ['a dark underground lake', 'still black water'],
+    'halls': ['pillared halls', 'great carved halls'],
+}
+LAYOUT = {
+    'ring': 'halls joined in a ring', 'crossroads': 'tunnels meeting at a great crossroads',
+    'veins': 'winding veins of tunnel', 'caverns': 'wide natural caverns',
+    'city': 'the streets of a buried dwarf city',
+}
+ISLANDS = ('islands', 'island_realm', 'island_chain')
+
+
+def _water_clauses(fa, rng):
+    out = []
+    for rv in fa['rivers'][:2]:
+        word = {'stream': 'a stream', 'braided': 'a braided river'}.get(rv['kind'], 'a broad river' if rv['wide'] else 'a river')
+        if rv['a'] != rv['b'] and 'the middle' not in (rv['a'], rv['b']):
+            out.append(rng.choice([f'{word} running from {rv["a"]} to {rv["b"]}',
+                                   f'{word} winding from {rv["a"]} down to {rv["b"]}']))
+        else:
+            out.append(f'{word} through {rv["mid"]}')
+    if fa['lakes'] and fa['landmass'] != 'inland_sea':
+        if fa.get('great_lake'):
+            out.append(f"a great lake in {fa['lake_at']}")
+        elif fa['lakes'] >= 3:
+            out.append(rng.choice(['lakes and pools scattered across it', 'a scatter of lakes']))
+        elif fa['lakes'] == 2:
+            out.append(f"two lakes, the larger in {fa['lake_at']}")
+        else:
+            out.append(f"a lake in {fa['lake_at']}")
+    if fa['marsh']:
+        out.append(rng.choice(['marshy ground along the water', 'reed-choked marshes']))
+    return out
+
+
+def _land_sentence(fa, rng):
+    region = _region_text(fa['regions'])
+    if fa['realm'] == 'underground':
+        cave = rng.choice(CAVE.get(fa.get('cave'), ['deep halls']))
+        layout = LAYOUT.get(fa.get('layout'), 'winding tunnels')
+        return rng.choice([f'A delving deep beneath {region}: {layout} around {cave}.',
+                           f'Far under {region} lie {layout}, gathered about {cave}.'])
+    sea = fa['landmass'] in LANDMASS
+    land = rng.choice(LANDMASS[fa['landmass']] if sea else LANDFORM.get(fa['landform'], LANDFORM['open']))
+    text = f"{_cap(land)} {rng.choice(['in', 'in', 'on the borders of'] if len(fa['regions']) > 1 else ['in'])} {region}"
+    if fa.get('sea_at') and fa['landmass'] in ('coast', 'bay'):
+        text += f", the sea to {fa['sea_at']}"
+    water = _water_clauses(fa, rng)[:2]
+    flowing = [w for w in water if w.startswith(('a river', 'a broad', 'a stream', 'a braided'))]
+    still = [w for w in water if w not in flowing]
+    lead = rng.choice(['cut by', 'crossed by', 'with'])
+    if flowing:
+        text += f', {lead} {_and(flowing)}'
+    if still:
+        text += (f', and {_and(still)}' if lead == 'with' else f', and with {_and(still)}') if flowing             else f', with {_and(still)}'
+    return text + '.'
+
+
+def _ground_sentence(fa, rng):
+    if fa['realm'] == 'underground':
+        return ''
+    bits = []
+    if fa['landmass'] in LANDMASS and fa['landform'] in LANDFORM_CLAUSE:
+        bits.append(LANDFORM_CLAUSE[fa['landform']])
+    if fa['levels'] >= 2 and fa.get('high_at'):
+        bits.append(rng.choice([f"the ground steps up to a raised field in {fa['high_at']}",
+                                f"the land stands on {_num(fa['levels'])} levels joined by ramps, highest in {fa['high_at']}",
+                                f"banks and ramps climb to higher ground in {fa['high_at']}"]))
+    elif fa.get('relief', 0) > 60 and fa.get('high_at') and fa['high_at'] != 'the middle':
+        bits.append(f"the land rises toward {fa['high_at']}")
+    if fa.get('massif_at'):
+        bits.append(rng.choice([f"a lone massif towers in {fa['massif_at']}",
+                                f"a great mountain stands in {fa['massif_at']}"]))
+    elif fa['rock'] in ROCK:
+        bits.append(rng.choice(ROCK[fa['rock']]))
+    if fa.get('forest', 0) > .25:
+        bits.append(f"thick woods cover {fa['forest_at']}" if fa.get('forest_at') else 'thick woods cover much of it')
+    elif fa.get('forest', 0) > .1 and fa.get('forest_at'):
+        bits.append(f"woods grow in {fa['forest_at']}")
+    if not bits:
+        return ''
+    first, rest = bits[0], bits[1:]
+    rng.shuffle(rest)
+    bits = [first] + rest
+    return _cap(_and(bits[:2])) + '.'
+
+
+def _players_sentence(fa, rng):
+    n, teams = fa['players'], fa['teams']
+    if teams and len(teams) == 2 and teams[0] != teams[1]:
+        s = f'{_cap(_num(teams[1]))} stand against {_num(teams[0])}'
+        if fa['pocket']:
+            k = fa['pocket']
+            s += f", the smaller side walled in a pocket with {_num(k)} pass{'es' if k > 1 else ''}"
+    elif teams and len(teams) == 2:
+        s = rng.choice([f'{_cap(_num(teams[0]))} against {_num(teams[1])}', f'Two teams of {_num(teams[0])} face each other'])
+    elif teams:
+        s = _cap(' against '.join(_num(k) for k in teams)) + ', each side for itself'
+    elif n == 2:
+        s = rng.choice(['Two lords face each other', 'Two rivals meet here', 'Two armies face off'])
+    else:
+        s = rng.choice([f'{_cap(_num(n))} rivals fight for it', f'{_cap(_num(n))} lords share it, each for themselves'])
+    return s + '.'
+
+
+def _ways_sentence(fa, rng):
+    if fa['landmass'] in ISLANDS:
+        return rng.choice(['Ships rule the straits.', 'Each base keeps a port, and the sea is the road.',
+                           'Every base has its harbour; the fight is over the water.'])
+    out = []
+    if fa.get('lanes'):
+        k = fa['lanes']
+        out.append('The ways between the bases are many and open' if k >= 4 else
+                   f'{_cap(_num(k))} main ways lead between the bases' if k >= 2 else 'One main way leads between the bases')
+    cross = []
+    if fa['bridges']:
+        cross.append('a bridge' if fa['bridges'] == 1 else f"{_num(fa['bridges'])} bridges")
+    if fa['fords'] and fa['realm'] != 'underground':
+        cross.append('a ford' if fa['fords'] == 1 else f"{_num(fa['fords'])} fords")
+    if cross:
+        water = 'the dark water' if fa['realm'] == 'underground' else 'the water'
+        verb = 'crosses' if len(cross) == 1 and cross[0].startswith('a ') else 'cross'
+        out.append(f'{_and(cross)} {verb} {water}')
+    return _cap('; '.join(out)) + '.' if out else ''
+
+
+def _prize_sentence(fa, rng):
+    lairs, lp = _things(fa['lairs'], LAIR_WORDS, rng)
+    sites, sp = _things(fa['sites'], SITE_WORDS, rng)
+    places, pp = _things({k: v for k, v in fa['places'].items() if k in ('battlefield', 'ruin', 'monument')},
+                         PLACE_WORDS, rng, limit=1, counts=False)
+    out = []
+    if lairs:
+        out.append(rng.choice([f'{_cap(lairs)} {"wait" if lp else "waits"} for the bold', f'Beware {lairs}',
+                               f'{_cap(lairs)} {"guard" if lp else "guards"} {"their" if lp else "its"} gold']))
+    if sites:
+        out.append(rng.choice([f'Take {sites} to get ahead', f'Whoever holds {sites} has the upper hand',
+                               f'{_cap(sites)} - take {"them" if sp else "it"} before your enemy does']))
+    if places and rng.random() < .7:
+        out.append(f'{_cap(places)} {"lie" if pp else "lies"} along the way')
+    return '. '.join(out) + '.' if out else ''
+
+
+def _mood_sentence(fa, rng):
+    mood = str(fa['mood'])
+    if mood.startswith('sun:'):
+        return f"All of it lies under the {SUNS.get(mood[4:], 'dark')} sun of Mordor."
+    if fa['realm'] == 'underground' or mood not in MOOD or rng.random() < .4:
+        return ''
+    return f'All of it {rng.choice(MOOD[mood])}.'
+
+
+MAX_DESCRIPTION = 420
+
+
+def text(fa, seed):
+    """The map's description: a few sentences in varied words, every one true of the map, whole sentences
+    only and no longer than MAX_DESCRIPTION (the least telling go first)."""
+    rng = random.Random(seed * 7 + 46001)
+    parts = dict(land=_land_sentence(fa, rng), ground=_ground_sentence(fa, rng), players=_players_sentence(fa, rng),
+                 ways=_ways_sentence(fa, rng), prizes=_prize_sentence(fa, rng), mood=_mood_sentence(fa, rng))
+    order = ['land', 'ground', 'players', 'ways', 'prizes', 'mood']
+    keep = [k for k in order if parts[k]]
+    for drop in ('mood', 'ground', 'ways', 'prizes'):
+        if len(' '.join(parts[k] for k in keep)) <= MAX_DESCRIPTION:
+            break
+        if drop in keep:
+            keep.remove(drop)
+    out = ' '.join(parts[k] for k in keep)
+    out = ''.join(ch for ch in out if 32 <= ord(ch) < 127)
+    while len(out) > MAX_DESCRIPTION and '. ' in out:
+        out = out[:out.rstrip('.').rfind('. ') + 1]
+    return out

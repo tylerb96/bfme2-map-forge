@@ -799,6 +799,9 @@ function show(result, keepScroll) {
   showResultPane();
   $('action-status').classList.add('hidden');
   $('result-title').textContent = result.title;
+  // The map's own description (describe.text: written from the map as made, and into the map itself).
+  $('result-description').textContent = result.description || '';
+  $('result-description').classList.toggle('hidden', !result.description);
   $('map-name').value = result.name || result.title;
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
