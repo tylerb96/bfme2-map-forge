@@ -471,6 +471,10 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
         for template, per_km2, role in kit:
             n = min(KIT_MOST, int(per_km2 * km2 * KIT_SHARE + rng.random()))
             if role == 'animal':
+                # Animals bring a place to life even where its habitat is small (forests are 2-4% of most maps,
+                # too little for one deer at the official density): a few by chance wherever the habitat is.
+                if km2 >= .15:
+                    n = max(n, rng.choice((0, 1, 1, 2)))
                 n = min(n, 3, ANIMAL_CAP - animals)
             placed = 0
             for r, c, jx, jy in _sample_cells(rng_np, weight, n * 6 + 6):
