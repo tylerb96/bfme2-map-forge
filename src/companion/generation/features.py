@@ -285,6 +285,20 @@ class _Builder:
 
 
 def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=1500):
+    """The best-scoring spot for a feature of `radius`, at least `min_start` from every base. If none fits,
+    looser and looser (owner 2026-11-30: Echad Tinuen, an island chain with a marsh between, planned 2
+    hamlets and 5 ruins and placed none - the islands held the bases, the middle was water): nearer the
+    bases, then smaller with a little water or rough ground in it (a marsh hamlet, a ruin by a pool).
+    The first pass is unchanged, so features that fitted before land where they did."""
+    for k, (rad, start, wet, rough) in enumerate(((radius, min_start, 0.0, .05), (radius, min_start * .78, 0.0, .05),
+                                                  (radius * .75, min_start * .62, .12, .12))):
+        found = _site_search_once(t, rng, blocked, taken, score_fn, rad, start, wet, rough, tries if k == 0 else 900)
+        if found:
+            return found
+    return None
+
+
+def _site_search_once(t, rng, blocked, taken, score_fn, radius, min_start, wet, rough, tries):
     h, w = t.z.shape
     best = None
     for _ in range(tries):
@@ -296,7 +310,7 @@ def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=1500
             continue
         (rs, cs), d = t.window(x, y, radius)
         inside = d < radius
-        if blocked[rs, cs][inside].mean() > .05 or t.water[rs, cs][inside].any():
+        if blocked[rs, cs][inside].mean() > rough or t.water[rs, cs][inside].mean() > wet:
             continue
         relief = float(np.ptp(t.z[rs, cs][inside]))
         s = score_fn(r, c, relief) + rng.uniform(0, .6)
