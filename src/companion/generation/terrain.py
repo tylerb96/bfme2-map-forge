@@ -277,12 +277,21 @@ class Terrain:
 
 
 CALM_STYLES = (('rolling', .2), ('calm', .45), ('still', .35))
+# Levels (owner 2026-12-01: "a lot of the maps feel overly flat ... some unique variations in height or natural
+# 'ramps' to create elevations would be neat. I think a lot of the community maps are good at this").
+# Measured (local/scratch/relief.py): official multiplayer maps have 1-2 flat levels, community maps 1-4
+# (about half 2+), 20-100 apart; ours always 1, lumpy (28% rolling ground against 7-12%).
+LEVEL_COUNTS = ((1, .4), (2, .4), (3, .2))
+LEVEL_STEPS = ((25, .2), (35, .25), (50, .3), (70, .15), (95, .1))
+LEVEL_BANKS = (('soft', .45), ('steep', .55))     # a rise you walk up anywhere, or a steep bank (still walkable)
+LEVEL_RAMP = .16       # the slope of a ramp where a road climbs a bank
+LEVEL_CLEAR = 220.0    # levels keep this far from water
 
 
 def _calm(t, seed):
-    """Calm the open fields (build, stage 6): the small and medium bumps of gentle open ground smoothed away
-    toward a broad version of the land, so fields lie flat as on the real maps while the big shapes, rock,
-    ridges, river valleys, base plateaus and routes stay. Returns the style drawn."""
+    """Calm the open fields: the small and medium bumps of gentle open ground smoothed away toward a broad
+    version of the land, so each level lies flat as on the real maps while the big shapes, rock, ridges,
+    river valleys, base plateaus and routes stay. Returns the style drawn."""
     rng = random.Random(seed + 4520)
     style = rng.choices([s for s, _ in CALM_STYLES], weights=[w for _, w in CALM_STYLES])[0]
     if style == 'rolling':
@@ -305,6 +314,55 @@ def _calm(t, seed):
     t.z = new
     t.refresh()
     return dict(style=style)
+
+
+def _levels(t, seed):
+    """Raise the land in one or two tiers (a map of 2 or 3 levels), as designed maps are laid out: broad
+    natural shapes (noise in the folded coordinates, so a fair map's shares match), flat on top, joined to the
+    floor below by a bank - a soft rise or a steep (still walkable) bank, drawn per map - that eases into a
+    long ramp wherever a road climbs it. Never under a base's level ground, by water or in the frame; the rock
+    and roads rise with the land. Returns what was drawn."""
+    rng = random.Random(seed + 4530)
+    count = rng.choices([c for c, _ in LEVEL_COUNTS], weights=[w for _, w in LEVEL_COUNTS])[0]
+    if count == 1:
+        return dict(count=1)
+    bank = rng.choices([b for b, _ in LEVEL_BANKS], weights=[w for _, w in LEVEL_BANKS])[0]
+    room = t.start_dist > START_BLEND + 150
+    if t.water_level is not None:
+        room &= t.water_dist > LEVEL_CLEAR
+    if getattr(t, 'frame', None) is not None:
+        room &= t.frame < .02
+    if room.mean() < .12:
+        return dict(count=1, why='no room')
+    ramp_w = 1 - smoothstep(CORRIDOR_HALF * .8, CORRIDOR_HALF * 2.2, t.corridor_dist)   # 1 on a road
+    drawn = []
+    base = t.z.copy()
+    for tier in range(count - 1):
+        step = float(rng.choices([s for s, _ in LEVEL_STEPS], weights=[w for _, w in LEVEL_STEPS])[0])
+        step *= rng.uniform(.9, 1.1)
+        scale = rng.uniform(700, 1300)
+        n = fbm(t.sx + 5100 * (tier + 1), t.sy - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=3)
+        share = rng.uniform(.25, .55) if tier == 0 else rng.uniform(.3, .5)
+        where = room if tier == 0 else room & drawn[-1]
+        if where.sum() < 3000:
+            break
+        cut = np.quantile(n[where], 1 - share)
+        mask = gaussian(((n > cut) & where).astype(float), 6) > .5        # no specks, no ragged edges
+        if mask.sum() < 3000:
+            break
+        sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
+        slope = (.3 if bank == 'soft' else .7) * rng.uniform(.85, 1.15)
+        width = 1.5 * step / slope                                          # smoothstep's steepest is 1.5/width
+        width = width + (1.5 * step / LEVEL_RAMP - width) * ramp_w
+        lift = step * smoothstep(-width / 2, width / 2, sd)
+        t.z = t.z + lift
+        drawn.append(sd > 0)
+    if not drawn:
+        return dict(count=1, why='no room')
+    if t.water_level is not None:
+        t.z = np.where(base < t.water_level, base, t.z)                     # water stays as it was
+    t.refresh()
+    return dict(count=len(drawn) + 1, bank=bank, share=round(float(drawn[0].mean()), 2))
 
 
 def _wobble(dx, dy, rng, turn=0.0):
@@ -743,12 +801,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.corridors = list(t.corridors) + made
             t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
             _wear(t, seed)
-    # 6. Calm fields: the real maps' open ground is flat (official and community maps: 72% flat, 12% gentle;
-    # ours 23-63% flat, 22-42% gentle lumps), their height gathered into deliberate features - ridges, rims,
-    # gorges. A terrace pass was tried first and failed the eye test (thin contour stripes, then scratch-like
-    # ledges - local/scratch/eye_terraces.png). Last, so nothing re-roughens it; never a base's plateau, a
-    # route's band, water or banks, rock or steep ground; by chance per map, rolling land too.
+    # 6. Calm fields and levels: the real maps' open ground is flat (official and community maps: 72% flat,
+    # 12% gentle; ours 23-63% flat, 22-42% gentle lumps), and designed maps stand it on 2-3 levels joined by
+    # banks and ramps (local/scratch/relief.py). Terraces were tried first and failed the eye test (contour
+    # stripes, then scratch-like ledges). Last, so nothing re-roughens it; never a base's plateau, water or
+    # its banks, the frame; by chance per map, rolling single-level land too.
     form['calm'] = _calm(t, seed)
+    form['levels'] = _levels(t, seed)
     return t
 
 
