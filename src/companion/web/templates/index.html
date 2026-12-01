@@ -350,6 +350,15 @@
             <div id="game-thumbs" class="game-thumbs"></div>
           </div>
         </div>
+        <div class="overlay-bar" id="overlay-bar" role="group" aria-label="Show an overlay on the plan">
+          <span class="muted">Show:</span>
+          <button type="button" class="ghost ovl active" data-overlay="" title="The plan as drawn">Plan only</button>
+          <button type="button" class="ghost ovl" data-overlay="buildable" title="Where buildings and farms can stand: level ground">Buildable</button>
+          <button type="button" class="ghost ovl" data-overlay="walkable" title="Where armies can go: cliffs, rock and deep water in red, fords in pale blue">Walkable</button>
+          <button type="button" class="ghost ovl" data-overlay="elevation" title="Height: low to high, with contour lines">Elevation</button>
+          <button type="button" class="ghost ovl" data-overlay="water" title="Shallow water armies wade, deep water only ships cross">Water depth</button>
+        </div>
+        <div class="legend key hidden" id="overlay-key"></div>
         <p class="help hover-hint">Hover over anything on the plan for details.</p>
         <div class="legend key" id="plan-key">
           <span><i class="k farm"></i>AI farm site</span>
