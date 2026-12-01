@@ -67,6 +67,7 @@ BRIDGE_CLEAR = 15.0    # under the span the ground lies at least this far below 
 BRIDGE_APART = 120.0   # bridges' footprints keep at least this far apart
 BRIDGE_STEP = 6.0      # banks further apart in height than this: no bridge
 BRIDGE_HALF = BRIDGE_KITS['IronHillsBridge01']['width'] / 2   # a causeway's half-width where a bridge is not built
+BATTLE_CAVERN_CHANCE = .85   # a delving with battle caverns between neighbouring bases
 LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
 FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 
@@ -405,7 +406,9 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     center = (ex / 2, ey / 2)
     n = len(starts)
     if variant == 'auto':
-        variant = odds.draw('cave_variant', ['abyss', 'lake', 'halls'], [.5, .25, .25], rng)
+        # The lake less often (owner 2026-12-01: "reducing just how many of them have a central lake/pond"):
+        # 25% -> 15%, the plain halls more.
+        variant = odds.draw('cave_variant', ['abyss', 'lake', 'halls'], [.5, .15, .35], rng)
 
     # --- Plan one wedge (start 0), then rotate it to every start --------------------------------
     s0 = starts[0]
@@ -688,6 +691,32 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             near = min([*starts, center], key=lambda p_: math.dist(p_, c))
             chambers.append((_blob(c, xrng.uniform(220, 480), xrng, .3), xrng.choice(['cave', 'mine', 'tomb', 'cave'])))
             tunnels.append((_wander(near, c, xrng, wander * 1.2), tunnel_w * xrng.uniform(.5, .75)))
+    # Battle caverns (owner 2026-12-01: "ensure that we have nice open areas for battles as well as the corridors
+    # and bridges and lakes, and side rooms"): between two neighbouring bases, partway to the middle, a broad open
+    # cave with a wide passage from each - on most maps, by chance (lake and mine-working delvings measured a
+    # widest clear floor of only 330-480 away from the bases; local/scratch/under_probe.py). A fair map gives every
+    # gap the same one; elsewhere each gap draws its own. Own dice (seed + 9300).
+    brng = random.Random(seed + 9300)
+    battle_caves = []                     # (centre, radius): kept clear of pillars (below)
+    if n > 1 and brng.random() < BATTLE_CAVERN_CHANCE:
+        for k in range(n):
+            i, j = order[k], order[(k + 1) % n]
+            g = random.Random(seed + 9301) if symmetric else random.Random(seed + 9301 + 17 * k)
+            if not symmetric and g.random() > .85:
+                continue
+            ai = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0])
+            aj = math.atan2(starts[j][1] - center[1], starts[j][0] - center[0])
+            # between the two (two bases: on either side of the line between them, one each)
+            mid = ai + math.remainder(aj - ai, 2 * math.pi) / 2 if n > 2 else ai + math.pi / 2 * (1 if k == 0 else -1)
+            d = (math.dist(starts[i], center) + math.dist(starts[j], center)) / 2 * g.uniform(.55, .75)
+            c = (center[0] + d * math.cos(mid), center[1] + d * math.sin(mid))
+            r = min(g.uniform(620, 900) * (1 if n <= 4 else .85), min(math.dist(c, s_) for s_ in starts) - hall_r - 140)
+            if r < 380:
+                continue
+            chambers.append((_blob(c, r, g, .22, 30), 'cave'))
+            battle_caves.append((c, r))
+            for s_ in (starts[i], starts[j]):
+                tunnels.append((_wander(s_, c, g, wander * .8), tunnel_w * g.uniform(.85, 1.0)))
     if variant == 'lake':
         # The underground lake needs a big cavern to fill, whatever the layout.
         lrng = random.Random(seed + 960)
@@ -754,6 +783,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     pillar_noise = fbm(x, y, scale=340, seed=seed + 930, octaves=1)
     pillars = (pillar_noise > (.42 if variant == 'halls' else .52)) & (tunnel_core > 200)
     pillars &= (start_dist > hall_r + 60) & (np.hypot(x - center[0], y - center[1]) > great * .55)
+    for (bx, by), br in battle_caves:
+        pillars &= np.hypot(x - bx, y - by) > br * .7      # a battle cavern's floor stays open (a pillar or two at its edge)
     open_mask &= ~pillars
 
     # Heights: floor with a little texture, walls rising steeply to the rock mass.
