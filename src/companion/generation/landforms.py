@@ -610,14 +610,18 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         return 1.0 if fair else rng.uniform(.75, 1.25)
     pieces = []
 
+    # A finer break for the rim's inner edge and the spurs' sides: the longer wobbles alone left them straight for
+    # ~700 where a band ran thin (natural.py, on its own dice per outline, 2026-12-01). No draw from rng, so the
+    # other dice stay put.
+    fine = fbm(nx, ny, scale=200.0, seed=seed + 5114, octaves=2)
     if 'rim' in parts or 'spurs' in parts:
         # A ragged border: the map's edge rises into mountains, deeper here, shallower there.
         edge = R - rho if fair else np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
         depth = (150 + 300 * amount) * (1 + .9 * fbm(nx, ny, scale=900, seed=seed + 5102, octaves=2))
         # its inner edge broken at a shorter scale as well, or it runs parallel
         # to the map's border for long, ruler-straight stretches
-        field = np.maximum(field, depth - edge + 90 * wob + 150 * fbm(nx, ny, scale=rng.uniform(420, 600),
-                                                                      seed=seed + 5109, octaves=3))
+        field = np.maximum(field, depth - edge + 90 * wob + 70 * fine + 150 * fbm(nx, ny, scale=rng.uniform(420, 600),
+                                                                                  seed=seed + 5109, octaves=3))
     if 'spurs' in parts:
         # From the edge towards the middle, between neighbouring bases.
         length = (.3 + .32 * amount) * R
@@ -633,7 +637,9 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
             # (a straight-sided spur reads as drawn; folded noise keeps a fair map fair)
             off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2)
             spur = np.where((inward > -400) & (inward < L_) & (u > 0), half - np.abs(v - off), -1e9)
-            field = np.maximum(field, spur + 110 * wob)
+            # ...and broken at a shorter scale too: the long wobble alone left straight sides ~700 long (natural.py,
+            # measured on its own dice per outline, 2026-12-01)
+            field = np.maximum(field, spur + 110 * wob + 80 * fine)
             pieces.append(('spur', g))
     if 'outcrops' in parts:
         # Big outcrops on a ring round the middle (Tournament Hills).

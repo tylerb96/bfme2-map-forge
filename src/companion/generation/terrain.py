@@ -299,7 +299,7 @@ def _calm(t, seed):
     if style == 'rolling':
         return dict(style=style)
     strength = .7 if style == 'calm' else .95
-    broad = gaussian(t.z, rng.uniform(30, 45))              # the land's big shape, its waves gone (ours roll 50-400 long)
+    sigma = rng.uniform(30, 45)                              # the land's big shape, its waves gone (ours roll 50-400 long)
     # Open low ground only, judged broadly (cell by cell it left a patchwork of smoothed and kept cells: wrinkles on
     # every hill - eye test 2026-12-01): gentle on the whole and not standing above its surroundings.
     gentle = 1 - smoothstep(.35, .55, gaussian(t.slope, 6))     # rolling ground runs .06-.3; walls and cliffs kept
@@ -317,6 +317,10 @@ def _calm(t, seed):
     if getattr(t, 'frame', None) is not None and (t.frame > .02).any():
         w = w * smoothstep(80, 480, distance_to(t.frame > .02) * CELL + wob)
     w = gaussian(w, 4)
+    # The broad shape of the open ground alone: a plain blur took in the rim's mountains and rock, lifted the
+    # ground beside them and left a trench where the calming faded out (eye test 2026-12-01, eye_calmring.png).
+    m = np.clip(w, .02, 1.0)
+    broad = gaussian(t.z * m, sigma) / np.maximum(gaussian(m, sigma), 1e-6)
     new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
         new = np.where(t.z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
@@ -329,9 +333,9 @@ def _levels(t, seed):
     """Raise the land in one or two tiers (a map of 2 or 3 levels), as designed maps are laid out: broad
     natural shapes (noise in the folded coordinates, so a fair map's shares match) joined to the floor below
     by a bank - a soft rise or a steep (still walkable) bank, drawn per map - that eases into a long ramp
-    wherever a road climbs it. Toward a base's level ground, water and the map's edge a level tapers away
-    into a slope (as a plateau meets a shore or a valley) rather than being cut off; the rock and roads rise
-    with the land. Returns what was drawn."""
+    wherever a road climbs it. The shapes are steered clear of the bases' level ground, water, the map's edge
+    and the frame, so a level's own bank keeps away from them; the rock and roads rise with the land. Returns
+    what was drawn."""
     rng = random.Random(seed + 4530)
     count = rng.choices([c for c, _ in LEVEL_COUNTS], weights=[w for _, w in LEVEL_COUNTS])[0]
     if count == 1:
@@ -343,15 +347,27 @@ def _levels(t, seed):
     # Every taper wobbles: a plain distance made banks parallel to the map's edge (straight, 700 long - knobs'
     # natural shapes) and circular round a base.
     wob = 160.0 * fbm(nx + 900, ny - 700, scale=420, seed=seed + 4539, octaves=2)
-    edge = np.minimum(np.minimum(t.x, ex - t.x), np.minimum(t.y, ey - t.y)) + wob
-    allowed = smoothstep(START_FLAT + 150, START_FLAT + 500, t.start_dist + wob) * smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2, edge)
+    if t.fold > 1:
+        # A fair map's shares are turned copies: the edge taper by the distance from the middle, the same in every
+        # share (the distance to a rectangle's sides isn't - knobs' mirrored ground fell to .85).
+        edge = min(ex, ey) / 2 - np.hypot(t.x - ex / 2, t.y - ey / 2) + wob
+    else:
+        edge = np.minimum(np.minimum(t.x, ex - t.x), np.minimum(t.y, ey - t.y)) + wob
+    # Where a level may rise: not by a base's level ground, the map's edge, water or the frame. These steer the
+    # noise that draws the levels (below), so a level's own natural bank keeps clear of them - tapering the lift
+    # instead drew a bank parallel to the border all round the map (eye test 2026-12-01, eye_rock.png).
+    away = smoothstep(START_FLAT + 150, START_FLAT + 700, t.start_dist + wob) * smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2.5, edge)
+    # ...and a hard limit for safety, close in, where the steering wasn't enough
+    allowed = smoothstep(START_FLAT + 50, START_FLAT + 250, t.start_dist)
     land = np.ones(t.z.shape, bool)
     if t.water_level is not None:
-        allowed = allowed * smoothstep(60, LEVEL_CLEAR, t.water_dist + .5 * wob)
+        away = away * smoothstep(60, LEVEL_CLEAR + 200, t.water_dist + .5 * wob)
+        allowed = allowed * smoothstep(40, 120, t.water_dist)
         land = ~t.water
     if getattr(t, 'frame', None) is not None:
-        allowed = allowed * (1 - smoothstep(0, .05, t.frame))
-    open_ = land & (allowed > .5)
+        away = away * (1 - smoothstep(0, .05, t.frame))
+        allowed = allowed * (1 - smoothstep(0, .08, t.frame))
+    open_ = land & (away > .5)
     if open_.mean() < .08:
         return dict(count=1, why='no room')
     ramp_w = 1 - smoothstep(CORRIDOR_HALF * .8, CORRIDOR_HALF * 2.2, t.corridor_dist)   # 1 on a road
@@ -362,12 +378,13 @@ def _levels(t, seed):
         step *= rng.uniform(.9, 1.1)
         scale = rng.uniform(1800, 2800)                                     # a few broad shapes, not many small
         n = fbm(nx + 5100 * (tier + 1), ny - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=2)
+        n = n - 2.5 * (1 - away)                                           # steered clear of bases, edge, water
         where = open_ if tier == 0 else open_ & (sd_prev > 250)
         if where.sum() < 3000:
             break
         share = rng.uniform(.3, .55) if tier == 0 else rng.uniform(.3, .5)
         cut = np.quantile(n[where], 1 - share)
-        mask = gaussian((n > cut).astype(float) * (where if tier else 1), 14) > .5   # long smooth edges, no specks
+        mask = gaussian(((n > cut) & land & (where if tier else True)).astype(float), 14) > .5   # long smooth edges, no specks
         if mask.sum() < 3000:
             break
         sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
