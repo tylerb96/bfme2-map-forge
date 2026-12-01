@@ -391,9 +391,11 @@ this map's seed in the Advanced tab; **Discard** throws it away. Earlier maps of
 session stay in the strip below; **&#9664; &#9654;** (or the left and right arrow keys)
 page through them.
 
-**Maps** (beside **Forge map**) - forge 1 to 10 maps from the same settings in one go,
-one after another (10-40 seconds each; *Stop after this map* ends a run early). The first
-is shown as soon as it's ready and the rest fill the strip. With **Random spot** each map
+**Maps** (beside **Forge map**) - forge 1 to 10 maps from the same settings in one go. Several
+are made side by side - as many at once as your PC has cores for (half of them) and free memory
+for (about 1.5 GB each), so eight maps take a few times as long as one, not eight times
+(*Stop* drops the maps not yet started; those under way finish). The first is shown as soon as
+it's ready and the rest fill the strip as they come. With **Random spot** each map
 comes from its own place; with a seed typed in, map *k* of the run uses seed + *k*, so the
 whole set can be made again.
 
