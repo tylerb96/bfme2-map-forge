@@ -286,6 +286,20 @@ def single_way(p, below=CHOKE_BELOW):
     if not lanes or (p.get('span') or 0) >= below:          # (a lane that long is a front: a marsh, a shoal)
         return False
     return (lanes <= 1 or (p.get('apart') or 0) < LANES_APART) and p['frontage'] < below
+NARROW_BELOW = 800.0                 # all the ways together narrower than this: a narrow front, however many
+
+
+def narrow_front(p, below=NARROW_BELOW):
+    """A pair whose ways ALL TOGETHER are narrower than `below` (owner 2026-12-01: 1v1s "rarely ... nice open
+    maps, they are typically 1-3 lanes"; "The Forsaken Glade would be incredible if it wasn't a meat grinder" -
+    two fords, 199 wide in all). The official 2-player maps: narrowest front 500 at the 10th percentile, median
+    1,557; community 649 and 2,200; ours 246 and 1,060 (local/scratch/flow_ref.py, grinder_probe.py). Sides with
+    no land way (islands: ports) and open ground aren't narrow fronts."""
+    if not p.get('lanes') or (p.get('span') or 0) >= below:
+        return False
+    return p['frontage'] < below
+
+
 PORT_REACH = 250.0                   # a port's water: the nearest water cell within this of it
 
 

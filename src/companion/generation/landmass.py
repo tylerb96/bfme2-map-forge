@@ -62,11 +62,20 @@ SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 GREAT_LAKE_CLASH = ('isthmus', 'bay', 'islands', 'island_chain')
 
 
-def choose(option, seed, water='auto'):
+# A 1v1's two sides walled apart by water (owner 2026-12-01: 1v1s "rarely ... nice open maps, they are
+# typically 1-3 lanes"): of 40 Auto 1v1s, island chains (7) and inland seas (6) made 10 of the 12 whose
+# narrowest front was under 500 (medians 271 and 326; continent 2,945, coast 2,318) - local/scratch/
+# grinder_probe.py. Still drawn for a 1v1, just less often; other player counts unchanged.
+ONE_V_ONE = {'island_chain': .4, 'inland_sea': .45, 'island_realm': .7}
+
+
+def choose(option, seed, water='auto', players=None):
     if option and option != 'auto':
         return option
     rng = random.Random(seed + 6300)
     weights = dict(AUTO_WEIGHTS)
+    if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
+        weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
     if water in ('lake', 'lakes'):
         # The player asked for a lake (or lakes): an inland sea on top would
         # be two water systems fighting - one shape that is neither.
