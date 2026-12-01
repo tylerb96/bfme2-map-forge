@@ -40,7 +40,7 @@ def main():
     t0 = time.time()
     # The GUI test's own server gets a few noise threads: it shares the cores.
     gui = start('gui_test', env={'BFME2_FBM_WORKERS': '3'})
-    quick = [start('test_updates'), start('test_fastnoise'), start('test_playability'), start('test_odds'), start('test_geography'), start('test_maps'), start('test_roads'), start('test_sites')]
+    quick = [start('test_updates'), start('test_fastnoise'), start('test_playability'), start('test_odds'), start('test_geography'), start('test_maps'), start('test_roads'), start('test_sites'), start('test_fastflood')]
     codes = [finish(start('smoke'))]
     codes.append(finish(start('knobs', *sys.argv[1:])))
     codes += [finish(j) for j in quick] + [finish(gui)]

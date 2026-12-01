@@ -259,7 +259,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         water = _from_edge((rr > shore) & ~keep)
         # One island: scraps of land the shore left offshore go under (no
         # unreachable ground for a lair or a site).
-        from mapworkshop.mapkit.walkable import flood
+        from companion.generation.fastflood import flood
         cell = float(x[0, 1] - x[0, 0]) or 10.0
         main = flood(~water, [(int(py // cell), int(px // cell)) for px, py in starts])
         water = ~main
@@ -518,7 +518,7 @@ def _from_edge(water):
     """Only the sea that comes in from the map's edge: a piece cut off by the
     bases' kept ground would be a lake in the middle (the inland sea's look,
     not this one's)."""
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     h, w = water.shape
     rim = [(r, c) for r in (0, h - 1) for c in range(w)] + [(r, c) for c in (0, w - 1) for r in range(h)]
     return flood(water, [p for p in rim if water[p]])
@@ -736,7 +736,7 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
     stands on that land within reach. Returns the ports added, as placed-site
     entries (kind, x, y, owner)."""
     from mapworkshop.mapkit.sites import shipwright
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     from companion.generation.economy import PAD_CLEAR
     kind = (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind')
     if kind in (None, 'continent'):

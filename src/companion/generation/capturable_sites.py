@@ -116,7 +116,7 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     base, so a free (low-fairness) placement can't hand them all to one.
     Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     land = ~np.asarray(t.water, bool)
     placed = []
     for i, (sx, sy) in enumerate(starts):
@@ -138,7 +138,7 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
     for each base in `mine`, each on ground that base reaches on foot and nearer it than any foe's
     base (inside its pocket, not out in the field). Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     land = ~np.asarray(t.water, bool)
     foes = [p for j, p in enumerate(starts) if j not in mine]
     placed = []
