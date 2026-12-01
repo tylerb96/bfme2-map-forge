@@ -654,10 +654,10 @@ function requestBody(seedOverride) {
   };
 }
 
-// Forge `count` maps from the current settings, one after another (the
-// generator is busy for 10-40 s each). Each goes into the session strip as
-// it is made; the first stays on screen. With a seed typed in, map k uses
-// seed + k, so the set can be made again.
+// Forge `count` maps from the current settings: one alone, or several side
+// by side (createSeveral). Each goes into the session strip as it is made;
+// the first stays on screen. With a seed typed in, map k uses seed + k, so
+// the set can be made again.
 async function create(seedOverride, count) {
   if (!isReady()) return;
   const total = count || Math.max(1, Math.min(10, parseInt($('variations').value, 10) || 1));
@@ -672,6 +672,7 @@ async function create(seedOverride, count) {
   const made = [];
   const lastSettings = presetSettings();          // kept as "Last forge" once the first map is made
   try {
+    if (total > 1) { await createSeveral(seedOverride, total, made, lastSettings); return; }
     for (let k = 0; k < total && !stopRequested; k++) {
       const body = requestBody(seedOverride);
       if (randomMode) body.polygon = spotPolygon(await drawRandomSpot());
@@ -695,6 +696,50 @@ async function create(seedOverride, count) {
     busy(false);
     $('create-btn').disabled = !isReady();
   }
+  if (made.length > 1) toast(`${made.length} maps forged - page through them below (or with the arrow keys).`);
+}
+// Several maps side by side (/api/generate/batch): as many at once as the cores and free memory allow;
+// each goes into the session strip as it is made, the first stays on screen. Stop drops the ones not
+// yet started.
+let batchId = null;
+async function createSeveral(seedOverride, total, made, lastSettings) {
+  const bodies = [];
+  for (let k = 0; k < total; k++) {
+    const body = requestBody(seedOverride);
+    if (randomMode) body.polygon = spotPolygon(await drawRandomSpot());
+    if (body.seed !== null && body.seed !== undefined && k > 0) body.seed += k;
+    bodies.push(body);
+  }
+  busyCount(0, total);
+  const response = await fetch('/api/generate/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: bodies }) });
+  if (!response.ok) {
+    let msg = await response.text();
+    try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
+    showResultPane();
+    toast('Generation failed: ' + msg, true);
+    return;
+  }
+  const started = await response.json();
+  batchId = started.batch_id;
+  toast(`Forging ${total} maps, ${started.workers} at a time.`);
+  let seen = 0, errors = 0, shownAt = 0;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (stopRequested && batchId) { await fetch(`/api/generate/batch/${batchId}/stop`, { method: 'POST' }); stopRequested = false; }
+    const st = await (await fetch(`/api/generate/batch/${batchId}`)).json();
+    for (; seen < st.done.length; seen++) {
+      const result = st.done[seen];
+      if (!made.length) rememberLastForge(lastSettings);
+      made.push(result);
+      history.splice(made.length - 1, 0, result);
+      if (made.length === 1) show(result); else renderHistory();
+    }
+    if (st.errors.length > errors) { toast('A map failed: ' + st.errors[st.errors.length - 1], true); errors = st.errors.length; }
+    const at = Math.min(total, st.done.length + st.errors.length + 1);
+    if (at !== shownAt) { busyCount(at, total); shownAt = at; }
+    if (st.left === 0) break;
+  }
+  batchId = null;
   if (made.length > 1) toast(`${made.length} maps forged - page through them below (or with the arrow keys).`);
 }
 $('create-btn').onclick = () => create();

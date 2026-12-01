@@ -312,43 +312,17 @@ class GenerateRequest(BaseModel):
 def generate(req: GenerateRequest):
     """Forge a map from the page's settings and keep it as a project the
     page can preview, rename, install or export."""
-    if len(req.polygon) < 3:
-        raise HTTPException(400, 'A polygon needs at least 3 points')
-    if not 2 <= req.player_count <= 8:
-        raise HTTPException(400, 'player_count must be 2-8')
+    from companion import forging
     try:
-        drawn = Polygon(req.polygon)
-        if not drawn.is_valid or drawn.area <= 0:
-            drawn = drawn.buffer(0)
-        camera = req.camera_height or config.load().get('camera_height')
-        options = pipeline.Options(map_size=req.map_size, relief=req.relief, water=req.water,
-                                   forest=req.forest, settlements=max(0, min(300, req.settlements)),
-                                   ruins=max(0, min(300, req.ruins)), roads=req.roads,
-                                   realm=req.realm, cave=req.cave, atmosphere=req.atmosphere,
-                                   landform=req.landform, look=req.look, rock=req.rock,
-                                   farm_min=req.farm_min if req.farm_min == 'random' else max(1, min(10, req.farm_min)),
-                                   landmass=req.landmass, max_lairs=max(0, min(40, req.max_lairs)),
-                                   nests=req.nests if req.nests == 'auto' else max(0, min(8, req.nests)),
-                                   max_nests=max(0, min(8, req.max_nests)),
-                                   ai_expansion=req.ai_expansion, underdog=req.underdog,
-                                   geography=max(0, min(100, req.geography)),
-                                   camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
-        result = pipeline.generate(
-            drawn, player_count=req.player_count, teams=req.teams, width=req.width, height=req.height,
-            lair_requests=req.lair_requests, site_requests=req.site_requests,
-            fairness=req.fairness, seed=req.seed, options=options,
-            symmetry=dict(terrain=req.terrain_symmetry, bases=req.base_symmetry, lairs=req.lair_symmetry,
-                          sites=req.site_symmetry))
-    except (ValueError, lairs_module.guardrails.GuardrailViolation) as error:
+        result = forging.forge(req.model_dump())
+    except forging.BadRequest as error:
         raise HTTPException(400, str(error))
+    return _register(result)
 
-    # The map remembers how it was made (map.ini comment), so Your maps can
-    # forge again from it later - even from a copy a friend was sent.
-    from companion import maps_library
-    made = req.model_dump(exclude={'width', 'height'})
-    made.update(seed=result.seed, version=1)
-    result.ini += maps_library.settings_line(made)
 
+def _register(result):
+    """Keep a forged map as a project (pictures now, the game's files in the background) and give the page
+    what it shows. The same for one map or several forged side by side."""
     project_id = uuid.uuid4().hex
     project_dir = config.PROJECTS / project_id
     _PROJECTS[project_id] = project = {'result': result, 'dir': project_dir}
@@ -366,6 +340,44 @@ def generate(req: GenerateRequest):
         'warnings': result.warnings,
         'seed': result.seed,
     }
+
+
+class BatchRequest(BaseModel):
+    """Several maps at once: one request each (its own seed and, in random-spot mode, its own spot)."""
+    requests: list[GenerateRequest]
+
+
+@app.post('/api/generate/batch')
+def generate_batch(req: BatchRequest):
+    """Forge several maps side by side, as many at once as the cores and free memory allow (batch.py); poll
+    /api/generate/batch/{id} for each as it is made."""
+    from companion import batch, forging
+    if not 1 <= len(req.requests) <= 10:
+        raise HTTPException(400, 'Between 1 and 10 maps at a time')
+    bodies = [r.model_dump() for r in req.requests]
+    try:
+        for body in bodies:
+            forging.check(body)
+    except forging.BadRequest as error:
+        raise HTTPException(400, str(error))
+    batch_id = batch.start(bodies, _register)
+    return {'batch_id': batch_id, 'workers': batch.status(batch_id)['workers']}
+
+
+@app.get('/api/generate/batch/{batch_id}')
+def generate_batch_status(batch_id: str):
+    from companion import batch
+    st = batch.status(batch_id)
+    if st is None:
+        raise HTTPException(404, 'No such batch')
+    return st
+
+
+@app.post('/api/generate/batch/{batch_id}/stop')
+def generate_batch_stop(batch_id: str):
+    from companion import batch
+    batch.stop(batch_id)
+    return batch.status(batch_id) or {}
 
 
 def _stats(result):
@@ -508,6 +520,14 @@ def _stop_packer():
 
 
 atexit.register(_stop_packer)
+
+
+def _stop_batches():
+    from companion import batch
+    batch.shutdown()
+
+
+atexit.register(_stop_batches)
 
 
 def _map_ready(project, timeout=180):
