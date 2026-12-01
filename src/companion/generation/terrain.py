@@ -75,8 +75,10 @@ def default_extent(player_count):
     and 8 players 500 - and their starts 1,500-2,900 apart. Ours were 500-620
     and, with the allowances, 10-40% bigger than official for the same player
     count: the AI's waves trickled across them one by one (owner 2026-11-30,
-    "slowly leak out troops"). Now 440 for two, 15 more a player."""
-    return int(min(560, max(440, 410 + 15 * player_count)))
+    "slowly leak out troops"). WIP: 460 for two, 17 more a player (the 440 + 15 cut broke 8 knobs checks:
+    6-player fairness, inland-sea share, pocket towers; this halfway one still 4 - shape builders tuned
+    on the bigger maps need retuning first)."""
+    return int(min(580, max(460, 430 + 17 * player_count)))
 
 
 def smoothstep(a, b, v):
