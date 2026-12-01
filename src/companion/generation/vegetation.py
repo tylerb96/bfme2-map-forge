@@ -60,6 +60,7 @@ KIT_SHARE = .5       # habitat kits at half their density on the maps they come 
 KIT_MOST = 40        # any one kit object at most this often a map
 ANIMAL_CAP = 30      # wandering animals from the kits, all told (each is a moving unit)
 KIT_GAP = dict(rock=35, tree=60, solid=80, small=25, animal=20)
+OPEN_HABITATS = ('meadow', 'upland')   # no scattered rocks there; the rest of their kit at half (eye test 2026-11-30)
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
@@ -469,7 +470,10 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             continue
         weight = where.astype(float)
         for template, per_km2, role in kit:
-            n = min(KIT_MOST, int(per_km2 * km2 * KIT_SHARE + rng.random()))
+            if name in OPEN_HABITATS and role in ('rock', 'solid'):
+                continue              # open fields stay clean, as on the real maps; rocks gather at cliffs and shores
+            share = KIT_SHARE * (.5 if name in OPEN_HABITATS else 1.0)
+            n = min(KIT_MOST, int(per_km2 * km2 * share + rng.random()))
             if role == 'animal':
                 # Animals bring a place to life even where its habitat is small (forests are 2-4% of most maps,
                 # too little for one deer at the official density): a few by chance wherever the habitat is.
