@@ -150,8 +150,11 @@ behave oddly; Off makes exactly the map you'd get without them.
 **Farm sites per base (at least)** - 1 to 10, or *Random* (drawn from the seed: usually 4
 to 8, now and then as lean as 1 or as rich as 10; the result says which). The computer players build farms *only* on these marked sites, so fewer
 sites means a weaker AI economy; you build wherever you like, so they don't limit you.
-Each base gets this many, plus two more where they fit (at most 10): the default 6 gives
-about 8 (the official maps have a median of 7, the stock ones about 9). A low number also
+Each base gets this many, plus up to five more where they fit (at most 14): the default 6 gives
+about 11. As on the official maps (4 to 14 a base, out to ~2,400 from the start), some are outer
+expansion farms towards the flanks and the middle - worth fighting over - and some are packed closer
+together at home (a farm crowded by its neighbours yields less, but the AI keeps building). None stand
+within 900 of another base. A low number also
 needs less room round each base, so the impassable rock may crowd in closer and an Auto
 map is a little smaller - tighter, more cramped maps; 10 keeps the outer ring clear. If a
 base can't fit its minimum, the generator looks further out on rougher ground, and the
