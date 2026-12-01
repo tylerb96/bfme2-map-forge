@@ -973,6 +973,7 @@ def _second_crossings(t, cost, lake_water, center, seed, same_land=None):
     return out
 
 
+FLANK_RIVER_1V1 = .5                   # a 1v1's river runs on a flank, not between the bases
 SECOND_WAY_APART = (1000.0, 1600.0)   # a second way keeps this far from the first's choke (own dice per map)
 SECOND_WAY_DETOUR = 2.6               # ...on a route at most this much longer than the straight line
 SECOND_WAY_WET = 2600.0               # ...wading at most this far (a long sandbar or shoal)
@@ -1002,7 +1003,7 @@ def _second_ways(t, center, seed, rounds=4):
     made, tries, walls_cut = [], {}, 0
     for _ in range(rounds):
         pairs = flowmeasure.measure(t, t.starts, t.team_ids, keep_cut=True)
-        todo = [p for p in pairs if flowmeasure.single_way(p) and not (set(p['pair']) & lone)
+        todo = [p for p in pairs if (flowmeasure.single_way(p) or flowmeasure.narrow_front(p)) and not (set(p['pair']) & lone)
                 and tries.get(tuple(p['pair']), 0) < 2 and p.get('cut')]
         new, this_round, chokes_seen = [], set(), []
         for p in todo:
@@ -1567,7 +1568,14 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
             b = min(remaining, key=lambda g: abs(math.remainder(g - (a + math.pi), 2 * math.pi)))
             if b in gaps:
                 gaps.remove(b)
-            if course:
+            flank = len(t.starts) == 2 and random.Random(seed + 8631).random() < FLANK_RIVER_1V1
+            if flank:
+                # A 1v1's river on a flank (owner 2026-12-01: 1v1s "typically 1-3 lanes"; the community's
+                # 2-player maps are half one broad open front, ours a third): in at one gap, out by an edge
+                # beside it, so it shapes the map without walling the two bases apart. Own dice.
+                frng = random.Random(seed + 8632)
+                b = a + frng.choice((-1, 1)) * math.radians(frng.uniform(50, 75))
+            elif course:
                 b = a + math.pi + course[2]         # turned with it - or bending away to one side's flank
                 if (getattr(t, 'form', None) or {}).get('landmass', {}).get('kind') in ('isthmus', 'bay'):
                     # The seas lie in the gaps and the land route runs between them: a river from gap

@@ -302,7 +302,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
     # The land against the sea (landmass.py): drawn now, as it sets the room
     # the map needs and where the bases stand. Underground there's no sea.
-    land_kind = landmass.choose(options.landmass, seed, options.water)
+    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count)
     if options.map_size == 'auto':
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
