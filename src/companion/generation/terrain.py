@@ -339,6 +339,17 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
     return z, ridged
 
 
+PROGRESS = None        # pipeline sets it: called with how far the build is (0..1), for the page's progress bars
+
+
+def _tick(fraction):
+    if PROGRESS is not None:
+        try:
+            PROGRESS(fraction)
+        except Exception:
+            pass
+
+
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
@@ -394,6 +405,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 
     z = thermal_erosion(np.clip(z, 0, 2400), iterations=14, spacing=CELL, talus=.55)
 
+    _tick(0.15)
     # 3. Start plateaus ---------------------------------------------------------------
     start_dist = np.full((H, W), np.inf)
     for px, py in starts:
@@ -466,6 +478,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         z = z + (300 * crags * frame + climb) * min(1.0, .2 + (mirror - .5) * 4)
         form['frame'] = True
 
+    _tick(0.35)
     # 3d. Impassable rock that composes the map (landforms.massifs): spurs
     # from the edge, crags, broken ridges - or none. Roads cut passes later.
     z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
@@ -512,6 +525,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         z = z + (MIN_GROUND - low)
         level += MIN_GROUND - low
 
+    _tick(0.5)
     # 3e. The sea (landmass.py): an island realm, an inland sea, islands, a
     # coast, an isthmus, bays. Its plane is the map's one water level, fixed
     # here from the land as it stands.
@@ -548,6 +562,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.hard = hard                   # rock no road cuts through (an uneven-teams pocket's wall)
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
 
+    _tick(0.62)
     # 4. Water ----------------------------------------------------------------------
     # The water's dice depend on the landform too, so the same seed under
     # another landform doesn't repeat the same ponds and rivers.
@@ -687,6 +702,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.refresh()
             t.rock &= t.z > t.water_level + 1.0
 
+    _tick(0.82)
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
     # their own share and the bases stand on the regular ring.

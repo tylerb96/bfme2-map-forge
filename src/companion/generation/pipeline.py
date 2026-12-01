@@ -144,6 +144,7 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     sym = resolve_symmetry(fairness, symmetry)
     if seed is None:
         seed = _fresh_seed(drawn_polygon, options)
+    _TRY[0] = 0
     result, score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests,
                                    sym, seed, options)
     # Lopsided or unreachable: try again with derived seeds, more times when
@@ -157,10 +158,13 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
         if score <= 0 or (k > 0 and score <= GOOD_ENOUGH):
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
+        _TRY[0] = k + 1
         alt, alt_score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests,
                                         site_requests, sym, alt_seed, options)
         if alt_score < score:
             result, score = alt, alt_score
+    _TRY[0] = 0
+    _progress(1.0, 'Done')
     return result
 
 
@@ -239,6 +243,27 @@ def _tilt_providers(options):
     """The odds tilts for this forge: (source, fn(name, outcomes) -> {outcome: multiplier}).
     Geography (0.8), Wild and map flow plug in here."""
     return []
+
+
+# Progress (the page's bars when several maps are forged side by side - batch.py): PROGRESS, when set, is
+# called as (fraction 0..1, what is being done); an attempt made again for balance says so.
+PROGRESS = None
+_TRY = [0]
+
+
+def _progress(fraction, label):
+    if PROGRESS is not None:
+        try:
+            PROGRESS(fraction, label if not _TRY[0] else f'{label} (try {_TRY[0] + 1}, for balance)')
+        except Exception:
+            pass
+
+
+def _terrain_tick(fraction):
+    _progress(.03 + .35 * fraction, 'Raising the land')
+
+
+terrain.PROGRESS = _terrain_tick
 
 
 def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options):
@@ -377,6 +402,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
     flow_kind = flow.choose(options.flow, seed, player_count, teams)
 
+    _progress(0.03, 'Raising the land')
     # Landscape ---------------------------------------------------------------------------
     if below:
         # How free the delving is from one plan turned to every base: by the Terrain dial
@@ -417,6 +443,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50)
 
+    _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
                          rings=underground.FARM_RINGS if below else economy.FARM_RINGS,
@@ -446,6 +473,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         warnings.append(f'Only {min(per_start)} farm sites fit around one of the bases (stock maps have ~9) - the AI '
                         f'economy may be slower there. Another seed may fit more.')
 
+    _progress(0.46, 'Settling lairs and outposts')
     # Objectives: lairs and capturable sites, on usable ground only --------------------------
     farm_points = [(x, y) for x, y, _ in farms]
 
@@ -676,6 +704,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                         f'this map has {"no lake" if not shore else "too little usable shore"}. Set Water to '
                         f'"Rivers and lakes" or Landform to "Basin" for a lake.')
 
+    _progress(0.58, 'Building hamlets and ruins')
     # Settlements, camps, ruins, monuments, battlefields ------------------------------------
     objectives = [(x, y, lairs.GUARD_RANGE.get(k, 250.0)) for k, x, y, _ in placed_lairs]
     objectives += [(x, y, 190.0) for k, x, y, *_ in placed_sites]
@@ -721,6 +750,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         t.refresh()
         _seat_surface_bridges(t, features.surface_bridges(t, shares, seed, center, len(starts)), center)
 
+    _progress(0.68, 'Painting the ground and growing the woods')
     # Heights are final: refresh derived fields and write them ----------------------------------
     t.refresh()
     blank.set_heights(m, np.clip(t.z, 0, 2559))
@@ -757,6 +787,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         passes = ((t.form or {}).get('pocket') or {}).get('passes_at') or ()
         feature_report['ai_expansion'] = len(ai_hints.place(m, t, starts, seed, passes=passes))
 
+    _progress(0.88, 'Filling the air with birdsong')
     # Water, camera, map.ini ---------------------------------------------------------------------
     ini = ''
     if t.water_level is not None:
@@ -805,6 +836,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     feature_report['rock'] = 'cavern walls' if below else t.form.get('massif', {}).get('kind', 'none')
     feature_report['set_pieces'] = 0 if below else len(t.form.get('pieces', [])) + (1 if t.form.get('hero') else 0)
 
+    _progress(0.93, 'Checking every base can reach the others')
     # Playability checks ----------------------------------------------------------------------------
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings,
                             balanced=min(sym['terrain'], sym['bases']) >= BALANCED,
