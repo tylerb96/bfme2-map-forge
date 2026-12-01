@@ -655,6 +655,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         economy.level_pads(t, more)
         t.regrade()
         farms = farms + more
+    # Field farms all over the map where the ground already suits one - no pad levelled (economy.plan_field).
+    field = economy.plan_field(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed, farms,
+                               avoid=[(x, y) for _, x, y, *_ in placed_lairs + placed_sites])
+    farms = farms + field
     land_sites = sum(v for k, v in site_counts.items() if k != 'ShipWright') if site_counts_land is None \
         else site_counts_land
     land_placed = sum(1 for k, *_ in placed_sites if k != 'ShipWright')
