@@ -373,6 +373,13 @@ Ports (ShipWright sites) appear only on lake or sea shores, and at random only o
 
 ## 3. The result
 
+The map's **name** and **description** are written last, from the finished map: the name is in the
+language of its region and says what the map most is (an isle, a ford, a gorge, deep halls...), and the
+description - shown under the name and written into the map - tells what is really there: where the river
+runs and the ground stands high, how many ways lead between the bases, which lairs and sites wait, the
+weather. A name already used by a map in your Maps folder, or by another map you forged this session, is
+never given again; the name box's suggestion button offers another that fits the same map.
+
 - **Plan** - a top-down picture: ground colours, relief, water, woods, roads (solid) and
   footpaths (dotted), farm sites (yellow squares), lairs (red triangles), capturable sites
   (white dots), hamlets and ruins (brown squares), and the bases (coloured circles).

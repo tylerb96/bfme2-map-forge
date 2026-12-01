@@ -400,7 +400,7 @@ def main():
             check('a forged map shows its title and tags', page.inner_text('#result-title').strip() and '2 players' in tags, tags)
             check('Great lake is named in the tags', 'Great lake' in tags, tags)
             desc = page.inner_text('#result-description').strip() if page.is_visible('#result-description') else ''
-            check('the map's description shows under its title, whole sentences, and says its lake',
+            check("the map's description shows under its title, whole sentences, and says its lake",
                   desc[:1].isupper() and desc.endswith('.') and 'lake' in desc.lower(), desc)
             page.wait_for_selector('#last-forge-chip', timeout=10000)
             first_chip = page.eval_on_selector('#preset-chips', 'el => el.firstElementChild && el.firstElementChild.id')

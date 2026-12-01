@@ -282,26 +282,41 @@ def _water_clauses(fa, rng):
     return out
 
 
+def _pick(rng, options):
+    """One of several ways to say a thing (each option a str, or None to skip it)."""
+    return rng.choice([o for o in options if o])
+
+
 def _land_sentence(fa, rng):
     region = _region_text(fa['regions'])
+    two = len(fa['regions']) > 1
     if fa['realm'] == 'underground':
         cave = rng.choice(CAVE.get(fa.get('cave'), ['deep halls']))
         layout = LAYOUT.get(fa.get('layout'), 'winding tunnels')
-        return rng.choice([f'A delving deep beneath {region}: {layout} around {cave}.',
-                           f'Far under {region} lie {layout}, gathered about {cave}.'])
+        return _pick(rng, [f'A delving deep beneath {region}: {layout} around {cave}.',
+                           f'Far under {region} lie {layout}, gathered about {cave}.',
+                           f'Below {region}, {layout} lead round {cave}.',
+                           f'Dwarves once dug here, under {region}: {layout} and, at the heart of it, {cave}.'
+                           if set(fa['regions']) & {'moria', 'erebor'} or fa.get('layout') == 'city' else None,
+                           f'No sun reaches these {layout} beneath {region}, nor the depths of {cave}.'])
     sea = fa['landmass'] in LANDMASS
     land = rng.choice(LANDMASS[fa['landmass']] if sea else LANDFORM.get(fa['landform'], LANDFORM['open']))
-    text = f"{_cap(land)} {rng.choice(['in', 'in', 'on the borders of'] if len(fa['regions']) > 1 else ['in'])} {region}"
+    where = rng.choice(['in', 'on the borders of', 'between'] if two else ['in', 'in', 'deep in', 'out in'])
+    if where == 'between':
+        region = region.replace(' and ', ' and ', 1)
+    text = f'{_cap(land)} {where} {region}'
     if fa.get('sea_at') and fa['landmass'] in ('coast', 'bay'):
-        text += f", the sea to {fa['sea_at']}"
+        text += rng.choice([f", the sea to {fa['sea_at']}", f", open to the sea in {fa['sea_at']}"])
     water = _water_clauses(fa, rng)[:2]
     flowing = [w for w in water if w.startswith(('a river', 'a broad', 'a stream', 'a braided'))]
     still = [w for w in water if w not in flowing]
-    lead = rng.choice(['cut by', 'crossed by', 'with'])
+    lead = rng.choice(['cut by', 'crossed by', 'with', 'split by'] if flowing and flowing[0].startswith(('a river', 'a broad', 'a braided'))
+                      else ['crossed by', 'with'])
     if flowing:
         text += f', {lead} {_and(flowing)}'
     if still:
-        text += (f', and {_and(still)}' if lead == 'with' else f', and with {_and(still)}') if flowing             else f', with {_and(still)}'
+        text += (f', and {_and(still)}' if lead == 'with' else f', and with {_and(still)}') if flowing \
+            else f', with {_and(still)}'
     return text + '.'
 
 
@@ -311,21 +326,29 @@ def _ground_sentence(fa, rng):
     bits = []
     if fa['landmass'] in LANDMASS and fa['landform'] in LANDFORM_CLAUSE:
         bits.append(LANDFORM_CLAUSE[fa['landform']])
-    if fa['levels'] >= 2 and fa.get('high_at'):
-        bits.append(rng.choice([f"the ground steps up to a raised field in {fa['high_at']}",
-                                f"the land stands on {_num(fa['levels'])} levels joined by ramps, highest in {fa['high_at']}",
-                                f"banks and ramps climb to higher ground in {fa['high_at']}"]))
-    elif fa.get('relief', 0) > 60 and fa.get('high_at') and fa['high_at'] != 'the middle':
-        bits.append(f"the land rises toward {fa['high_at']}")
+    hi = fa.get('high_at')
+    if fa['levels'] >= 2 and hi:
+        bits.append(_pick(rng, [f'the ground steps up to a raised field in {hi}',
+                                f"the land stands on {_num(fa['levels'])} levels joined by ramps, highest in {hi}",
+                                f'banks and ramps climb to higher ground in {hi}',
+                                f'whoever holds the high ground in {hi} looks down on the rest',
+                                f'a long bank lifts {hi} above the lowland, with ramps where the roads climb']))
+    elif fa.get('relief', 0) > 60 and hi and hi != 'the middle':
+        bits.append(_pick(rng, [f'the land rises toward {hi}', f'the ground climbs gently toward {hi}',
+                                f'{hi} stands higher than the rest']))
     if fa.get('massif_at'):
-        bits.append(rng.choice([f"a lone massif towers in {fa['massif_at']}",
-                                f"a great mountain stands in {fa['massif_at']}"]))
+        m = fa['massif_at']
+        bits.append(_pick(rng, [f'a lone massif towers in {m}', f'a great mountain stands in {m}',
+                                f'a mountain shoulders up out of {m}', f'{m} is held by a great mass of rock']))
     elif fa['rock'] in ROCK:
         bits.append(rng.choice(ROCK[fa['rock']]))
-    if fa.get('forest', 0) > .25:
-        bits.append(f"thick woods cover {fa['forest_at']}" if fa.get('forest_at') else 'thick woods cover much of it')
-    elif fa.get('forest', 0) > .1 and fa.get('forest_at'):
-        bits.append(f"woods grow in {fa['forest_at']}")
+    fo, fat = fa.get('forest', 0), fa.get('forest_at')
+    if fo > .25:
+        bits.append(_pick(rng, [f'thick woods cover {fat}' if fat else 'thick woods cover much of it',
+                                f'deep forest fills {fat}' if fat else 'forest crowds close on every side',
+                                'woods hem in the open ground']))
+    elif fo > .1 and fat:
+        bits.append(_pick(rng, [f'woods grow in {fat}', f'a wood stands in {fat}', f'trees gather in {fat}']))
     if not bits:
         return ''
     first, rest = bits[0], bits[1:]
@@ -337,30 +360,52 @@ def _ground_sentence(fa, rng):
 def _players_sentence(fa, rng):
     n, teams = fa['players'], fa['teams']
     if teams and len(teams) == 2 and teams[0] != teams[1]:
-        s = f'{_cap(_num(teams[1]))} stand against {_num(teams[0])}'
+        a, b = _num(teams[1]), _num(teams[0])
+        s = _pick(rng, [f'{_cap(a)} stand against {b}', f'{_cap(a)} hold out against {b}',
+                        f'The few against the many: {a} against {b}'])
         if fa['pocket']:
             k = fa['pocket']
-            s += f", the smaller side walled in a pocket with {_num(k)} pass{'es' if k > 1 else ''}"
+            s += _pick(rng, [f", the smaller side walled in a pocket with {_num(k)} pass{'es' if k > 1 else ''}",
+                             f", the smaller side behind mountain walls with {_num(k)} pass{'es' if k > 1 else ''} in"])
     elif teams and len(teams) == 2:
-        s = rng.choice([f'{_cap(_num(teams[0]))} against {_num(teams[1])}', f'Two teams of {_num(teams[0])} face each other'])
+        k = _num(teams[0])
+        s = _pick(rng, [f'{_cap(k)} against {k}', f'Two teams of {k} face each other', f'Two hosts of {k} meet here',
+                        f'{_cap(k)} allies stand against {k}'])
     elif teams:
-        s = _cap(' against '.join(_num(k) for k in teams)) + ', each side for itself'
+        s = _cap(' against '.join(_num(k) for k in teams)) + _pick(rng, [', each side for itself', ', three sides and no peace'
+                                                                         if len(teams) == 3 else None])
     elif n == 2:
-        s = rng.choice(['Two lords face each other', 'Two rivals meet here', 'Two armies face off'])
+        s = _pick(rng, ['Two lords face each other', 'Two rivals meet here', 'Two armies face off',
+                        'Two hosts contest this ground', 'A duel between two lords'])
     else:
-        s = rng.choice([f'{_cap(_num(n))} rivals fight for it', f'{_cap(_num(n))} lords share it, each for themselves'])
+        N = _cap(_num(n))
+        s = _pick(rng, [f'{N} rivals fight for it', f'{N} lords share it, each for themselves',
+                        f'{N} armies and no allies', f'{N} warlords carve it up between them',
+                        f'Every lord for themselves, {_num(n)} of them'])
     return s + '.'
 
 
 def _ways_sentence(fa, rng):
     if fa['landmass'] in ISLANDS:
-        return rng.choice(['Ships rule the straits.', 'Each base keeps a port, and the sea is the road.',
-                           'Every base has its harbour; the fight is over the water.'])
+        return _pick(rng, ['Ships rule the straits.', 'Each base keeps a port, and the sea is the road.',
+                           'Every base has its harbour; the fight is over the water.',
+                           'No road joins the bases: build ships, or stay home.',
+                           'Whoever rules the water rules the map.'])
     out = []
     if fa.get('lanes'):
         k = fa['lanes']
-        out.append('The ways between the bases are many and open' if k >= 4 else
-                   f'{_cap(_num(k))} main ways lead between the bases' if k >= 2 else 'One main way leads between the bases')
+        if k >= 4:
+            out.append(_pick(rng, ['The ways between the bases are many and open',
+                                   'The land lies open between the bases',
+                                   'Armies can come at each other from almost anywhere']))
+        elif k >= 2:
+            out.append(_pick(rng, [f'{_cap(_num(k))} main ways lead between the bases',
+                                   f'The bases are joined by {_num(k)} main ways',
+                                   f'There are {_num(k)} main roads to war']))
+        else:
+            out.append(_pick(rng, ['One main way leads between the bases',
+                                   'A single main way runs between the bases - hold it and you hold the map',
+                                   'Everything funnels down one main way']))
     cross = []
     if fa['bridges']:
         cross.append('a bridge' if fa['bridges'] == 1 else f"{_num(fa['bridges'])} bridges")
@@ -369,7 +414,8 @@ def _ways_sentence(fa, rng):
     if cross:
         water = 'the dark water' if fa['realm'] == 'underground' else 'the water'
         verb = 'crosses' if len(cross) == 1 and cross[0].startswith('a ') else 'cross'
-        out.append(f'{_and(cross)} {verb} {water}')
+        out.append(_pick(rng, [f'{_and(cross)} {verb} {water}',
+                               f'the roads cross {water} by {_and(cross)}' if fa['realm'] != 'underground' else None]))
     return _cap('; '.join(out)) + '.' if out else ''
 
 
@@ -378,25 +424,50 @@ def _prize_sentence(fa, rng):
     sites, sp = _things(fa['sites'], SITE_WORDS, rng)
     places, pp = _things({k: v for k, v in fa['places'].items() if k in ('battlefield', 'ruin', 'monument')},
                          PLACE_WORDS, rng, limit=1, counts=False)
+    homes, hp = _things({k: v for k, v in fa['places'].items() if k in ('settlement', 'camp')}, PLACE_WORDS, rng,
+                        limit=2, counts=False)
     out = []
     if lairs:
-        out.append(rng.choice([f'{_cap(lairs)} {"wait" if lp else "waits"} for the bold', f'Beware {lairs}',
-                               f'{_cap(lairs)} {"guard" if lp else "guards"} {"their" if lp else "its"} gold']))
+        out.append(_pick(rng, [f'{_cap(lairs)} {"wait" if lp else "waits"} for the bold', f'Beware {lairs}',
+                               f'{_cap(lairs)} {"guard" if lp else "guards"} {"their" if lp else "its"} gold',
+                               f'{_cap(lairs)} {"lurk" if lp else "lurks"} in the wilds',
+                               f'There is gold in {lairs}, for those who dare']))
     if sites:
-        out.append(rng.choice([f'Take {sites} to get ahead', f'Whoever holds {sites} has the upper hand',
-                               f'{_cap(sites)} - take {"them" if sp else "it"} before your enemy does']))
+        them = 'them' if sp else 'it'
+        out.append(_pick(rng, [f'Take {sites} to get ahead', f'Whoever holds {sites} has the upper hand',
+                               f'{_cap(sites)} - take {them} before your enemy does',
+                               f'Seize {sites} early', f'{_cap(sites)} {"are" if sp else "is"} there for the taking']))
     if places and rng.random() < .7:
-        out.append(f'{_cap(places)} {"lie" if pp else "lies"} along the way')
+        out.append(_pick(rng, [f'{_cap(places)} {"lie" if pp else "lies"} along the way',
+                               f'You will pass {places}',
+                               f'{_cap(places)} {"tell" if pp else "tells"} of older wars'
+                               if 'battlefield' in places or 'ruins' in places else None]))
+    elif homes and rng.random() < .6:
+        out.append(_pick(rng, [f'{_cap(homes)} {"keep" if hp else "keeps"} out of the way of the war, for now',
+                               f'Folk still live here: {homes}']))
     return '. '.join(out) + '.' if out else ''
+
+
+MOOD_SENT = {
+    'clear': ['All of it under a clear sky.', 'The day is clear and the sky wide.', 'It is a fine day for a war.'],
+    'dusk': ['All of it in the failing light of dusk.', 'Evening is falling.', 'The sun sits low and golden.',
+             'The light is going.'],
+    'haze': ['Haze drifts over all of it.', 'A pale mist hangs over the land.', 'The far side is lost in haze.'],
+    'rain': ['Rain falls on all of it.', 'Grey rain sweeps in.', 'The sky is heavy with rain.'],
+    'snow': ['Snow lies over all of it.', 'Winter holds the land.', 'It is cold, and the snow lies deep.'],
+}
 
 
 def _mood_sentence(fa, rng):
     mood = str(fa['mood'])
     if mood.startswith('sun:'):
-        return f"All of it lies under the {SUNS.get(mood[4:], 'dark')} sun of Mordor."
-    if fa['realm'] == 'underground' or mood not in MOOD or rng.random() < .4:
+        sun = SUNS.get(mood[4:], 'dark')
+        a = 'An' if sun[0] in 'aeiou' else 'A'
+        return _pick(rng, [f'All of it lies under the {sun} sun of Mordor.', f'{a} {sun} sun burns through the smoke.',
+                           f'The sky is {sun} with the fumes of Mordor.'])
+    if fa['realm'] == 'underground' or mood not in MOOD_SENT or rng.random() < .4:
         return ''
-    return f'All of it {rng.choice(MOOD[mood])}.'
+    return rng.choice(MOOD_SENT[mood])
 
 
 MAX_DESCRIPTION = 420
@@ -405,7 +476,8 @@ MAX_DESCRIPTION = 420
 def text(fa, seed):
     """The map's description: a few sentences in varied words, every one true of the map, whole sentences
     only and no longer than MAX_DESCRIPTION (the least telling go first)."""
-    rng = random.Random(seed * 7 + 46001)
+    from companion.generation.naming import mix
+    rng = random.Random(seed * 7 + 46001 + mix(fa))
     parts = dict(land=_land_sentence(fa, rng), ground=_ground_sentence(fa, rng), players=_players_sentence(fa, rng),
                  ways=_ways_sentence(fa, rng), prizes=_prize_sentence(fa, rng), mood=_mood_sentence(fa, rng))
     order = ['land', 'ground', 'players', 'ways', 'prizes', 'mood']
