@@ -2432,7 +2432,7 @@ def useful_ports(t, spots, starts):
     """The lake-shore port spots worth a ShipWright: on water of at least PORT_WATER_KM2 whose shores lie
     nearest to two or more bases (ships can take an army somewhere). Owner 2026-11-30: "useless ports
     that go to tiny bodies of water that have no room or use for the map"."""
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     if not spots or t.water is None:
         return []
     bodies, keep = [], []
