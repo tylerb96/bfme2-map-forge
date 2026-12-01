@@ -46,6 +46,15 @@ textures, trees and shrubs, how rough the land is, how much water there is, the
 creatures in the lairs, the hamlets and ruins, the weather and ambient sounds, and the
 language of its name.
 
+The ground is painted the way the official maps paint it: each kind of ground - grass,
+lush grass, leaf litter, dirt, rock, shore - is several textures that EA's designers lay
+side by side, in natural patches (16-21 textures a map). The land itself adds its own
+look on top of the region's: a marsh (low, wet ground among pools and channels) gets
+Dead Marshes mud and grass, reeds and ferns, dead trees and dark rocks, and frogs in the
+reeds, wherever it lies. Round each fortress the ground is dressed as on the official maps
+- grass and shrubs from close by, trees and rocks a little further out - leaving the
+fortress and the AI's first buildings their room.
+
 The map shown is the game's own War of the Ring board, read from your BFME2 install. If
 the game can't be read, a simple drawn map of the regions stands in for it.
 
