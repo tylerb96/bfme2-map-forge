@@ -63,6 +63,8 @@ def grids(t):
         walk &= ~t.deep
     if getattr(t, 'rock', None) is not None:
         walk &= ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck                    # crossed on the bridge (underground.seat_bridges)
     water = t.water if t.water is not None else np.zeros(walk.shape, bool)
     k = max(1, int(round(FLOW / terrain.CELL)))
     cost = _pool(walk & ~water, k) + SHALLOW * _pool(walk & water, k)

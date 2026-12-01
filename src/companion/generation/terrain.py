@@ -203,6 +203,7 @@ class Terrain:
     slope: np.ndarray = None
     water: np.ndarray = None        # bool: under the water plane
     deep: np.ndarray = None         # bool: too deep to wade
+    deck: np.ndarray = None         # bool: walked on a bridge's deck (the ground under it is not walkable)
     water_dist: np.ndarray = None   # world units to the nearest water cell (large if none)
     corridor_dist: np.ndarray = None
     start_dist: np.ndarray = None
