@@ -36,7 +36,7 @@ PER_BASE = 2
 
 def place(m, t, starts, seed, passes=()):
     """Add the markers; returns their positions [(x, y, base)]."""
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     from companion.generation import texturing
     rng = random.Random(seed + 7700)
     ex, ey = t.extent

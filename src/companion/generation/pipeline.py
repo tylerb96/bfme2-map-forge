@@ -950,7 +950,7 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
         walk &= ~t.rock                   # the impassable rock is flagged so in the map (texturing._commit)
     if getattr(t, 'deck', None) is not None:
         walk |= t.deck                    # crossed on the bridge (underground.seat_bridges)
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
     report['starts_connected'] = connected

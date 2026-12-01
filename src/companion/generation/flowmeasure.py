@@ -296,7 +296,7 @@ def sea_pairs(t, starts, tid, ports):
     world points of the ShipWrights. Returns a set of (i, j)."""
     if not ports:
         return set()
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     water = np.asarray(t.water, bool)
     from companion.generation.terrain import CELL as cell
     reach = int(PORT_REACH / cell) + 1
