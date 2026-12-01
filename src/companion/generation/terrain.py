@@ -276,38 +276,35 @@ class Terrain:
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
 
 
-TERRACE_STYLES = (('rolling', .2), ('soft', .35), ('terraced', .45))
+CALM_STYLES = (('rolling', .2), ('calm', .45), ('still', .35))
 
 
-def _terrace(t, seed):
-    """Step t.z's gentle open ground into treads (build, stage 6). Returns the style drawn."""
+def _calm(t, seed):
+    """Calm the open fields (build, stage 6): the small and medium bumps of gentle open ground smoothed away
+    toward a broad version of the land, so fields lie flat as on the real maps while the big shapes, rock,
+    ridges, river valleys, base plateaus and routes stay. Returns the style drawn."""
     rng = random.Random(seed + 4520)
-    style = rng.choices([s for s, _ in TERRACE_STYLES], weights=[w for _, w in TERRACE_STYLES])[0]
+    style = rng.choices([s for s, _ in CALM_STYLES], weights=[w for _, w in CALM_STYLES])[0]
     if style == 'rolling':
         return dict(style=style)
-    strength, riser = (.85, .5) if style == 'soft' else (1.0, .35)
-    step = rng.uniform(40.0, 70.0)                     # a few broad levels, not contour stripes
-    z = t.z
-    wander = step * .6 * fbm(t.sx, t.sy, scale=750, seed=seed + 4521, octaves=3)      # tread edges that wander
-    q = (z + wander) / step
-    base = np.floor(q)
-    stepped = (base + smoothstep(1 - riser, 1.0, q - base)) * step - wander
-    gentle = 1 - smoothstep(.15, .3, t.slope)                                         # steep ground kept as it is
+    strength = .7 if style == 'calm' else .95
+    broad = gaussian(t.z, rng.uniform(14, 22))              # the land's big shape, its bumps gone
+    gentle = 1 - smoothstep(.18, .35, t.slope)               # steep ground (ridges, walls, cliffs) kept as it is
     keep = smoothstep(START_BLEND, START_BLEND + 300, t.start_dist) * smoothstep(CORRIDOR_HALF * 1.1, CORRIDOR_HALF * 1.8,
                                                                                   t.corridor_dist)
     if t.water_level is not None:
         keep = keep * smoothstep(80, 160, t.water_dist)
     w = strength * gentle * keep
     if getattr(t, 'rock', None) is not None:
-        w = w * ~t.rock
+        w = w * ~gaussian(t.rock.astype(float), 3).astype(bool)
     if getattr(t, 'frame', None) is not None:
         w = w * (t.frame < .02)
-    new = z * (1 - w) + stepped * w
+    new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
-        new = np.where(z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
+        new = np.where(t.z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
     t.z = new
     t.refresh()
-    return dict(style=style, step=round(step, 1))
+    return dict(style=style)
 
 
 def _wobble(dx, dy, rng, turn=0.0):
@@ -746,12 +743,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.corridors = list(t.corridors) + made
             t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
             _wear(t, seed)
-    # 6. Terraces: gentle ground turned into level treads joined by short rises, as designed maps read (the
-    # official and community maps: 72% flat, 12% gentle; ours were 23-63% flat, 22-42% gentle lumps -
-    # local/wip/DEEP_DIVE_AI_AND_CHARACTER.md). Last, so nothing smooths them away again; never a base's
-    # plateau, a route's graded band, water or its banks, rock or steep ground; by chance per map, rolling
-    # land too; matched coordinates, so a fair map's shares get the same steps.
-    form['terraces'] = _terrace(t, seed)
+    # 6. Calm fields: the real maps' open ground is flat (official and community maps: 72% flat, 12% gentle;
+    # ours 23-63% flat, 22-42% gentle lumps), their height gathered into deliberate features - ridges, rims,
+    # gorges. A terrace pass was tried first and failed the eye test (thin contour stripes, then scratch-like
+    # ledges - local/scratch/eye_terraces.png). Last, so nothing re-roughens it; never a base's plateau, a
+    # route's band, water or banks, rock or steep ground; by chance per map, rolling land too.
+    form['calm'] = _calm(t, seed)
     return t
 
 
