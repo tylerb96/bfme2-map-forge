@@ -64,6 +64,7 @@ BRIDGE_SCALES = (.85, 1.15)   # near the official size (official maps place thes
 BRIDGE_GAP = (.55, .8)        # the gap spanned, as a share of the bridge's length (ramps rest on the banks)
 BRIDGE_PAD = 90.0      # bridges whose ends lie within two of these share one bank height
 BRIDGE_CLEAR = 15.0    # under the span the ground lies at least this far below the banks
+BRIDGE_APART = 120.0   # bridges' footprints keep at least this far apart
 BRIDGE_STEP = 6.0      # banks further apart in height than this: no bridge
 BRIDGE_HALF = BRIDGE_KITS['IronHillsBridge01']['width'] / 2   # a causeway's half-width where a bridge is not built
 LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
@@ -202,6 +203,22 @@ def seat_bridges(z, x, y, bridges, gap, level, low, border, below=True):
             keep.append(p)
         else:
             SEAT_LOG.append(('ramp end not on open ground', p['src']))
+    plans = keep
+    # Never two bridges over one another (owner 2026-12-01, Ghulburz: two crossings planned to one bank put
+    # two stone bridges side by side, overlapping): a bridge whose footprint comes within BRIDGE_APART of
+    # one already kept is not built - the kept one serves both ways (the checks still test every route).
+    keep, prints = [], []
+    for p in plans:
+        (ax, ay), (ux, uy) = p['a'], p['u']
+        along = (x - ax) * ux + (y - ay) * uy
+        across = np.abs(-(x - ax) * uy + (y - ay) * ux)
+        foot = ((across < p['w'] + BRIDGE_APART / 2) & (along > p['mid'] - p['half'] - BRIDGE_APART / 2)
+                & (along < p['mid'] + p['half'] + BRIDGE_APART / 2))
+        if any((foot & f).any() for f in prints):
+            SEAT_LOG.append(('beside another bridge', p['src']))
+            continue
+        keep.append(p)
+        prints.append(foot)
     plans = keep
     # One bank height per bridge, shared by bridges whose ramps meet.
     group = list(range(len(plans)))
