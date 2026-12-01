@@ -178,7 +178,10 @@ def analyse(t, fair=False, seed=0):
             item = dict(kind=kind, cells=len(cells), at=(float(cols.mean() * CELL), float(rows.mean() * CELL)),
                         spread=round(spread, 3), lobes=lobes_k, lobe_share=round(lobe_share, 2),
                         edge=touches_edge)
-            length_, seg = _straight(own, rng)
+            # Each outline sampled on its own dice, from the outline itself: with one shared stream, a pond more or
+            # less earlier on the map changed every later outline's samples and flipped results (2026-12-01).
+            own_rng = np.random.default_rng([seed if isinstance(seed, int) else 0, len(cells), int(rows.sum()) % 2 ** 31])
+            length_, seg = _straight(own, own_rng)
             item.update(straight=round(length_), straight_at=seg)
             faults = []
             if not touches_edge and spread < ROUND:
