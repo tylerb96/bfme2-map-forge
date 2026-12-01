@@ -1853,7 +1853,7 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     if pad[0] > 0 or pad[1] > 0:
         full = np.pad(full, ((0, max(pad[0], 0)), (0, max(pad[1], 0))))
     full = gaussian(full.astype(float), 2.5) > .5
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     full = flood(full, [(r0 * stride, c0 * stride)]) if full[r0 * stride, c0 * stride] else full
     if not full.any():
         return None
@@ -2260,7 +2260,7 @@ def _corridors(t, center, seed):
         pairs = []
     if getattr(t, 'sea', None) is not None and t.sea.any():
         # Islands: a road only between places on the same land (none across the sea).
-        from mapworkshop.mapkit.walkable import flood
+        from companion.generation.fastflood import flood
         # Only the body of the sea parts lands: a river's mouth inside the sea's
         # outline is river-wide, and rivers get fords (dropping its thin strips
         # here kept every road off a map whose rivers ran into an inland sea).
