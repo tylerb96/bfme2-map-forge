@@ -276,6 +276,40 @@ class Terrain:
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
 
 
+TERRACE_STYLES = (('rolling', .2), ('soft', .35), ('terraced', .45))
+
+
+def _terrace(t, seed):
+    """Step t.z's gentle open ground into treads (build, stage 6). Returns the style drawn."""
+    rng = random.Random(seed + 4520)
+    style = rng.choices([s for s, _ in TERRACE_STYLES], weights=[w for _, w in TERRACE_STYLES])[0]
+    if style == 'rolling':
+        return dict(style=style)
+    strength, riser = (.85, .5) if style == 'soft' else (1.0, .35)
+    step = rng.uniform(40.0, 70.0)                     # a few broad levels, not contour stripes
+    z = t.z
+    wander = step * .6 * fbm(t.sx, t.sy, scale=750, seed=seed + 4521, octaves=3)      # tread edges that wander
+    q = (z + wander) / step
+    base = np.floor(q)
+    stepped = (base + smoothstep(1 - riser, 1.0, q - base)) * step - wander
+    gentle = 1 - smoothstep(.15, .3, t.slope)                                         # steep ground kept as it is
+    keep = smoothstep(START_BLEND, START_BLEND + 300, t.start_dist) * smoothstep(CORRIDOR_HALF * 1.1, CORRIDOR_HALF * 1.8,
+                                                                                  t.corridor_dist)
+    if t.water_level is not None:
+        keep = keep * smoothstep(80, 160, t.water_dist)
+    w = strength * gentle * keep
+    if getattr(t, 'rock', None) is not None:
+        w = w * ~t.rock
+    if getattr(t, 'frame', None) is not None:
+        w = w * (t.frame < .02)
+    new = z * (1 - w) + stepped * w
+    if t.water_level is not None:
+        new = np.where(z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
+    t.z = new
+    t.refresh()
+    return dict(style=style, step=round(step, 1))
+
+
 def _wobble(dx, dy, rng, turn=0.0):
     """-1..1 by direction round a point: a few low lobes with random phases,
     for outlines that aren't perfect circles."""
@@ -712,6 +746,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.corridors = list(t.corridors) + made
             t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
             _wear(t, seed)
+    # 6. Terraces: gentle ground turned into level treads joined by short rises, as designed maps read (the
+    # official and community maps: 72% flat, 12% gentle; ours were 23-63% flat, 22-42% gentle lumps -
+    # local/wip/DEEP_DIVE_AI_AND_CHARACTER.md). Last, so nothing smooths them away again; never a base's
+    # plateau, a route's graded band, water or its banks, rock or steep ground; by chance per map, rolling
+    # land too; matched coordinates, so a fair map's shares get the same steps.
+    form['terraces'] = _terrace(t, seed)
     return t
 
 
