@@ -50,6 +50,8 @@ from mapworkshop.mapkit.variety import spot_random
 from companion.biomes.ecology import kind
 from companion.generation.terrain import CORRIDOR_HALF, START_FLAT, gaussian, smoothstep
 
+YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
+YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
 SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
 SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
@@ -60,10 +62,16 @@ def masks(t, farms, objectives):
     from companion.generation.economy import PAD_CLEAR
     # Trees may stand at the verge of a road (as on the stock maps), so the
     # solid-object exclusion is narrower than the graded corridor itself.
-    hard = (t.start_dist < START_FLAT + 40) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
+    # Base yards dressed like the official ones (owner 2026-11-30: "the areas around the fortresses ...
+    # feels bare"; "doesn't need to be anywhere near 'perfect' as long as ai can build their farms and
+    # buildings immediately around it"). Official maps: grass and shrubs from the fortress out, 10-26 trees
+    # per km2 at 350-700; ours had nothing inside 500 and almost no trees inside 700. The AI's base layouts
+    # reach ~300 (Bases.big) and the engine keeps 350 clear for the fortress: grass and shrubs (small
+    # geometry) from YARD_COVER, trees, rocks and anything solid from YARD_SOLID.
+    hard = (t.start_dist < YARD_SOLID) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
     if getattr(t, 'rock', None) is not None:
         hard = hard | t.rock          # impassable rock: no trees, hamlets or ruins on it
-    soft = (t.start_dist < START_FLAT - 120) | (t.track > .35)
+    soft = (t.start_dist < YARD_COVER) | (t.track > .35)
     if t.water_level is not None:
         hard |= t.z < t.water_level + .8
     ex, ey = t.extent
@@ -337,7 +345,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
     clumps(((forest > .45) & ~soft).astype(float), 'Understory', lists['under_shrubs'], int(SHRUB_CAP * .12), 150, (1, 3), 40, 45)
     if t.water_level is not None:
         shore = (t.water_dist < 40) & (t.z > t.water_level - 1.8) & (t.slope < .45) & ~(soft & ~t.water)
-        shore &= t.start_dist > START_FLAT - 120
+        shore &= t.start_dist > YARD_COVER
         clumps(shore.astype(float), 'Rushes', lists['riparian'], int(SHRUB_CAP * .2), 150, (4, 9), 24, 14, allow=shore)
     drift = fbm(t.x - 1700, t.y + 900, scale=300, seed=seed + 220, octaves=3)
     meadow = (forest <= .02) & ~soft & (t.slope < .3) & (drift > .08 - .25 * (eco.numbers['meadow_density'] - .5))
@@ -387,7 +395,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             a, d = downhill + rng.uniform(-1.1, 1.1), rng.uniform(45, 170)
             p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
                   max_slope=.85)
-    steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > START_FLAT + 90) & (t.corridor_dist > CORRIDOR_HALF)
+    steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > YARD_SOLID) & (t.corridor_dist > CORRIDOR_HALF)
     if t.water_level is not None:
         steep &= t.z > t.water_level + .8
     if lists['rocks_small'] and steep.any():
