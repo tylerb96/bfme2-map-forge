@@ -435,6 +435,20 @@ def main():
             page.keyboard.press('Escape')
             check('Esc closes the enlarged plan and keeps the chosen spot',
                   not page.is_visible('#map-modal') and page.is_enabled('#create-btn'))
+            # Plan overlays (overlays.py): each button lays its layer over the plan, at the plan's own size,
+            # with its key; Plan only brings the plan back.
+            plan_size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
+            for kind in ('buildable', 'walkable', 'elevation', 'water'):
+                page.click(f'#overlay-bar .ovl[data-overlay="{kind}"]')
+                page.wait_for_function(f"() => {{ const i = document.querySelector('#view-preview'); "
+                                       f"return i.src.includes('/overlay/{kind}.png') && i.complete && i.naturalWidth > 0; }}",
+                                       timeout=60000)
+                size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
+                check(f'the {kind} overlay shows over the plan, same size, with its key',
+                      size == plan_size and page.is_visible('#overlay-key'), f'{size} vs {plan_size}')
+            page.click('#overlay-bar .ovl[data-overlay=""]')
+            check('Plan only brings the plan back and hides the key',
+                  'preview.png' in page.eval_on_selector('#view-preview', 'i => i.src') and not page.is_visible('#overlay-key'))
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 
@@ -597,6 +611,17 @@ def main():
             page.fill('#variations', '2')
             had = len(page.query_selector_all('#history button'))
             page.click('#create-btn')
+            # Side by side, each map gets its own bar, moving, with what it is doing (batch.py progress)
+            try:
+                page.wait_for_function("() => { const rows = document.querySelectorAll('#busy-maps .bm-row');"
+                                       " return rows.length === 2 && [...rows].some((r) => parseFloat(r.querySelector('.bm-bar i').style.width) > 0"
+                                       " && r.querySelector('.bm-stage').textContent.length > 0); }", timeout=300000)
+                bars = page.eval_on_selector_all('#busy-maps .bm-row', 'rs => rs.map((r) => [r.querySelector(".bm-bar i").style.width, r.querySelector(".bm-stage").textContent])')
+                if shots:
+                    page.locator('#busy .busy-box').screenshot(path=str(shots / 'busy_maps.png'))
+                check('the progress popup shows a bar for each map, with its stage', len(bars) == 2, str(bars))
+            except Exception as error:
+                check('the progress popup shows a bar for each map, with its stage', False, str(error)[:200])
             page.wait_for_function(f"document.querySelectorAll('#history button').length >= {had + 2}"
                                    " && document.querySelector('#busy').classList.contains('hidden')", timeout=400000)
             origins = page.evaluate('() => history.slice(0, 2).map((r) => r.summary.origin)')

@@ -311,3 +311,19 @@ body.view3d-full { overflow: hidden; }
 .manage-list .forged { color: var(--gold-2); font-size: .72rem; }
 .mg-trash { padding: .3rem 1rem; border-top: 1px solid var(--line); max-height: 30vh; overflow-y: auto; }
 .mg-trash .row { display: flex; gap: .6rem; align-items: center; margin: .25rem 0; }
+
+/* Several maps side by side: a bar each (renderBusyMaps) */
+.busy-maps { display: grid; gap: .45rem; width: min(560px, 80vw); margin: .3rem 0; text-align: left; }
+.bm-row { display: grid; grid-template-columns: 4.2rem 1fr; grid-template-rows: auto auto; column-gap: .7rem; row-gap: .15rem; align-items: center; }
+.bm-name { grid-row: 1 / 3; font-weight: 600; color: var(--gold); font-size: .9rem; }
+.bm-bar { height: 8px; border-radius: 4px; background: var(--line-2); overflow: hidden; }
+.bm-bar i { display: block; height: 100%; width: 0; background: var(--gold); transition: width .8s ease; }
+.bm-stage { font-size: .8rem; color: var(--muted, #a59c8a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-row.done .bm-bar i { background: #6aa84f; }
+.bm-row.failed .bm-bar i { background: #c8423a; width: 100% !important; }
+.bm-row.waiting .bm-stage, .bm-row.dropped .bm-stage { opacity: .7; }
+/* Plan overlays */
+.overlay-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin: 8px 0 2px; }
+.overlay-bar .ovl { padding: 3px 10px; font-size: .85em; }
+.overlay-bar .ovl.active { background: var(--gold); border-color: var(--gold); color: #1a1408; }
+.overlay-bar.hidden { display: none; }

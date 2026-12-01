@@ -376,6 +376,11 @@ Ports (ShipWright sites) appear only on lake or sea shores, and at random only o
 - **Plan** - a top-down picture: ground colours, relief, water, woods, roads (solid) and
   footpaths (dotted), farm sites (yellow squares), lairs (red triangles), capturable sites
   (white dots), hamlets and ruins (brown squares), and the bases (coloured circles).
+  The **Show** buttons under it lay an overlay over the plan, read from the finished map itself:
+  *Buildable* (level ground where buildings and farms can stand, steep but walkable ground, impassable
+  ground), *Walkable* (where armies can go - cliffs, rock and deep water in red, fords and other
+  wadeable water in pale blue), *Elevation* (low to high, with contour lines) and *Water depth*
+  (shallow water armies wade, deep water only ships cross). *Plan only* takes it off.
 - **Lobby minimap** - the preview the game shows in the skirmish list.
 - **Where it's from** - your spot on the map of Middle-earth.
 - **3D** - look around the map in 3D before you install it: the ground with the game's own
@@ -420,7 +425,7 @@ page through them.
 **Maps** (beside **Forge map**) - forge 1 to 10 maps from the same settings in one go. Several
 are made side by side - as many at once as your PC has cores for (half of them) and free memory
 for (about 1.5 GB each), so eight maps take a few times as long as one, not eight times
-(*Stop* drops the maps not yet started; those under way finish). The first is shown as soon as
+(*Stop* drops the maps not yet started; those under way finish). While they're made, the progress window shows a bar for each map with what it's doing - raising the land, marking farm sites, growing the woods - and says when one is being made again for balance. The first is shown as soon as
 it's ready and the rest fill the strip as they come. With **Random spot** each map
 comes from its own place; with a seed typed in, map *k* of the run uses seed + *k*, so the
 whole set can be made again.

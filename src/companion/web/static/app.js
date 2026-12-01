@@ -610,6 +610,32 @@ function busy(on, total) {
   $('busy-count').classList.toggle('hidden', !(on && total > 1));
   $('busy-stop').classList.toggle('hidden', !(on && total > 1));
   $('busy-stop').textContent = 'Stop after this map';
+  $('busy-maps').classList.add('hidden');
+  $('busy-maps').innerHTML = '';
+  $('busy-stage').classList.remove('hidden');
+  $('busy-hint').textContent = 'Usually 10–40 seconds a map';
+}
+// Several maps side by side: a bar for each, with what it is doing (batch.py's per-map progress).
+function renderBusyMaps(maps, workers) {
+  clearInterval(stageTimer);
+  const box = $('busy-maps');
+  $('busy-stage').classList.add('hidden');
+  box.classList.remove('hidden');
+  const done = maps.filter((m) => m.state === 'done').length;
+  $('busy-count').textContent = `${done} of ${maps.length} forged`;
+  $('busy-hint').textContent = `${workers} at a time - usually 20–60 seconds a map side by side`;
+  if (!stopRequested && !$('busy-stop').dataset.stopping) $('busy-stop').textContent = 'Stop - finish the maps under way';
+  if (box.children.length !== maps.length) {
+    box.innerHTML = maps.map((_, k) => `<div class="bm-row"><span class="bm-name">Map ${k + 1}</span>`
+      + '<div class="bm-bar"><i></i></div><span class="bm-stage"></span></div>').join('');
+  }
+  maps.forEach((m, k) => {
+    const row = box.children[k];
+    row.className = `bm-row ${m.state}`;
+    row.querySelector('.bm-bar i').style.width = `${Math.round((m.state === 'done' ? 1 : m.fraction) * 100)}%`;
+    row.querySelector('.bm-stage').textContent = m.state === 'waiting' ? 'Waiting for a free worker'
+      : m.state === 'dropped' ? 'Not made (stopped)' : m.stage;
+  });
 }
 // One map of a run: restart the stage messages and say which map it is.
 function busyCount(k, total) {
@@ -735,8 +761,11 @@ async function createSeveral(seedOverride, total, made, lastSettings) {
       if (made.length === 1) show(result); else renderHistory();
     }
     if (st.errors.length > errors) { toast('A map failed: ' + st.errors[st.errors.length - 1], true); errors = st.errors.length; }
-    const at = Math.min(total, st.done.length + st.errors.length + 1);
-    if (at !== shownAt) { busyCount(at, total); shownAt = at; }
+    if (st.maps) renderBusyMaps(st.maps, st.workers);
+    else {
+      const at = Math.min(total, st.done.length + st.errors.length + 1);
+      if (at !== shownAt) { busyCount(at, total); shownAt = at; }
+    }
     if (st.left === 0) break;
   }
   batchId = null;
@@ -781,6 +810,7 @@ function show(result, keepScroll) {
 
   const bust = `?${Date.now()}`;
   $('view-preview').src = result.preview_url + bust;
+  setOverlay('');                     // a new map opens on the plan as drawn
   loadMarkers(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
@@ -869,6 +899,8 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('view-3d').classList.toggle('active', t.dataset.view === '3d');
     $('view-game').classList.toggle('active', t.dataset.view === 'game');
     $('plan-key').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('overlay-bar').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('overlay-key').classList.toggle('hidden', t.dataset.view !== 'preview' || !overlayShown);
     $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
     if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
     if (t.dataset.view === 'game') openGame();
@@ -1373,6 +1405,28 @@ function showMapTip(m, event) {
   img.addEventListener('mousemove', (e) => showMapTip(markerAt(img, e), e));
   img.addEventListener('mouseleave', () => mapTip.classList.add('hidden'));
 });
+
+// Plan overlays (overlays.py): the plan with buildable ground, walkable ground, elevation or water depth
+// laid over it, drawn by the app from the map itself. Same size as the plan, so hovering still works.
+var OVERLAY_KEYS = {
+  buildable: [['#3fbf5a', 'Buildable (buildings, farms)'], ['#d9a43a', 'Walkable, too steep to build'], ['#c8423a', 'Impassable']],
+  walkable: [['#4aa3df', 'Open to armies'], ['#7fd6d0', 'Wadeable water'], ['#c8423a', 'Impassable: cliffs, rock, deep water']],
+  elevation: [['#1f5f73', 'Low'], ['#6aa84f', ''], ['#e8d26a', ''], ['#f4f1ea', 'High'], ['#141414', 'Contour lines']],
+  water: [['#7fd6d0', 'Shallow: armies wade'], ['#1d3f8f', 'Deep: ships only']],
+};
+var overlayShown = '';     // (var: show() may run before this line on a restored history)
+function setOverlay(kind) {
+  overlayShown = kind;
+  document.querySelectorAll('#overlay-bar .ovl').forEach((b) => b.classList.toggle('active', b.dataset.overlay === kind));
+  const key = $('overlay-key');
+  key.classList.toggle('hidden', !kind);
+  key.innerHTML = kind ? OVERLAY_KEYS[kind].map(([c, label]) => `<span><i class="k" style="background:${c}"></i>${label}</span>`).join('') : '';
+  if (!current) return;
+  const src = kind ? `/api/projects/${current.project_id}/overlay/${kind}.png` : current.preview_url;
+  $('view-preview').src = src + `?${Date.now()}`;
+  if (!$('map-modal').classList.contains('hidden')) $('modal-preview').src = $('view-preview').src;
+}
+document.querySelectorAll('#overlay-bar .ovl').forEach((b) => { b.onclick = () => setOverlay(b.dataset.overlay); });
 
 function openPlan() {
   if (!current) return;
