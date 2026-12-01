@@ -68,10 +68,15 @@ CORRIDOR_HALF = 130.0           # half-width of the graded, obstacle-free travel
 
 
 def default_extent(player_count):
-    """Cell grid size (width = height; world units = cells * 10). Measured off
-    the install's stock and community maps: 320-650 cells, scaling with player
-    count, every 8-player map 560 or larger."""
-    return int(min(620, max(480, 460 + 20 * player_count)))
+    """Cell grid size (width = height; world units = cells * 10) before the
+    farm, sea and frame allowances. EA's multiplayer maps (Maps.big, as an
+    equal-area square): 2 players 340-500 (Fords of Isen II, Harlindon,
+    Withered Heath), 4 players 400-516 (Tournament Udun, Grey Mountains), 6
+    and 8 players 500 - and their starts 1,500-2,900 apart. Ours were 500-620
+    and, with the allowances, 10-40% bigger than official for the same player
+    count: the AI's waves trickled across them one by one (owner 2026-11-30,
+    "slowly leak out troops"). Now 440 for two, 15 more a player."""
+    return int(min(560, max(440, 410 + 15 * player_count)))
 
 
 def smoothstep(a, b, v):
