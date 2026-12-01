@@ -55,6 +55,15 @@ reeds, wherever it lies. Round each fortress the ground is dressed as on the off
 - grass and shrubs from close by, trees and rocks a little further out - leaving the
 fortress and the AI's first buildings their room.
 
+Every kind of ground has its own things in it, as on the official and the best community maps: rocks
+gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
+the woods, dead trees and old bones out on the plains, spruces and snowy rocks in the north, rock clumps and
+molten rock in Mordor. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
+and livestock by a hamlet, a dock with its boats and nets where a hamlet meets the water, an orc camp out in
+the wilds, a battlefield's barricades and fallen beside a road between the sides, ruins under a cliff -
+each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town
+docks by the Long Lake, orc camps in Mordor). The Settlements and Ruins sliders set how many.
+
 The map shown is the game's own War of the Ring board, read from your BFME2 install. If
 the game can't be read, a simple drawn map of the regions stands in for it.
 

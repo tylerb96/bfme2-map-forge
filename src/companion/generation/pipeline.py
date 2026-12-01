@@ -697,6 +697,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             feature_report['pass_ruins'] = 1
         if mark:
             places.append(('monument', mark[1], mark[2]))
+        # Scenes from the official and community maps (generation/scenes.py), set down whole where such a thing
+        # would be; the Settlements and Ruins sliders scale them. Vegetation keeps clear of them.
+        amount = (options.settlements + options.ruins) / 200.0
+        if amount > 0:
+            from companion.generation import scenes
+            civil = sum(w * features._kit(r)['rates'].get('settlement', 0) for r, w in shares.items())
+            placed_scenes, scene_report = scenes.place(m, t, shares, civil, hard | field_mask, seed, objectives,
+                                                       places, starts, amount)
+            objectives += [(x, y, r + 40) for _, x, y, r in placed_scenes]
+            feature_report['scenes'] = scene_report
 
     if not below:
         # Stone bridges where a main route fords a river, in settled land, seated while the heights can

@@ -38,3 +38,37 @@ def marsh(t):
             & (t.z < t.water_level + 6)
     t.marsh_ground = out
     return out
+
+
+def climate(eco):
+    """'snow', 'ash' (Mordor and the like) or 'temperate', from the region's own grass."""
+    grass = (eco.textures[eco.role_index['grass']] if 'grass' in eco.role_index else '').lower()
+    if 'snow' in grass:
+        return 'snow'
+    if any(w in grass for w in ('mordor', 'mordirt', 'ash', 'udun', 'gorgoroth')):
+        return 'ash'
+    return 'temperate'
+
+
+def masks(t, forest):
+    """{habitat: mask} - the rules of the official-map study (local/scratch/habitats.py), first that applies
+    winning as there: yard, cliff, marsh, shore, cliff foot, forest, forest edge, upland, meadow."""
+    from companion.generation.terrain import gaussian
+    from mapworkshop.mapkit.relief import distance_to
+    dry = ~t.water if t.water is not None else np.ones(t.z.shape, bool)
+    cliff = t.slope > .6
+    cliff_dist = distance_to(cliff) * CELL if cliff.any() else np.full(t.z.shape, 1e9)
+    wood = forest > .45
+    near_wood = (distance_to(wood) * CELL < 120) if wood.any() else np.zeros(t.z.shape, bool)
+    upland = (t.z > gaussian(t.z, 40) + 12) & (t.slope > .12)
+    order = [('yard', t.start_dist < 700), ('cliff', cliff), ('marsh', marsh(t)),
+             ('shore', (t.water_dist < 60) & dry), ('cliff_foot', (cliff_dist < 90) & (t.slope < .35)),
+             ('forest', wood), ('forest_edge', ((forest > .05) | near_wood) & ~wood), ('upland', upland)]
+    taken = np.zeros(t.z.shape, bool)
+    out = {}
+    for name, m in order:
+        m = m & dry & ~taken
+        out[name] = m
+        taken |= m
+    out['meadow'] = dry & ~taken
+    return out
