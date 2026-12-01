@@ -308,10 +308,14 @@ def _calm(t, seed):
     if t.water_level is not None:
         keep = keep * smoothstep(80, 160, t.water_dist)
     w = strength * gentle * keep
-    if getattr(t, 'rock', None) is not None:
-        w = w * (1 - smoothstep(0, 160, -distance_to(t.rock) * CELL + 160))
-    if getattr(t, 'frame', None) is not None:
-        w = w * (1 - smoothstep(0, .05, t.frame))
+    # Faded out with a wobble toward rock and the mountain frame: a plain cut-off ran parallel to the map's
+    # edge and left a straight crease 700 long (knobs' natural shapes, 2026-12-01).
+    nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
+    wob = 140.0 * fbm(nx - 600, ny + 1300, scale=380, seed=seed + 4529, octaves=2)
+    if getattr(t, 'rock', None) is not None and t.rock.any():
+        w = w * smoothstep(60, 320, distance_to(t.rock) * CELL + wob)
+    if getattr(t, 'frame', None) is not None and (t.frame > .02).any():
+        w = w * smoothstep(80, 480, distance_to(t.frame > .02) * CELL + wob)
     w = gaussian(w, 4)
     new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
@@ -334,11 +338,16 @@ def _levels(t, seed):
         return dict(count=1)
     bank = rng.choices([b for b, _ in LEVEL_BANKS], weights=[w for _, w in LEVEL_BANKS])[0]
     ex, ey = t.extent
-    edge = np.minimum(np.minimum(t.x, ex - t.x), np.minimum(t.y, ey - t.y))
-    allowed = smoothstep(START_FLAT + 150, START_FLAT + 500, t.start_dist) * smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2, edge)
+    # The folded coordinates only on a fair map: elsewhere they made Wild maps half-mirrored (knobs).
+    nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
+    # Every taper wobbles: a plain distance made banks parallel to the map's edge (straight, 700 long - knobs'
+    # natural shapes) and circular round a base.
+    wob = 160.0 * fbm(nx + 900, ny - 700, scale=420, seed=seed + 4539, octaves=2)
+    edge = np.minimum(np.minimum(t.x, ex - t.x), np.minimum(t.y, ey - t.y)) + wob
+    allowed = smoothstep(START_FLAT + 150, START_FLAT + 500, t.start_dist + wob) * smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2, edge)
     land = np.ones(t.z.shape, bool)
     if t.water_level is not None:
-        allowed = allowed * smoothstep(60, LEVEL_CLEAR, t.water_dist)
+        allowed = allowed * smoothstep(60, LEVEL_CLEAR, t.water_dist + .5 * wob)
         land = ~t.water
     if getattr(t, 'frame', None) is not None:
         allowed = allowed * (1 - smoothstep(0, .05, t.frame))
@@ -346,12 +355,13 @@ def _levels(t, seed):
     if open_.mean() < .08:
         return dict(count=1, why='no room')
     ramp_w = 1 - smoothstep(CORRIDOR_HALF * .8, CORRIDOR_HALF * 2.2, t.corridor_dist)   # 1 on a road
+    z0, slope0 = t.z.copy(), t.slope.copy()
     drawn, steps = [], []
     for tier in range(count - 1):
         step = float(rng.choices([s for s, _ in LEVEL_STEPS], weights=[w for _, w in LEVEL_STEPS])[0])
         step *= rng.uniform(.9, 1.1)
         scale = rng.uniform(1800, 2800)                                     # a few broad shapes, not many small
-        n = fbm(t.sx + 5100 * (tier + 1), t.sy - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=2)
+        n = fbm(nx + 5100 * (tier + 1), ny - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=2)
         where = open_ if tier == 0 else open_ & (sd_prev > 250)
         if where.sum() < 3000:
             break
@@ -371,6 +381,26 @@ def _levels(t, seed):
         sd_prev = sd
     if not drawn:
         return dict(count=1, why='no room')
+    # A bank that rises over ground already steep could add up past the impassable slope and close a narrow
+    # gap (the game's pathfinder also blocks the cells beside impassable ones: a 6-player map lost a way -
+    # knobs 2026-12-01). Where it does, the rise is spread more gently, until no new impassable ground is left.
+    from companion.generation import texturing
+    limit = texturing.IMPASSABLE_SLOPE * .9
+    for sigma in (6, 10, 16, 24, 36, 50):
+        dy, dx = np.gradient(t.z, CELL)
+        bad = (np.hypot(dx, dy) > limit) & (slope0 <= limit)
+        if not bad.any():
+            break
+        near = gaussian(bad.astype(float), sigma * .7) > .02
+        lift = t.z - z0
+        t.z = z0 + np.where(near, gaussian(lift, sigma), lift)
+    else:
+        dy, dx = np.gradient(t.z, CELL)
+        bad = (np.hypot(dx, dy) > limit) & (slope0 <= limit)
+        if bad.any():                                  # still: no levels on this map rather than a sealed pocket
+            t.z = z0
+            t.refresh()
+            return dict(count=1, why='would seal ground')
     t.refresh()
     return dict(count=len(drawn) + 1, bank=bank, steps=steps, share=[round(d, 2) for d in drawn])
 
