@@ -610,6 +610,32 @@ function busy(on, total) {
   $('busy-count').classList.toggle('hidden', !(on && total > 1));
   $('busy-stop').classList.toggle('hidden', !(on && total > 1));
   $('busy-stop').textContent = 'Stop after this map';
+  $('busy-maps').classList.add('hidden');
+  $('busy-maps').innerHTML = '';
+  $('busy-stage').classList.remove('hidden');
+  $('busy-hint').textContent = 'Usually 10–40 seconds a map';
+}
+// Several maps side by side: a bar for each, with what it is doing (batch.py's per-map progress).
+function renderBusyMaps(maps, workers) {
+  clearInterval(stageTimer);
+  const box = $('busy-maps');
+  $('busy-stage').classList.add('hidden');
+  box.classList.remove('hidden');
+  const done = maps.filter((m) => m.state === 'done').length;
+  $('busy-count').textContent = `${done} of ${maps.length} forged`;
+  $('busy-hint').textContent = `${workers} at a time - usually 20–60 seconds a map side by side`;
+  if (!stopRequested && !$('busy-stop').dataset.stopping) $('busy-stop').textContent = 'Stop - finish the maps under way';
+  if (box.children.length !== maps.length) {
+    box.innerHTML = maps.map((_, k) => `<div class="bm-row"><span class="bm-name">Map ${k + 1}</span>`
+      + '<div class="bm-bar"><i></i></div><span class="bm-stage"></span></div>').join('');
+  }
+  maps.forEach((m, k) => {
+    const row = box.children[k];
+    row.className = `bm-row ${m.state}`;
+    row.querySelector('.bm-bar i').style.width = `${Math.round((m.state === 'done' ? 1 : m.fraction) * 100)}%`;
+    row.querySelector('.bm-stage').textContent = m.state === 'waiting' ? 'Waiting for a free worker'
+      : m.state === 'dropped' ? 'Not made (stopped)' : m.stage;
+  });
 }
 // One map of a run: restart the stage messages and say which map it is.
 function busyCount(k, total) {
@@ -735,8 +761,11 @@ async function createSeveral(seedOverride, total, made, lastSettings) {
       if (made.length === 1) show(result); else renderHistory();
     }
     if (st.errors.length > errors) { toast('A map failed: ' + st.errors[st.errors.length - 1], true); errors = st.errors.length; }
-    const at = Math.min(total, st.done.length + st.errors.length + 1);
-    if (at !== shownAt) { busyCount(at, total); shownAt = at; }
+    if (st.maps) renderBusyMaps(st.maps, st.workers);
+    else {
+      const at = Math.min(total, st.done.length + st.errors.length + 1);
+      if (at !== shownAt) { busyCount(at, total); shownAt = at; }
+    }
     if (st.left === 0) break;
   }
   batchId = null;
