@@ -435,6 +435,20 @@ def main():
             page.keyboard.press('Escape')
             check('Esc closes the enlarged plan and keeps the chosen spot',
                   not page.is_visible('#map-modal') and page.is_enabled('#create-btn'))
+            # Plan overlays (overlays.py): each button lays its layer over the plan, at the plan's own size,
+            # with its key; Plan only brings the plan back.
+            plan_size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
+            for kind in ('buildable', 'walkable', 'elevation', 'water'):
+                page.click(f'#overlay-bar .ovl[data-overlay="{kind}"]')
+                page.wait_for_function(f"() => {{ const i = document.querySelector('#view-preview'); "
+                                       f"return i.src.includes('/overlay/{kind}.png') && i.complete && i.naturalWidth > 0; }}",
+                                       timeout=60000)
+                size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
+                check(f'the {kind} overlay shows over the plan, same size, with its key',
+                      size == plan_size and page.is_visible('#overlay-key'), f'{size} vs {plan_size}')
+            page.click('#overlay-bar .ovl[data-overlay=""]')
+            check('Plan only brings the plan back and hides the key',
+                  'preview.png' in page.eval_on_selector('#view-preview', 'i => i.src') and not page.is_visible('#overlay-key'))
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 

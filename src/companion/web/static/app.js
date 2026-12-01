@@ -781,6 +781,7 @@ function show(result, keepScroll) {
 
   const bust = `?${Date.now()}`;
   $('view-preview').src = result.preview_url + bust;
+  setOverlay('');                     // a new map opens on the plan as drawn
   loadMarkers(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
@@ -869,6 +870,8 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('view-3d').classList.toggle('active', t.dataset.view === '3d');
     $('view-game').classList.toggle('active', t.dataset.view === 'game');
     $('plan-key').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('overlay-bar').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('overlay-key').classList.toggle('hidden', t.dataset.view !== 'preview' || !overlayShown);
     $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
     if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
     if (t.dataset.view === 'game') openGame();
@@ -1373,6 +1376,28 @@ function showMapTip(m, event) {
   img.addEventListener('mousemove', (e) => showMapTip(markerAt(img, e), e));
   img.addEventListener('mouseleave', () => mapTip.classList.add('hidden'));
 });
+
+// Plan overlays (overlays.py): the plan with buildable ground, walkable ground, elevation or water depth
+// laid over it, drawn by the app from the map itself. Same size as the plan, so hovering still works.
+var OVERLAY_KEYS = {
+  buildable: [['#3fbf5a', 'Buildable (buildings, farms)'], ['#d9a43a', 'Walkable, too steep to build'], ['#c8423a', 'Impassable']],
+  walkable: [['#4aa3df', 'Open to armies'], ['#7fd6d0', 'Wadeable water'], ['#c8423a', 'Impassable: cliffs, rock, deep water']],
+  elevation: [['#1f5f73', 'Low'], ['#6aa84f', ''], ['#e8d26a', ''], ['#f4f1ea', 'High'], ['#141414', 'Contour lines']],
+  water: [['#7fd6d0', 'Shallow: armies wade'], ['#1d3f8f', 'Deep: ships only']],
+};
+var overlayShown = '';     // (var: show() may run before this line on a restored history)
+function setOverlay(kind) {
+  overlayShown = kind;
+  document.querySelectorAll('#overlay-bar .ovl').forEach((b) => b.classList.toggle('active', b.dataset.overlay === kind));
+  const key = $('overlay-key');
+  key.classList.toggle('hidden', !kind);
+  key.innerHTML = kind ? OVERLAY_KEYS[kind].map(([c, label]) => `<span><i class="k" style="background:${c}"></i>${label}</span>`).join('') : '';
+  if (!current) return;
+  const src = kind ? `/api/projects/${current.project_id}/overlay/${kind}.png` : current.preview_url;
+  $('view-preview').src = src + `?${Date.now()}`;
+  if (!$('map-modal').classList.contains('hidden')) $('modal-preview').src = $('view-preview').src;
+}
+document.querySelectorAll('#overlay-bar .ovl').forEach((b) => { b.onclick = () => setOverlay(b.dataset.overlay); });
 
 function openPlan() {
   if (!current) return;

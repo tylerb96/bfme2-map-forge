@@ -667,6 +667,28 @@ def project_preview(project_id: str):
     return FileResponse(path, media_type='image/png')
 
 
+@app.get('/api/projects/{project_id}/overlay/{kind}.png')
+def project_overlay(project_id: str, kind: str):
+    """The plan with one overlay laid over it (overlays.py: buildable, walkable, elevation, water), read from
+    the map itself; drawn once per project and kept beside the preview."""
+    from PIL import Image
+    from companion import overlays
+    if kind not in overlays.KINDS:
+        raise HTTPException(404, 'No such overlay')
+    project = _get_project(project_id)
+    path = project['dir'] / f'overlay_{kind}.png'
+    if not path.exists():
+        preview = project['dir'] / 'preview.png'
+        if not preview.exists():
+            raise HTTPException(404, 'No preview for this project')
+        try:
+            with Image.open(preview) as image:
+                overlays.render(image, project['result'].map, kind).save(path)
+        except Exception as error:
+            raise HTTPException(500, f'Could not draw the overlay ({error})')
+    return FileResponse(path, media_type='image/png')
+
+
 @app.get('/api/projects/{project_id}/minimap.png')
 def project_minimap(project_id: str):
     project = _get_project(project_id)
