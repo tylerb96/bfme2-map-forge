@@ -106,7 +106,7 @@ def _variants(eco, labels, x, y, seed):
     """(palette, labels) with each role's companions added; the cliff stays last (the game builds the
     cliff texture from it)."""
     from mapworkshop.assets.library import GameAssets
-    from companion.biomes.texture_companions import COMPANIONS
+    from companion.biomes.texture_companions import COMPANIONS, LUMINANCE
     palette = list(eco.textures)
     ri = eco.role_index
     installed = GameAssets.shared().terrain_textures
@@ -121,8 +121,13 @@ def _variants(eco, labels, x, y, seed):
         if k is None or not (labels == k).any():
             continue
         base = palette[k]
+        lb = LUMINANCE.get(base)
+
+        def close(tex):               # similar in brightness: a subtle patch, not a blotch
+            lt = LUMINANCE.get(tex)
+            return lb is None or lt is None or abs(lt - lb) <= max(10.0, .18 * lb)
         options = sorted(((share, tex) for tex, share in COMPANIONS.get(base, {}).items()
-                          if texture_kind(tex) in kinds and tex.lower() in installed), reverse=True)
+                          if texture_kind(tex) in kinds and tex.lower() in installed and close(tex)), reverse=True)
         picks = []
         for share, tex in options:
             if len(picks) >= 3 or len(body) + 1 + (1 if cliff_tex else 0) > MAX_TEXTURES:
