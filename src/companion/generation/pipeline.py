@@ -573,8 +573,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if typed and len(placed_lairs) < wanted_lairs:
         warnings.append(f'Placed {len(placed_lairs)} of {wanted_lairs} creep lairs - there was no more open ground '
                         f'far enough from the bases and from each other. A larger map size fits more.')
-    # Ports only on a generated lake: rivers are too narrow for ships to matter.
-    shore = [] if below else terrain.lake_shore(t) + landmass.shore_spots(t)
+    # Ports only on a generated lake: rivers are too narrow for ships to matter. Rolled ports go only on water
+    # big enough to sail somewhere (terrain.useful_ports); ports the player asked for may use any lake.
+    asked_ports = isinstance((site_requests or {}).get('ShipWright'), int) and site_requests['ShipWright'] > 0
+    lake_spots = terrain.lake_shore(t) if not below else []
+    shore = [] if below else (lake_spots if asked_ports else terrain.useful_ports(t, lake_spots, starts))         + landmass.shore_spots(t)
     # Ports are rolled at random only where there's a real lake (tarns at the
     # end of a stream are too small); an explicit request may use any shore.
     big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \

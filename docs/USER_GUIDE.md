@@ -185,7 +185,9 @@ crowded with trolls is your call: what doesn't fit the usual places is squeezed 
 there's room (the result says how many), always far enough from every base that no guard
 reaches it at the start, and from each other so no two lairs' guards meet. Lairs normally keep
 well clear of the bases (780-1,050 units depending on how crowded the map is, like the stock
-maps). Ports (ShipWrights) need a lake.
+maps). Ports (ShipWrights) need a lake or the sea; one chosen at random goes only on water big enough to
+sail somewhere (about 3 km2 or more, its shores reaching two or more bases, as on the official maps) -
+never on a pond. A port you ask for by number may stand on any lake.
 
 ### Advanced tab
 
@@ -344,7 +346,7 @@ same channel runs down every gap between the bases - straight through to a pool 
 middle, from the edge to a spring-fed tarn, out from a central pool as a star, or swirling
 as a pinwheel. A 1v1 gets one river straight across.
 
-Ports (ShipWright sites) appear only on lake shores.
+Ports (ShipWright sites) appear only on lake or sea shores, and at random only on water big enough to sail somewhere.
 
 ---
 
