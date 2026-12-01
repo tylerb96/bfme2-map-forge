@@ -154,7 +154,10 @@ Each base gets this many, plus up to five more where they fit (at most 14): the 
 about 11. As on the official maps (4 to 14 a base, out to ~2,400 from the start), some are outer
 expansion farms towards the flanks and the middle - worth fighting over - and some are packed closer
 together at home (a farm crowded by its neighbours yields less, but the AI keeps building). None stand
-within 900 of another base. A low number also
+within 900 of another base. Beyond them, **field farms** are marked all over the map wherever the ground
+already suits a farm (nothing is levelled for them) - up to five a base, fair between the bases - so the
+computer players, which take the free farm site nearest their own fortress, spread out across the map once
+their home sites are farmed. A low number also
 needs less room round each base, so the impassable rock may crowd in closer and an Auto
 map is a little smaller - tighter, more cramped maps; 10 keeps the outer ring clear. If a
 base can't fit its minimum, the generator looks further out on rougher ground, and the

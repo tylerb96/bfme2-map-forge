@@ -193,7 +193,7 @@ def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
     rng = random.Random(seed + 509)
     # Only ground the base can walk to (the pipeline's own reachability rule).
     from companion.generation import texturing
-    from mapworkshop.mapkit.walkable import flood
+    from companion.generation.fastflood import flood
     walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
     if getattr(t, 'rock', None) is not None:
         walk &= ~t.rock
@@ -250,6 +250,95 @@ def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
         while count(i) > least + 2 and any(s == i for *_, s in added):
             added.remove(next(a for a in reversed(added) if a[2] == i))
     return added
+
+
+# Field farms (owner 2026-11-30: "put farm locations all over the map so the AI teams aren't just limited to
+# around the fortress locations. Don't need to change a map to make them work"): markers out across the map,
+# beyond the home rings, only where the ground already suits a farm - no pad levelled. The AI takes the free
+# marker nearest its own start, so these are where it spreads once its home farms are taken.
+FIELD_FROM = 1450.0       # beyond the home rings and outer farms' inner edge
+FIELD_GAP = 480.0         # apart from every other marker (the official minimum)
+FIELD_PER_BASE = 5        # at most this many for each base
+FIELD_RELIEF = 30.0       # most rise and fall within FIELD_FLAT round a field farm (none is levelled)
+FIELD_FLAT = 140.0
+
+
+def _field_ok(t, x, y, reach_any, avoid, start_from=FIELD_FROM):
+    ex, ey = t.extent
+    if not (320 < x < ex - 320 and 320 < y < ey - 320):
+        return False
+    r, c = t.cell(x, y)
+    if not reach_any[r, c] or t.slope[r, c] > .25 or t.water_dist[r, c] < 150 or t.corridor_dist[r, c] < 150:
+        return False
+    if t.start_dist[r, c] < start_from:
+        return False
+    (rs, cs), d = t.window(x, y, FIELD_FLAT)
+    inside = d < FIELD_FLAT
+    if float(np.ptp(t.z[rs, cs][inside])) > FIELD_RELIEF:
+        return False
+    rock = getattr(t, 'rock', None)
+    if rock is not None and rock[rs, cs][inside].any():
+        return False
+    frame = getattr(t, 'frame', None)
+    if frame is not None and frame[rs, cs][inside].max() > .02:
+        return False
+    return all(math.dist((x, y), q) >= PAD_CLEAR + 60 for q in avoid)
+
+
+def plan_field(t, starts, center, symmetric, seed, chosen, avoid=()):
+    """Field farms (see FIELD_FROM): [(x, y, nearest start)]. On a fair map every base gets the same ones in
+    its own frame; otherwise no base more than two ahead of another."""
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    rng = random.Random(seed + 513)
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck
+    reach_any = flood(walk, [t.cell(*s) for s in starts])
+    # Crowded maps: most ground lies within FIELD_FROM of some base, so begin just past half the way to the
+    # nearest other base (1,000 at least).
+    gaps = [min((math.dist(a, b) for b in starts if b is not a), default=9e9) for a in starts]
+    start_from = min(FIELD_FROM, max(1000.0, .55 * min(gaps)))
+    taken = [(x, y) for x, y, _ in chosen]
+    out = []
+
+    def spaced(points):
+        return all(math.dist(p, q) >= FIELD_GAP for p in points for q in taken + [(a, b) for a, b, _ in out]) and             all(math.dist(a, b) >= FIELD_GAP for k, a in enumerate(points) for b in points[k + 1:])
+
+    def nearest(p):
+        return min(range(len(starts)), key=lambda i: math.dist(p, starts[i]))
+    ex, ey = t.extent
+    far = math.hypot(ex, ey) / 2
+    if symmetric:
+        frames = [math.atan2(center[1] - sy, center[0] - sx) for sx, sy in starts]
+        cands = [(float(r), math.radians(deg)) for r in np.arange(start_from, far, 60.0) for deg in range(-180, 180, 5)]
+        rng.shuffle(cands)
+        for r, th in cands:
+            if len(out) >= FIELD_PER_BASE * len(starts):
+                break
+            pts = [(sx + r * math.cos(f + th), sy + r * math.sin(f + th)) for (sx, sy), f in zip(starts, frames)]
+            if not all(nearest(p) == i for i, p in enumerate(pts)):
+                continue                                    # each copy must lie on its own base's side
+            if not all(_field_ok(t, *p, reach_any, avoid, start_from) for p in pts) or not spaced(pts):
+                continue
+            out += [(p[0], p[1], i) for i, p in enumerate(pts)]
+        return out
+    cands = [(float(x), float(y)) for x in np.arange(320, ex - 320, 120.0) for y in np.arange(320, ey - 320, 120.0)]
+    rng.shuffle(cands)
+    count = [0] * len(starts)
+    for p in cands:
+        if all(n >= FIELD_PER_BASE for n in count):
+            break
+        i = nearest(p)
+        if count[i] >= FIELD_PER_BASE or count[i] > min(count) + 1:    # keep the bases within two of each other
+            continue
+        if not _field_ok(t, *p, reach_any, avoid, start_from) or not spaced([p]):
+            continue
+        out.append((p[0], p[1], i))
+        count[i] += 1
+    return out
 
 
 def level_pads(t, farms):
