@@ -75,6 +75,7 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         labels[t.rock] = ri['rock']             # impassable rock (landforms.massifs): bare
     labels[slope > CLIFF_SLOPE] = ri['cliff']
     palette, varied = _variants(eco, labels, x, y, seed)
+    palette, varied = _marsh(t, eco, labels, palette, varied, x, y, seed)
     _commit(m, t, eco, varied, palette)
     return labels                     # by role: what the preview and minimap colour
 
@@ -157,6 +158,50 @@ def _variants(eco, labels, x, y, seed):
             lo = hi
         out[cells_k] = assigned
     return new, out.astype(np.int32)
+
+
+# Marsh ground, whatever the region (EA's Dead Marshes: 14 DirtDeadMarshes, GrassDeadMarshes, RocksMud;
+# habitat.marsh finds it) - not under snow.
+MARSH_TEXTURES = (('DirtDeadMarshes04', .35), ('DirtDeadMarshes05', .25), ('GrassDeadMarshes01', .25),
+                  ('RocksMud05', .15))
+MARSH_ROLES = ('grass', 'grass_alt', 'grass_lush', 'dirt', 'litter', 'shore')
+
+
+def _marsh(t, eco, labels, palette, varied, x, y, seed):
+    from companion.generation import habitat
+    from mapworkshop.assets.library import GameAssets
+    ground = habitat.marsh(t)
+    if eco.snowline is not None:
+        ground = ground & (t.z < eco.snowline - 40)     # not up by the snow
+    ri = eco.role_index
+    if not ground.any():
+        return palette, varied
+    roles = np.isin(labels, [ri[r] for r in MARSH_ROLES if r in ri])
+    where = ground & roles
+    if where.sum() < 400:
+        return palette, varied
+    installed = GameAssets.shared().terrain_textures
+    kit = [(tex, w) for tex, w in MARSH_TEXTURES if tex.lower() in installed]
+    cliff_last = palette[-1] == eco.textures[ri['cliff']]
+    body = palette[:-1] if cliff_last else list(palette)
+    new = [tex for tex, _ in kit if tex not in palette]
+    if len(palette) + len(new) > MAX_TEXTURES:
+        return palette, varied
+    out_palette = body + new + ([palette[-1]] if cliff_last else [])
+    remap = np.array([out_palette.index(tex) for tex in palette], dtype=np.int32)
+    out = remap[varied]
+    n = fbm(x, y, scale=150, seed=seed + 95, octaves=3)
+    pct = np.empty(int(where.sum()))
+    vals = n[where]
+    pct[np.argsort(vals, kind='stable')] = np.arange(vals.size) / max(vals.size, 1)
+    assigned = out[where]
+    lo, total = 0.0, sum(w for _, w in kit)
+    for tex, w in kit:
+        hi = lo + w / total
+        assigned[(pct >= lo) & (pct < hi + 1e-9)] = out_palette.index(tex)
+        lo = hi
+    out[where] = assigned
+    return out_palette, out
 
 
 def _commit(m, t, eco, labels, palette=None):

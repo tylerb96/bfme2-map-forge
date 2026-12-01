@@ -50,6 +50,12 @@ from mapworkshop.mapkit.variety import spot_random
 from companion.biomes.ecology import kind
 from companion.generation.terrain import CORRIDOR_HALF, START_FLAT, gaussian, smoothstep
 
+MARSH_SHRUBS = [('EttenmoorsShrub02', 4.0), ('GladdenFieldsShrub02', 3.0), ('MinasMorgulShrub02', 1.0),
+                ('ForlindonShrub03', 1.0)]
+MARSH_DEAD_TREES = [('TreeDead01', 1.0), ('TreeDead02', 1.0), ('TreeDead05', 1.0), ('TreeDead07', 1.0),
+                    ('GenericDeadTree', 1.0)]
+MARSH_SNAGS = [('TreeDead03', 1.0), ('TreeDead04', 1.0)]        # NO_COLLIDE props: outside the tree budget
+MARSH_ROCKS = [('DarkRockGrey02', 1.0), ('DarkRockGrey07', 1.0)]
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
@@ -347,6 +353,36 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
         shore = (t.water_dist < 40) & (t.z > t.water_level - 1.8) & (t.slope < .45) & ~(soft & ~t.water)
         shore &= t.start_dist > YARD_COVER
         clumps(shore.astype(float), 'Rushes', lists['riparian'], int(SHRUB_CAP * .2), 150, (4, 9), 24, 14, allow=shore)
+    # Marsh, whatever the region (EA's Dead Marshes: ~2,000 marsh shrubs and ferns, ~500 dead trees, dark
+    # rocks, frogs): habitat.marsh finds it; drawn before the meadow so the marsh gets its share.
+    from companion.generation import habitat
+    wet = habitat.marsh(t) & ~soft & ~hard
+    if eco.snowline is not None:
+        wet &= t.z < eco.snowline - 40                  # not up by the snow
+    if wet.sum() > 400:
+        cells = int(wet.sum())
+        clumps(wet.astype(float), 'MarshShrubs', MARSH_SHRUBS, min(int(SHRUB_CAP * .18), cells // 25), 110,
+               (3, 8), 30, 18)
+        clumps(wet.astype(float), 'MarshFerns', [('Fern01', 1.0)], min(400, cells // 40), 140, (3, 7), 35, 16)
+        for layer, pool, n, gap, solid in (('MarshDeadTrees', MARSH_DEAD_TREES, min(60, cells // 300), 120, True),
+                                           ('MarshSnags', MARSH_SNAGS, min(140, cells // 120), 70, False),
+                                           ('MarshRocks', MARSH_ROCKS, min(50, cells // 400), 140, False)):
+            for r, c, jx, jy in _sample_cells(rng_np, wet.astype(float), n * 4):
+                if p.counts[layer] >= n:
+                    break
+                x, y = world(r, c, jx, jy)
+                p.put(_weighted(rng, pool), x, y, layer, gap=gap, solid=solid, allow=wet)
+        rs, cs = np.nonzero(wet)
+        heard = []
+        for k in range(40):                                              # frogs and things in the reeds
+            if len(heard) >= min(4, cells // 2500):
+                break
+            i = int(rng_np.integers(len(rs)))
+            x, y = world(rs[i], cs[i])
+            if all(math.hypot(x - a, y - b) > 900 for a, b in heard):     # sounds: their own spacing
+                add_object(m, 'Amb_SwampRonks1' if len(heard) % 2 == 0 else 'Amb_CreatureLow1', x, y, layer='MarshSounds')
+                heard.append((x, y))
+                p.counts['MarshSounds'] += 1
     drift = fbm(t.x - 1700, t.y + 900, scale=300, seed=seed + 220, octaves=3)
     meadow = (forest <= .02) & ~soft & (t.slope < .3) & (drift > .08 - .25 * (eco.numbers['meadow_density'] - .5))
     meadow_budget = int(SHRUB_CAP * (.25 + .75 * np.clip(eco.numbers['meadow_density'], 0, 1)))
