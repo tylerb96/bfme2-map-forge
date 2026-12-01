@@ -20,8 +20,11 @@ DEFAULTS = {
     # The camera's zoom-out limit written into each map (WorldInfo cameraMaxHeight);
     # None: 650 (pipeline.DEFAULT_CAMERA_HEIGHT). Stock maps store 300.
     'camera_height': None,
-    # Install a newer release by itself (the installed .exe only; see updates.py).
-    'auto_update': True,
+    # Install a newer release by itself after a countdown (the installed .exe only; see updates.py). Off unless
+    # the player turns it on: by default a new version is only offered, and installs when they click Update
+    # now (owner 2026-12-01: "I dont want to force an update"). A new key, so the old 'auto_update' (on by
+    # default, and saved by every Save settings) doesn't carry the countdown over.
+    'auto_install': False,
 }
 
 # BFME2 has shipped under both of these user-data folder names; which one the

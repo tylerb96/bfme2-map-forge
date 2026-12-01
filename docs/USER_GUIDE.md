@@ -529,9 +529,11 @@ release page, **Update now** downloads the new installer, checks it is the publi
 installs it and restarts Map Forge. Your settings and maps are kept. (Run from a source
 checkout instead of the installed app, the bar only links to the release.)
 
-With **Settings -> Update automatically** ticked (the default), the update starts by
-itself after a short countdown - press **Cancel** in the bar to skip it this time. Untick
-it to only be told about new versions. A map that is being forged is finished first.
+Nothing is installed unless you click **Update now**: close the bar (**x**) or ignore it and
+you keep the version you have; it is offered again next time you start Map Forge. If you'd
+rather not be asked, tick **Settings -> Install updates automatically** (off by default): the
+update then starts by itself after a short countdown - press **Cancel** in the bar to skip it
+this time. A map that is being forged is finished first.
 
 ---
 

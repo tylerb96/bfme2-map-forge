@@ -1132,7 +1132,7 @@ $('settings-btn').onclick = async () => {
   $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
   $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
   $('set-camera').value = s.camera_height || '';
-  $('set-auto-update').checked = s.auto_update !== false;
+  $('set-auto-update').checked = s.auto_install === true;
   $('settings').classList.remove('hidden');
 };
 $('settings-close').onclick = () => $('settings').classList.add('hidden');
@@ -1147,7 +1147,7 @@ $('settings-save').onclick = async () => {
     game_dir_override: $('set-game').value.trim() || null,
     user_maps_override: $('set-maps').value.trim() || null,
     camera_height: parseFloat($('set-camera').value) || null,
-    auto_update: $('set-auto-update').checked,
+    auto_install: $('set-auto-update').checked,
   };
   const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
@@ -1216,9 +1216,10 @@ init();
 const UPDATE_COUNTDOWN = 10;
 let updateTimer = null;
 
-// Ask the app once whether a newer release is out. Installed copies may
-// update themselves (after a cancellable countdown); a source checkout only
-// links to the releases page.
+// Ask the app once whether a newer release is out. Installed copies offer
+// Update now; nothing installs unless the player clicks it, or has turned on
+// Settings -> Install updates automatically (a cancellable countdown). A
+// source checkout only links to the releases page.
 async function checkForUpdate() {
   let u;
   try {
@@ -1241,7 +1242,7 @@ async function checkForUpdate() {
     $('update-text').textContent = `Version ${u.version} is available. Automatic update cancelled for now.`;
   };
   $('update-bar').classList.remove('hidden');
-  if (u.can_install && u.auto_update) startUpdateCountdown(u.version);
+  if (u.can_install && u.auto_install) startUpdateCountdown(u.version);
 }
 
 function startUpdateCountdown(version) {

@@ -69,7 +69,7 @@ class Settings(BaseModel):
     game_dir_override: str | None = None
     user_maps_override: str | None = None
     camera_height: float | None = None
-    auto_update: bool = True
+    auto_install: bool = False
 
 
 GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
@@ -109,8 +109,8 @@ def get_settings() -> Settings:
 @app.put('/api/settings')
 def put_settings(settings: Settings) -> Settings:
     data = settings.model_dump()
-    if 'auto_update' not in settings.model_fields_set:
-        data.pop('auto_update')     # a save that doesn't mention it keeps the player's choice
+    if 'auto_install' not in settings.model_fields_set:
+        data.pop('auto_install')     # a save that doesn't mention it keeps the player's choice
     config.save(data)
     return Settings(**config.load())
 
@@ -145,7 +145,7 @@ def update_check():
     from companion import __version__, updates
     info = updates.check()
     return {**info, 'current': __version__, 'can_install': bool(info.get('asset_url')) and updates.can_install(),
-            'auto_update': bool(config.load().get('auto_update', True)), 'releases_url': updates.RELEASES_PAGE}
+            'auto_install': bool(config.load().get('auto_install', False)), 'releases_url': updates.RELEASES_PAGE}
 
 
 @app.post('/api/update/install', response_class=PlainTextResponse)

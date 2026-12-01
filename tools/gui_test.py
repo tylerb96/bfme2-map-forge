@@ -640,7 +640,7 @@ def main():
             page.set_checked('#set-auto-update', not was)
             page.click('#settings-save')
             page.wait_for_function("() => document.querySelector('#settings-status').textContent === 'Saved.'")
-            saved = page.evaluate("() => fetch('/api/settings').then(r => r.json())")['auto_update']
+            saved = page.evaluate("() => fetch('/api/settings').then(r => r.json())")['auto_install']
             page.click('#settings-close')
             page.click('#settings-btn')
             page.wait_for_timeout(500)
@@ -649,8 +649,8 @@ def main():
             page.click('#settings-save')
             page.wait_for_function("() => document.querySelector('#settings-status').textContent === 'Saved.'")
             page.click('#settings-close')
-            check('the Update automatically setting saves and shows again',
-                  was is True and saved is (not was) and shown_again is (not was), f'{was} {saved} {shown_again}')
+            check('Install updates automatically is off by default, saves and shows again',
+                  was is False and saved is (not was) and shown_again is (not was), f'{was} {saved} {shown_again}')
 
             upage = browser.new_page(viewport={'width': 1600, 'height': 1000})
             uerrors = []
@@ -659,7 +659,7 @@ def main():
             upage.route('**/api/update', lambda route: route.fulfill(content_type='application/json', body=json.dumps(
                 {'available': True, 'version': '9.9.9', 'current': __version__, 'notes_url': notes,
                  'asset_url': 'https://example.invalid/x.exe', 'sha256': None, 'size': 1, 'can_install': True,
-                 'auto_update': True, 'releases_url': notes})))
+                 'auto_install': False, 'releases_url': notes})))
             installs = []
 
             def fake_install(route):
@@ -671,17 +671,16 @@ def main():
             upage.route('**/api/update/install', fake_install)
             upage.goto(url)
             upage.wait_for_selector('#update-bar:not(.hidden)', timeout=15000)
-            check('a newer release shows the update bar with a countdown and Cancel',
-                  '9.9.9' in upage.inner_text('#update-text') and 'restart' in upage.inner_text('#update-text')
-                  and upage.is_visible('#update-cancel') and upage.is_visible('#update-now'),
+            check('a newer release is offered: Update now, no countdown',
+                  '9.9.9' in upage.inner_text('#update-text') and 'updating in' not in upage.inner_text('#update-text')
+                  and not upage.is_visible('#update-cancel') and upage.is_visible('#update-now'),
                   upage.inner_text('#update-text'))
             check("What's new opens the release page in a new window",
                   upage.get_attribute('#update-notes', 'href') == notes
                   and upage.get_attribute('#update-notes', 'target') == '_blank')
-            upage.click('#update-cancel')
             upage.wait_for_timeout(11500)
-            check('Cancel stops the automatic update', not installs and not upage.is_visible('#update-cancel')
-                  and 'cancelled' in upage.inner_text('#update-text'), f'{installs} {upage.inner_text("#update-text")!r}')
+            check('nothing installs unless the player clicks Update now', not installs
+                  and '9.9.9' in upage.inner_text('#update-text'), f'{installs} {upage.inner_text("#update-text")!r}')
             upage.click('#update-now')
             upage.wait_for_function("() => document.querySelector('#update-text').textContent.includes('failed')")
             check('a failed update shows in the bar and can be retried',
