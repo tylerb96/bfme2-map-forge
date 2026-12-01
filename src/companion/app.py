@@ -287,7 +287,7 @@ class GenerateRequest(BaseModel):
     max_nests: int = 4                              # Auto never makes more nests than this
     ai_expansion: bool = True                       # mark fortress sites for the computer players
     underdog: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # uneven teams: help for the smaller side
-    geography: int = 85                             # 0-100: how much Auto leans on what is around the spot
+    geography: int = 50                             # 0-100: how much Auto leans on what is around the spot
     site_requests: dict[str, int] = {}
     width: int | None = None
     height: int | None = None

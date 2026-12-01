@@ -25,6 +25,37 @@ import contextvars
 FLOOR = 1 / 20      # an outcome's odds never fall below 1/20 of its own...
 CAP = 10.0          # ...nor rise above 10x, however many tilts stack
 
+# Variety (owner 2026-12-01: 20 maps "look the same at a glance"; "a few common map types are dominating"):
+# the draws that make the land's structure are spread - the region's and the spot's leanings keep their
+# order, flattened (shares ** SPREAD_POWER), and no one outcome takes more than SPREAD_CAP of a spot's maps.
+# Flavour (lairs, weather, sites) keeps its regional character.
+SPREADS = frozenset({'water_form', 'landform', 'land_kind', 'massif', 'cave_variant', 'cave_plan', 'cave_heart'})
+SPREAD_POWER = .6
+SPREAD_CAP = .3
+
+
+def spread(weights):
+    """Weights flattened and capped (see SPREADS); the same length, summing to 1."""
+    w = [max(float(x), 0.0) for x in weights]
+    total = sum(w) or 1.0
+    p = [(x / total) ** SPREAD_POWER if x > 0 else 0.0 for x in w]
+    total = sum(p) or 1.0
+    p = [x / total for x in p]
+    live = sum(1 for x in p if x > 0)
+    cap = max(SPREAD_CAP, 1.0 / max(live, 1))
+    for _ in range(len(p)):
+        over = [i for i, x in enumerate(p) if x > cap + 1e-12]
+        if not over:
+            break
+        excess = sum(p[i] - cap for i in over)
+        for i in over:
+            p[i] = cap
+        free = [i for i, x in enumerate(p) if 0 < x < cap]
+        room = sum(p[i] for i in free) or 1.0
+        for i in free:
+            p[i] += excess * p[i] / room
+    return p
+
 _current = contextvars.ContextVar('odds_session', default=None)
 
 
@@ -85,6 +116,9 @@ def draw_many(name, outcomes, weights, rng, k):
     if tilts:
         base = list(weights) if weights is not None else [1.0] * len(outcomes)
         final = [w * factor(o, tilts) for o, w in zip(outcomes, base)]
+    if name in SPREADS and len(outcomes) > 2:
+        final = spread(final if final is not None else [1.0] * len(outcomes))
+        tilts = tilts or [('variety', {})]                 # logged with its final shares
     picks = rng.choices(outcomes, weights=final, k=k) if final is not None else rng.choices(outcomes, k=k)
     if s is not None:
         entry = dict(name=name, outcomes=[str(o) for o in outcomes],
