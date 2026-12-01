@@ -1,0 +1,150 @@
+"""Scenes: groups that map-makers set down together - a farmstead's fence, hay, cart and pigs; a dock's boats,
+nets and barrels; an orc camp's tents, meat racks and skull poles; a battlefield's barricades and fallen;
+a ruin's broken walls and rubble - taken as they stand on EA's official maps and the community maps
+(biomes.scene_library) and set down, turned and whole, where such a thing would be: farmsteads and villages
+by the hamlets, docks where a hamlet meets the water, orc camps out in the wilds, battlefields beside the
+roads between the sides, ruins under cliffs and on rises. Owner 2026-11-30: "add in the other assets ...
+like animals and walls and buildings and piers and anything else that will make the maps feel less empty";
+"feel ... like a human took time and care to make them". By chance, never fixed counts; solid pieces never on
+a route, in a base's yard or on a farm pad."""
+import math
+import random
+from collections import defaultdict
+
+import numpy as np
+
+from mapworkshop.mapkit.blank import add_object
+
+from companion.generation.terrain import CORRIDOR_HALF
+
+# Which cultures' scenes a region draws on (weights); 'generic' fills in everywhere.
+REGION_CULTURES = {
+    'shire': {'shire': 3, 'generic': 1}, 'gondor': {'gondor': 3, 'generic': 1},
+    'rohan': {'rohan': 3, 'gondor': .6, 'generic': 1}, 'dale': {'dale': 3, 'dwarven': .8, 'generic': 1},
+    'erebor': {'dwarven': 3, 'dale': 1, 'generic': .6}, 'lothlorien': {'elven': 3, 'generic': 1},
+    'mirkwood': {'elven': 1.2, 'evil': 1.2, 'generic': 1}, 'fangorn': {'generic': 2, 'rohan': .5, 'evil': .4},
+    'isengard': {'evil': 3, 'rohan': .5, 'generic': .8}, 'mordor': {'evil': 3, 'generic': .6},
+    'harad': {'harad': 3, 'evil': 1, 'generic': .6}, 'rhun': {'harad': 2, 'evil': 1.5, 'dale': .4, 'generic': .6},
+    'fornost': {'gondor': 1.5, 'generic': 1.5, 'evil': .6}, 'ettenmoors': {'evil': 2, 'generic': 1.5, 'elven': .4},
+    'moria': {'dwarven': 2, 'evil': 2, 'generic': .5},
+}
+EVIL = {'mordor': 1.0, 'isengard': 1.0, 'ettenmoors': .8, 'harad': .6, 'rhun': .6, 'mirkwood': .5, 'fornost': .4,
+        'moria': .8}
+SCENES_PER_KM2 = .32     # the pool's maps carry ~17 scenes on ~30 km2 (before duplicates); ours have hamlets too
+YARD = 800.0             # no scene this near a base
+
+
+def _library():
+    from companion.biomes.scene_library import SCENES
+    by = defaultdict(list)
+    for kind, culture, weight, radius, items in SCENES:
+        by[(kind, culture)].append((weight, radius, items))
+    return by
+
+
+def _kind_weights(shares, civil, has_shore):
+    evil = sum(w * EVIL.get(r, 0) for r, w in shares.items())
+    return {'village': .18 * (.3 + civil), 'farmstead': .16 * (.2 + civil), 'dock': .1 * civil if has_shore else 0.0,
+            'orc camp': .16 * (.15 + evil), 'battlefield': .14, 'ruin': .2, 'other': .12}
+
+
+def _culture(rng, shares):
+    pool = defaultdict(float)
+    for region, w in shares.items():
+        for c, cw in REGION_CULTURES.get(region, {'generic': 1}).items():
+            pool[c] += w * cw
+    cs = list(pool)
+    return rng.choices(cs, weights=[pool[c] for c in cs])[0]
+
+
+def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount=1.0):
+    """Set down the scenes. Returns ([(kind, x, y, radius)], {kind: count})."""
+    rng = random.Random(seed + 8800)
+    lib = _library()
+    ex, ey = t.extent
+    km2 = ex * ey / 1e6
+    n = int(round(km2 * SCENES_PER_KM2 * amount * rng.uniform(.7, 1.3)))
+    shore = (t.water_dist < 40) & ~t.water if t.water is not None else np.zeros(t.z.shape, bool)
+    hamlets = [(x, y) for k, x, y in places if k in ('settlement', 'camp')]
+    weights = _kind_weights(shares, civil, bool(shore.any()) and bool(hamlets))
+    taken = [(x, y, r) for x, y, r in objectives] + [(x, y, YARD) for x, y in starts]
+    placed, report = [], defaultdict(int)
+    h, w = t.z.shape
+
+    def spot_ok(kind, x, y):
+        r, c = t.cell(x, y)
+        if t.start_dist[r, c] < YARD or t.water[r, c]:
+            return False
+        near_route = t.corridor_dist[r, c]
+        if kind in ('village', 'farmstead'):
+            return (not hamlets or min(math.dist((x, y), p) for p in hamlets) < 900) and near_route > 160
+        if kind == 'dock':
+            return shore[r, c] and (not hamlets or min(math.dist((x, y), p) for p in hamlets) < 1100)
+        if kind == 'orc camp':
+            return t.start_dist[r, c] > 1300 and near_route > 220
+        if kind == 'battlefield':
+            return 140 < near_route < 520 and t.start_dist[r, c] > 1100
+        if kind == 'ruin':
+            return near_route > 180
+        return near_route > 180
+
+    def fits(items, x, y, turn):
+        c_, s_ = math.cos(turn), math.sin(turn)
+        r0, c0 = t.cell(x, y)
+        z0 = t.z[r0, c0]
+        wet_needed = any(it[6] for it in items)
+        wet_ok = False
+        for tpl, dx, dy, a, s, solid, on_water in items:
+            px, py = x + dx * c_ - dy * s_, y + dx * s_ + dy * c_
+            if not (60 < px < ex - 60 and 60 < py < ey - 60):
+                return None
+            r, c = t.cell(px, py)
+            if on_water:
+                if not t.water[r, c]:
+                    return None
+                wet_ok = True
+                continue
+            if t.water[r, c] or t.slope[r, c] > .4 or abs(t.z[r, c] - z0) > 22:
+                return None
+            if solid and (blocked[r, c] or t.corridor_dist[r, c] < CORRIDOR_HALF * .9):
+                return None
+        return None if (wet_needed and not wet_ok) else (c_, s_)
+
+    kinds = [k for k in weights if weights[k] > 0]
+    for _ in range(n * 4):
+        if len(placed) >= n:
+            break
+        kind = rng.choices(kinds, weights=[weights[k] for k in kinds])[0]
+        culture = _culture(rng, shares)
+        options = lib.get((kind, culture)) or lib.get((kind, 'generic'))
+        if not options:
+            continue
+        weight, radius, items = rng.choices(options, weights=[o[0] for o in options])[0]
+        mask = shore if kind == 'dock' else ~blocked
+        for _try in range(160):
+            r = rng.randrange(t.border + 20, h - t.border - 20)
+            c = rng.randrange(t.border + 20, w - t.border - 20)
+            if not mask[r, c]:
+                continue
+            x, y = float(t.x[r, c]), float(t.y[r, c])
+            if not spot_ok(kind, x, y):
+                continue
+            if any(math.dist((x, y), (a, b)) < rr + radius + 120 for a, b, rr in taken):
+                continue
+            turns = [rng.random() * math.tau for _ in range(6 if kind == 'dock' else 2)]
+            rot = next((tr for tr in turns if fits(items, x, y, tr)), None)
+            if rot is None:
+                continue
+            c_, s_ = math.cos(rot), math.sin(rot)
+            for tpl, dx, dy, a, s, solid, on_water in items:
+                extra = [('uniqueID', 3, f'Scene{len(placed) + 1}_{tpl}_{report["objects"] + 1}')]
+                if abs(s - 1) > .01:
+                    extra.append(('objectPrototypeScale', 2, float(s)))
+                add_object(m, tpl, x + dx * c_ - dy * s_, y + dx * s_ + dy * c_, angle=a + rot,
+                           layer=f'Scene_{kind.replace(" ", "")}', extra=extra)
+                report['objects'] += 1
+            placed.append((kind, x, y, radius))
+            taken.append((x, y, radius + 60))
+            report[kind] += 1
+            break
+    return placed, dict(report)
