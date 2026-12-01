@@ -15,8 +15,16 @@ NOISE_THREADS = '2'
 MOST = 8
 
 _lock = threading.Lock()
-_pool = {'executor': None, 'size': 0}
+_pool = {'executor': None, 'size': 0, 'shared': None, 'next': 0}
 BATCHES = {}
+# Each map's progress, for the page's bars (owner 2026-12-01: "the progress popup should show progress bars
+# for each of the maps being generated since they are in parallel now"): a block of shared memory every worker
+# gets at its start - per slot (fraction 0..1, stage, balance try) - written by pipeline.PROGRESS.
+SLOTS = 256
+STAGES = ('Raising the land', 'Marking farm sites for the AI', 'Settling lairs and outposts', 'Building hamlets and ruins',
+          'Painting the ground and growing the woods', 'Filling the air with birdsong',
+          'Checking every base can reach the others', 'Done')
+_progress = None                     # in a worker: the shared block
 
 
 def free_gb():
@@ -45,20 +53,33 @@ def workers_for(count):
     return max(1, min(count, by_cores, by_memory, MOST))
 
 
-def _init():
+def _init(shared=None):
     """In each worker, before the generator is imported: a couple of noise threads (it runs beside others),
-    and end with the app."""
+    the progress block, and end with the app."""
+    global _progress
+    _progress = shared
     os.environ['BFME2_FBM_WORKERS'] = NOISE_THREADS
     from companion.bridge.refpack import exit_with_parent
     exit_with_parent()
 
 
-def _job(body):
+def _job(body, slot=None):
     from companion import forging
+    from companion.generation import pipeline
+    if _progress is not None and slot is not None:
+        def report(fraction, label):
+            base, _, tried = label.partition(' (try ')
+            k = slot * 3
+            _progress[k] = max(0.0, min(1.0, float(fraction)))
+            _progress[k + 1] = STAGES.index(base) if base in STAGES else -1
+            _progress[k + 2] = int(tried.split(',')[0]) if tried else 1
+        pipeline.PROGRESS = report
     try:
         return 'ok', forging.forge(body)
     except forging.BadRequest as error:
         return 'bad', str(error)
+    finally:
+        pipeline.PROGRESS = None
 
 
 def _executor(size):
@@ -69,7 +90,10 @@ def _executor(size):
             return _pool['executor']
         if _pool['executor'] is not None:
             _pool['executor'].shutdown(wait=False, cancel_futures=False)
-        _pool['executor'] = ProcessPoolExecutor(size, mp_context=multiprocessing.get_context('spawn'), initializer=_init)
+        ctx = multiprocessing.get_context('spawn')
+        if _pool['shared'] is None:
+            _pool['shared'] = ctx.Array('d', SLOTS * 3, lock=False)
+        _pool['executor'] = ProcessPoolExecutor(size, mp_context=ctx, initializer=_init, initargs=(_pool['shared'],))
         _pool['size'] = size
         return _pool['executor']
 
@@ -81,7 +105,7 @@ def start(bodies, register):
     size = workers_for(len(bodies))
     ex = _executor(size)
     batch = BATCHES[batch_id] = dict(total=len(bodies), done=[], errors=[], futures=[], workers=size,
-                                     stopped=False, lock=threading.Lock())
+                                     stopped=False, lock=threading.Lock(), slots=[])
 
     def finished(future):
         if future.cancelled():
@@ -97,7 +121,13 @@ def start(bodies, register):
             else:
                 batch['errors'].append(value)
     for body in bodies:
-        f = ex.submit(_job, body)
+        with _lock:
+            slot = _pool['next'] % SLOTS
+            _pool['next'] += 1
+        shared = _pool['shared']
+        shared[slot * 3], shared[slot * 3 + 1], shared[slot * 3 + 2] = 0.0, -1.0, 1.0
+        batch['slots'].append(slot)
+        f = ex.submit(_job, body, slot)
         f.add_done_callback(finished)
         batch['futures'].append(f)
     return batch_id
@@ -111,7 +141,27 @@ def status(batch_id):
         cancelled = sum(1 for f in b['futures'] if f.cancelled())
         left = b['total'] - len(b['done']) - len(b['errors']) - cancelled
         return dict(total=b['total'], done=list(b['done']), errors=list(b['errors']), left=max(0, left),
-                    workers=b['workers'], stopped=b['stopped'])
+                    workers=b['workers'], stopped=b['stopped'], maps=_maps(b))
+
+
+def _maps(b):
+    """Each map of a batch, in the order asked for: its state (waiting, forging, done, failed, dropped), how far
+    along (0..1) and what is being done."""
+    shared, out = _pool['shared'], []
+    for f, slot in zip(b['futures'], b['slots']):
+        frac, stage, tried = (shared[slot * 3], int(shared[slot * 3 + 1]), int(shared[slot * 3 + 2])) if shared else (0, -1, 1)
+        if f.cancelled():
+            out.append(dict(state='dropped', fraction=0.0, stage=''))
+            continue
+        if f.done():
+            ok = f.exception() is None and f.result()[0] == 'ok'
+            out.append(dict(state='done' if ok else 'failed', fraction=1.0, stage='Done' if ok else 'Failed'))
+            continue
+        label = STAGES[stage] if 0 <= stage < len(STAGES) else ('Waiting for a free worker' if frac <= 0 else 'Forging')
+        if tried > 1 and 0 <= stage:
+            label += f' - try {tried}, for balance'
+        out.append(dict(state='forging' if frac > 0 or stage >= 0 else 'waiting', fraction=round(frac, 3), stage=label))
+    return out
 
 
 def stop(batch_id):
