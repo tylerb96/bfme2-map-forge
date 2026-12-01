@@ -124,9 +124,11 @@ def _water_facts(r, t):
     road_deep = 0
     if t.water_level is not None:
         from companion.generation.terrain import resample
+        deck = getattr(t, 'deck', None)            # a bridge's deck carries the road: the water under it is deep by design
         for line in t.corridors:
             for px, py in resample(line, 20.0):
-                road_deep += bool(t.deep[t.cell(px, py)])
+                cell = t.cell(px, py)
+                road_deep += bool(t.deep[cell]) and not (deck is not None and deck[cell])
     wet = (grid == 1) | (grid == 7)
     return dict(lake_list=lakes, lake_deep=min(deep_shares) if deep_shares else None,
                 wet_deep=float((grid[wet] == 7).mean()) if wet.any() else None,
