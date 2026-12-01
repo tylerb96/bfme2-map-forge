@@ -56,6 +56,10 @@ MARSH_DEAD_TREES = [('TreeDead01', 1.0), ('TreeDead02', 1.0), ('TreeDead05', 1.0
                     ('GenericDeadTree', 1.0)]
 MARSH_SNAGS = [('TreeDead03', 1.0), ('TreeDead04', 1.0)]        # NO_COLLIDE props: outside the tree budget
 MARSH_ROCKS = [('DarkRockGrey02', 1.0), ('DarkRockGrey07', 1.0)]
+KIT_SHARE = .5       # habitat kits at half their density on the maps they come from (the rest is dressed already)
+KIT_MOST = 40        # any one kit object at most this often a map
+ANIMAL_CAP = 30      # wandering animals from the kits, all told (each is a moving unit)
+KIT_GAP = dict(rock=35, tree=60, solid=80, small=25, animal=20)
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
@@ -353,9 +357,9 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
         shore = (t.water_dist < 40) & (t.z > t.water_level - 1.8) & (t.slope < .45) & ~(soft & ~t.water)
         shore &= t.start_dist > YARD_COVER
         clumps(shore.astype(float), 'Rushes', lists['riparian'], int(SHRUB_CAP * .2), 150, (4, 9), 24, 14, allow=shore)
+    from companion.generation import habitat
     # Marsh, whatever the region (EA's Dead Marshes: ~2,000 marsh shrubs and ferns, ~500 dead trees, dark
     # rocks, frogs): habitat.marsh finds it; drawn before the meadow so the marsh gets its share.
-    from companion.generation import habitat
     wet = habitat.marsh(t) & ~soft & ~hard
     if eco.snowline is not None:
         wet &= t.z < eco.snowline - 40                  # not up by the snow
@@ -448,6 +452,42 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
                 break
             x, y = world(r, c, jx, jy)
             p.put(_weighted(rng, lists['rocks_small']), x, y, 'BankStones', gap=130, allow=banks, max_slope=.9)
+
+    # Habitat kits: what each habitat holds on the official and community maps (biomes.habitat_kits - ducks
+    # and bank rocks on a shore, rock clusters at a cliff's foot, deer and wolves in the woods, livestock and
+    # carts at a wood's edge, spruces and snowy rocks in the north, rock clumps and molten rock in Mordor),
+    # at KIT_SHARE of their density there, on top of the rest. Owner 2026-11-30: "I want this to apply to
+    # every habitat"; learnt from the maps, reviewed by hand (local/scratch/pool/habitat_kit_review.json).
+    from companion.biomes.habitat_kits import KITS
+    clim = habitat.climate(eco)
+    animals = 0
+    open_cliff = (t.corridor_dist > CORRIDOR_HALF) & (t.start_dist > YARD_SOLID)
+    for name, where in habitat.masks(t, forest).items():
+        kit = KITS.get(f'{clim}/{name}')
+        km2 = float(where.sum()) * 100.0 / 1e6
+        if not kit or km2 < .05:
+            continue
+        weight = where.astype(float)
+        for template, per_km2, role in kit:
+            n = min(KIT_MOST, int(per_km2 * km2 * KIT_SHARE + rng.random()))
+            if role == 'animal':
+                n = min(n, 3, ANIMAL_CAP - animals)
+            placed = 0
+            for r, c, jx, jy in _sample_cells(rng_np, weight, n * 6 + 6):
+                if placed >= n:
+                    break
+                x, y = world(r, c, jx, jy)
+                group = rng.randint(2, 4) if role == 'rock' else rng.randint(1, 3) if role == 'animal' else 1
+                for g in range(group):
+                    gx, gy = (x, y) if g == 0 else (x + rng.gauss(0, 40), y + rng.gauss(0, 40))
+                    solid = role in ('rock', 'tree', 'solid')
+                    ok = p.put(template, gx, gy, f'Habitat_{name}', gap=KIT_GAP[role], solid=solid,
+                               allow=(where & open_cliff) if name == 'cliff' else None,
+                               max_slope=.95 if name == 'cliff' else .75)
+                    if ok and g == 0:
+                        placed += 1
+                    if ok and role == 'animal':
+                        animals += 1
 
     # Remains at creep lairs, animals in the open ------------------------------------------------
     for lx, ly in lairs:
