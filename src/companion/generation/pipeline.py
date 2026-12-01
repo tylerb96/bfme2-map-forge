@@ -404,6 +404,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                          'islands': 'an islands map - the sea between the islands',
                          'island_chain': 'an island chain - the sea between the islands'}[land_kind]
                 warnings.append(f'A great lake would fill the middle of {where} - it has smaller lakes instead.')
+        if waterform == 'marsh' and options.water == 'auto' and land_kind in ('islands', 'island_chain'):
+            # Auto's own pick: a marsh between islands wades everywhere, and the ships the island map is
+            # made for are no use (owner 2026-11-30, Echad Tinuen). The usual rivers and ponds instead.
+            waterform = 'auto'
         t = terrain.build(profile, eco, starts, width, height, border, seed,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
