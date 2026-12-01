@@ -376,6 +376,11 @@ Ports (ShipWright sites) appear only on lake or sea shores, and at random only o
 - **Plan** - a top-down picture: ground colours, relief, water, woods, roads (solid) and
   footpaths (dotted), farm sites (yellow squares), lairs (red triangles), capturable sites
   (white dots), hamlets and ruins (brown squares), and the bases (coloured circles).
+  The **Show** buttons under it lay an overlay over the plan, read from the finished map itself:
+  *Buildable* (level ground where buildings and farms can stand, steep but walkable ground, impassable
+  ground), *Walkable* (where armies can go - cliffs, rock and deep water in red, fords and other
+  wadeable water in pale blue), *Elevation* (low to high, with contour lines) and *Water depth*
+  (shallow water armies wade, deep water only ships cross). *Plan only* takes it off.
 - **Lobby minimap** - the preview the game shows in the skirmish list.
 - **Where it's from** - your spot on the map of Middle-earth.
 - **3D** - look around the map in 3D before you install it: the ground with the game's own
