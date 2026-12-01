@@ -169,6 +169,89 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP, min
     return chosen
 
 
+# The engine AI farms only on FarmTemplate markers - the free one nearest its own start, never within 900
+# of its enemy's fortress - and Hard and Brutal have no farm cap, so the markers are its economy's ceiling
+# (local/wip/DEEP_DIVE_AI_AND_CHARACTER.md). Official multiplayer maps give 4-14 a base (2 players: 8, 11,
+# 13-14), the farthest 850-2,420 from the start; forged maps gave 8, all inside 1,460, and the Brutal AI ran
+# out of things to build (owner 2026-11-30: "give them way more farm locations, even if the farm is a 40-50%
+# farm that's okay").
+MORE_TARGET = 14                      # the most markers a base is given in all (Withered Heath 13-14)
+MORE_OVER_MIN = 5                     # ...and the farm-site setting plus this (6, the default: 11)
+OUTER_BAND = (1450.0, 2400.0)         # expansion farms out towards the flanks and the middle
+OUTER_MAX = 4                         # of the target, at most this many out in the expansion band
+OUTER_GAP = 420.0                     # spacing out there
+TIGHT_GAP = 360.0                     # packed home farms: closer than the stock 480 (a 40-50% farm is fine)
+ENEMY_CLEAR = 900.0                   # the AI never farms this near an enemy fortress
+
+
+def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
+    """Markers added to `chosen` (plan's [(x, y, start)]) until each base has `target`: first up to
+    OUTER_MAX expansion farms in OUTER_BAND (to the flanks first, then towards the middle; never within
+    ENEMY_CLEAR of another start), then packed home farms in the rings at TIGHT_GAP. On a fair map every
+    base gets the same positions in its own frame. Returns the added markers."""
+    target = min(MORE_TARGET, minimum + MORE_OVER_MIN)   # a lean setting stays lean
+    rng = random.Random(seed + 509)
+    # Only ground the base can walk to (the pipeline's own reachability rule).
+    from companion.generation import texturing
+    from mapworkshop.mapkit.walkable import flood
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck
+    reach = [flood(walk, [t.cell(*s)]) for s in starts]
+    frames = [math.atan2(center[1] - sy, center[0] - sx) for sx, sy in starts]
+    added = []
+
+    def position(i, r, theta):
+        sx, sy = starts[i]
+        a = frames[i] + theta
+        return sx + r * math.cos(a), sy + r * math.sin(a)
+
+    def clear_of_others(i, p):
+        return reach[i][t.cell(*p)] and all(math.dist(p, s) >= ENEMY_CLEAR for k, s in enumerate(starts) if k != i) and             all(math.dist(p, q) >= PAD_CLEAR + 60 for q in avoid)       # clear of the lairs and sites
+
+    def spaced(points, gap):
+        allm = [(x, y) for x, y, _ in chosen + added]
+        return all(math.dist(p, q) >= gap for p in points for q in allm) and \
+            all(math.dist(a, b) >= gap for k, a in enumerate(points) for b in points[k + 1:])
+
+    def count(i):
+        return sum(1 for *_, s in chosen + added if s == i)
+
+    groups = [list(range(len(starts)))] if symmetric else [[i] for i in range(len(starts))]
+    passes = (
+        # (radii, gap, cap per base for this pass, score: flanks first for the outer band, sides/rear at home)
+        (np.arange(OUTER_BAND[0], OUTER_BAND[1] + 1, 50.0), OUTER_GAP, OUTER_MAX,
+         lambda th: -abs(abs(th) - math.pi / 3) + rng.uniform(0, .6)),
+        (np.arange(520.0, OUTER_BAND[0], 35.0), TIGHT_GAP, target,
+         lambda th: abs(th) / math.pi + rng.uniform(0, .4)),
+    )
+    for radii, gap, cap, score in passes:
+        cands = sorted(((score(math.radians(deg)), float(r), math.radians(deg))
+                        for r in radii for deg in range(-180, 180, 6)), reverse=True)
+        for group in groups:
+            got = {i: 0 for i in group}
+            for _, r, theta in cands:
+                if all(count(i) >= target or got[i] >= cap for i in group):
+                    break
+                points = [position(i, r, theta) for i in group]
+                if not all(clear_of_others(i, p) and _valid(t, starts, i, *p, strict=False)
+                           for i, p in zip(group, points)):
+                    continue
+                if not spaced(points, gap):
+                    continue
+                for i, p in zip(group, points):
+                    added.append((p[0], p[1], i))
+                    got[i] += 1
+    # Fair: no base more than 2 markers richer than the poorest (the last added go first).
+    least = min(count(i) for i in range(len(starts)))
+    for i in range(len(starts)):
+        while count(i) > least + 2 and any(s == i for *_, s in added):
+            added.remove(next(a for a in reversed(added) if a[2] == i))
+    return added
+
+
 def level_pads(t, farms):
     for x, y, _ in farms:
         t.flatten_pad(x, y, PAD_FLAT, PAD_BLEND)

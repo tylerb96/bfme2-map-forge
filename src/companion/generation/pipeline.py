@@ -639,6 +639,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if kind != 'ShipWright':          # a port stands at the waterline; levelling would fill the lake edge
             t.flatten_pad(x, y, 110, 210)
     t.regrade()
+    # More markers, as the official maps give - outer expansion farms and packed home farms - on the ground
+    # the lairs and sites left: the engine AI farms only on markers, so they are its economy's ceiling
+    # (economy.plan_more). Planned after the sites so they never crowd one out.
+    more = economy.plan_more(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed, farms,
+                             minimum=farm_min, avoid=[(x, y) for _, x, y, *_ in placed_lairs + placed_sites])
+    if more:
+        economy.level_pads(t, more)
+        t.regrade()
+        farms = farms + more
     land_sites = sum(v for k, v in site_counts.items() if k != 'ShipWright') if site_counts_land is None \
         else site_counts_land
     land_placed = sum(1 for k, *_ in placed_sites if k != 'ShipWright')
