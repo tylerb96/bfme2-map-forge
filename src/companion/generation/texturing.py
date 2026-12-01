@@ -74,18 +74,145 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     if getattr(t, 'rock', None) is not None and not getattr(t, 'below', False):
         labels[t.rock] = ri['rock']             # impassable rock (landforms.massifs): bare
     labels[slope > CLIFF_SLOPE] = ri['cliff']
-    return _commit(m, t, eco, labels)
+    palette, varied = _variants(eco, labels, x, y, seed)
+    palette, varied = _marsh(t, eco, labels, palette, varied, x, y, seed)
+    _commit(m, t, eco, varied, palette)
+    return labels                     # by role: what the preview and minimap colour
 
 
-def _commit(m, t, eco, labels):
+# Texture variants, as EA's designers paint (owner 2026-11-30: "a lack of ground cover"; official maps use
+# 14-26 ground textures in each habitat, forged ones used 3-7 - local/wip/DEEP_DIVE_AI_AND_CHARACTER.md).
+# Each role's texture gets up to three companions of its own kind - the textures painted beside it on the
+# official maps (biomes.texture_companions) - laid in natural patches over the role's ground.
+ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',), litter=('grass', 'dirt'),
+                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',))
+MAX_TEXTURES = 36      # official maps: median 31, up to 94
+MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
+VARIANT_SHARE = .45    # of a role's ground, laid in its companions
+
+
+def texture_kind(name):
+    import re
+    n = name.lower()
+    for kind, pat in (('cliff', 'cliff'), ('snow', 'snow|ice'), ('sand', 'sand|beach|desert'),
+                      ('rock', 'rock|stone|gravel|scree|pebble|boulder'), ('grass', 'grass|meadow|lawn|moss|flower'),
+                      ('dirt', 'dirt|mud|soil|earth|ash|ground')):
+        if re.search(pat, n):
+            return kind
+    return 'other'
+
+
+def _variants(eco, labels, x, y, seed):
+    """(palette, labels) with each role's companions added; the cliff stays last (the game builds the
+    cliff texture from it)."""
+    from mapworkshop.assets.library import GameAssets
+    from companion.biomes.texture_companions import COMPANIONS
+    palette = list(eco.textures)
+    ri = eco.role_index
+    installed = GameAssets.shared().terrain_textures
+    cliff_tex = palette[ri['cliff']] if ri['cliff'] == len(palette) - 1 else None
+    body = [tex for tex in palette if tex != cliff_tex]
+    sizes = dict(zip(palette, terrain_cell_sizes(palette)))
+    cells = sum(sizes[tex] ** 2 for tex in palette)
+    used = set(palette)
+    plan = {}                                   # role index -> [(texture, weight)]
+    for role, kinds in ROLE_KINDS.items():
+        k = ri.get(role)
+        if k is None or not (labels == k).any():
+            continue
+        base = palette[k]
+        options = sorted(((share, tex) for tex, share in COMPANIONS.get(base, {}).items()
+                          if texture_kind(tex) in kinds and tex.lower() in installed), reverse=True)
+        picks = []
+        for share, tex in options:
+            if len(picks) >= 3 or len(body) + 1 + (1 if cliff_tex else 0) > MAX_TEXTURES:
+                break
+            size = sizes.get(tex) or terrain_cell_sizes([tex])[0]
+            if tex not in used and cells + size * size > MAX_CELLS:
+                continue
+            if tex not in used:
+                body.append(tex)
+                used.add(tex)
+                sizes[tex] = size
+                cells += size * size
+            picks.append((tex, share))
+        if picks:
+            plan[k] = picks
+    new = body + ([cliff_tex] if cliff_tex else [])
+    index = {tex: i for i, tex in enumerate(new)}
+    lut = np.array([index[tex] for tex in palette], dtype=np.int32)
+    out = lut[labels]
+    for k, picks in plan.items():
+        cells_k = labels == k
+        n = fbm(x, y, scale=380, seed=seed + 60 + k, octaves=3) + .4 * fbm(x + 900, y, scale=120, seed=seed + 80 + k,
+                                                                         octaves=2)
+        values = n[cells_k]
+        pct = np.empty(values.size)
+        pct[np.argsort(values, kind='stable')] = np.arange(values.size) / max(values.size, 1)
+        assigned = out[cells_k]
+        total = sum(sh for _, sh in picks)
+        lo = 1.0 - VARIANT_SHARE                 # the lowest-noise ground keeps the role's own texture
+        for tex, sh in picks:
+            hi = lo + VARIANT_SHARE * sh / total
+            assigned[(pct >= lo) & (pct < hi + 1e-9)] = index[tex]
+            lo = hi
+        out[cells_k] = assigned
+    return new, out.astype(np.int32)
+
+
+# Marsh ground, whatever the region (EA's Dead Marshes: 14 DirtDeadMarshes, GrassDeadMarshes, RocksMud;
+# habitat.marsh finds it) - not under snow.
+MARSH_TEXTURES = (('DirtDeadMarshes04', .35), ('DirtDeadMarshes05', .25), ('GrassDeadMarshes01', .25),
+                  ('RocksMud05', .15))
+MARSH_ROLES = ('grass', 'grass_alt', 'grass_lush', 'dirt', 'litter', 'shore')
+
+
+def _marsh(t, eco, labels, palette, varied, x, y, seed):
+    from companion.generation import habitat
+    from mapworkshop.assets.library import GameAssets
+    ground = habitat.marsh(t)
+    if eco.snowline is not None:
+        ground = ground & (t.z < eco.snowline - 40)     # not up by the snow
+    ri = eco.role_index
+    if not ground.any():
+        return palette, varied
+    roles = np.isin(labels, [ri[r] for r in MARSH_ROLES if r in ri])
+    where = ground & roles
+    if where.sum() < 400:
+        return palette, varied
+    installed = GameAssets.shared().terrain_textures
+    kit = [(tex, w) for tex, w in MARSH_TEXTURES if tex.lower() in installed]
+    cliff_last = palette[-1] == eco.textures[ri['cliff']]
+    body = palette[:-1] if cliff_last else list(palette)
+    new = [tex for tex, _ in kit if tex not in palette]
+    if len(palette) + len(new) > MAX_TEXTURES:
+        return palette, varied
+    out_palette = body + new + ([palette[-1]] if cliff_last else [])
+    remap = np.array([out_palette.index(tex) for tex in palette], dtype=np.int32)
+    out = remap[varied]
+    n = fbm(x, y, scale=150, seed=seed + 95, octaves=3)
+    pct = np.empty(int(where.sum()))
+    vals = n[where]
+    pct[np.argsort(vals, kind='stable')] = np.arange(vals.size) / max(vals.size, 1)
+    assigned = out[where]
+    lo, total = 0.0, sum(w for _, w in kit)
+    for tex, w in kit:
+        hi = lo + w / total
+        assigned[(pct >= lo) & (pct < hi + 1e-9)] = out_palette.index(tex)
+        lo = hi
+    out[where] = assigned
+    return out_palette, out
+
+
+def _commit(m, t, eco, labels, palette=None):
     ri = eco.role_index
     slope = t.slope
-    cliff = labels == ri['cliff']
+    palette = palette or eco.textures
+    cliff = labels == (len(palette) - 1 if palette[-1] == eco.textures[ri['cliff']] else -1)
     blocked = slope > IMPASSABLE_SLOPE
     if getattr(t, 'rock', None) is not None:
         blocked = blocked | t.rock
-    palette = eco.textures
-    cliff_is_last = ri['cliff'] == len(palette) - 1
+    cliff_is_last = palette[-1] == eco.textures[ri['cliff']]
     set_materials(m, palette, labels, blocked=blocked, cell_sizes=terrain_cell_sizes(palette),
                   corner_blends=True, cliffs=cliff if (cliff_is_last and cliff.any()) else None)
     return labels
