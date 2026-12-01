@@ -60,6 +60,8 @@ KIT_SHARE = .5       # habitat kits at half their density on the maps they come 
 KIT_MOST = 40        # any one kit object at most this often a map
 ANIMAL_CAP = 30      # wandering animals from the kits, all told (each is a moving unit)
 KIT_GAP = dict(rock=35, tree=60, solid=80, small=25, animal=20)
+EDGE_REACH = 140.0   # meadow cover thins out this far from an edge (wood, steep ground, rock, water)
+MEADOW_SHARE = .6    # meadow drifts: ours carried about twice the official maps' cover
 OPEN_HABITATS = ('meadow', 'upland')   # no scattered rocks there; the rest of their kit at half (eye test 2026-11-30)
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
@@ -390,8 +392,18 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
                 p.counts['MarshSounds'] += 1
     drift = fbm(t.x - 1700, t.y + 900, scale=300, seed=seed + 220, octaves=3)
     meadow = (forest <= .02) & ~soft & (t.slope < .3) & (drift > .08 - .25 * (eco.numbers['meadow_density'] - .5))
-    meadow_budget = int(SHRUB_CAP * (.25 + .75 * np.clip(eco.numbers['meadow_density'], 0, 1)))
-    clumps(meadow.astype(float), 'MeadowDrifts', lists['meadow'], meadow_budget, 170, (4, 10), 45, 20,
+    meadow_budget = int(MEADOW_SHARE * SHRUB_CAP * (.25 + .75 * np.clip(eco.numbers["meadow_density"], 0, 1)))
+    # Gathered at edges, as on the real maps: the official multiplayer maps put cover beside woods, steep
+    # ground, rock and water 1.1-2.2 times (median ~1.5) as often as open ground would give; ours spread it
+    # evenly (1.0-1.5) - an eye test 2026-11-30 found the open fields "sprinkled". Open fields keep a little.
+    edge = (forest > .2) | (t.slope > .4)
+    if t.water is not None:
+        edge |= t.water
+    if getattr(t, 'rock', None) is not None:
+        edge |= t.rock
+    edge_dist = distance_to(edge) * 10.0 if edge.any() else np.full(t.z.shape, 5000.0)
+    near_edge = .03 + .97 * np.exp(-edge_dist / EDGE_REACH)
+    clumps(meadow * near_edge, 'MeadowDrifts', lists['meadow'], meadow_budget, 170, (4, 10), 45, 20,
            centre_pool=lists['edge_shrubs'])
 
     # Ground cover and deadwood inside the forest (full models: no draw buffer) -----------------
