@@ -23,7 +23,7 @@ from shapely.geometry import Polygon
 from companion import config
 from companion.generation import lairs as lairs_module
 from companion.generation import capturable_sites as sites_module
-from companion.generation import pipeline
+from companion.generation import naming, pipeline
 
 app = FastAPI(title='BFME2 Map Forge')
 # The app serves only this PC: answer only requests addressed to it, so a web
@@ -320,11 +320,24 @@ def generate(req: GenerateRequest):
     return _register(result)
 
 
+def _taken_names():
+    """naming.key of every map name in use: the Maps folder's maps and this session's forged maps."""
+    taken = {naming.key(p['result'].title) for p in _PROJECTS.values() if p.get('result') is not None}
+    try:
+        taken |= {naming.key(d.name) for d in config.user_maps_dir().iterdir() if d.is_dir()}
+    except OSError:
+        pass
+    return taken
+
+
 def _register(result):
     """Keep a forged map as a project (pictures now, the game's files in the background) and give the page
     what it shows. The same for one map or several forged side by side."""
     project_id = uuid.uuid4().hex
     project_dir = config.PROJECTS / project_id
+    taken = _taken_names()
+    if naming.key(result.title) in taken:          # never the name of a map you already have, or forged today
+        pipeline.name_and_describe(result, avoid=taken)
     _PROJECTS[project_id] = project = {'result': result, 'dir': project_dir}
     _save_project(project_id, project)
 
@@ -332,6 +345,7 @@ def _register(result):
     return {
         'project_id': project_id,
         'title': result.title,
+        'description': getattr(result, 'description', ''),
         'preview_url': f'/api/projects/{project_id}/preview.png',
         'origin_url': f'/api/projects/{project_id}/origin.jpg',
         'minimap_url': f'/api/projects/{project_id}/minimap.png',
@@ -842,11 +856,15 @@ def project_markers(project_id: str):
 
 @app.get('/api/projects/{project_id}/suggest-name')
 def suggest_name(project_id: str):
-    """A fresh random title in the tongue of the map's own regions."""
+    """A fresh title for this map: in the tongue of its regions, fitting its land and water, not in use."""
     import random as _random
     from companion.generation import naming
     project = _get_project(project_id)
-    return {'name': naming.generate_title(project['result'].profile.weights, seed=_random.randrange(1 << 30))}
+    result = project['result']
+    seed = _random.randrange(1 << 30)
+    if getattr(result, 'facts', None):              # a name that fits this map (describe.facts), not yet in use
+        return {'name': naming.title_for(result.facts, result.profile.weights, seed, avoid=_taken_names())}
+    return {'name': naming.generate_title(result.profile.weights, seed=seed)}
 
 
 @app.post('/api/projects/{project_id}/save', response_class=PlainTextResponse)
@@ -925,6 +943,8 @@ def export_zip(project_id: str, name: str | None = None):
             if path.suffix.lower() in ('.map', '.tga', '.str') or path.name == 'map.ini':
                 archive.write(path, f'{native_name}/{path.name}')
         readme = SHARE_README.format(title=result.title, line='=' * len(result.title), folder=native_name)
+        if getattr(result, 'description', ''):
+            readme = readme.replace('A map made with BFME2 Map Forge.', result.description + chr(10) * 2 + 'A map made with BFME2 Map Forge.', 1)
         archive.writestr('README.txt', readme.replace(chr(10), chr(13) + chr(10)))    # Windows line endings
     return f'{native_name}.zip', buffer.getvalue()
 

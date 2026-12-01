@@ -88,6 +88,8 @@ class GenerationResult:
     fords: list = field(default_factory=list)      # (x, y) where roads cross deep rivers
     extent: tuple = (0.0, 0.0)                     # playable width, height in world units
     odds: list = field(default_factory=list)       # every weighted Auto draw, its tilts and outcome (odds.py)
+    facts: dict = field(default_factory=dict)      # the map as made, measured (describe.facts): its name and words
+    description: str = ''                          # the description written into the map (describe.text)
 
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
@@ -164,8 +166,20 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
         if alt_score < score:
             result, score = alt, alt_score
     _TRY[0] = 0
+    name_and_describe(result)
     _progress(1.0, 'Done')
     return result
+
+
+def name_and_describe(result, avoid=()):
+    """The map's title and description, written last from the map as made (describe.facts), into the map
+    itself (WorldInfo mapName, mapDescription). Its own dice: the ground and objects don't change."""
+    from companion.generation import describe
+    if not result.facts:
+        return
+    result.title = naming.title_for(result.facts, result.profile.weights, result.seed, avoid=avoid)
+    result.description = describe.text(result.facts, result.seed)
+    blank.set_world(result.map, mapName=result.title, mapDescription=result.description)
 
 
 _RECENT_FORMS = []
@@ -867,6 +881,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         schematic_image=image, preview_image=preview_image, minimap_image=minimap_image, seed=seed, ini=ini, checks=checks, warnings=warnings,
         lakes=list(getattr(t, 'lakes', []) or []), places=list(places), fords=list(getattr(t, 'fords', []) or []),
         extent=(width * 10.0, height * 10.0))
+    try:
+        from companion.generation import describe
+        result.facts = describe.facts(t, result, teams=teams, forest=None if below else forest, below=below)
+    except Exception:               # words must never cost the player a map: the plain title and line stay
+        if os.environ.get('BFME2_DEBUG'):
+            raise
     return result, score
 
 
