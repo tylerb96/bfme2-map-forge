@@ -572,9 +572,9 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     if fold == 2:
         # Two sides (a 1v1, two teams): the divide - a ridge between them with
         # its passes, the official two-sided maps' classic - comes up more often
-        # (~12% instead of ~10%; elsewhere it can't be built and turns to spurs). It was 2.5x (~24%) until
-        # 2026-12-01: with the river between the bases, too many 1v1s came out 1-3 narrow lanes (owner).
-        weights = [w * (1.25 if k == 'divide' else 1.0) for k, w in zip(kinds, weights)]
+        # (~24% instead of ~10%; elsewhere it can't be built and turns to spurs). Halving it was tried for open
+        # 1v1s (2026-12-01) and broke a great lake on a 1v1 (knobs); the land kind and flank rivers do the work.
+        weights = [w * (2.5 if k == 'divide' else 1.0) for k, w in zip(kinds, weights)]
     kind = odds.draw('massif', kinds, weights, rng)
     if choice.startswith('kind:'):                 # a test hook: one kind, a middling amount
         kind, choice = choice[5:], 'some'

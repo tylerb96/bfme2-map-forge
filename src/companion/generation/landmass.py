@@ -74,7 +74,7 @@ def choose(option, seed, water='auto', players=None):
         return option
     rng = random.Random(seed + 6300)
     weights = dict(AUTO_WEIGHTS)
-    if players == 2:
+    if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
         weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
     if water in ('lake', 'lakes'):
         # The player asked for a lake (or lakes): an inland sea on top would
