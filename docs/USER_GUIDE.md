@@ -330,8 +330,9 @@ great lakes and rivers, the mountain ranges, the deserts, marshes and forests:
 - *100*: the spot decides the odds. A spot on the coast of Belfalas is very likely a coastal
   map, one by the Sea of Rhûn an inland sea, the Misty Mountains rugged ridges and snow,
   the Harad sands dunes and clear skies, Mirkwood dense forest.
-- *85* (the default): most maps fit their spot, and now and then one doesn't - an island
-  in the Harad sands is rare, not impossible.
+- *50* (the default): the spot flavours the map - a coastal spot leans toward coasts, the
+  mountains toward rugged land - but every kind of map turns up anywhere, so a batch from
+  one spot is full of different maps. Turn it up for maps that fit their spot more closely.
 - *0*: the spot doesn't matter - every kind of map is as likely anywhere.
 
 Across the whole map of Middle-earth, Auto gives every kind of land (continent, coast, bay,
