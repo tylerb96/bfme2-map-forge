@@ -607,9 +607,9 @@ def _fields(t, rng, x0, y0, blocked, field_mask, b, kit):
 ROAD_SEGMENT, TRAIL_SEGMENT = 115.0, 60.0
 
 
-def _road_pairs(m, template, line, t, name, layer, step):
+def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     """Chained road segments along `line`, ends shared like the retail maps,
-    skipped through water and inside start plateaus."""
+    skipped through water, inside start plateaus and where `skip` (a mask) is set."""
     from mapworkshop.mapkit.roads import START, END
     pts = resample(line, step)
     encoded = []
@@ -617,6 +617,8 @@ def _road_pairs(m, template, line, t, name, layer, step):
     for a, b in zip(pts, pts[1:]):
         ra, rb = t.cell(*a), t.cell(*b)
         if t.water[ra] or t.water[rb] or t.start_dist[ra] < START_FLAT * .75 or t.start_dist[rb] < START_FLAT * .75:
+            continue
+        if skip is not None and (skip[ra] or skip[rb]):
             continue
         if math.dist(a, b) < 5:
             continue
@@ -724,6 +726,9 @@ def _roads_by_land(t, lines, civil, mode, seed):
     return chosen
 
 
+MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a marsh island is all marsh)
+
+
 def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     """mode: 'auto' | 'roads' | 'trails' | 'none'. The routes chosen to be drawn (_roads_by_land: by
     the land on Auto, all when asked) are merged where they run side by side (terrain.merge_parallel)
@@ -747,9 +752,17 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         mask = terrain_module._rasterize(t, lines) if lines else np.zeros(t.z.shape, bool)
         from mapworkshop.mapkit.relief import distance_to
         t.paint_track = terrain_module.worn_from(t, distance_to(mask) * CELL, seed) if lines else np.zeros(t.z.shape)
+    # No paving through a marsh (owner 2026-12-01, Echad Tinuen: "stone pathways in a marshland that look
+    # out of place"; EA's Dead Marshes have none): there the road goes on as a trodden track.
+    from companion.generation import habitat
+    from mapworkshop.mapkit.relief import distance_to
+    wet = habitat.marsh(t)
+    boggy = (distance_to(wet) * CELL < MARSH_ROAD_GAP) if wet.any() else None
     for i, line in enumerate(lines):
         if use_road:
-            road_n += _road_pairs(m, road[0], line, t, f'Road{i + 1}', 'Roads', ROAD_SEGMENT)
+            road_n += _road_pairs(m, road[0], line, t, f'Road{i + 1}', 'Roads', ROAD_SEGMENT, skip=boggy)
+            if boggy is not None and trail:
+                trail_n += _road_pairs(m, trail[0], line, t, f'Track{i + 1}', 'Trails', TRAIL_SEGMENT, skip=~boggy)
         elif trail:
             trail_n += _road_pairs(m, trail[0], line, t, f'Trail{i + 1}', 'Trails', TRAIL_SEGMENT)
     # Spur trails to every feature.
