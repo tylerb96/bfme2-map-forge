@@ -365,8 +365,7 @@ def _levels(t, seed):
         allowed = allowed * smoothstep(40, 120, t.water_dist)
         land = ~t.water
     if getattr(t, 'frame', None) is not None:
-        away = away * (1 - smoothstep(0, .05, t.frame))
-        allowed = allowed * (1 - smoothstep(0, .08, t.frame))
+        allowed = allowed * (1 - smoothstep(0, .08, t.frame))      # (not in the steering: the frame isn't the same in every share)
     open_ = land & (away > .5)
     if open_.mean() < .08:
         return dict(count=1, why='no room')
@@ -398,6 +397,15 @@ def _levels(t, seed):
         sd_prev = sd
     if not drawn:
         return dict(count=1, why='no room')
+    if t.fold > 1:
+        # A fair map: every share takes the first share's lift (through the folded coordinates, as its noise
+        # does) - the ramps follow the roads, and near the middle, where the roads meet, they differ a little
+        # between shares (knobs' mirrored ground fell to .78).
+        H, W = t.z.shape
+        rows = np.clip(np.round(t.sy / CELL).astype(int) + t.border, 0, H - 1)
+        cols = np.clip(np.round(t.sx / CELL).astype(int) + t.border, 0, W - 1)
+        lift = (t.z - z0)[rows, cols]
+        t.z = z0 + lift
     # A bank that rises over ground already steep could add up past the impassable slope and close a narrow
     # gap (the game's pathfinder also blocks the cells beside impassable ones: a 6-player map lost a way -
     # knobs 2026-12-01). Where it does, the rise is spread more gently, until no new impassable ground is left.
