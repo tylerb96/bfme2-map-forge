@@ -944,9 +944,7 @@ def export_zip(project_id: str, name: str | None = None):
                 archive.write(path, f'{native_name}/{path.name}')
         readme = SHARE_README.format(title=result.title, line='=' * len(result.title), folder=native_name)
         if getattr(result, 'description', ''):
-            readme = readme.replace('A map made with BFME2 Map Forge.', result.description + '
-
-A map made with BFME2 Map Forge.', 1)
+            readme = readme.replace('A map made with BFME2 Map Forge.', result.description + chr(10) * 2 + 'A map made with BFME2 Map Forge.', 1)
         archive.writestr('README.txt', readme.replace(chr(10), chr(13) + chr(10)))    # Windows line endings
     return f'{native_name}.zip', buffer.getvalue()
 
