@@ -138,6 +138,40 @@ def run_case(case):
     return dict(case, hard=hard, soft=soft, **info)
 
 
+# The ground as players meet it, measured as local/scratch/playcompare.py measures the official and community maps
+# (owner 2026-12-02: "too many slopes? buildable area too small? movement janky?"): each finding is a value outside
+# the designed maps' range (set from playcompare's 10th-90th percentiles of the official multiplayer maps).
+GROUND_LIMITS = (('build', .65, 1.0), ('steepw', 0.0, .22), ('bump', 0.0, 1.2), ('base_build', .55, 1.0))   # official p10-p90: build .68-.94, steepw .01-.17, bump .07-1.4, base_build .53-.95
+
+
+def _ground(t, starts):
+    """walkable, buildable, near-flat, steep-but-walkable shares of the land in the play area, the ground's small-scale
+    jitter, and the least buildable share round a base (as playcompare.measure)."""
+    import numpy as np
+    from companion.generation.terrain import gaussian as gaussian_filter
+    b = t.border
+    z, s = t.z[b:-b, b:-b], t.slope[b:-b, b:-b]
+    land = ~t.water[b:-b, b:-b]
+    H, W = z.shape
+    e = np.zeros(z.shape, bool)
+    e[int(H * .08):int(H * .92), int(W * .08):int(W * .92)] = True
+    L = land & e
+    if L.sum() < 1000:
+        return {}
+    walk = L & (s < .95)
+    jitter = np.abs(z - gaussian_filter(z, 2.0))
+    yy, xx = np.indices(z.shape)
+    vals = []
+    for x, y in starts:
+        near = (np.hypot(xx - x / 10.0, yy - y / 10.0) < 130) & land
+        if near.sum() > 50:
+            vals.append(float((near & (s < .2)).sum() / near.sum()))
+    return dict(walk=round(float(walk.sum() / L.sum()), 3), build=round(float((L & (s < .2)).sum() / L.sum()), 3),
+                flat=round(float((L & (s < .08)).sum() / L.sum()), 3),
+                steepw=round(float((L & (s >= .3) & (s < .95)).sum() / L.sum()), 3),
+                bump=round(float(jitter[walk].mean()), 2), base_build=round(min(vals), 3) if vals else None)
+
+
 def _profile(r, t, case):
     """What the map is and how it plays (the grown-land stress test, owner 2026-12-01: "really understand how it
     will behave across all possibilities and thousands of maps to find weaknesses"): its composition, flow,
@@ -174,6 +208,12 @@ def _profile(r, t, case):
     if t is not None and getattr(t, 'z', None) is not None:
         hs = [float(t.z[t.cell(x, y)]) for x, y in r.starts]
         out['base_heights'] = round(max(hs) - min(hs), 1)
+    if t is not None and getattr(t, 'slope', None) is not None and r.features.get('realm', 'surface') == 'surface':
+        out.update(_ground(t, r.starts))
+        for key, lo, hi in GROUND_LIMITS:
+            v = out.get(key)
+            if v is not None and not lo <= v <= hi:
+                soft.append(f'{key} {v} outside the range of the designed maps ({lo}-{hi})')
     sym = pipeline.resolve_symmetry(case['fairness'], case['symmetry'])
     if sym['sites'] >= 90 and case['players'] > 1 and not case['site_requests']:
         from collections import Counter

@@ -30,11 +30,11 @@ from mapworkshop.mapkit.earth import fbm
 from mapworkshop.mapkit.relief import distance_to
 
 CELL = 10.0
-SLOPES = {'soft': .2, 'steep': .5, 'cliff': 1.3}     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
+SLOPES = {'soft': .13, 'steep': .5, 'cliff': 1.3}   # a soft rise stays buildable (< .2)     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
 SLOPES_NOW = dict(SLOPES)                             # what this map's walls use (grow: no cliffs at Rock: None)
 RAMP_SLOPE = .16
-EDGES = (('soft', .25), ('steep', .5), ('cliff', .25))   # cliffs the exception: thin cliff bands paint as dark streaks
-COUNTS = ((0, .15), (1, .5), (2, .28), (3, .07))   # a few big shapes, not many lines
+EDGES = (('soft', .55), ('steep', .05), ('cliff', .4))   # owner 2026-12-02: buildable ground and smooth movement as on the designed maps (local/scratch/playcompare.py)   # cliffs the exception: thin cliff bands paint as dark streaks
+COUNTS = ((0, .2), (1, .5), (2, .25), (3, .05))   # (playcompare 2026-12-02: each feature costs buildable ground)   # a few big shapes, not many lines
 KINDS = {'step': 1.0, 'trench': 1.0, 'ridge': .8, 'raise': 1.0, 'sink': .6, 'ring': .35, 'cells': .5, 'swells': .45}
 # The region's lean (multipliers, blended by the region mix): what its land tends to grow.
 LEAN = {
@@ -67,6 +67,8 @@ def chaikin(points, rounds):
 
 def wall(sd, height, kind, ramps=None):
     """A step of `height` across signed distance `sd` (0 at the wall), soft/steep/cliff, easing into ramps."""
+    if kind == 'steep' and abs(height) >= 55:
+        kind = 'cliff'          # a tall steep bank is a wide band units crawl up and nothing is built on (playcompare)
     width = 1.5 * abs(height) / SLOPES_NOW[kind]
     if ramps is not None:
         width = width + (1.5 * abs(height) / RAMP_SLOPE - width) * ramps
@@ -223,7 +225,7 @@ def step(land):
     rr, cc = np.nonzero(edge[::8, ::8])
     spots = [land.world(r * 8, c * 8) for r, c in zip(rr, cc)]
     kind = land.edge_kind()
-    h = rng.uniform(30, 100)
+    h = rng.triangular(25, 95, 40)        # mostly low, now and then a tall bluff (designed maps: steps ~37-55)
     fade = smoothstep(500, 1100, edge)                     # the bluff dies away toward the frame
     return wall(sd, h, kind, ramps_at(land, spots, rng.randint(2, 5))) * fade,         dict(kind='step', edge=kind, height=round(h))
 
@@ -234,8 +236,8 @@ def trench(land):
     pts = land.route(-1, *land.ends(-1))
     if len(pts) < 3:
         return None
-    kind = rng.choice(['steep', 'steep', 'cliff'])
-    depth = rng.uniform(30, 85)
+    kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
+    depth = rng.triangular(25, 80, 35)
     floor = rng.uniform(350, 950)
     d = seg_dist(land, pts)
     return wall(floor / 2 - d, -depth, kind, ramps_at(land, pts[::4], rng.randint(2, 4))), \
@@ -268,7 +270,7 @@ def raise_(land):
     spots = land.extremes(+1, n, spacing=1300)
     if not spots:
         return None
-    kind = rng.choice(['steep', 'steep', 'cliff'])
+    kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
     out = np.zeros(land.x.shape)
     for k, (cx, cy) in enumerate(spots):
         r = rng.uniform(900, 1500) if n == 1 else rng.uniform(400, 900)
@@ -291,7 +293,7 @@ def sink(land):
         r = rng.uniform(250, 900) if n <= 2 else rng.uniform(160, 450)
         sd = lobed(land, cx, cy, r, salt=30 + k)
         rim = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
-        kind = 'cliff' if walled else rng.choice(['soft', 'steep'])
+        kind = 'cliff' if walled else rng.choices(['soft', 'steep'], weights=[.9, .1])[0]
         out = np.minimum(out, wall(sd, -rng.uniform(25, 75), kind,
                                    ramps_at(land, rim, rng.randint(1, 2)) if r > 300 or not walled else None))
     return out, dict(kind='sink', count=len(spots), walled=walled)
@@ -309,7 +311,7 @@ def ring(land):
     wob = 1 + .1 * fbm(land.x, land.y, scale=rng.uniform(500, 900), seed=land.seed + 9340, octaves=2)
     rho = np.hypot(land.x - cx, land.y - cy) * wob
     width = rng.uniform(150, 330)
-    h = rng.uniform(50, 120)
+    h = rng.triangular(40, 110, 55)
     gaps_at = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in [rng.uniform(0, 2 * math.pi) for _ in range(rng.randint(2, 5))]]
     gaps = ramps_at(land, gaps_at, len(gaps_at), radius=rng.uniform(280, 420))
     out = wall(width / 2 - np.abs(rho - r), h, 'cliff') * (1 - gaps)
@@ -335,11 +337,11 @@ def cells(land):
     d1 = np.take_along_axis(d, order[:1], 0)[0]
     d2 = np.take_along_axis(d, order[1:2], 0)[0]
     h1, h2 = lv[order[0]], lv[order[1]]
-    kind = rng.choice(['steep', 'steep', 'cliff'])
+    kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
     rise = np.maximum(np.abs(h2 - h1), 1)
-    width = 1.5 * rise / SLOPES_NOW[kind]
+    width = 1.5 * rise / np.where((rise >= 55) & (kind == 'steep'), SLOPES_NOW['cliff'], SLOPES_NOW[kind])
     g = fbm(land.x, land.y, scale=rng.uniform(380, 600), seed=land.seed + 9352, octaves=2)
-    width = width + (1.5 * rise / RAMP_SLOPE - width) * smoothstep(.2, .4, g)
+    width = width + (1.5 * rise / RAMP_SLOPE - width) * smoothstep(.27, .33, g)   # a short change, no half-steep smear
     blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(width, 1))
     return h2 + (h1 - h2) * blend, dict(kind='cells', count=n, edge=kind)
 
@@ -407,7 +409,7 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
     for k, kind in enumerate(kinds):
         land = Land(z, x, y, sx, sy, starts, center, extent, fair, random.Random(seed + 9310 + 41 * k), seed + 17 * k)
         if no_cliffs:
-            SLOPES_NOW['cliff'] = SLOPES['steep']             # Rock: None - a cliff is drawn as a steep bank
+            SLOPES_NOW['cliff'] = SLOPES['soft']              # Rock: None - a cliff is drawn as a soft rise
         got = GROWERS['raise_' if kind == 'raise' else kind](land)
         if got is not None:
             grown.append(got)
@@ -429,10 +431,17 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             dry = water_level + 4.0
             hold = ~wet | (base_dist < 1700)
             dz = np.where(hold & (z >= dry) & (z + dz < dry), dry - z, dz)
+        # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
+        # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
+        # Folded noise: a fair map's shares keep the same outline.
+        wob = np.clip(150 + 220 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 320)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
-            w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py))   # level to the yard, then a short blend
-            at = dz[r, c]
+            w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend
+            # the height most of the base's ground takes - not the lift under its own spot, which left the base in a
+            # pit or on a plateau with a bank all round it (local/scratch/slopeview.png)
+            disc = w > .5
+            at = float(np.median(dz[disc])) if disc.any() else dz[r, c]
             if water_level is not None:
                 at = max(at, water_level + 12.0 - z[r, c])      # a base's yard never sinks to the water
             dz = dz * (1 - w) + at * w
