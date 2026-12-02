@@ -191,8 +191,24 @@ def _profile(r, t, case):
     try:
         grid = pathing.terrain_grid(r.map)
         out['impassable'] = round(float((grid == 2).mean()), 4)
-        if case['opts'].get('rock') == 'none' and out['impassable'] > .03 and r.features.get('realm', 'surface') == 'surface':
-            hard.append(f"Rock None with {out['impassable']:.1%} impassable")
+        # Rock None means no impassable ground in the play area: the map's frame (the mountains or wall round a
+        # round or framed map) and its outer edge are impassable by design (stress 2000: 59 maps flagged, the
+        # frame of round maps - local/scratch/stress_rn.png)
+        if t is not None:
+            b = t.border
+            grid = grid[:t.z.shape[0] - 2 * b, :t.z.shape[1] - 2 * b]     # (corners: one more each way than cells)
+        play = np.ones(grid.shape, bool)
+        if t is not None and getattr(t, 'frame', None) is not None:
+            fr = t.frame[b:-b, b:-b] if b else t.frame
+            if fr.shape == grid.shape:
+                play &= fr < .02
+        H, W = grid.shape
+        e = np.zeros(grid.shape, bool)
+        e[int(H * .08):int(H * .92), int(W * .08):int(W * .92)] = True
+        play &= e
+        out['impassable_play'] = round(float((grid[play] == 2).mean()), 4) if play.any() else None
+        if case['opts'].get('rock') == 'none' and (out['impassable_play'] or 0) > .03                 and r.features.get('realm', 'surface') == 'surface':
+            hard.append(f"Rock None with {out['impassable_play']:.1%} impassable in the play area")
     except Exception as e:
         out['impassable'] = None
     per = [sum(1 for *_, s in r.farms if s == i) for i in range(case['players'])]
@@ -200,10 +216,11 @@ def _profile(r, t, case):
     if max(per) - min(per) > 3:
         soft.append(f'farms uneven between bases {min(per)}-{max(per)}')
     flow = r.checks.get('flow') or {}
-    lanes = [p.get('lanes') for p in flow.get('pairs') or [] if not p.get('sea')]
+    lanes = [p.get('lanes') for p in flow.get('pairs') or [] if not p.get('sea') and p.get('lanes') is not None]
     out['lanes_min'] = min(lanes) if lanes else None
     out['grade'] = flow.get('grade')
-    if lanes and min(lanes) <= 1 and case['players'] >= 2:
+    # (underground: tunnels are narrow by design - owner 2026-11: the cave chokes stay as they are)
+    if lanes and min(lanes) <= 1 and case['players'] >= 2 and r.features.get('realm', 'surface') == 'surface':
         soft.append('a single way between neighbours')
     if t is not None and getattr(t, 'z', None) is not None:
         hs = [float(t.z[t.cell(x, y)]) for x, y in r.starts]

@@ -509,6 +509,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     farm_points = [(x, y) for x, y, _ in farms]
 
     def accept(x, y):
+        if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):
+            return False                       # a turned copy off the map (stress 2000: 5 crashes on an empty window)
         r, c = t.cell(x, y)
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
@@ -518,7 +520,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
             return False
         (rs, cs), d = t.window(x, y, 110)
-        return float(np.ptp(t.z[rs, cs][d < 110])) < (120 if ROUGH[0] else 60)
+        under = t.z[rs, cs][d < 110]
+        return under.size > 0 and float(np.ptp(under)) < (120 if ROUGH[0] else 60)
 
     # A base whose own ground has no level spot for its share (rough land, crowded with lairs and roads) takes a
     # rougher one as a last resort - the pad is levelled after (knobs kinds-4p: two bases of a grid had no site).
