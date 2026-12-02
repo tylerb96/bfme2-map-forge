@@ -391,11 +391,21 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     if aspect > 1:
         starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
+    # Free-for-all layouts beyond the ring (layouts.py; owner 2026-12-01: "I don't love the idea of using a ring for
+    # ffa every single time"): grids, dice, staggered rows - by chance, below Mirror (the land isn't copied between
+    # shares then), on open land or islands. Their neighbour links are evened by barriers in the terrain (blocked).
+    layout_kind, layout_open, layout_blocked = 'ring', None, []
+    if not teams and not below and player_count >= 4 and sym['terrain'] < MIRROR             and land_kind in ('continent', 'islands', 'island_chain'):
+        from companion.generation import layouts
+        layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301))
+        if laid is not None:
+            starts = laid
+            fold, mirror = 1, 0.0
     symmetric = not teams
     # Fortress symmetry: at 100 the bases stand on a perfect ring (or team
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
-    exact_bases = sym['bases'] >= MIRROR
+    exact_bases = sym['bases'] >= MIRROR or layout_kind != 'ring'      # a pattern keeps its places
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
@@ -455,7 +465,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < MIRROR),
                           rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
                           pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
-                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50)
+                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50,
+                          links=layout_open, blocked=layout_blocked)
 
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
@@ -852,6 +863,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         places = feature_report.pop('places', [])
         feature_report['planned'] = dict(counts)
         feature_report['islets'] = len(islets)
+        feature_report['layout'] = layout_kind
+        feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.
         mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0

@@ -560,7 +560,7 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False):
+          funnels=False, loose=False, links=None, blocked=()):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -704,6 +704,34 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                                         start_angle=start_angle, choice=rock, farm_min=farm_min,
                                                         vary=funnels, crown_at=lf_center if t_loose else None)
     form['massif'] = massif
+    # 3d''. Barriers between neighbours a free-for-all layout blocks (layouts.py: grids, dice, staggered rows - so
+    # every base faces about as many bases directly): a ridge of rock on the two bases' shared border, and a mass at
+    # the middle of their line where they face each other across open ground. Clear of every base's yard and inner
+    # farms; the long way round, past the other bases, stays open. Not at Rock: None.
+    if blocked and rock != 'none':
+        brng = random.Random(seed + 3310)
+        dists = [np.hypot(x - px, y - py) for px, py in starts]
+        wob = fbm(x, y, scale=520, seed=seed + 3311, octaves=3)
+        barrier = np.zeros(z.shape, bool)
+        for a, b in blocked:
+            da, db = dists[a], dists[b]
+            others = [dists[k] for k in range(len(starts)) if k not in (a, b)]
+            third = np.min(others, axis=0) if others else np.full(z.shape, np.inf)
+            near = np.minimum(da, db)
+            half = brng.uniform(130, 220) * (1 + .45 * wob)
+            shared = (np.abs(da - db) < half) & (near < third - 200)
+            span = math.dist(starts[a], starts[b])
+            mx, my = (starts[a][0] + starts[b][0]) / 2, (starts[a][1] + starts[b][1]) / 2
+            core = np.hypot(x - mx, y - my) < np.clip(span * .17, 280, 620) * (1 + .3 * wob)
+            barrier |= (shared | core) & (near > START_FLAT + 750)
+        barrier = gaussian(barrier.astype(float), 3) > .5
+        if barrier.any():
+            lift = brng.uniform(90, 160) * (.75 + .35 * (fbm(x, y, scale=260, seed=seed + 3312, octaves=3) + 1) / 2)
+            body = gaussian(barrier.astype(float), 4)
+            z = z + lift * body
+            rock_lift = rock_lift + lift * body
+            rock_mask = rock_mask | barrier
+        form['barriers'] = len(blocked)
     # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
     # rock with a few passes. Its passes clear any rock drawn above.
     hard = np.zeros(z.shape, bool)
@@ -780,6 +808,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.bars = bars                   # an island chain's wadeable sandbars
     t.hard = hard                   # rock no road cuts through (an uneven-teams pocket's wall)
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
+    t.links, t.blocked = links, list(blocked or [])   # the layout's open and blocked neighbours (layouts.py)
 
     _tick(0.62)
     # 4. Water ----------------------------------------------------------------------
@@ -1041,7 +1070,7 @@ def _second_crossings(t, cost, lake_water, center, seed, same_land=None):
     river_c = _coarse(t, river) > .3
     hc, wc = river_c.shape
     yy, xx = np.mgrid[0:hc, 0:wc]
-    pairs = flowmeasure.pairs_of(t.starts, t.team_ids)
+    pairs = flowmeasure.pairs_of(t.starts, t.team_ids, getattr(t, 'blocked', ()))
     fair = getattr(t, 'fair', False) and len(t.starts) > 1
     n = len(t.starts)
     order = sorted(range(n), key=lambda i: math.atan2(t.starts[i][1] - center[1], t.starts[i][0] - center[0]))
@@ -2531,6 +2560,11 @@ def _corridors(t, center, seed):
                 dry = step + 120
                 return center[0] + ux * dry, center[1] + uy * dry
         return center
+    if getattr(t, 'links', None):
+        # A free-for-all layout (layouts.py): roads join the neighbours it leaves open - never across a barrier it
+        # put between two others - and no spokes to a middle a barrier may hold.
+        pairs = [(t.starts[a], t.starts[b]) for a, b in t.links]
+        style = 'ring'
     spokes = [(s, landfall(s)) for s in (t.starts if style != 'ring' else [])]
     if any(b != center for _, b in spokes):
         # The middle is water (a confluence pool, a lake): a spoke would stop
