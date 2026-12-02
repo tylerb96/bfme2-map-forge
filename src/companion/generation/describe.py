@@ -98,6 +98,10 @@ def facts(t, result, teams=None, forest=None, below=False):
     if t.water_level is not None and out['landmass'] in ('coast', 'bay', 'isthmus', 'inland_sea'):
         out['sea_at'] = _side(t.deep, t, extent)
     # ground: levels and where the raised ground is, the landmark, forest
+    cc = form.get('concept') or {}
+    out['concept'] = cc.get('name', 'plain')
+    out['concept_second'] = (cc.get('parts') or [{}, {}])[1].get('name') if len(cc.get('parts') or []) > 1 else None
+    out['concept_edge'] = ((cc.get('parts') or [{}])[0] or {}).get('edge')
     lv = form.get('levels') or {}
     out['levels'] = int(lv.get('count', 1) or 1)
     land = ~t.water if t.water is not None else np.ones(t.z.shape, bool)
@@ -320,10 +324,34 @@ def _land_sentence(fa, rng):
     return text + '.'
 
 
+CONCEPT_WORDS = {      # what the map's big idea looks like (concepts.py), several ways each
+    'escarpment': ['a long escarpment splits the land into high plain and low', 'a line of bluffs runs across it, with a few ways up'],
+    'double_escarpment': ['two long bluffs step the land in three broad bands', 'the land climbs in two great steps'],
+    'rift': ['a deep rift cuts across it, with only a few ways down', 'a sunken rift valley runs from edge to edge'],
+    'canyon_network': ['canyons branch across it like the cracks in dry ground', 'a web of ravines splits the land'],
+    'spine': ['a mountain spine runs through it, crossed only at its passes', 'a long ridge walls one side from the other, broken by passes'],
+    'twin_spines': ['two mountain ridges run through it with a valley between', 'twin ridges fence a long valley'],
+    'mesas': ['flat-topped mesas rise from the plain, each with a single way up', 'mesas stand over the open ground'],
+    'buttes': ['steep buttes stud the land', 'a field of rock buttes breaks up the open ground'],
+    'highland': ['a great highland stands over the rest, reached by a few ramps', 'half the land is raised in one great plateau'],
+    'terraced_slope': ['the land falls away in long terraces', 'a staircase of terraces runs across it'],
+    'terraced_valley': ['terraces step down to a valley floor from both sides', 'the land steps down into a long valley'],
+    'crater_ring': ['a broken crater wall rings the heart of it', 'an old crater rim encircles the middle, breached in places'],
+    'broken_tableland': ['the land is broken into tablelands at different heights', 'a patchwork of plateaus, each its own height'],
+    'sinkholes': ['sinkholes pit the ground', 'deep pits open in the land'],
+    'swells': ['long swells roll across it', 'the ground lifts in long, low waves'],
+    'meander_gorge': ['a winding gorge snakes across it', 'a gorge twists from edge to edge'],
+    'plateau_heart': ['a raised plateau holds the heart of it', 'a high table of land rises in the middle'],
+    'split_levels': ['a winding bluff splits it into two levels', 'the land lies on two levels, parted by a long bank'],
+}
+
+
 def _ground_sentence(fa, rng):
     if fa['realm'] == 'underground':
         return ''
     bits = []
+    if fa.get('concept') in CONCEPT_WORDS:
+        bits.append(rng.choice(CONCEPT_WORDS[fa['concept']]))
     if fa['landmass'] in LANDMASS and fa['landform'] in LANDFORM_CLAUSE:
         bits.append(LANDFORM_CLAUSE[fa['landform']])
     hi = fa.get('high_at')

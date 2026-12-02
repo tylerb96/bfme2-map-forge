@@ -194,6 +194,13 @@ def feature_of(fa):
         out.append(('halls', 2))
         return out
     lm, lf = fa.get('landmass'), fa.get('landform')
+    concept = {'escarpment': 'scarp', 'double_escarpment': 'scarp', 'split_levels': 'scarp', 'highland': 'height',
+               'rift': 'gorge', 'canyon_network': 'gorge', 'meander_gorge': 'gorge', 'spine': 'ridge',
+               'twin_spines': 'vale', 'mesas': 'mesa', 'buttes': 'mesa', 'terraced_slope': 'height',
+               'terraced_valley': 'vale', 'crater_ring': 'bowl', 'broken_tableland': 'mesa', 'sinkholes': 'bowl',
+               'swells': 'downs', 'plateau_heart': 'height'}.get(fa.get('concept'))
+    if concept:
+        out.append((concept, 6))                       # the map's big idea names it first, most often
     if lm in ('islands', 'island_realm', 'island_chain'):
         out.append(('isle', 6))
     if lm in ('coast', 'bay'):
@@ -248,6 +255,8 @@ NOUNS = {
     'wood': ['Wood', 'Weald', 'Thicket', 'Forest', 'Greenwood', 'Holt', 'Groves', 'Eaves', 'Shaws'],
     'field': ['Fields', 'Plains', 'Reach', 'March', 'Marches', 'Lea', 'Meadows', 'Openlands', 'Wilds'],
     'chasm': ['Chasm', 'Abyss', 'Deeps', 'Rift', 'Pit', 'Gulf', 'Maw'],
+    'scarp': ['Scarp', 'Bluffs', 'Edge', 'Cliffs', 'Brink', 'Escarpment', 'Steps'],
+    'mesa': ['Mesas', 'Tables', 'Buttes', 'Tablelands', 'Towers', 'Stacks'],
     'deepmere': ['Dark Water', 'Black Mere', 'Deeps', 'Underlake', 'Still Waters'],
     'halls': ['Halls', 'Delving', 'Vaults', 'Deeps', 'Galleries', 'Mansions', 'Underways', 'Undercroft', 'Holds'],
 }
@@ -260,7 +269,8 @@ SINDARIN_HEADS = {
     'gorge': ['Cirith', 'Imlad'], 'waste': ['Dor', 'Talath'], 'bowl': ['Nan', 'Imlad'], 'ridge': ['Ered', 'Emyn'],
     'vale': ['Nan', 'Imlad'], 'dunes': ['Talath'], 'height': ['Amon', 'Emyn', 'Dol'], 'downs': ['Emyn', 'Amon'],
     'peak': ['Amon', 'Ered', 'Orod'], 'wood': ['Taur', 'Eryn'], 'field': ['Talath', 'Dor', 'Parth'],
-    'chasm': ['Cirith'], 'deepmere': ['Nen'], 'halls': ['Ost', 'Caras'],
+    'chasm': ['Cirith'], 'deepmere': ['Nen'], 'halls': ['Ost', 'Caras'], 'scarp': ['Rath', 'Amon', 'Emyn'],
+    'mesa': ['Amon', 'Dol', 'Emyn'],
 }
 # Rohirric / Hobbit name endings for each feature (Old English and Shire place-words).
 ROHIRRIC_ENDS = {
@@ -269,7 +279,8 @@ ROHIRRIC_ENDS = {
     'gorge': ['clough', 'cleft'], 'waste': ['moor', 'heath'], 'bowl': ['hollow', 'combe'],
     'ridge': ['edge', 'ridge'], 'vale': ['dale', 'combe'], 'dunes': ['heath', 'sand'],
     'height': ['wold', 'down', 'helm'], 'downs': ['down', 'barrow', 'low'], 'peak': ['fell', 'tor', 'helm'],
-    'wood': ['holt', 'wood', 'hurst'], 'field': ['feld', 'stead', 'mark', 'ham'],
+    'wood': ['holt', 'wood', 'hurst'], 'field': ['feld', 'stead', 'mark', 'ham'], 'scarp': ['edge', 'scar', 'clif'],
+    'mesa': ['tor', 'low', 'barrow'],
 }
 HOBBIT_ENDS = {
     'isle': ['ey'], 'shore': ['hithe'], 'neck': ['bridge', 'gate'], 'lake': ['mere', 'pool', 'water'],

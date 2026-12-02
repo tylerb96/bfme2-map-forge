@@ -664,6 +664,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         grain = fbm(x, y, scale=360, seed=seed + 4495, octaves=3)
         z = z + (10 + 16 * rough) * grain * smoothstep(START_BLEND, START_BLEND + 500, start_dist)
 
+    # 3b''. The map's big idea (concepts.py): one bold shape across the whole map - an escarpment, a rift, mesas,
+    # a spine, a highland, terraces, a crater ring, a broken tableland... - so no two maps look alike (owner
+    # 2026-12-01). Fair maps draw it in one share and copy it; every base still reaches every other.
+    from companion.generation import concepts
+    z, form['concept'] = concepts.apply(z, x, y, sx, sy, starts, center, (ex, ey), seed,
+                                        fair=mirror >= FOLD and symmetry > 1, start_flat=START_FLAT)
+
     # 3c. A mountain frame. A square map can be shared evenly only between 2 or
     # 4 (it has 4-fold symmetry): for 3, 5, 6, 7 or 8 players the corners give
     # some wedges more ground (up to ~19% more, measured). On a fair map the corners rise into impassable peaks, so
