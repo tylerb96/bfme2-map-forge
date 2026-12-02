@@ -658,6 +658,52 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             lair_positions=lair_points, seed=seed, fairness=sym['sites'], accept=accept,
             clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
         site_counts_land = None
+    if sym['sites'] >= MIRROR and player_count > 1:
+        # Fair sites on land that isn't mirrored: every base its own share, near it. The shared placer could
+        # hand a base's outpost to its neighbour where its own ground had no room (inspect1.png: base 0 had
+        # none, base 3 two); a base short of its share looks further out on its own, never takes another's.
+        from collections import Counter
+        from mapworkshop.mapkit.sites import FLAG
+
+        def nearest(x, y):
+            return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
+        # (each base's share of what was placed: a 2-fold layout places per half of the map, two bases each)
+        totals = Counter(k for k, *_ in placed_sites)
+        want = {k: c // player_count for k, c in totals.items() if k != 'ShipWright' and c >= player_count}
+        # A site is the base's it stands nearest to, whatever it was placed for: one that ended nearer another
+        # base already holding its share is taken up (with its flag) and placed again for its own base.
+        held = Counter((k, nearest(x, y)) for k, x, y, *_ in placed_sites)
+        moved = []
+        for site in list(placed_sites):
+            k, x, y = site[0], site[1], site[2]
+            j = nearest(x, y)
+            if k in want and held[(k, j)] > want[k]:
+                held[(k, j)] -= 1
+                moved.append(site)
+        if moved:
+            gone = [(x, y) for _, x, y, *_ in moved]
+            objs = m.objects()
+            drop = set()
+            for idx, o in enumerate(objs):
+                for gx, gy in gone:
+                    if (o['template'] in want and math.dist((o['x'], o['y']), (gx, gy)) < 2) or                                 (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260):
+                        drop.add(idx)
+            m.set_objects([o for idx, o in enumerate(objs) if idx not in drop])
+            placed_sites = [s_ for s_ in placed_sites if s_ not in moved]
+        placed_sites = [(k, x, y, nearest(x, y)) for k, x, y, *_ in placed_sites]
+        for i in range(player_count):
+            mine = Counter(k for k, *_, j in placed_sites if j == i)
+            for kind, n in want.items():
+                lack = n - mine.get(kind, 0)
+                for band in (1100.0, 1600.0, 2200.0):
+                    if lack <= 0:
+                        break
+                    more, _ = capturable_sites.place_sites_fair_retrying(
+                        m, [starts[i]], {kind: lack}, width, height, border, rivers=(), shore=shore,
+                        lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 37 * i,
+                        fairness=100, accept=accept, clear_from_starts=SITE_CLEAR, local_band=band)
+                    placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
+                    lack -= len(more)
     if island_outposts:
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
