@@ -367,7 +367,8 @@ def _walkable(z, limit):
     return np.hypot(dx, dy) < limit
 
 
-def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None):
+def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None, avoid=None,
+         road=None, water_level=None):
     """Grow the map's features over `z` (see the module docstring). Returns (z, info)."""
     from companion.generation import odds, texturing
     from companion.generation.fastflood import flood
@@ -396,6 +397,7 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
     keep_steep = 1 - smoothstep(.45, .75, gaussian(np.hypot(dx, dy), 4))
     lost_ok = max(300, int(.015 * before.sum()))
 
+    wet = rng.random() < .25                                # now and then a rift or hollow holds water
     grown = []
     for k, kind in enumerate(kinds):
         land = Land(z, x, y, sx, sy, starts, center, extent, fair, random.Random(seed + 9310 + 41 * k), seed + 17 * k)
@@ -410,6 +412,15 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         if fair:
             dz = dz[rows, cols]
         dz = dz * keep_steep
+        if avoid is not None:
+            dz = dz * avoid                                 # water and the frame left as they are
+        if road is not None:
+            dz = dz * (1 - road) + gaussian(dz, 14) * road  # where a road crosses a wall, it climbs a ramp
+        if water_level is not None and not wet:
+            # A rift or hollow stays a dry floor above the water (dug below it, the water level made it a lake);
+            # now and then one is let fill (wet).
+            dry = water_level + 4.0
+            dz = np.where((z >= dry) & (z + dz < dry), dry - z, dz)
         for (r, c), (px, py) in zip(cells_, starts):
             w = 1 - smoothstep(start_flat + 60, start_flat + 380, np.hypot(x - px, y - py))
             dz = dz * (1 - w) + dz[r, c] * w
@@ -423,6 +434,6 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             after = flood(w, cells_[:1])
             lost = int((before & w & ~after & play & (np.abs(dz) < 4)).sum())
             if all(after[c] for c in cells_) and lost < lost_ok:
-                return out, dict(features=[i for _, i in grown], softened=soften, lost=lost)
+                return out, dict(features=[i for _, i in grown], softened=soften, lost=lost, wet=wet)
         grown = grown[:-1]                                  # drop the last feature and try again
     return z, dict(features=[], why='every feature would cut ground off')
