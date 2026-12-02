@@ -2509,7 +2509,6 @@ def _corridors(t, center, seed):
     # causeway through the middle of the lake, and the lake stops reading as one.
     lake_water = np.zeros(t.z.shape, bool)
     lake_inner = np.zeros(t.z.shape, bool)          # a lake's interior: never forded, even by the last-resort ford
-    river_band = _rasterize(t, [rv['line'] for rv in t.rivers if rv.get('line')], 14) if t.rivers else np.zeros(t.z.shape, bool)
     if t.water_level is not None:
         for lake in t.lakes:
             if lake.get('moat'):
@@ -2520,9 +2519,7 @@ def _corridors(t, center, seed):
                 continue
             lx, ly = lake['center']
             dl = np.hypot(t.x - lx, t.y - ly)
-            # The lake itself, and its shore water - but not the river channel beyond its own radius: a lake on a
-            # river took the river's crossing near it for lake, and that crossing got no ford (knobs wm-rivers-8p).
-            lake_water |= (dl < lake['radius'] * 1.05) | ((dl < lake['radius'] * 1.6) & ~river_band)
+            lake_water |= dl < lake['radius'] * 1.6
             lake_inner |= dl < max(lake['radius'] * .75, lake['radius'] - 70)
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
@@ -2708,7 +2705,7 @@ def _corridors(t, center, seed):
                     extra.append(p)
             for px, py in extra:
                 (rs, cs), d = t.window(px, py, 200)
-                lift = 1 - smoothstep(90, 200, d)
+                lift = (1 - smoothstep(90, 200, d)) * ~lake_inner[rs, cs]   # never lifting a lake's interior (pools 71%)
                 patch = t.z[rs, cs]
                 t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + np.maximum(patch, L - FORD_DEPTH + .3) * lift, patch)
             t.fords = list(t.fords) + extra
