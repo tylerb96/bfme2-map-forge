@@ -244,6 +244,21 @@ def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
                 for i, p in zip(group, points):
                     added.append((p[0], p[1], i))
                     got[i] += 1
+    # Before the fairness trim, the bases still short of the target look again on rougher ground, nearer water
+    # and roads, a little tighter (each pad is levelled anyway) - so the trim below takes less from the others
+    # (owner 2026-12-01: "there should be more farms placed around a few of the fortresses. There's empty areas
+    # that appear to be able to have a farm and yet nothing is there" - the trim had cut them to the poorest + 2).
+    short = [i for i in range(len(starts)) if count(i) < target]
+    if short:
+        cands = sorted(((abs(math.radians(deg)) / math.pi + rng.uniform(0, .5), float(r), math.radians(deg))
+                        for r in np.arange(480.0, OUTER_BAND[1] + 1, 35.0) for deg in range(-180, 180, 5)), reverse=True)
+        for i in short:
+            for _, r, theta in cands:
+                if count(i) >= target:
+                    break
+                p = position(i, r, theta)
+                if clear_of_others(i, p) and _valid(t, starts, i, *p, strict=False, hard=True) and spaced([p], TIGHT_GAP * .9):
+                    added.append((p[0], p[1], i))
     # Fair: no base more than 2 markers richer than the poorest (the last added go first).
     least = min(count(i) for i in range(len(starts)))
     for i in range(len(starts)):
