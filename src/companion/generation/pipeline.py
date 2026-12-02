@@ -662,20 +662,32 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
             avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6960)
-    # Islets (landmass._islets): a prize on each little island out in the sea - reached by ship (or a sandbar) -
-    # the same kind on every islet of a fair map.
+    # Islets (landmass._islets), each reached by ship (or a sandbar), holding what it drew: a capturable site, a
+    # lair, a nest of lairs, or level ground to build another fortress on - the same on every islet of a fair map.
     islets = [] if below else (((getattr(t, 'form', None) or {}).get('landmass') or {}).get('islets') or [])
     if islets:
         from mapworkshop.mapkit.sites import neutral_site
         prng = random.Random(seed + 6990)
         fair_islets = ((t.form or {}).get('landmass') or {}).get('islets_fair')
         kinds, weights = ['Outpost', 'SignalFire', 'Inn'], [.5, .3, .2]
-        one = odds.draw('islet_prize', kinds, weights, prng)
-        for ix, iy, ir in islets:
-            kind = one if fair_islets else prng.choices(kinds, weights=weights)[0]
+        site_one = odds.draw('islet_prize', kinds, weights, prng)
+        lair_kinds = [k for k, *_ in placed_lairs] or ['WargLair']
+        lair_one = prng.choice(lair_kinds)
+        for ix, iy, ir, what in islets:
             near = min(range(len(starts)), key=lambda j: math.dist((ix, iy), starts[j]))
-            neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
-            placed_sites = placed_sites + [(kind, ix, iy, near)]
+            if what == 'expansion':
+                t.flatten_pad(ix, iy, ir * .55, ir * .8)               # room for a fortress and its first buildings
+            elif what in ('lair', 'nest'):
+                kind = lair_one if fair_islets else prng.choice(lair_kinds)
+                spots = [(ix, iy)] if what == 'lair' else                     [(ix + ir * .42 * math.cos(a), iy + ir * .42 * math.sin(a))
+                     for a in [prng.uniform(0, 2 * math.pi) + k * 2 * math.pi / 3 for k in range(3)]]
+                for lx, ly in spots:
+                    lairs.creep_lair(m, kind, lx, ly, angle=0.0)
+                    placed_lairs = placed_lairs + [(kind, lx, ly, near)]
+            else:
+                kind = site_one if fair_islets else prng.choices(kinds, weights=weights)[0]
+                neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
+                placed_sites = placed_sites + [(kind, ix, iy, near)]
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
