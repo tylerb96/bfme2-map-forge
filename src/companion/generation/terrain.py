@@ -331,7 +331,7 @@ def _calm(t, seed):
     return dict(style=style)
 
 
-def _levels(t, seed):
+def _levels(t, seed, no_cliffs=False):
     """The land stands on tiers, as the designed maps do (local/scratch/struct_community.png: Hollin, Dunharrow,
     Eryn Laer): 1-3 broad tiers raised over the floor - each a big natural shape (noise in the folded
     coordinates, so a fair map's shares match) - joined to the ground below by a soft rise, a steep bank or a
@@ -344,6 +344,8 @@ def _levels(t, seed):
     if count == 1:
         return dict(count=1)
     bank = rng.choices([b for b, _ in LEVEL_BANKS], weights=[w for _, w in LEVEL_BANKS])[0]
+    if no_cliffs and bank == 'cliff':
+        bank = 'steep'                                  # Rock: None - no impassable walls anywhere
     ex, ey = t.extent
     # The folded coordinates only on a fair map: elsewhere they made Wild maps half-mirrored (knobs).
     nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
@@ -854,7 +856,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             _lake(t, wseed, rng, at=form.get('center', center), radius=form['lake_radius'], sym=n if fair else 0)
         elif great and fair and crater:
             _lake(t, wseed, rng, at=center, radius=form['radius'] * rng.uniform(.5, .62), central=True, sym=n)
-        elif waterform == 'lakes' or (hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
+        # Rivers & lakes promises lakes even when the landform already set one in the middle (it was an else-if:
+        # a basin's central lake left the option with that one lake - knobs 2026-12-01).
+        if waterform == 'lakes' or (not central and not (great and fair and crater)
+                                    and hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
             if fair:
                 made = _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
                 if waterform == 'lakes' and not made:
@@ -939,7 +944,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # stripes, then scratch-like ledges). Last, so nothing re-roughens it; never a base's plateau, water or
     # its banks, the frame; by chance per map, rolling single-level land too.
     form['calm'] = _calm(t, seed)
-    form['levels'] = _levels(t, seed)
+    form['levels'] = _levels(t, seed, no_cliffs=rock == 'none')
     # 7. Grown features (growth.py): bold shapes found in the finished land and grown out of it - an existing rise
     # made a bluff, a rift along the low ground, a ridge along the high, mesas from its highs, hollows in its lows -
     # 0-3 a map, leaning on the region (owner 2026-12-01: twenty maps "look the same at a glance"; procedural, not a
@@ -956,7 +961,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.z, form['growth'] = growth.grow(t.z, t.x, t.y, t.sx, t.sy, t.starts, center, t.extent, seed,
                                       fair=t.fold > 1, start_flat=START_FLAT,
                                       weights=getattr(profile, 'weights', None), avoid=avoid, road=road,
-                                      water_level=t.water_level)
+                                      water_level=t.water_level, no_cliffs=rock == 'none',
+                                      yard=START_FLAT + (380 if len(starts) <= 5 else 700))
     t.refresh()
     return t
 

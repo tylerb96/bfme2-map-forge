@@ -31,6 +31,7 @@ from mapworkshop.mapkit.relief import distance_to
 
 CELL = 10.0
 SLOPES = {'soft': .2, 'steep': .5, 'cliff': 1.3}     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
+SLOPES_NOW = dict(SLOPES)                             # what this map's walls use (grow: no cliffs at Rock: None)
 RAMP_SLOPE = .16
 EDGES = (('soft', .25), ('steep', .5), ('cliff', .25))   # cliffs the exception: thin cliff bands paint as dark streaks
 COUNTS = ((0, .15), (1, .5), (2, .28), (3, .07))   # a few big shapes, not many lines
@@ -66,7 +67,7 @@ def chaikin(points, rounds):
 
 def wall(sd, height, kind, ramps=None):
     """A step of `height` across signed distance `sd` (0 at the wall), soft/steep/cliff, easing into ramps."""
-    width = 1.5 * abs(height) / SLOPES[kind]
+    width = 1.5 * abs(height) / SLOPES_NOW[kind]
     if ramps is not None:
         width = width + (1.5 * abs(height) / RAMP_SLOPE - width) * ramps
     return height * smoothstep(-width / 2, width / 2, sd)
@@ -254,7 +255,7 @@ def ridge(land):
     h = rng.uniform(70, 150)
     width = rng.uniform(320, 650)
     d = seg_dist(land, pts)
-    body = 1 - smoothstep(width * .5, width * .5 + 1.5 * h / SLOPES['cliff'] + 40, d)
+    body = 1 - smoothstep(width * .5, width * .5 + 1.5 * h / SLOPES_NOW['cliff'] + 40, d)
     crest = h * body * (.75 + .25 * (1 - smoothstep(0, width * .5, d)))
     passes = ramps_at(land, pts[::3], rng.randint(2, 4), radius=rng.uniform(260, 420))
     return crest * (1 - passes), dict(kind='ridge', height=round(h))
@@ -336,7 +337,7 @@ def cells(land):
     h1, h2 = lv[order[0]], lv[order[1]]
     kind = rng.choice(['steep', 'steep', 'cliff'])
     rise = np.maximum(np.abs(h2 - h1), 1)
-    width = 1.5 * rise / SLOPES[kind]
+    width = 1.5 * rise / SLOPES_NOW[kind]
     g = fbm(land.x, land.y, scale=rng.uniform(380, 600), seed=land.seed + 9352, octaves=2)
     width = width + (1.5 * rise / RAMP_SLOPE - width) * smoothstep(.2, .4, g)
     blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(width, 1))
@@ -368,11 +369,13 @@ def _walkable(z, limit):
 
 
 def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None, avoid=None,
-         road=None, water_level=None):
+         road=None, water_level=None, no_cliffs=False, yard=None):
     """Grow the map's features over `z` (see the module docstring). Returns (z, info)."""
     from companion.generation import odds, texturing
     from companion.generation.fastflood import flood
     rng = random.Random(seed + 9300)
+    SLOPES_NOW.clear()
+    SLOPES_NOW.update(SLOPES)
     n = rng.choices([c for c, _ in COUNTS], weights=[w for _, w in COUNTS])[0] if force is None else len(force)
     if n == 0:
         return z, dict(features=[])
@@ -401,6 +404,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
     grown = []
     for k, kind in enumerate(kinds):
         land = Land(z, x, y, sx, sy, starts, center, extent, fair, random.Random(seed + 9310 + 41 * k), seed + 17 * k)
+        if no_cliffs:
+            SLOPES_NOW['cliff'] = SLOPES['steep']             # Rock: None - a cliff is drawn as a steep bank
         got = GROWERS['raise_' if kind == 'raise' else kind](land)
         if got is not None:
             grown.append(got)
@@ -409,20 +414,20 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         dz = np.zeros(z.shape)
         for d, _ in parts:
             dz = dz + (np.clip(d, -60, 60) if soften else d)
-        if fair:
-            dz = dz[rows, cols]
         dz = dz * keep_steep
         if avoid is not None:
             dz = dz * avoid                                 # water and the frame left as they are
         if road is not None:
             dz = dz * (1 - road) + gaussian(dz, 14) * road  # where a road crosses a wall, it climbs a ramp
+        if fair:
+            dz = dz[rows, cols]                             # every share the first share's own, exactly
         if water_level is not None and not wet:
             # A rift or hollow stays a dry floor above the water (dug below it, the water level made it a lake);
             # now and then one is let fill (wet).
             dry = water_level + 4.0
             dz = np.where((z >= dry) & (z + dz < dry), dry - z, dz)
         for (r, c), (px, py) in zip(cells_, starts):
-            w = 1 - smoothstep(start_flat + 60, start_flat + 380, np.hypot(x - px, y - py))
+            w = 1 - smoothstep(start_flat + 60, yard or start_flat + 380, np.hypot(x - px, y - py))
             dz = dz * (1 - w) + dz[r, c] * w
         return dz
 
