@@ -321,8 +321,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
-        # ...and every Auto map its own size, by chance (owner 2026-12-01: maps all one size looked alike)
-        size = int(round(size * random.Random(seed + 3401).uniform(.88, 1.15) / 10) * 10)
+        # ...and every Auto map its own size, by chance (owner 2026-12-01: maps all one size looked alike) - upward only:
+        # the size is the least the map needs, and a smaller one crowded seas, shores and lakes (knobs, three maps)
+        size = int(round(size * random.Random(seed + 3401).uniform(.97, 1.18) / 10) * 10)
         owners = len(teams) if teams else player_count
         size = int(round(size * landmass.size_factor(land_kind, owners, player_count) / 10) * 10)
         if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:

@@ -133,7 +133,7 @@ updates; copy that file to take them to another PC.
 
 | Setting | What it does |
 |---|---|
-| **Landform** | The map's one big shape. *Open country*; *Central hill*; *Plateau* (a raised table with a cliff rim); *Crater* (a ring wall breached towards every base); *Basin & lake*; *Ridges & passes*; *Vales* (each base in its own valley); *High ground* (each base on a rise, valleys between); *Canyon*; *Terraces*; *Badlands* (gullies and rock spires); *Drumlin hills*; *Dunes*. *Auto* picks one that suits the region - dunes in Harad, ridges in the mountains. Whatever the landform, open ground is calmed into level fields, and most maps stand on two or three levels: broad raised ground joined to the floor below by a soft rise or a steeper bank, with long ramps where the roads climb it - as designed maps are laid out. Banks are all walkable; bases sit on level ground. |
+| **Landform** | The map's one big shape. *Open country*; *Central hill*; *Plateau* (a raised table with a cliff rim); *Crater* (a ring wall breached towards every base); *Basin & lake*; *Ridges & passes*; *Vales* (each base in its own valley); *High ground* (each base on a rise, valleys between); *Canyon*; *Terraces*; *Badlands* (gullies and rock spires); *Drumlin hills*; *Dunes*. *Auto* picks one that suits the region - dunes in Harad, ridges in the mountains. Whatever the landform, most maps stand on two to four levels - broad tiers joined by a soft rise, a steep bank or a cliff line broken by ramps, with long ramps where the roads climb - and each base stands on its own level ground at its own height. See *What shapes every map* below. |
 | **Land and sea** | The shape of the land against the sea. *Continent*: land to every edge. *Island realm*: one great island ringed by sea - not a disc but a ragged coast of gulfs, headlands and bays, the sea close behind every base. *Inland sea*: a sea in the middle (with an island in it when there's room), its shore wandering out in bays and long arms between the bases. *Islands*: every team - or every player in a free-for-all - on its own island across deep water; armies cross by ship, from the port every island gets. The computer players rarely take to the sea, so Islands suits games between people. *Island chain*: the same islands joined by shallow sandbars an army can wade - the land war, and the AI, work as usual. *Coast*: the sea at every side's back - a shoreline of headlands and bays along part of the map's edge, land reaching the edge between, now and then a few sea stacks offshore. *Isthmus*: seas reaching in from the edge between the sides, so the land narrows to a neck armies must funnel across - two sides meet over a land bridge between two seas; more sides each reach a middle ground by their own neck. *Bay*: a long winding inlet between every two sides, its banks rising in cliffs along stretches; the land goes round its head. All of these keep every base joined by land. Every sea map gets a port (ShipWright) near every base or on every island, cut into the shore as a landing. Islands are sized so each keeps its farm rings and a strait between them (the map grows as needed, up to 800 cells - more players, or more farm sites, need more room; the result says when the islands had to be small). *Auto* is mostly continents, now and then a coast, bay, isthmus, island realm, inland sea or island chain (with a Great lake, no isthmus or bay: the lake would fill the neck). On a 1v1, Auto draws island chains, inland seas and island realms less often - they wall the two bases apart - and a river runs along one flank as often as between the bases, so most 1v1s have a broad open front, as the official two-player maps do. Wherever two enemies would meet only through narrow ways, a further way is opened between them. |
 | **Impassable rock** | Mountain rock no army can cross, composing the map into rooms and passes the way the official maps do (on those, a median 23% of the ground is cliff). Each map draws its own shapes: *spurs* reaching in from the edge between the bases, *outcrops* round the middle, a *crown* (an inner ring of heights, open where each base's road comes in), a *divide* (one long ridge between the two sides of a 1v1 or a two-team map, with two or three gaps), or a ragged mountain *rim* - or a mix. *Auto* lets the map choose (about one map in eight stays open); *None*, *Some* or *Lots* choose the amount. The rock keeps off every base's level ground and first farm ring, on a fair map every share gets the same rock, and a road always cuts a pass where it must cross. The result lists which kind was drawn. |
 | **Relief** | How rough the ground is: *Flat*, *Rolling*, *Hilly*, *Mountainous*. It changes only the roughness, never which landform you get. |
@@ -342,6 +342,28 @@ the dial only decides *where* each one is likelier. Underground maps lie under t
 mountains (any range, Moria and Erebor most of all), whatever the dial. Anything you pick
 yourself is always used: the dial only leans the choices left to Auto. Under the spot, a
 line says what is around it ("The sea to the west · the Blue Mountains to the north-east").
+
+## What shapes every map
+
+Beyond the landform, each map draws several things of its own by chance, so no two look alike - even from the same spot:
+
+- **Grown features.** The generator reads the land and grows a few bold shapes where it already leans that way: an existing rise
+  made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes),
+  flat-topped mesas or a great plateau on the highs, hollows in the lows, a broken crater wall, tablelands at different
+  heights, long swells. The region leans the odds - ridges in the mountains, long steps in Rohan, tablelands in Harad.
+- **Levels and ground.** Most maps stand on two to four levels. The ground itself is smooth, rolling or rugged by chance.
+- **Bases at their own height.** A base's yard is level, but bases needn't all stand at one height - one may hold a rise,
+  another a valley floor.
+- **The frame.** Mountains, low hills, a cliff wall, or woods closing in at the edge.
+- **Size.** On Auto, each map is a little bigger or smaller than the last (about +-15%).
+- **Free-for-all layouts.** Four or more players need not stand on a ring: below Mirror, a free-for-all on open land or
+  islands may be laid out as a grid, a dice (corners, sides, one in the middle) or staggered rows. Where some bases would
+  face more enemies directly than others, a barrier of rock (a ridge, or a mass in the middle) closes just enough of those
+  fronts that every base faces about as many - never fewer than two. Blocked neighbours still meet the long way round, and
+  no road crosses a barrier. Each base gets its own share of sites and lairs, near it. (Rock: None means no barriers.)
+- **Islands and islets.** Islands come in many shapes - headlands, inlets, long or crescent isles - and the open sea may
+  hold a few small islets without a base: one with a capturable site, a lair, a nest of lairs, or level ground for another
+  fortress. You reach them by ship (or a sandbar on island chains); on fair maps every side is as near one as the others.
 
 ## Water
 

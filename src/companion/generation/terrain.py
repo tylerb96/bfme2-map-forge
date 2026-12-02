@@ -56,6 +56,9 @@ DEEP_WATER = 6.0                # the game's pathfinder: water more than 6 deep 
 BEACH_DEPTH = 2.5               # the walkable shelf along a lake's or deep river's shore
 START_FLAT = 450.0              # fully level radius around each start: the fortress and its first buildings (official yards ~450; owner 2026-12-01 "maybe the base yards are too large")
 START_BLEND = 750.0             # level ground eases back into the land by here
+# Water keeps this far from a base (lakes on rivers, ponds, lake sites, a moat): the old yard reach - the smaller
+# yards above left lakes room to reach into a base (knobs play-3v1: a base stood in a lake's deep water).
+WATER_CLEAR = 1100.0
 START_CALM = 1200.0             # relief is softened out to here, for the farm rings
 RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
 # On a mirrored map the rivers run down the gaps between the bases, which on
@@ -1799,7 +1802,7 @@ def _on_river(t, rng, radius):
         pts = resample(river['line'], 60.0)
         for x_, y_ in pts[len(pts) // 4: 3 * len(pts) // 4]:
             r, c = t.cell(x_, y_)
-            if t.start_dist[r, c] < radius + START_BLEND * .95:
+            if t.start_dist[r, c] < radius + WATER_CLEAR * .95:
                 continue
             if sea_dist is not None and sea_dist[r, c] < radius + 400:      # not where the river meets the sea
                 continue
@@ -1930,7 +1933,7 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
         for i in range(n):
             a = start_angle + 2 * math.pi * i / n + off
             at = (center[0] + frac * min(ex, ey) * math.cos(a), center[1] + frac * min(ex, ey) * math.sin(a))
-            if t.start_dist[t.cell(*at)] < (START_FLAT + 380 if small else START_BLEND) + radius or any(
+            if t.start_dist[t.cell(*at)] < (START_FLAT + 380 if small else WATER_CLEAR) + radius or any(
                     math.dist(at, lk['center']) < lk['radius'] + radius + 150 for lk in t.lakes):
                 ok = False
                 break
@@ -2080,7 +2083,7 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     # ground. A big lake that finds no such room shrinks and looks again,
     # rather than silently not being made.
     for attempt in range(0 if at is not None else 5):
-        need = max(1900.0, radius + START_BLEND * .95) if attempt == 0 else radius + START_BLEND * .95
+        need = max(1900.0, radius + WATER_CLEAR * .95) if attempt == 0 else radius + WATER_CLEAR * .95
         for _ in range(500):
             r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
             if t.start_dist[r, c] < need:
@@ -2126,6 +2129,7 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
                                                        octaves=2))
     bank = L + 1.0 + np.maximum(d - 1, 0) * radius * np.clip(steep, .05, .5)
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
     t.z = t.z + (carved - t.z) * reach
     if radius >= 300 and kind in ('round', 'lobed', 'long') and shape_rng.random() < .45:
@@ -2264,6 +2268,7 @@ def _sym_lake(t, seed, rng, at, radius, n, central=True, great=False):
     bed = _bed(L, np.clip(1 - d, 0, 1) * radius, depth, shelf=min(30.0, radius * .12), drop=min(70.0, radius * .18))
     bank = L + 1.0 + np.maximum(d - 1, 0) * radius * shape_rng.uniform(.15, .3)
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
     t.z = t.z + (carved - t.z) * reach
     if radius >= 300 and shape_rng.random() < .4:
@@ -2285,7 +2290,7 @@ def _moat(t, seed, rng, center, foot):
     cx, cy = center
     L = t.water_level
     reach = min(math.dist(s, center) for s in t.starts)
-    outer = min(foot * 1.02, reach - START_BLEND * .9)
+    outer = min(foot * 1.02, reach - WATER_CLEAR * .9)
     width_ = float(np.clip(foot * rng.uniform(.28, .38), 170, 340))
     inner = outer - width_
     if inner < foot * .45 or width_ < 150:
@@ -2298,6 +2303,7 @@ def _moat(t, seed, rng, center, foot):
     bed = _bed(L, np.clip(1 - d, 0, 1) * half, depth, shelf=24.0, drop=min(55.0, half * .45))
     bank = L + 1.0 + np.maximum(d - 1, 0) * half * .35
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * half)
     carved = t.z + (carved - t.z) * reach
     # A causeway towards each base, so every army can reach the island.

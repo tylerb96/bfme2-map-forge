@@ -572,7 +572,7 @@ def _unround(field, x, y, ang, center, radius, rng, fold, stretch=(1.0, 1.0)):
     between .1 and .16 by adding broad lobes - `fold` of them round the map
     (a fair map's share count, so each share gets the same), at a turn set
     by chance. Whatever luck the noise had, the shore is never near an arc."""
-    want = rng.uniform(.1, .16)
+    want = rng.uniform(.13, .19)    # headroom: the kept ground round bases (a fixed size) rounds a small map's shore after
     turn = rng.uniform(0, 2 * math.pi)
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     h, w = field.shape
@@ -647,7 +647,10 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
     big = fbm(nx, ny, scale=rng.uniform(1200, 2000), seed=seed + 6319, octaves=2)
     gulf = _smooth(.2, .65, fbm(nx, ny, scale=rng.uniform(600, 900), seed=seed + 6320, octaves=2))
     shore = shore + rng.uniform(1400, 2400) * big - rng.uniform(400, 800) * gulf
-    shore = np.maximum(shore, base_r * .95)               # (never into the middle: a coast, not an inland sea)
+    # (never into the middle: a coast, not an inland sea - its floor wandering too, else a shore pushed down onto it
+    # is one arc round the middle: knobs shore-coast-4p once maps varied in size)
+    floor = base_r * (1.02 + .14 * fbm(nx, ny, scale=rng.uniform(700, 1100), seed=seed + 6321, octaves=2))
+    shore = np.maximum(shore, floor)
     # Yard and inner farms stay land; the farms take the sides and front.
     # A base may stand on a headland: the land kept round it bent by the bays' noise too.
     water = _from_edge((rho > shore) & ~(start_dist + 120 * np.clip(bays, -.5, 1) < 780.0))

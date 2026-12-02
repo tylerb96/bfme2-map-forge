@@ -296,7 +296,10 @@ CHECKS = [
      [job('f0', fairness=0, landform='open', water='none', shape='square', layout='ring'),
       job('f60', fairness=60, landform='open', water='none', shape='square', layout='ring'),
       job('f100', fairness=100, landform='open', water='none', shape='square')],
-     lambda m: None if m['f0']['mirror'] < m['f60']['mirror'] < m['f100']['mirror'] else
+     # Below Mirror the land isn't folded (fold 1 at 0 and at 60 alike), so their order is chance - on a flat map one
+     # small tier swung 60's score from .2 to .74 (dev/next) or to .07 (2026-12-02, local/scratch/mirror_stage.py).
+     # What the dial promises: Mirror clearly mirrored, the lower settings clearly not.
+     lambda m: None if m['f100']['mirror'] > max(m['f0']['mirror'], m['f60']['mirror']) + .4 else
      f"f0 {m['f0']['mirror']:.2f}, f60 {m['f60']['mirror']:.2f}, f100 {m['f100']['mirror']:.2f}"),
     ('fairness: territory within 10% for 3-7 players at 100',
      [job(f'terr-{n}', players=n, fairness=100, retry=True) for n in (3, 5, 6, 7)],
