@@ -39,6 +39,8 @@ def _make(job):
     symmetry = opts.pop('symmetry', None)
     lair_requests, site_requests = opts.pop('lair_requests', None), opts.pop('site_requests', None)
     underground.FORCE_LAYOUT = opts.pop('ug_layout', None)
+    from companion.generation import layouts
+    layouts.FORCE = opts.pop('layout', None)      # a check of the ring's own behaviour keeps the ring (layouts.py)
     retry = opts.pop('retry', False)          # the balance retry players get (off by default: speed)
     captured = {}
     for mod in (terrain, underground):
@@ -291,8 +293,8 @@ CHECKS = [
      lambda m: next((f'{k}: {m[k]["mirror"]:.2f}' for k in m if m[k]['mirror'] < .9), None)),
     ('fairness: lower fairness is less mirrored',
      # (square: a turn of a rectangle isn't the rectangle - mirroring is measured on squares)
-     [job('f0', fairness=0, landform='open', water='none', shape='square'),
-      job('f60', fairness=60, landform='open', water='none', shape='square'),
+     [job('f0', fairness=0, landform='open', water='none', shape='square', layout='ring'),
+      job('f60', fairness=60, landform='open', water='none', shape='square', layout='ring'),
       job('f100', fairness=100, landform='open', water='none', shape='square')],
      lambda m: None if m['f0']['mirror'] < m['f60']['mirror'] < m['f100']['mirror'] else
      f"f0 {m['f0']['mirror']:.2f}, f60 {m['f60']['mirror']:.2f}, f100 {m['f100']['mirror']:.2f}"),
@@ -423,7 +425,7 @@ CHECKS = [
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
     ('symmetry: fortress dial scatters the bases',
-     [job(f'sb-{v}', symmetry=dict(bases=v), shape='square') for v in (0, 50, 100)],   # (a ring, not an oval)
+     [job(f'sb-{v}', symmetry=dict(bases=v), shape='square', layout='ring') for v in (0, 50, 100)],   # (a ring, not an oval)
      lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
                         and _ring_error(m['sb-0']) > _ring_error(m['sb-50']))
      else 'ring error ' + str({k: round(_ring_error(v)) for k, v in m.items()})),

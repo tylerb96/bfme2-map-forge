@@ -2519,7 +2519,8 @@ def _corridors(t, center, seed):
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
         lake_water &= t.water
-        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 600 * _coarse(t, lake_water)
+        # (lake water far dearer than a deep river: a road crossed a lake on a river, where no ford is laid - knobs wm-rivers-8p)
+        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 4000 * _coarse(t, lake_water)
     rock = getattr(t, 'rock_lift', None)
     if rock is not None:
         # Round the rock where there's a way round; through it (a cut pass) where not.

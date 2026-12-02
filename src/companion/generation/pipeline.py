@@ -405,7 +405,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Fortress symmetry: at 100 the bases stand on a perfect ring (or team
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
-    exact_bases = sym['bases'] >= MIRROR or layout_kind != 'ring'      # a pattern keeps its places
+    # a pattern keeps its places down to Balanced; below, it loosens as a ring does (owner: Wild "all over the place")
+    exact_bases = sym['bases'] >= MIRROR or (layout_kind != 'ring' and sym['bases'] >= BALANCED)
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
@@ -561,6 +562,31 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
             clear_from_starts=lair_clear, local_band=1500, exact=bool(typed))
+    elif layout_kind != 'ring' and sym['lairs'] >= BALANCED and player_count > 1:
+        # A free-for-all pattern (layouts.py): each base its own share of the lairs, on its own ground (the fair
+        # placer's wedges round the middle don't fit a grid or a dice: a warg lair 1,050 from one base, 1,595 from
+        # another - knobs sl-100); a total that doesn't divide places its spares with the usual placer after.
+        per = {k: c // player_count for k, c in lair_counts.items()}
+        placed_lairs, lair_fairness = [], []
+        for i in range(player_count):
+            for band in (lair_band, max(lair_band, 2300.0), 3000.0):
+                mine = {k: n - sum(1 for k2, *_, j in placed_lairs if j == i and k2 == k) for k, n in per.items()}
+                mine = {k: n for k, n in mine.items() if n > 0}
+                if not mine:
+                    break
+                more, _ = lairs.place_lairs_fair_retrying(
+                    m, [starts[i]], mine, width, height, border, seed=seed + 59 * i, fairness=100,
+                    clear_from_starts=lair_clear, local_band=band,
+                    accept=lambda x, y, _i=i: accept(x, y) and min(
+                        range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i)
+                placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
+        spare = {k: c - sum(1 for k2, *_ in placed_lairs if k2 == k) for k, c in lair_counts.items()}
+        spare = {k: n for k, n in spare.items() if n > 0}
+        if spare:
+            more, _ = lairs.place_lairs_fair_retrying(
+                m, starts, spare, width, height, border, seed=seed + 61, fairness=sym['lairs'], accept=accept,
+                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of)
+            placed_lairs = placed_lairs + list(more)
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
             m, starts, lair_counts, width, height, border, seed=seed, fairness=sym['lairs'], accept=accept,
@@ -702,6 +728,26 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             warnings.append(f'Every base has the same capturable sites in the same places; {len(left_sites)} more '
                             f'would have broken the symmetry and were left out.')
         site_counts_land = sum(v for k, v in site_counts.items() if k != 'ShipWright') - len(left_sites)
+    elif layout_kind != 'ring' and sym['sites'] >= BALANCED and player_count > 1:
+        # A free-for-all pattern (layouts.py): the fair placer shares the map out in wedges round the middle, which a
+        # grid or a dice doesn't have (8 players on a dice: one base three sites, two none - knobs kinds-8p). Each
+        # base takes its own share instead, on its own ground, further out for a cramped one.
+        per = {k: c // player_count for k, c in site_counts.items() if k != 'ShipWright' and c >= player_count}
+        placed_sites, site_fairness = [], []
+        for i in range(player_count):
+            for band in (site_band, max(site_band, 1700.0), 2400.0):
+                mine = {k: n - sum(1 for k2, *_, j in placed_sites if j == i and k2 == k) for k, n in per.items()}
+                mine = {k: n for k, n in mine.items() if n > 0}
+                if not mine:
+                    break
+                more, _ = capturable_sites.place_sites_fair_retrying(
+                    m, [starts[i]], mine, width, height, border, rivers=(), shore=shore,
+                    lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 53 * i,
+                    fairness=100, clear_from_starts=SITE_CLEAR, local_band=band,
+                    accept=lambda x, y, _i=i: accept(x, y) and min(
+                        range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i)
+                placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
+        site_counts_land = None
     else:
         placed_sites, site_fairness = capturable_sites.place_sites_fair_retrying(
             m, starts, site_counts, width, height, border, rivers=(), shore=shore,
