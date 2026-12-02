@@ -389,9 +389,9 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
     water = ~land & ~keep
     islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
     if islets:
-        for ix, iy, ir in islets:
+        for ix, iy, ir, _ in islets:
             water &= ~((np.hypot(wx - ix, wy - iy) < ir * (1 + .25 * coast)) & (distance_to(land) * cell > gap * .5))
-        info['islets'] = [(round(ix), round(iy), round(ir)) for ix, iy, ir in islets]
+        info['islets'] = [(round(ix), round(iy), round(ir), k) for ix, iy, ir, k in islets]
         info['islets_fair'] = bool(fair)
     bars = np.zeros(x.shape, bool)
     if kind == 'island_chain':
@@ -419,7 +419,10 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
 
 
 ISLET_COUNTS = ((0, .3), (1, .3), (2, .25), (3, .15))   # a free map's islets (a fair map: one per strait, or one mid-sea)
-ISLET_R = (230.0, 420.0)
+# What an islet holds (owner 2026-12-01: "They can also have lairs or nests on them or just be a good spot for
+# another fortress"), its chance and its size: a capturable site, a lair, a nest of lairs, or room to build.
+ISLET_KINDS = (('site', .4, (230.0, 420.0)), ('lair', .25, (260.0, 420.0)), ('nest', .15, (420.0, 600.0)),
+               ('expansion', .2, (550.0, 750.0)))
 
 
 def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
@@ -427,7 +430,7 @@ def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
     like smallish islands with an outpost or something?"): small islands out in the open sea, each kept a strait
     from every island, for a prize to stand on (pipeline: islet_prizes). A fair map puts one in each strait
     between neighbouring islands, at the same distance from the middle - or one in the middle - so every side is
-    as near one as the others. Returns [(x, y, radius)]."""
+    as near one as the others. Returns [(x, y, radius, kind)]."""
     from companion.generation.terrain import distance_to
     rng = random.Random(seed + 6350)
     cell = float(x[0, 1] - x[0, 0]) or 10.0
@@ -440,14 +443,16 @@ def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
             return False
         return sea_d[rr, c] > r + gap * .5 + 60 and min(px, py, x[0, -1] - px, y[-1, 0] - py) > r + 250
 
+    def kind_and_r():
+        k = rng.choices([k for k, _, _ in ISLET_KINDS], weights=[wt for _, wt, _ in ISLET_KINDS])[0]
+        return k, rng.uniform(*dict((k_, r_) for k_, _, r_ in ISLET_KINDS)[k])
+
     cents = [(float(np.mean([p[0] for p in g])), float(np.mean([p[1] for p in g]))) for g in groups]
     out = []
     if fair:
-        style = rng.choice(['straits', 'middle', 'none'])
-        r = rng.uniform(*ISLET_R)
-        if style == 'middle' and room(center[0], center[1], r):
-            out.append((center[0], center[1], r))
-        elif style == 'straits' and len(cents) >= 2:
+        style = rng.choices(['straits', 'middle', 'none'], weights=[.5, .35, .15])[0]
+        kind, r = kind_and_r()
+        if style == 'straits' and len(cents) >= 2:
             heads = sorted(math.atan2(cy - center[1], cx - center[0]) for cx, cy in cents)
             mids = [(a + ((b if b > a else b + 2 * math.pi) - a) / 2) for a, b in zip(heads, heads[1:] + heads[:1])]
             if len(cents) == 2:
@@ -455,15 +460,17 @@ def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
             frac = rng.uniform(.35, .6)
             spots = [(center[0] + frac * R * math.cos(a), center[1] + frac * R * math.sin(a)) for a in mids]
             if all(room(px, py, r) for px, py in spots):
-                out = [(px, py, r) for px, py in spots]
+                out = [(px, py, r, kind) for px, py in spots]
+        if style != 'none' and not out and room(center[0], center[1], r):     # no room in the straits: mid-sea
+            out.append((center[0], center[1], r, kind))
         return out
     n = rng.choices([c for c, _ in ISLET_COUNTS], weights=[wt for _, wt in ISLET_COUNTS])[0]
     for _ in range(n):
+        kind, r = kind_and_r()
         for _try in range(40):
-            r = rng.uniform(*ISLET_R)
             px, py = rng.uniform(.1, .9) * x[0, -1], rng.uniform(.1, .9) * y[-1, 0]
-            if room(px, py, r) and all(math.dist((px, py), (qx, qy)) > r + qr + gap for qx, qy, qr in out):
-                out.append((px, py, r))
+            if room(px, py, r) and all(math.dist((px, py), (qx, qy)) > r + qr + gap for qx, qy, qr, _ in out):
+                out.append((px, py, r, kind))
                 break
     return out
 
