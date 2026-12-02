@@ -308,9 +308,11 @@ def _land_sentence(fa, rng):
     text = f'{_cap(land)} {where} {region}'
     if fa.get('sea_at') and fa['landmass'] in ('coast', 'bay'):
         text += rng.choice([f", the sea to {fa['sea_at']}", f", open to the sea in {fa['sea_at']}"])
-    water = _water_clauses(fa, rng)[:2]
+    water = _water_clauses(fa, rng)
     flowing = [w for w in water if w.startswith(('a river', 'a broad', 'a stream', 'a braided'))]
     still = [w for w in water if w not in flowing]
+    # two clauses at most - but a lake is never the one dropped for a second stream (GUI test: a great lake unsaid)
+    flowing, still = (flowing[:1], still[:1]) if still else (flowing[:2], [])
     lead = rng.choice(['cut by', 'crossed by', 'with', 'split by'] if flowing and flowing[0].startswith(('a river', 'a broad', 'a braided'))
                       else ['crossed by', 'with'])
     if flowing:
