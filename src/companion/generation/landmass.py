@@ -308,7 +308,16 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
                         stretch)
         edge = np.maximum(edge, sea_r * .55)
         edge = np.minimum(edge, R - 800.0 + 400 * fray + 300 * coast)         # a ring of land stays round it
-        water = (rr < edge) & ~keep
+        reach = rr
+        if len(ring_starts) == 2:
+            # Two sides face each other across a narrow middle - the sea there was a pond (knobs 3.7% of the map) -
+            # but the gaps between them are each half the map: the sea runs long across, between the two sides,
+            # its reach towards each base unchanged (own dice; on a fair map the same either way, as it is symmetric).
+            h2 = math.atan2(ring_starts[1][1] - ring_starts[0][1], ring_starts[1][0] - ring_starts[0][0])
+            k2 = random.Random(seed + 6392).uniform(1.6, 2.2)
+            reach = rr * np.sqrt(np.cos(ang - h2) ** 2 + (np.sin(ang - h2) / k2) ** 2)
+            edge = np.minimum(edge, (R - 650.0 + 300 * coast) * reach / np.maximum(rr, 1.0))   # land still rings it
+        water = (reach < edge) & ~keep
         isle = sea_r * rng.uniform(.22, .32)
         if sea_r > 900:
             water &= rho > isle * (1 + .3 * big + .2 * coast)                            # an island in the middle
