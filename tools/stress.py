@@ -80,7 +80,7 @@ def draw_case(rng, i):
     symmetry = None
     if rng.random() < .4:
         symmetry = {k: rng.choice([0, 30, 60, 75, 90, 100]) for k in ('terrain', 'bases', 'lairs', 'sites')}
-    opts['geography'] = rng.choice([0, 30, 60, 85, 85, 100])
+    opts['geography'] = rng.choice([0, 30, 50, 50, 60, 85, 100])
     cx, cy = rng.choice(REGIONS)
     cx, cy = cx + rng.uniform(-.03, .03), cy + rng.uniform(-.03, .03)
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
@@ -113,6 +113,15 @@ def run_case(case):
     hard, soft, info = [], [], {}
     t0 = time.time()
     try:
+        from companion.generation import terrain, underground
+        cap = {}
+        for mod in (terrain, underground):
+            orig = mod.build
+
+            def wrap(*a, _o=orig, **k):
+                cap['t'] = _o(*a, **k)
+                return cap['t']
+            mod.build = wrap
         r = pipeline.generate(poly, player_count=case['players'], teams=case['teams'], fairness=case['fairness'],
                               seed=case['seed'], options=pipeline.Options(**case['opts']), symmetry=case['symmetry'],
                               lair_requests=lair_requests, site_requests=case['site_requests'])
@@ -120,11 +129,62 @@ def run_case(case):
         info = dict(title=r.title, realm=r.features.get('realm', 'surface'), landform=r.features.get('landform'),
                     landmass=(r.features.get('landmass') or {}).get('kind') if isinstance(r.features.get('landmass'), dict)
                     else r.features.get('landmass'), secs=round(secs))
+        info.update(_profile(r, cap.get('t'), case))
         hard, soft = check(r, case, secs)
+        hard, soft = hard + info.pop('_hard', []), soft + info.pop('_soft', [])
     except Exception as error:
         hard = [f'crash: {type(error).__name__}: {error}'[:300]]
         info = dict(trace=traceback.format_exc()[-2500:], secs=round(time.time() - t0))
     return dict(case, hard=hard, soft=soft, **info)
+
+
+def _profile(r, t, case):
+    """What the map is and how it plays (the grown-land stress test, owner 2026-12-01: "really understand how it
+    will behave across all possibilities and thousands of maps to find weaknesses"): its composition, flow,
+    impassable share, farms per base, fair sites at Mirror, base heights. Hard/soft findings under _hard/_soft."""
+    import numpy as np
+    from companion.generation import pipeline
+    from mapworkshop.mapkit import pathing
+    out, hard, soft = {}, [], []
+    form = (getattr(t, 'form', None) or {}) if t is not None else {}
+    out['grown'] = [f.get('kind') for f in (form.get('growth') or {}).get('features') or []]
+    lv = form.get('levels') or {}
+    out['levels'] = f"{lv.get('count', 1)}{(lv.get('bank') or '')[:1]}"
+    out['water'] = r.features.get('waterform')
+    out['rock'] = r.features.get('rock')
+    out['mood'] = r.features.get('atmosphere')
+    out['islets'] = r.features.get('islets', 0)
+    try:
+        grid = pathing.terrain_grid(r.map)
+        out['impassable'] = round(float((grid == 2).mean()), 4)
+        if case['opts'].get('rock') == 'none' and out['impassable'] > .03 and r.features.get('realm', 'surface') == 'surface':
+            hard.append(f"Rock None with {out['impassable']:.1%} impassable")
+    except Exception as e:
+        out['impassable'] = None
+    per = [sum(1 for *_, s in r.farms if s == i) for i in range(case['players'])]
+    out['farms'] = [min(per), max(per)]
+    if max(per) - min(per) > 3:
+        soft.append(f'farms uneven between bases {min(per)}-{max(per)}')
+    flow = r.checks.get('flow') or {}
+    lanes = [p.get('lanes') for p in flow.get('pairs') or [] if not p.get('sea')]
+    out['lanes_min'] = min(lanes) if lanes else None
+    out['grade'] = flow.get('grade')
+    if lanes and min(lanes) <= 1 and case['players'] >= 2:
+        soft.append('a single way between neighbours')
+    if t is not None and getattr(t, 'z', None) is not None:
+        hs = [float(t.z[t.cell(x, y)]) for x, y in r.starts]
+        out['base_heights'] = round(max(hs) - min(hs), 1)
+    sym = pipeline.resolve_symmetry(case['fairness'], case['symmetry'])
+    if sym['sites'] >= 90 and case['players'] > 1 and not case['site_requests']:
+        from collections import Counter
+        near = Counter((k, min(range(len(r.starts)), key=lambda j: math.dist((x, y), r.starts[j])))
+                       for k, x, y, *_ in r.placed_sites if k != 'ShipWright')
+        for kind in {k for k, _ in near}:
+            counts = [near.get((kind, j), 0) for j in range(len(r.starts))]
+            if max(counts) != min(counts):
+                soft.append(f'{kind} not equal per base at Mirror: {counts}')
+    out['_hard'], out['_soft'] = hard, soft
+    return out
 
 
 def check(r, case, secs):
