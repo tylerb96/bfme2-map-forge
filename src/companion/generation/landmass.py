@@ -390,7 +390,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
     islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
     if islets:
         for ix, iy, ir, _ in islets:
-            water &= ~((np.hypot(wx - ix, wy - iy) < ir * (1 + .25 * coast)) & (distance_to(land) * cell > gap * .5))
+            water &= ~((np.hypot(wx - ix, wy - iy) < ir * (1 + .25 * coast)) & (distance_to(land) * cell > gap))
         info['islets'] = [(round(ix), round(iy), round(ir), k) for ix, iy, ir, k in islets]
         info['islets_fair'] = bool(fair)
     bars = np.zeros(x.shape, bool)
@@ -441,7 +441,9 @@ def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
         c, rr = int(round(px / cell)), int(round(py / cell))
         if not (0 <= rr < h and 0 <= c < w):
             return False
-        return sea_d[rr, c] > r + gap * .5 + 60 and min(px, py, x[0, -1] - px, y[-1, 0] - py) > r + 250
+        # a whole strait from every island (half of one left wadeable water round an islet in a 2-player strait: the
+        # islands joined on foot - knobs sea-islands-2p)
+        return sea_d[rr, c] > r + gap + 60 and min(px, py, x[0, -1] - px, y[-1, 0] - py) > r + 250
 
     def kind_and_r():
         k = rng.choices([k for k, _, _ in ISLET_KINDS], weights=[wt for _, wt, _ in ISLET_KINDS])[0]

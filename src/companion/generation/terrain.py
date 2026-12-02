@@ -308,7 +308,8 @@ def _calm(t, seed):
     gentle = gentle * (1 - smoothstep(30, 60, gaussian(t.z, 6) - gaussian(t.z, 60)))  # hills, ridges, massifs kept (small bumps go)
     keep = smoothstep(START_FLAT, START_FLAT + 250, t.start_dist)      # a base's plateau is level already; roads follow
     if t.water_level is not None:
-        keep = keep * smoothstep(80, 160, t.water_dist)
+        wet_now = t.z < t.water_level                       # the water as it is now: the last pools too (a pool half-filled)
+        keep = keep * smoothstep(80, 160, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
     w = strength * gentle * keep
     # Faded out with a wobble toward rock and the mountain frame: a plain cut-off ran parallel to the map's
     # edge and left a straight crease 700 long (knobs' natural shapes, 2026-12-01).
@@ -2507,6 +2508,7 @@ def _corridors(t, center, seed):
     # it, and never get a ford raised across it - a ford there is a shallow
     # causeway through the middle of the lake, and the lake stops reading as one.
     lake_water = np.zeros(t.z.shape, bool)
+    lake_inner = np.zeros(t.z.shape, bool)          # a lake's interior: never forded, even by the last-resort ford
     river_band = _rasterize(t, [rv['line'] for rv in t.rivers if rv.get('line')], 14) if t.rivers else np.zeros(t.z.shape, bool)
     if t.water_level is not None:
         for lake in t.lakes:
@@ -2514,12 +2516,14 @@ def _corridors(t, center, seed):
                 continue
             if lake.get('mask') is not None:
                 lake_water |= lake['mask']
+                lake_inner |= distance_to(~lake['mask']) * CELL > 70
                 continue
             lx, ly = lake['center']
             dl = np.hypot(t.x - lx, t.y - ly)
             # The lake itself, and its shore water - but not the river channel beyond its own radius: a lake on a
             # river took the river's crossing near it for lake, and that crossing got no ford (knobs wm-rivers-8p).
             lake_water |= (dl < lake['radius'] * 1.05) | ((dl < lake['radius'] * 1.6) & ~river_band)
+            lake_inner |= dl < max(lake['radius'] * .75, lake['radius'] - 70)
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
         lake_water &= t.water
@@ -2688,7 +2692,13 @@ def _corridors(t, center, seed):
             t.fords = pts
         # Whatever the lake rule left: a road still crossing deep water gets a ford there too - a short causeway at a
         # lake's mouth rather than a road no army can follow (knobs wm-rivers-8p: roads crowding one river).
+        sea = getattr(t, 'sea', None)
         still = mask & (t.z < L - FORD_DEPTH)
+        if sea is not None:
+            still &= ~sea                     # never across the sea: islands are crossed by ship (a ford joined two)
+        # nor in a lake's or pool's interior (a ford there left pools as crescents - knobs pools 71%); at its edge - where
+        # a lake meets its river, the one way a road had - it may
+        still &= ~lake_inner
         if still.any():
             ys, xs = np.nonzero(still)
             extra = []
