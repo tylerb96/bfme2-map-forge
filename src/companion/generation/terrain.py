@@ -1933,7 +1933,7 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
         for i in range(n):
             a = start_angle + 2 * math.pi * i / n + off
             at = (center[0] + frac * min(ex, ey) * math.cos(a), center[1] + frac * min(ex, ey) * math.sin(a))
-            if t.start_dist[t.cell(*at)] < (START_FLAT + 380 if small else WATER_CLEAR) + radius or any(
+            if t.start_dist[t.cell(*at)] < (START_FLAT + 380 if small else START_BLEND) + radius or any(
                     math.dist(at, lk['center']) < lk['radius'] + radius + 150 for lk in t.lakes):
                 ok = False
                 break
@@ -2083,7 +2083,7 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     # ground. A big lake that finds no such room shrinks and looks again,
     # rather than silently not being made.
     for attempt in range(0 if at is not None else 5):
-        need = max(1900.0, radius + WATER_CLEAR * .95) if attempt == 0 else radius + WATER_CLEAR * .95
+        need = max(1900.0, radius + START_BLEND * .95) if attempt == 0 else radius + START_BLEND * .95
         for _ in range(500):
             r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
             if t.start_dist[r, c] < need:
@@ -2290,7 +2290,7 @@ def _moat(t, seed, rng, center, foot):
     cx, cy = center
     L = t.water_level
     reach = min(math.dist(s, center) for s in t.starts)
-    outer = min(foot * 1.02, reach - WATER_CLEAR * .9)
+    outer = min(foot * 1.02, reach - START_BLEND * .9)
     width_ = float(np.clip(foot * rng.uniform(.28, .38), 170, 340))
     inner = outer - width_
     if inner < foot * .45 or width_ < 150:

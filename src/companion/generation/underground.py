@@ -1032,11 +1032,16 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
         want, tries = frng.randint(2, 3), []
         for m_ in mids:
             tries.append([m_ + d for d in (0, .15, -.15, .3, -.3, .45, -.45)])
+        # ...and if those gaps don't give enough, any heading round the hall (each still checked against the tunnels,
+        # so no inlet cuts a way out): a hall ringed by tunnels found one fall (knobs ugw-lake-0)
+        tries += [[a0] for a0 in np.arange(0, 2 * math.pi, .2) + frng.uniform(0, .2)]
         inlet_half = None
         for options_ in tries:
             if len(falls) >= want:
                 break
             for a in options_:
+                if any(abs((a - f['towards'] + math.pi) % (2 * math.pi) - math.pi) < .6 for f in falls if 'towards' in f):
+                    continue                          # not beside a fall already poured
                 ca, sa = math.cos(a), math.sin(a)
                 wall, run = None, 0
                 for rr in np.arange(lake_r * .7, great * 2.0, 10.0):

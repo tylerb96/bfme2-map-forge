@@ -572,7 +572,7 @@ def _unround(field, x, y, ang, center, radius, rng, fold, stretch=(1.0, 1.0)):
     between .1 and .16 by adding broad lobes - `fold` of them round the map
     (a fair map's share count, so each share gets the same), at a turn set
     by chance. Whatever luck the noise had, the shore is never near an arc."""
-    want = rng.uniform(.13, .19)    # headroom: the kept ground round bases (a fixed size) rounds a small map's shore after
+    want = rng.uniform(.1, .16)
     turn = rng.uniform(0, 2 * math.pi)
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     h, w = field.shape

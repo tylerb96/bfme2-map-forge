@@ -596,7 +596,8 @@ def _ports_by_owner(r, t, teams):
     for g in groups:
         land = flood(walk, [t.cell(*r.starts[g[0]])])
         out.append(sum(1 for p in ports if land[t.cell(*p)]
-                       and min(math.dist(p, r.starts[i]) for i in g) < 2600))
+                       # (3200: landmass.ensure_ports' own farthest reach, when the near shore is all farms or lairs)
+                       and min(math.dist(p, r.starts[i]) for i in g) < 3200))
     return out
 
 
