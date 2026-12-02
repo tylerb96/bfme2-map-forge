@@ -393,14 +393,6 @@ def _levels(t, seed, no_cliffs=False):
             yard = START_FLAT + 1.5 * step / min(slope, LEVEL_RAMP * 2) / 2 + 80
             if len(t.starts) >= 6:
                 yard = max(yard, 1500.0)                    # a crowded map keeps each base's farm rings on one level
-            if len(t.starts) >= 6:
-                # A crowded map: the bases' level ground overlaps, so it all takes one tier (the most of the bases'),
-                # never a bank between neighbours through their farm rings (knobs: 8 players' farms fell to 1).
-                one = sum(bool(mask[r, c]) for r, c in starts) * 2 >= len(starts)
-                near = np.zeros(mask.shape, bool)
-                for (r, c) in starts:
-                    near |= np.hypot(t.x - t.x[r, c], t.y - t.y[r, c]) < yard
-                mask = np.where(near, one, mask)
             for (r, c) in starts:
                 near = np.hypot(t.x - t.x[r, c], t.y - t.y[r, c]) < yard
                 mask = np.where(near, bool(mask[r, c]), mask)
@@ -997,6 +989,22 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
             lift = lift * (1 - np.clip(gaussian(bad.astype(float), 8) * 20, 0, 1))
         t.z = z_before_lifts + lift
+        # ...and the land's own steep spots inside the map (a hill's rim, a ridge's flank) are eased too: with no
+        # rock asked for, the open ground is open (inspect1.png: impassable patches mid-map). The frame and the
+        # water keep their own.
+        edge = np.minimum(np.minimum(t.x, t.extent[0] - t.x), np.minimum(t.y, t.extent[1] - t.y))
+        inner = edge > 600
+        if getattr(t, 'frame', None) is not None:
+            inner &= t.frame < .02
+        if t.water_level is not None:
+            inner &= t.z > t.water_level + 2
+        for sigma in (3, 5, 8, 12, 16, 20):
+            gy, gx = np.gradient(t.z, CELL)
+            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & inner
+            if not bad.any():
+                break
+            near = gaussian(bad.astype(float), sigma * .7) > .02
+            t.z = np.where(near & inner, gaussian(t.z, sigma), t.z)
     t.refresh()
     return t
 

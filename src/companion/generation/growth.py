@@ -398,6 +398,7 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
     from companion.generation.terrain import gaussian
     dy, dx = np.gradient(z, CELL)
     steep0 = np.hypot(dx, dy)
+    base_dist = np.min([np.hypot(x - px, y - py) for px, py in starts], axis=0)
     keep_steep = 1 - smoothstep(.45, .75, gaussian(steep0, 4))
     lost_ok = max(300, int(.015 * before.sum()))
 
@@ -422,24 +423,19 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             dz = dz * (1 - road) + gaussian(dz, 14) * road  # where a road crosses a wall, it climbs a ramp
         if fair:
             dz = dz[rows, cols]                             # every share the first share's own, exactly
-        if water_level is not None and not wet:
+        if water_level is not None:
             # A rift or hollow stays a dry floor above the water (dug below it, the water level made it a lake);
-            # now and then one is let fill (wet).
+            # now and then one is let fill (wet) - never near a base (a base's yard drowned: inspect1.png).
             dry = water_level + 4.0
-            dz = np.where((z >= dry) & (z + dz < dry), dry - z, dz)
-        if len(starts) >= 6:
-            # A crowded map: every base's ground at one height (their level ground overlaps; a feature between two
-            # neighbours would run through both farm rings - knobs: 8 players' farms fell to 1).
-            far = yard or start_flat + 380
-            w_all = np.zeros(dz.shape)
-            for (r, c), (px, py) in zip(cells_, starts):
-                w_all = np.maximum(w_all, 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py)))
-            mean = float(np.mean([dz[r, c] for r, c in cells_]))
-            dz = dz * (1 - w_all) + mean * w_all
+            hold = ~wet | (base_dist < 1700)
+            dz = np.where(hold & (z >= dry) & (z + dz < dry), dry - z, dz)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
             w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py))   # level to the yard, then a short blend
-            dz = dz * (1 - w) + dz[r, c] * w
+            at = dz[r, c]
+            if water_level is not None:
+                at = max(at, water_level + 12.0 - z[r, c])      # a base's yard never sinks to the water
+            dz = dz * (1 - w) + at * w
         if no_cliffs:
             # Rock: None - no new impassable ground at all: where a bank on ground already sloping would pass the
             # game's limit, its rise is spread more gently (knobs: Rock None still had 3.4% cliff).
