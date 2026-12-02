@@ -580,6 +580,31 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     accept=lambda x, y, _i=i: accept(x, y) and min(
                         range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i)
                 placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
+        # ...at about the same distance from each base: a lair far off the others' distance (more than 350 from their
+        # median) is placed again in a band round it, the old one taken away only once the new one stands
+        # (knobs sl-100: warg lairs 1,266-1,953 from their bases).
+        for kind, rank in [(k, q) for k, n in per.items() for q in range(n)]:
+            first = {}                              # each base's rank-th nearest lair of the kind (nearest first)
+            for i in range(player_count):
+                mine = sorted((math.dist((x, y), starts[i]), x, y) for k2, x, y, j in placed_lairs if k2 == kind and j == i)
+                if len(mine) > rank:
+                    first[i] = mine[rank]
+            if len(first) < 2:
+                continue
+            med = sorted(d for d, _, _ in first.values())[len(first) // 2]
+            for i, (d, x, y) in first.items():
+                if abs(d - med) <= 350:
+                    continue
+                more, _ = lairs.place_lairs_fair_retrying(
+                    m, [starts[i]], {kind: 1}, width, height, border, seed=seed + 71 * i, fairness=100,
+                    clear_from_starts=max(lair_clear, med - 250), local_band=med + 250,
+                    accept=lambda px, py, _i=i: accept(px, py) and min(
+                        range(player_count), key=lambda j: math.dist((px, py), starts[j])) == _i)
+                if more:
+                    m.set_objects([o for o in m.objects()
+                                   if not (o['template'] == kind and math.dist((o['x'], o['y']), (x, y)) < 2)])
+                    placed_lairs = [lr for lr in placed_lairs if not (lr[0] == kind and math.dist(lr[1:3], (x, y)) < 2)]
+                    placed_lairs = placed_lairs + [(k3, px, py, i) for k3, px, py, *_ in more]
         spare = {k: c - sum(1 for k2, *_ in placed_lairs if k2 == k) for k, c in lair_counts.items()}
         spare = {k: n for k, n in spare.items() if n > 0}
         if spare:
@@ -747,6 +772,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     accept=lambda x, y, _i=i: accept(x, y) and min(
                         range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i)
                 placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
+        # a total that doesn't divide (2 inns typed for 4 bases) places its spares with the usual placer - typed counts
+        # are honoured (knobs: typed sites {}, asked Inn=2)
+        spare = {k: c - sum(1 for k2, *_ in placed_sites if k2 == k) for k, c in site_counts.items() if k != 'ShipWright'}
+        spare = {k: n for k, n in spare.items() if n > 0}
+        if spare:
+            more, _ = capturable_sites.place_sites_fair_retrying(
+                m, starts, spare, width, height, border, rivers=(), shore=shore,
+                lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 67,
+                fairness=sym['sites'], accept=accept, clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
+            placed_sites = placed_sites + list(more)
         site_counts_land = None
     else:
         placed_sites, site_fairness = capturable_sites.place_sites_fair_retrying(

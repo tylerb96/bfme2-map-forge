@@ -2507,6 +2507,7 @@ def _corridors(t, center, seed):
     # it, and never get a ford raised across it - a ford there is a shallow
     # causeway through the middle of the lake, and the lake stops reading as one.
     lake_water = np.zeros(t.z.shape, bool)
+    river_band = _rasterize(t, [rv['line'] for rv in t.rivers if rv.get('line')], 14) if t.rivers else np.zeros(t.z.shape, bool)
     if t.water_level is not None:
         for lake in t.lakes:
             if lake.get('moat'):
@@ -2515,7 +2516,10 @@ def _corridors(t, center, seed):
                 lake_water |= lake['mask']
                 continue
             lx, ly = lake['center']
-            lake_water |= np.hypot(t.x - lx, t.y - ly) < lake['radius'] * 1.6
+            dl = np.hypot(t.x - lx, t.y - ly)
+            # The lake itself, and its shore water - but not the river channel beyond its own radius: a lake on a
+            # river took the river's crossing near it for lake, and that crossing got no ford (knobs wm-rivers-8p).
+            lake_water |= (dl < lake['radius'] * 1.05) | ((dl < lake['radius'] * 1.6) & ~river_band)
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
         lake_water &= t.water
@@ -2682,6 +2686,22 @@ def _corridors(t, center, seed):
                     lift = lift * ~lake_water[rs, cs]     # a wide ford by a river's mouth leaves the lake deep
                 t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + ford * lift, patch)
             t.fords = pts
+        # Whatever the lake rule left: a road still crossing deep water gets a ford there too - a short causeway at a
+        # lake's mouth rather than a road no army can follow (knobs wm-rivers-8p: roads crowding one river).
+        still = mask & (t.z < L - FORD_DEPTH)
+        if still.any():
+            ys, xs = np.nonzero(still)
+            extra = []
+            for r, c in zip(ys, xs):
+                p = (float(t.x[r, c]), float(t.y[r, c]))
+                if all(math.dist(p, q) > 120 for q in list(t.fords) + extra):
+                    extra.append(p)
+            for px, py in extra:
+                (rs, cs), d = t.window(px, py, 200)
+                lift = 1 - smoothstep(90, 200, d)
+                patch = t.z[rs, cs]
+                t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + np.maximum(patch, L - FORD_DEPTH + .3) * lift, patch)
+            t.fords = list(t.fords) + extra
 
     # Grade: blend the corridor band towards a smoothed surface (dry land only).
     soft = gaussian(t.z, 5)
