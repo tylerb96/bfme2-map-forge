@@ -719,17 +719,24 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
         def nearest_base(x, y):
             return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
+
+        def clearly(x, y):
+            """The base a spot clearly belongs to - nearer it than any other by 200 - else -1: a lair on the line
+            between two bases is nobody's share (knobs sl-p3: one counted for a base, by 4 units, was its neighbour's)."""
+            d = sorted((math.dist((x, y), starts[j]), j) for j in range(player_count))
+            return d[0][1] if len(d) < 2 or d[1][0] - d[0][0] >= 200 else -1
         totals = Counter(k for k, *_ in placed_lairs)
         want_l = {k: c // player_count for k, c in totals.items() if c >= player_count}
-        held = Counter((k, nearest_base(x, y)) for k, x, y, *_ in placed_lairs)
+        held = Counter((k, clearly(x, y)) for k, x, y, *_ in placed_lairs)
         # Only as many move as some base is short of its share: a total that doesn't divide keeps its spares where
         # they stand (6 wargs typed for 4 bases are 6 lairs - knobs count-typed-mirror).
         short_l = {k: sum(max(0, n - held[(k, j)]) for j in range(player_count)) for k, n in want_l.items()}
         moved = []
         for lair in list(placed_lairs):
             k, x, y = lair[0], lair[1], lair[2]
-            if k in want_l and short_l[k] > 0 and held[(k, nearest_base(x, y))] > want_l[k]:
-                held[(k, nearest_base(x, y))] -= 1
+            c = clearly(x, y)
+            if k in want_l and short_l[k] > 0 and (c == -1 or held[(k, c)] > want_l[k]):   # (one on the line first)
+                held[(k, c)] -= 1
                 short_l[k] -= 1
                 moved.append(lair)
         if moved:
@@ -737,7 +744,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             m.set_objects([o for o in m.objects()
                            if not any(o['template'] == k and math.dist((o['x'], o['y']), (x, y)) < 2 for k, x, y in gone)])
             placed_lairs = [lr for lr in placed_lairs if lr not in moved]
-        placed_lairs = [(k, x, y, nearest_base(x, y)) for k, x, y, *_ in placed_lairs]
+        placed_lairs = [(k, x, y, clearly(x, y)) for k, x, y, *_ in placed_lairs]
         for i in range(player_count):
             mine = Counter(k for k, *_, j in placed_lairs if j == i)
             for kind, n in want_l.items():
@@ -748,7 +755,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     more, _ = lairs.place_lairs_fair_retrying(
                         m, [starts[i]], {kind: lack}, width, height, border, seed=seed + 41 * i, fairness=100,
                         accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y)
-                        and nearest_base(x, y) == _i and all(math.dist((x, y), h) > 400 for h in _have),   # its own ground
+                        and clearly(x, y) == _i and all(math.dist((x, y), h) > 400 for h in _have),   # its own ground
                         clear_from_starts=lair_clear, local_band=band)
                     placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
                     lack -= len(more)
@@ -854,6 +861,39 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                         clear_from_starts=SITE_CLEAR, local_band=band)
                     placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
                     lack -= len(more)
+        # ...and as far out for every base: a base whose one site of a kind stands much nearer or farther than the
+        # others' has it moved to about their distance, on its own ground, if such a spot is free (knobs sl-100:
+        # outposts 665-1411 from their bases). Where none is, it stays.
+        for kind, n in want.items():
+            if n != 1:
+                continue
+            own = {}
+            for k, x, y, j in placed_sites:
+                if k == kind and j not in own:
+                    own[j] = (x, y)
+            if len(own) < player_count:
+                continue
+            dist = {j: math.dist(p_, starts[j]) for j, p_ in own.items()}
+            med = sorted(dist.values())[player_count // 2]
+            for i in range(player_count):
+                if abs(dist[i] - med) <= 300:
+                    continue
+                others = lair_points + [(x, y) for k, x, y, j in placed_sites if (k, j) != (kind, i)]
+                more, _ = capturable_sites.place_sites_fair_retrying(
+                    m, [starts[i]], {kind: 1}, width, height, border, rivers=(), shore=shore,
+                    lair_positions=others, seed=seed + 53 * i, fairness=100,
+                    accept=lambda x, y, _i=i: accept(x, y) and nearest(x, y) == _i
+                    and abs(math.dist((x, y), starts[_i]) - med) < 250,
+                    clear_from_starts=SITE_CLEAR, local_band=med + 300)
+                if not more:
+                    continue
+                gx, gy = own[i]
+                objs = m.objects()
+                m.set_objects([o for o in objs if not (
+                    (o['template'] == kind and math.dist((o['x'], o['y']), (gx, gy)) < 2)
+                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260))])
+                placed_sites = [s_ for s_ in placed_sites if not (s_[0] == kind and s_[1] == gx and s_[2] == gy)]
+                placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
     if island_outposts:
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
