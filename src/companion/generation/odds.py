@@ -29,7 +29,7 @@ CAP = 10.0          # ...nor rise above 10x, however many tilts stack
 # the draws that make the land's structure are spread - the region's and the spot's leanings keep their
 # order, flattened (shares ** SPREAD_POWER), and no one outcome takes more than SPREAD_CAP of a spot's maps.
 # Flavour (lairs, weather, sites) keeps its regional character.
-SPREADS = frozenset({'water_form', 'landform', 'land_kind', 'massif', 'cave_variant', 'cave_plan', 'cave_heart'})
+SPREADS = frozenset({'water_form', 'landform', 'land_kind', 'massif', 'cave_variant', 'cave_plan', 'cave_heart', 'grow_kind'})
 SPREAD_POWER = .6
 SPREAD_CAP = .3
 

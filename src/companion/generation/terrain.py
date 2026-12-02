@@ -307,6 +307,9 @@ def _calm(t, seed):
     gentle = 1 - smoothstep(.35, .55, gaussian(t.slope, 6))     # rolling ground runs .06-.3; walls and cliffs kept
     gentle = gentle * (1 - smoothstep(30, 60, gaussian(t.z, 6) - gaussian(t.z, 60)))  # hills, ridges, massifs kept (small bumps go)
     keep = smoothstep(START_FLAT, START_FLAT + 250, t.start_dist)      # a base's plateau is level already; roads follow
+    grown = (getattr(t, 'form', None) or {}).get('growth_mask')
+    if grown is not None:
+        keep = keep * (1 - gaussian(grown.astype(float), 6))           # what growth.py grew stays as it grew
     if t.water_level is not None:
         keep = keep * smoothstep(80, 160, t.water_dist)
     w = strength * gentle * keep
@@ -663,6 +666,17 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     if varied:
         grain = fbm(x, y, scale=360, seed=seed + 4495, octaves=3)
         z = z + (10 + 16 * rough) * grain * smoothstep(START_BLEND, START_BLEND + 500, start_dist)
+
+    # 3b''. Grown features (growth.py): bold shapes found in the land and grown out of it - an existing rise made
+    # a bluff, a rift along the low ground, a ridge along the high, mesas from its highs, hollows in its lows -
+    # 0-3 a map, leaning on the region (owner 2026-12-01: twenty maps "look the same at a glance"; procedural,
+    # not a catalogue). Fair maps grow them in one share and copy it; every base still reaches every other.
+    from companion.generation import growth
+    z_pre_growth = z
+    z, form['growth'] = growth.grow(z, x, y, sx, sy, starts, center, (ex, ey), seed,
+                                    fair=mirror >= FOLD and symmetry > 1, start_flat=START_FLAT,
+                                    weights=getattr(profile, 'weights', None))
+    form['growth_mask'] = np.abs(z - z_pre_growth) > 6         # later steps (calm fields) leave it as it grew
 
     # 3c. A mountain frame. A square map can be shared evenly only between 2 or
     # 4 (it has 4-fold symmetry): for 3, 5, 6, 7 or 8 players the corners give

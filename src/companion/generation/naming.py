@@ -194,6 +194,11 @@ def feature_of(fa):
         out.append(('halls', 2))
         return out
     lm, lf = fa.get('landmass'), fa.get('landform')
+    for kind in (fa.get('grown') or [])[:1]:               # what grew on the map names it often
+        feat = {'step': 'scarp', 'trench': 'gorge', 'ridge': 'ridge', 'raise': 'mesa', 'sink': 'bowl', 'ring': 'bowl',
+                'cells': 'mesa', 'swells': 'downs'}.get(kind)
+        if feat:
+            out.append((feat, 5))
     if lm in ('islands', 'island_realm', 'island_chain'):
         out.append(('isle', 6))
     if lm in ('coast', 'bay'):
@@ -248,6 +253,8 @@ NOUNS = {
     'wood': ['Wood', 'Weald', 'Thicket', 'Forest', 'Greenwood', 'Holt', 'Groves', 'Eaves', 'Shaws'],
     'field': ['Fields', 'Plains', 'Reach', 'March', 'Marches', 'Lea', 'Meadows', 'Openlands', 'Wilds'],
     'chasm': ['Chasm', 'Abyss', 'Deeps', 'Rift', 'Pit', 'Gulf', 'Maw'],
+    'scarp': ['Scarp', 'Bluffs', 'Edge', 'Cliffs', 'Brink', 'Escarpment'],
+    'mesa': ['Mesas', 'Tables', 'Buttes', 'Tablelands', 'Stacks'],
     'deepmere': ['Dark Water', 'Black Mere', 'Deeps', 'Underlake', 'Still Waters'],
     'halls': ['Halls', 'Delving', 'Vaults', 'Deeps', 'Galleries', 'Mansions', 'Underways', 'Undercroft', 'Holds'],
 }
@@ -260,7 +267,8 @@ SINDARIN_HEADS = {
     'gorge': ['Cirith', 'Imlad'], 'waste': ['Dor', 'Talath'], 'bowl': ['Nan', 'Imlad'], 'ridge': ['Ered', 'Emyn'],
     'vale': ['Nan', 'Imlad'], 'dunes': ['Talath'], 'height': ['Amon', 'Emyn', 'Dol'], 'downs': ['Emyn', 'Amon'],
     'peak': ['Amon', 'Ered', 'Orod'], 'wood': ['Taur', 'Eryn'], 'field': ['Talath', 'Dor', 'Parth'],
-    'chasm': ['Cirith'], 'deepmere': ['Nen'], 'halls': ['Ost', 'Caras'],
+    'chasm': ['Cirith'], 'deepmere': ['Nen'], 'halls': ['Ost', 'Caras'], 'scarp': ['Rath', 'Amon', 'Emyn'],
+    'mesa': ['Amon', 'Dol', 'Emyn'],
 }
 # Rohirric / Hobbit name endings for each feature (Old English and Shire place-words).
 ROHIRRIC_ENDS = {
@@ -269,7 +277,8 @@ ROHIRRIC_ENDS = {
     'gorge': ['clough', 'cleft'], 'waste': ['moor', 'heath'], 'bowl': ['hollow', 'combe'],
     'ridge': ['edge', 'ridge'], 'vale': ['dale', 'combe'], 'dunes': ['heath', 'sand'],
     'height': ['wold', 'down', 'helm'], 'downs': ['down', 'barrow', 'low'], 'peak': ['fell', 'tor', 'helm'],
-    'wood': ['holt', 'wood', 'hurst'], 'field': ['feld', 'stead', 'mark', 'ham'],
+    'wood': ['holt', 'wood', 'hurst'], 'field': ['feld', 'stead', 'mark', 'ham'], 'scarp': ['edge', 'scar', 'clif'],
+    'mesa': ['tor', 'low', 'barrow'],
 }
 HOBBIT_ENDS = {
     'isle': ['ey'], 'shore': ['hithe'], 'neck': ['bridge', 'gate'], 'lake': ['mere', 'pool', 'water'],
