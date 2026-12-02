@@ -647,11 +647,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         totals = Counter(k for k, *_ in placed_lairs)
         want_l = {k: c // player_count for k, c in totals.items() if c >= player_count}
         held = Counter((k, nearest_base(x, y)) for k, x, y, *_ in placed_lairs)
+        # Only as many move as some base is short of its share: a total that doesn't divide keeps its spares where
+        # they stand (6 wargs typed for 4 bases are 6 lairs - knobs count-typed-mirror).
+        short_l = {k: sum(max(0, n - held[(k, j)]) for j in range(player_count)) for k, n in want_l.items()}
         moved = []
         for lair in list(placed_lairs):
             k, x, y = lair[0], lair[1], lair[2]
-            if k in want_l and held[(k, nearest_base(x, y))] > want_l[k]:
+            if k in want_l and short_l[k] > 0 and held[(k, nearest_base(x, y))] > want_l[k]:
                 held[(k, nearest_base(x, y))] -= 1
+                short_l[k] -= 1
                 moved.append(lair)
         if moved:
             gone = [(lr[0], lr[1], lr[2]) for lr in moved]
@@ -708,12 +712,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # A site is the base's it stands nearest to, whatever it was placed for: one that ended nearer another
         # base already holding its share is taken up (with its flag) and placed again for its own base.
         held = Counter((k, nearest(x, y)) for k, x, y, *_ in placed_sites)
+        short_s = {k: sum(max(0, n - held[(k, j)]) for j in range(player_count)) for k, n in want.items()}
         moved = []
         for site in list(placed_sites):
             k, x, y = site[0], site[1], site[2]
             j = nearest(x, y)
-            if k in want and held[(k, j)] > want[k]:
+            if k in want and short_s[k] > 0 and held[(k, j)] > want[k]:      # only as many as some base lacks
                 held[(k, j)] -= 1
+                short_s[k] -= 1
                 moved.append(site)
         if moved:
             gone = [(x, y) for _, x, y, *_ in moved]
