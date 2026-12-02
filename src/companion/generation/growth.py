@@ -32,8 +32,8 @@ from mapworkshop.mapkit.relief import distance_to
 CELL = 10.0
 SLOPES = {'soft': .2, 'steep': .5, 'cliff': 1.3}     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
 RAMP_SLOPE = .16
-EDGES = (('soft', .2), ('steep', .4), ('cliff', .4))
-COUNTS = ((0, .12), (1, .38), (2, .32), (3, .18))
+EDGES = (('soft', .25), ('steep', .5), ('cliff', .25))   # cliffs the exception: thin cliff bands paint as dark streaks
+COUNTS = ((0, .15), (1, .5), (2, .28), (3, .07))   # a few big shapes, not many lines
 KINDS = {'step': 1.0, 'trench': 1.0, 'ridge': .8, 'raise': 1.0, 'sink': .6, 'ring': .35, 'cells': .5, 'swells': .45}
 # The region's lean (multipliers, blended by the region mix): what its land tends to grow.
 LEAN = {
@@ -233,9 +233,9 @@ def trench(land):
     pts = land.route(-1, *land.ends(-1))
     if len(pts) < 3:
         return None
-    kind = rng.choice(['steep', 'cliff', 'cliff'])
+    kind = rng.choice(['steep', 'steep', 'cliff'])
     depth = rng.uniform(30, 85)
-    floor = rng.uniform(220, 750)
+    floor = rng.uniform(350, 950)
     d = seg_dist(land, pts)
     return wall(floor / 2 - d, -depth, kind, ramps_at(land, pts[::4], rng.randint(2, 4))), \
         dict(kind='trench', edge=kind, depth=round(depth), floor=round(floor))
@@ -252,7 +252,7 @@ def ridge(land):
     if len(pts) < 3:
         return None
     h = rng.uniform(70, 150)
-    width = rng.uniform(220, 480)
+    width = rng.uniform(320, 650)
     d = seg_dist(land, pts)
     body = 1 - smoothstep(width * .5, width * .5 + 1.5 * h / SLOPES['cliff'] + 40, d)
     crest = h * body * (.75 + .25 * (1 - smoothstep(0, width * .5, d)))
@@ -263,14 +263,14 @@ def ridge(land):
 def raise_(land):
     """Flat-topped heights grown from the land's local highs: one broad plateau, or a few mesas."""
     rng = land.rng
-    n = rng.choice([1, 1, 2, 3, 4, 5])
+    n = rng.choice([1, 1, 1, 2, 3, 4])
     spots = land.extremes(+1, n, spacing=1300)
     if not spots:
         return None
-    kind = rng.choice(['steep', 'cliff', 'cliff'])
+    kind = rng.choice(['steep', 'steep', 'cliff'])
     out = np.zeros(land.x.shape)
     for k, (cx, cy) in enumerate(spots):
-        r = rng.uniform(700, 1300) if n == 1 else rng.uniform(260, 800)
+        r = rng.uniform(900, 1500) if n == 1 else rng.uniform(400, 900)
         sd = lobed(land, cx, cy, r, salt=k)
         rim = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]
         out = np.maximum(out, wall(sd, rng.uniform(35, 110), kind, ramps_at(land, rim, rng.randint(1, 3))))

@@ -81,10 +81,12 @@ def masks(t, farms, objectives):
     # per km2 at 350-700; ours had nothing inside 500 and almost no trees inside 700. The AI's base layouts
     # reach ~300 (Bases.big) and the engine keeps 350 clear for the fortress: grass and shrubs (small
     # geometry) from YARD_COVER, trees, rocks and anything solid from YARD_SOLID.
-    hard = (t.start_dist < YARD_SOLID) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
+    yard = getattr(t, 'yard_dist', None)
+    yard = t.start_dist if yard is None else yard           # the yard's own wandering outline, not a circle
+    hard = (yard < YARD_SOLID) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
     if getattr(t, 'rock', None) is not None:
         hard = hard | t.rock          # impassable rock: no trees, hamlets or ruins on it
-    soft = (t.start_dist < YARD_COVER) | (t.track > .35)
+    soft = (yard < YARD_COVER) | (t.track > .35)
     if t.water_level is not None:
         hard |= t.z < t.water_level + .8
     ex, ey = t.extent

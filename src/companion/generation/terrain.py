@@ -281,10 +281,10 @@ CALM_STYLES = (('rolling', .1), ('calm', .35), ('still', .55))   # owner 2026-12
 # 'ramps' to create elevations would be neat. I think a lot of the community maps are good at this").
 # Measured (local/scratch/relief.py): official multiplayer maps have 1-2 flat levels, community maps 1-4
 # (about half 2+), 20-100 apart; ours always 1, lumpy (28% rolling ground against 7-12%).
-LEVEL_COUNTS = ((1, .12), (2, .38), (3, .35), (4, .15))
+LEVEL_COUNTS = ((1, .2), (2, .45), (3, .28), (4, .07))
 LEVEL_STEPS = ((25, .2), (35, .25), (50, .25), (70, .2), (95, .1))
 # a rise you walk up anywhere, a steep (still walkable) bank, or a cliff line walked only where a ramp is cut
-LEVEL_BANKS = (('soft', .15), ('steep', .45), ('cliff', .4))   # the designed maps' tiers are flat-topped with sharp edges
+LEVEL_BANKS = (('soft', .25), ('steep', .5), ('cliff', .25))   # broad steep banks paint as land; cliffs the exception
 LEVEL_CLIFF = 1.3      # a cliff bank's slope (impassable: over texturing.IMPASSABLE_SLOPE)
 LEVEL_RAMP = .16       # the slope of a ramp where a road climbs a bank
 LEVEL_CLEAR = 220.0    # levels keep this far from water
@@ -629,7 +629,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     for i, (px, py) in enumerate(starts):
         heading = math.atan2(center[1] - py, center[0] - px)
         rng_ = random.Random(seed + 2200 + (0 if fair_edge else 17 * i))
-        shift = 45 + 105 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
+        # (owner 2026-12-01: the round yards were the one shape every map shared - wander further, outward)
+        shift = 120 + 150 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
         plateau = np.minimum(plateau, np.hypot(x - px, y - py) - shift * smoothstep(START_FLAT * .8, START_FLAT, np.hypot(x - px, y - py) + 150))
     flat = 1 - smoothstep(START_FLAT, START_BLEND, plateau)
     z = z * (1 - flat) + own * flat
@@ -750,6 +751,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
+    t.yard_dist = plateau + 450.0 - START_FLAT       # distance to a base, by its yard's wandering outline (vegetation)
     t.start_dist = start_dist
     t.form = form
     t.loose = t_loose
