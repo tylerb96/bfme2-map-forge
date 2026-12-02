@@ -436,6 +436,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             if water_level is not None:
                 at = max(at, water_level + 12.0 - z[r, c])      # a base's yard never sinks to the water
             dz = dz * (1 - w) + at * w
+        if avoid is not None:
+            dz = dz * avoid           # the water stays as it is, even inside a base's levelled ground (a pool dried)
         if no_cliffs:
             # Rock: None - no new impassable ground at all: where a bank on ground already sloping would pass the
             # game's limit, its rise is spread more gently (knobs: Rock None still had 3.4% cliff).
@@ -447,6 +449,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
                     break
                 near = gaussian(bad.astype(float), sigma * .7) > .02
                 dz = np.where(near, gaussian(dz, sigma), dz)
+            if avoid is not None:
+                dz = dz * avoid       # softening blurs the rise outward: the water and frame stay as they were
         return dz
 
     while grown:

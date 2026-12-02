@@ -358,9 +358,12 @@ def _levels(t, seed, no_cliffs=False):
     allowed = np.ones(t.z.shape)
     land = np.ones(t.z.shape, bool)
     if t.water_level is not None:
-        away = away * smoothstep(60, LEVEL_CLEAR + 200, t.water_dist + .5 * wob)
-        allowed = allowed * smoothstep(40, 120, t.water_dist)
-        land = ~t.water
+        # The water as it is now (t.water_dist can predate the last pools: a lift filled one - knobs pools 55% deep)
+        wet_now = t.z < t.water_level
+        wd = distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6)
+        away = away * smoothstep(60, LEVEL_CLEAR + 200, wd + .5 * wob)
+        allowed = allowed * smoothstep(40, 120, wd)
+        land = ~wet_now
     if getattr(t, 'frame', None) is not None:
         allowed = allowed * (1 - smoothstep(0, .08, t.frame))
     open_ = land & (away > .5)
@@ -419,6 +422,9 @@ def _levels(t, seed, no_cliffs=False):
             rows = np.clip(np.round(t.sy / CELL).astype(int) + t.border, 0, H - 1)
             cols = np.clip(np.round(t.sx / CELL).astype(int) + t.border, 0, W - 1)
             t.z = z0 + (t.z - z0)[rows, cols]
+            # ...but each share's own water and frame stay as they are: a lift copied from a share with no pool there
+            # filled one (knobs: a pools lake only 55% deep, traced to here).
+            t.z = z0 + (t.z - z0) * allowed
         return drawn, steps
 
     from companion.generation import texturing
@@ -463,6 +469,7 @@ def _levels(t, seed, no_cliffs=False):
             break
         if kind != 'cliff':
             soften()
+        t.z = z0 + (t.z - z0) * allowed       # softening blurs the rise outward: the water and frame stay as they were
         if connected():
             t.refresh()
             return dict(count=len(out[0]) + 1, bank=kind, steps=out[1], share=[round(d, 2) for d in out[0]])
@@ -960,7 +967,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     from companion.generation import growth
     avoid = np.ones(t.z.shape)
     if t.water_level is not None:
-        avoid = avoid * smoothstep(80, 320, t.water_dist)
+        wet_now = t.z < t.water_level                       # the water as it is now, the last pools included
+        avoid = avoid * smoothstep(80, 320, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
     if getattr(t, 'frame', None) is not None:
         avoid = avoid * (1 - smoothstep(0, .08, t.frame))
     road = 1 - smoothstep(CORRIDOR_HALF, CORRIDOR_HALF * 2.6, t.corridor_dist)

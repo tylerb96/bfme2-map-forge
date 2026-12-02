@@ -637,6 +637,41 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not (sym['sites'] >= MIRROR and copies_ok):
         typed_sites = {k for k, v in (site_requests or {}).items() if not lairs.is_random(v)}
         site_counts = fair_placement.even_kinds(site_counts, typed_sites, player_count, sym['sites'], seed + 6951, teams)
+    if sym['lairs'] >= MIRROR and player_count > 1 and placed_lairs:
+        # Fair lairs: every base its own share by where the lairs stand (as the sites, below) - mirrored copies the
+        # land shifted could leave one base one lair and its neighbour three (knobs sl-p3, inspect4.png).
+        from collections import Counter
+
+        def nearest_base(x, y):
+            return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
+        totals = Counter(k for k, *_ in placed_lairs)
+        want_l = {k: c // player_count for k, c in totals.items() if c >= player_count}
+        held = Counter((k, nearest_base(x, y)) for k, x, y, *_ in placed_lairs)
+        moved = []
+        for lair in list(placed_lairs):
+            k, x, y = lair[0], lair[1], lair[2]
+            if k in want_l and held[(k, nearest_base(x, y))] > want_l[k]:
+                held[(k, nearest_base(x, y))] -= 1
+                moved.append(lair)
+        if moved:
+            gone = [(lr[0], lr[1], lr[2]) for lr in moved]
+            m.set_objects([o for o in m.objects()
+                           if not any(o['template'] == k and math.dist((o['x'], o['y']), (x, y)) < 2 for k, x, y in gone)])
+            placed_lairs = [lr for lr in placed_lairs if lr not in moved]
+        placed_lairs = [(k, x, y, nearest_base(x, y)) for k, x, y, *_ in placed_lairs]
+        for i in range(player_count):
+            mine = Counter(k for k, *_, j in placed_lairs if j == i)
+            for kind, n in want_l.items():
+                lack = n - mine.get(kind, 0)
+                for band in (lair_band, max(lair_band, 2300.0), 3000.0):
+                    if lack <= 0:
+                        break
+                    more, _ = lairs.place_lairs_fair_retrying(
+                        m, [starts[i]], {kind: lack}, width, height, border, seed=seed + 41 * i, fairness=100,
+                        accept=lambda x, y, _i=i: accept(x, y) and nearest_base(x, y) == _i,   # its own ground
+                        clear_from_starts=lair_clear, local_band=band)
+                    placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
+                    lack -= len(more)
     lair_points = [(x, y) for _, x, y, _ in placed_lairs]
     if sym['sites'] >= MIRROR and copies_ok:
         placed_sites, site_fairness, left_sites = capturable_sites.place_sites_mirrored(
@@ -701,7 +736,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     more, _ = capturable_sites.place_sites_fair_retrying(
                         m, [starts[i]], {kind: lack}, width, height, border, rivers=(), shore=shore,
                         lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 37 * i,
-                        fairness=100, accept=accept, clear_from_starts=SITE_CLEAR, local_band=band)
+                        fairness=100, accept=lambda x, y, _i=i: accept(x, y) and nearest(x, y) == _i,   # its own ground
+                        clear_from_starts=SITE_CLEAR, local_band=band)
                     placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
                     lack -= len(more)
     if island_outposts:
