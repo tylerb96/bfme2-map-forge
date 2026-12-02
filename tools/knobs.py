@@ -427,7 +427,7 @@ CHECKS = [
      lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
                         and _ring_error(m['sb-0']) > _ring_error(m['sb-50']))
      else 'ring error ' + str({k: round(_ring_error(v)) for k, v in m.items()})),
-    ('symmetry: lair and objective dials give identical copies at 100',
+    ('symmetry: lair and objective dials give every share the same play at 100',
      [job(f'sl-{v}', symmetry=dict(lairs=v, sites=v)) for v in (0, 100)]
      + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
         job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
@@ -828,13 +828,37 @@ def _rain(m):
     return None
 
 
+def _same_play(spots, starts, heads, slack=450.0):
+    """Equal gameplay per share (owner 2026-12-01: "It's okay if mirror isn't 100% mirrored, as long as the
+    gameplay is the same and it's fair for both teams"): each share's base has the same lairs or objectives - the
+    same kinds, as many - at about the same distances (within `slack`), whether or not they are exact copies.
+    Returns None, or what differs."""
+    import collections
+    near = collections.defaultdict(list)
+    for kind, x, y in spots:
+        h = min(heads, key=lambda i: math.dist((x, y), starts[i]))
+        near[h].append((kind, math.dist((x, y), starts[h])))
+    kinds = [collections.Counter(k for k, _ in near[h]) for h in heads]
+    if any(kc != kinds[0] for kc in kinds):
+        return f'different kinds per share: {[dict(k) for k in kinds]}'
+    for kind in kinds[0]:
+        dists = [sorted(d for k, d in near[h] if k == kind) for h in heads]
+        for i in range(len(dists[0])):
+            col = [ds[i] for ds in dists]
+            if max(col) - min(col) > slack:
+                return f'{kind} at {[round(c) for c in col]} from their bases'
+    return None
+
+
 def _copies(m):
     for key, heads in (('sl-100', [0, 1, 2, 3]), ('sl-p3', [0, 1, 2]), ('sl-teams', [0, 2])):
         for what in ('lair_spots', 'site_spots'):
             r = m[key]
-            share = _mirrored_share(r[what], r['starts'], r['center'], heads)
-            if share is None or share < .99:
-                return f'{key} {what}: {share} of them have identical copies ({len(r[what])} placed)'
+            if not r[what]:
+                return f'{key} {what}: none placed'
+            differs = _same_play(r[what], r['starts'], heads)
+            if differs:
+                return f'{key} {what}: {differs}'
     low = _mirrored_share(m['sl-0']['lair_spots'], m['sl-0']['starts'], m['sl-0']['center'], [0, 1, 2, 3])
     if low is not None and low > .5:
         return f'lairs at 0 are still {low:.0%} mirrored'

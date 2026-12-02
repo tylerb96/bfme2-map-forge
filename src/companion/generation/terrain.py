@@ -391,6 +391,16 @@ def _levels(t, seed, no_cliffs=False):
             # A base stands wholly on one tier: its yard, and the bank's whole width beyond it, take the tier of
             # the base itself.
             yard = START_FLAT + 1.5 * step / min(slope, LEVEL_RAMP * 2) / 2 + 80
+            if len(t.starts) >= 6:
+                yard = max(yard, 1500.0)                    # a crowded map keeps each base's farm rings on one level
+            if len(t.starts) >= 6:
+                # A crowded map: the bases' level ground overlaps, so it all takes one tier (the most of the bases'),
+                # never a bank between neighbours through their farm rings (knobs: 8 players' farms fell to 1).
+                one = sum(bool(mask[r, c]) for r, c in starts) * 2 >= len(starts)
+                near = np.zeros(mask.shape, bool)
+                for (r, c) in starts:
+                    near |= np.hypot(t.x - t.x[r, c], t.y - t.y[r, c]) < yard
+                mask = np.where(near, one, mask)
             for (r, c) in starts:
                 near = np.hypot(t.x - t.x[r, c], t.y - t.y[r, c]) < yard
                 mask = np.where(near, bool(mask[r, c]), mask)
@@ -421,7 +431,7 @@ def _levels(t, seed, no_cliffs=False):
 
     from companion.generation import texturing
     from companion.generation.fastflood import flood
-    limit = texturing.IMPASSABLE_SLOPE * .9
+    limit = .72 if no_cliffs else texturing.IMPASSABLE_SLOPE * .9     # Rock: None - well clear of the game's limit
 
     def walkable(z):
         dy, dx = np.gradient(z, CELL)
@@ -529,8 +539,11 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
     edge = np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
     rim_width = v['rim'] + 250 * fbm(sx, sy, scale=1200, seed=seed + 31, octaves=2)
     crest = .55 + .45 * (fbm(sx, sy, scale=600, seed=seed + 32, octaves=3) + 1) / 2 + .25 * np.clip(ridged, 0, 1)
-    rim = smoothstep(0, 1, 1 - edge / (rim_width * .55)) ** 1.2      # a short, steep rise: the plains run up to it
-    z = z + (70 + 170 * rough + 90 * ridge_w) * v['rim_h'] * rim * crest
+    rim_hgt = (70 + 170 * rough + 90 * ridge_w) * v['rim_h']
+    # A short rise the plains run up to - but never so short it turns into an unwalkable strip along the edge
+    # (knobs: Rock None had 3.4% cliff): as steep as it may be and stay walkable.
+    rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
+    z = z + rim_hgt * rim * crest
     return z, ridged
 
 
@@ -944,6 +957,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # stripes, then scratch-like ledges). Last, so nothing re-roughens it; never a base's plateau, water or
     # its banks, the frame; by chance per map, rolling single-level land too.
     form['calm'] = _calm(t, seed)
+    z_before_lifts = t.z.copy()
     form['levels'] = _levels(t, seed, no_cliffs=rock == 'none')
     # 7. Grown features (growth.py): bold shapes found in the finished land and grown out of it - an existing rise
     # made a bluff, a rift along the low ground, a ridge along the high, mesas from its highs, hollows in its lows -
@@ -962,7 +976,27 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                       fair=t.fold > 1, start_flat=START_FLAT,
                                       weights=getattr(profile, 'weights', None), avoid=avoid, road=road,
                                       water_level=t.water_level, no_cliffs=rock == 'none',
-                                      yard=START_FLAT + (380 if len(starts) <= 5 else 700))
+                                      yard=START_FLAT + 380 if len(starts) <= 5 else 1500.0)
+    if rock == 'none':
+        # Rock: None means no impassable ground the map didn't already have: wherever the tiers and grown features
+        # pushed a slope past the game's limit (texturing flags > IMPASSABLE_SLOPE), their rise is spread wider,
+        # and as a last resort taken back there (knobs: Rock None still had 3.4% cliff).
+        from companion.generation import texturing
+        gy, gx = np.gradient(z_before_lifts, CELL)
+        was = np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8
+        lift = t.z - z_before_lifts
+        for sigma in (6, 10, 16, 24, 36, 50, 70):
+            gy, gx = np.gradient(z_before_lifts + lift, CELL)
+            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
+            if not bad.any():
+                break
+            near = gaussian(bad.astype(float), sigma * .7) > .02
+            lift = np.where(near, gaussian(lift, sigma), lift)
+        else:
+            gy, gx = np.gradient(z_before_lifts + lift, CELL)
+            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
+            lift = lift * (1 - np.clip(gaussian(bad.astype(float), 8) * 20, 0, 1))
+        t.z = z_before_lifts + lift
     t.refresh()
     return t
 

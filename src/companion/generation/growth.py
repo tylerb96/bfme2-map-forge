@@ -397,7 +397,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
     before = flood(_walkable(z, limit), cells_[:1]) & play
     from companion.generation.terrain import gaussian
     dy, dx = np.gradient(z, CELL)
-    keep_steep = 1 - smoothstep(.45, .75, gaussian(np.hypot(dx, dy), 4))
+    steep0 = np.hypot(dx, dy)
+    keep_steep = 1 - smoothstep(.45, .75, gaussian(steep0, 4))
     lost_ok = max(300, int(.015 * before.sum()))
 
     wet = rng.random() < .25                                # now and then a rift or hollow holds water
@@ -426,9 +427,30 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             # now and then one is let fill (wet).
             dry = water_level + 4.0
             dz = np.where((z >= dry) & (z + dz < dry), dry - z, dz)
+        if len(starts) >= 6:
+            # A crowded map: every base's ground at one height (their level ground overlaps; a feature between two
+            # neighbours would run through both farm rings - knobs: 8 players' farms fell to 1).
+            far = yard or start_flat + 380
+            w_all = np.zeros(dz.shape)
+            for (r, c), (px, py) in zip(cells_, starts):
+                w_all = np.maximum(w_all, 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py)))
+            mean = float(np.mean([dz[r, c] for r, c in cells_]))
+            dz = dz * (1 - w_all) + mean * w_all
         for (r, c), (px, py) in zip(cells_, starts):
-            w = 1 - smoothstep(start_flat + 60, yard or start_flat + 380, np.hypot(x - px, y - py))
+            far = yard or start_flat + 380
+            w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py))   # level to the yard, then a short blend
             dz = dz * (1 - w) + dz[r, c] * w
+        if no_cliffs:
+            # Rock: None - no new impassable ground at all: where a bank on ground already sloping would pass the
+            # game's limit, its rise is spread more gently (knobs: Rock None still had 3.4% cliff).
+            cap = .72
+            for sigma in (6, 10, 16, 24, 36, 50):
+                gy, gx = np.gradient(z + dz, CELL)
+                bad = (np.hypot(gx, gy) > cap) & (steep0 <= cap)
+                if not bad.any():
+                    break
+                near = gaussian(bad.astype(float), sigma * .7) > .02
+                dz = np.where(near, gaussian(dz, sigma), dz)
         return dz
 
     while grown:
