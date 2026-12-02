@@ -542,7 +542,17 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
     rim_hgt = (70 + 170 * rough + 90 * ridge_w) * v['rim_h']
     # A short rise the plains run up to - but never so short it turns into an unwalkable strip along the edge
     # (knobs: Rock None had 3.4% cliff): as steep as it may be and stay walkable.
-    rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
+    frame = v.get('frame', 'mountains')
+    if frame == 'hills':                       # a low, wide rise: the plains roll on to the edge
+        rim_hgt, rim_width = rim_hgt * .35, rim_width * 1.4
+    elif frame == 'forest':                    # a low rim; the woods close the edge (vegetation.forest_field)
+        rim_hgt = rim_hgt * .3
+    if frame == 'cliffs':
+        # a sheer wall at the very edge (impassable, like the mountains it stands for), the plains up to its foot
+        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .28, 260.0)) ** .5
+        rim_hgt = rim_hgt * 1.15
+    else:
+        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
     z = z + rim_hgt * rim * crest
     return z, ridged
 
@@ -598,6 +608,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     v['detail'] = {'smooth': vr.uniform(.2, .35), 'rolling': vr.uniform(.45, .65), 'rugged': vr.uniform(.8, 1.0)}[v['ground']]
     v['amp'] *= relief_scale
     v['rim_h'] *= .5 + .5 * relief_scale
+    # The map's frame, by chance (owner 2026-12-01: twenty maps "look the same at a glance" - every one framed by
+    # the same rising mountains): mountains, low hills, a cliff wall, or the woods closing in.
+    from companion.generation import odds as _odds
+    v['frame'] = _odds.draw('frame', ['mountains', 'hills', 'cliffs', 'forest'], [.4, .2, .15, .25], random.Random(seed + 3402))
     style = (rough, ridge_w, billow_w, base_w, hs.elevation_bias, v)
 
     # 1-2. Landforms and rim: mirrored relief and free relief, blended by `mirror`.
@@ -810,6 +824,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.hard = hard                   # rock no road cuts through (an uneven-teams pocket's wall)
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
     t.links, t.blocked = links, list(blocked or [])   # the layout's open and blocked neighbours (layouts.py)
+    t.frame_kind = v.get('frame', 'mountains')      # the map's frame (vegetation thickens the woods at a forest edge)
 
     _tick(0.62)
     # 4. Water ----------------------------------------------------------------------

@@ -321,6 +321,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
+        # ...and every Auto map its own size, by chance (owner 2026-12-01: maps all one size looked alike)
+        size = int(round(size * random.Random(seed + 3401).uniform(.88, 1.15) / 10) * 10)
         owners = len(teams) if teams else player_count
         size = int(round(size * landmass.size_factor(land_kind, owners, player_count) / 10) * 10)
         if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:
@@ -958,6 +960,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         feature_report['planned'] = dict(counts)
         feature_report['islets'] = len(islets)
         feature_report['layout'] = layout_kind
+        feature_report['frame'] = getattr(t, 'frame_kind', None)
         feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.
         mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None

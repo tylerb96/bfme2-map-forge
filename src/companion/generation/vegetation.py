@@ -112,6 +112,11 @@ def forest_field(t, eco, hard, seed):
     wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
     s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)
     s = s + .45 * np.exp(-t.water_dist / 500.0)
+    if getattr(t, 'frame_kind', None) == 'forest':
+        # The woods close the map's edge (terrain: the 'forest' frame) - thick toward the rim, thinning inward
+        ex_, ey_ = t.extent
+        edge_ = np.minimum(np.minimum(t.x, ex_ - t.x), np.minimum(t.y, ey_ - t.y))
+        s = s + 1.1 * (1 - smoothstep(350, 1100, edge_))
     s = s + .006 * np.clip(gaussian(t.z, 10) - t.z, -25, 25)
     s = s - .8 * np.clip((t.slope - .35) / .4, 0, 1)
     clear = distance_to(hard) * 10.0
