@@ -662,6 +662,20 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
             avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6960)
+    # Islets (landmass._islets): a prize on each little island out in the sea - reached by ship (or a sandbar) -
+    # the same kind on every islet of a fair map.
+    islets = [] if below else (((getattr(t, 'form', None) or {}).get('landmass') or {}).get('islets') or [])
+    if islets:
+        from mapworkshop.mapkit.sites import neutral_site
+        prng = random.Random(seed + 6990)
+        fair_islets = ((t.form or {}).get('landmass') or {}).get('islets_fair')
+        kinds, weights = ['Outpost', 'SignalFire', 'Inn'], [.5, .3, .2]
+        one = odds.draw('islet_prize', kinds, weights, prng)
+        for ix, iy, ir in islets:
+            kind = one if fair_islets else prng.choices(kinds, weights=weights)[0]
+            near = min(range(len(starts)), key=lambda j: math.dist((ix, iy), starts[j]))
+            neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
+            placed_sites = placed_sites + [(kind, ix, iy, near)]
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
@@ -737,6 +751,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                  objectives, crowded=player_count >= 6)
         places = feature_report.pop('places', [])
         feature_report['planned'] = dict(counts)
+        feature_report['islets'] = len(islets)
         # The central landmark is a monument: the Ruins slider at 0 means none.
         mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0
