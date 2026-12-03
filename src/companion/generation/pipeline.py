@@ -94,6 +94,7 @@ class GenerationResult:
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
 BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off equal is a fault (retried)
+NARROW_1V1 = 1000.0              # a 1v1's narrowest land front under this is a fault (retried)
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
@@ -1141,6 +1142,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                               ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright']))
     except Exception as e:          # a measurement must never cost the player a map
         checks['flow']['error'] = f'{type(e).__name__}: {e}'
+    # A 1v1 with a very narrow front between the two is a meat grinder (owner: 1v1s 'almost never'; R4): the
+    # designed 1v1s' narrowest front runs ~1,700-2,200, ours ~2,350 but with a tail under 1,000 (bays, braided
+    # rivers, basin pools - local/scratch/front_cmp.py). Such a map counts a fault, so it is made again and the
+    # more open attempt kept.
+    one_v_one = player_count == 2 and (not teams or list(teams) == [1, 1])
+    land_pairs = [pr for pr in checks['flow'].get('pairs') or () if not pr.get('sea') and pr.get('frontage')]
+    if one_v_one and not below and land_pairs:
+        narrow = min(pr['frontage'] for pr in land_pairs)
+        if narrow < NARROW_1V1:
+            score += .3 + .7 * (1 - narrow / NARROW_1V1)
+            checks['flow']['narrow_front'] = round(narrow)
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
