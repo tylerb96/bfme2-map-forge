@@ -68,7 +68,26 @@ BRIDGE_APART = 120.0   # bridges' footprints keep at least this far apart
 BRIDGE_STEP = 6.0      # banks further apart in height than this: no bridge
 BRIDGE_HALF = BRIDGE_KITS['IronHillsBridge01']['width'] / 2   # a causeway's half-width where a bridge is not built
 BATTLE_CAVERN_CHANCE = .85   # a delving with battle caverns between neighbouring bases
-LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')   # the delving's whole plan (see build)
+LAYOUTS = ('ring', 'crossroads', 'veins', 'caverns', 'city')
+# What kind of delving it is (owner 2026-12-01: "dwarf halls shold feel very different from goblin caves"; 2026-12-02:
+# dwarf halls "need to feel mostly planned out", with "raw caverns for dwarves where they are mining"): dwarf halls
+# (planned: many-sided halls on axes, straight galleries, worked stone, the dwarven kit), goblin warrens (rough,
+# dark, bones, webs, crude timber) or natural caverns (no masonry, cold light). By region and chance.
+DELVINGS = ('dwarf', 'goblin', 'natural')
+DELVING_REGION = {'erebor': (3, .3, .5), 'moria': (1.2, 1.4, .4), 'dale': (1.5, .3, .6), 'fornost': (.5, .6, .8),
+                  'mordor': (.1, 2.5, .5), 'isengard': (.2, 2.2, .5), 'ettenmoors': (.3, 2, .7), 'mirkwood': (.1, 1.4, .9),
+                  'rhun': (.3, .8, .8), 'harad': (.2, .6, 1), 'gondor': (.6, .3, .9), 'rohan': (.5, .4, 1)}
+RAW_KINDS = ('mine', 'pit', 'grotto', 'cave')       # chambers left rough even in a dwarf delving (where they mine)
+PLANNED = [False]                                   # set while a dwarf delving is carved (_blob, _wander read it)
+PLANNED_CENTER = [(0.0, 0.0)]
+
+
+def choose_kind(weights, seed):
+    w = [.4, .4, .6]
+    for region, share in (weights or {}).items():
+        for i, v in enumerate(DELVING_REGION.get(region, (.6, .6, 1))):
+            w[i] += share * v
+    return odds.draw('delving', list(DELVINGS), w, random.Random(seed + 917))   # the delving's whole plan (see build)
 FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 
 
@@ -352,9 +371,17 @@ def _rotate(p, center, angle):
     return center[0] + dx * c - dy * s, center[1] + dx * s + dy * c
 
 
-def _blob(center, radius, rng, wobble=.22, points=28):
-    """An irregular closed outline (a chamber's wall line)."""
+def _blob(center, radius, rng, wobble=.22, points=28, raw=False):
+    """An irregular closed outline (a chamber's wall line) - in a dwarf delving a planned room instead: an octagon
+    for a hall, a square for a smaller room, turned square to the map's middle (raw: a mine or pit, left rough)."""
     phase = rng.uniform(0, 100)
+    if PLANNED[0] and not raw and wobble < .3:
+        sides = 8 if radius > 520 else 4
+        turn = math.atan2(PLANNED_CENTER[0][1] - center[1], PLANNED_CENTER[0][0] - center[0]) + math.pi / sides
+        rr = radius / math.cos(math.pi / sides) * (.92 if sides == 4 else .97)    # about the same floor area
+        corners = [(center[0] + rr * math.cos(turn + 2 * math.pi * k / sides),
+                    center[1] + rr * math.sin(turn + 2 * math.pi * k / sides)) for k in range(sides)]
+        return resample(corners + corners[:1], 40.0)[:-1]
     out = []
     for k in range(points):
         a = 2 * math.pi * k / points
@@ -366,7 +393,9 @@ def _blob(center, radius, rng, wobble=.22, points=28):
 
 
 def _wander(a, b, rng, amount):
-    """A tunnel from a to b that wanders sideways like an old mine road."""
+    """A tunnel from a to b that wanders sideways like an old mine road (a dwarf gallery runs nearly straight)."""
+    if PLANNED[0]:
+        amount *= .1
     pts = resample([a, b], 60.0)
     if len(pts) < 3:
         return [a, b]
@@ -398,12 +427,24 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     off the ring, and side caves branch off the network - one plan replayed
     for every base made the delvings look stamped at every setting."""
     rng = random.Random(seed + 900)
+    delving = choose_kind(getattr(profile, 'weights', None), seed)
+    PLANNED[0] = delving == 'dwarf'
+    try:
+        return _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
+                      free, funnels, rng, delving)
+    finally:
+        PLANNED[0] = False
+
+
+def _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings, free,
+           funnels, rng, delving):
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
     x = (xx - border) * CELL
     y = (yy - border) * CELL
     ex, ey = width * CELL, height * CELL
     center = (ex / 2, ey / 2)
+    PLANNED_CENTER[0] = center
     n = len(starts)
     if variant == 'auto':
         # The lake less often (owner 2026-12-01: "reducing just how many of them have a central lake/pond"):
@@ -474,7 +515,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             hr = hall_r * local.uniform(1 - .12 * free, 1 + .08 * free)
             out_ch.append((_blob(si, hr, local, hall_wobble * local.uniform(.8, 1.6)), 'start'))
             for (cc, r, kind) in own_specs(i, local):
-                out_ch.append((_blob(cc, r, local, .25 + .1 * free), kind))
+                out_ch.append((_blob(cc, r, local, .25 + .1 * free, raw=kind in RAW_KINDS), kind))
                 out_tn.append((_wander(si, cc, local, wander * (.6 + .6 * free)), tunnel_w * local.uniform(.65, .9)))
             if spokes_optional and i > 0 and local.random() < .45 * free:
                 return out_ch, out_tn, None
@@ -484,7 +525,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
             out_ch.append((_blob(si, hall_r, local, hall_wobble), 'start'))
             for (c, r, kind) in side_specs:
                 cc = _rotate(c, center, angle)
-                out_ch.append((_blob(cc, r, local, .25), kind))
+                out_ch.append((_blob(cc, r, local, .25, raw=kind in RAW_KINDS), kind))
                 out_tn.append((_wander(si, cc, local, wander * .6), tunnel_w * .8))
         else:
             out_ch.append((_blob(si, hall_r, local, hall_wobble), 'start'))
@@ -493,7 +534,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
                 rel = math.atan2(c[1] - s0[1], c[0] - s0[0]) - to_center
                 d = math.dist(c, s0)
                 cc = (si[0] + d * math.cos(to_c + rel), si[1] + d * math.sin(to_c + rel))
-                out_ch.append((_blob(cc, r, local, .25), kind))
+                out_ch.append((_blob(cc, r, local, .25, raw=kind in RAW_KINDS), kind))
                 out_tn.append((_wander(si, cc, local, wander * .6), tunnel_w * .8))
         out_tn.append((_wander(si, center, local, wander), tunnel_w))
         return out_ch, out_tn, out_tn[-1][0]
@@ -1114,6 +1155,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     t.abyss = abyss
     t.chambers = chambers
     t.variant = variant
+    t.delving = delving
     t.falls = falls
     t.bridge_objects = bridge_objects
     t.bridges = [o[6] for o in bridge_objects]           # ramp end to ramp end (the preview draws these)
@@ -1178,12 +1220,32 @@ UNDERGROUND_PALETTE = dict(bed='RocksMud05', shore='RocksMud05', grass='RockMord
                            track='StoneErebor05', rock='RockMordor01', snow='CliffErebor06', cliff='CliffErebor03')
 
 
-def palette(eco):
-    """Swap the resolved ecology's terrain palette for carved stone."""
+KIND_PALETTE = {
+    # worked stone: Erebor floors, rugs on the paved ways, Erebor walls
+    'dwarf': dict(bed='RocksMud05', shore='StoneErebor02', grass='StoneErebor01', grass_alt='StoneErebor03',
+                  grass_lush='StoneErebor02', litter='StoneErebor08', field='StoneErebor05', dirt='DirtErebor01',
+                  track='RugErebor01', rock='RockErebor01', snow='CliffErebor06', cliff='CliffErebor03'),
+    # filth and black rock: Mordor dirt and mud, Morgul rock
+    'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='DirtMordor06',
+                   grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor05', dirt='DirtMinasMorgul01',
+                   track='DirtMordor01', rock='RockMinasMorgul02', snow='CliffMordor03', cliff='CliffMordor05'),
+    # bare living rock: mud, Iron Hills dirt and rock, wet sand by the water
+    'natural': dict(bed='RocksMud05', shore='SandType3Wet', grass='DirtIronHills01', grass_alt='RocksMud05',
+                    grass_lush='DirtIronHills02', litter='RockIronHills01', field='DirtIronHills03', dirt='RocksMud05',
+                    track='DirtIronHills02', rock='RockIronHills02', snow='CliffIronHills04', cliff='CliffIronHills02'),
+}
+
+
+def palette(eco, kind=None):
+    """Swap the resolved ecology's terrain palette for the delving's own stone (KIND_PALETTE)."""
     from companion.biomes import ecology as ecology_module
     names, index = [], {}
+    pal = dict(UNDERGROUND_PALETTE)
+    pal.update(KIND_PALETTE.get(kind, {}))
     for role in ecology_module.TEXTURE_ROLES:
-        name = UNDERGROUND_PALETTE.get(role)
+        name = pal.get(role)
+        if name and not ecology_module._installed_texture(name):
+            name = UNDERGROUND_PALETTE.get(role)
         if name and ecology_module._installed_texture(name):
             if name in names and role != 'cliff':
                 index[role] = names.index(name)
@@ -1235,6 +1297,37 @@ DECOR = dict(
 )
 
 
+KIND_DECOR = {
+    'dwarf': dict(
+        columns=['MoriaModuleDwarvenGreatHallColumnA', 'MoriaModuleDwarvenGreatHallColumnB', 'MoriaModuleDwarvenGreatHallColumnC',
+                 'BlueMtnCol'],
+        arches=['MoriaModuleDwarvenCorridorArch'], torches=['EreborTorch', 'GenericTorch2'],
+        remains=['MoriaSkeletonA', 'Bones04'],
+        furniture=['MoriaTableA', 'MoriaTableB', 'MoriaChairA', 'MoriaBoxA', 'MoriaBoxB', 'EreborTable01', 'EreborRack01',
+                   'EreborRack02', 'EreborBBQ01'],
+        rubble=['MoriaDebrisPileA', 'MoriaDebrisPileB', 'MoriaRubble01', 'BlueMtnRubble'],
+        mine=['EreborCart01', 'EreborCart02', 'EreborCart03', 'EBMineCartC', 'EBMineCartD', 'EreborWheel',
+              'EreborWheel2', 'BlueMtnWheel', 'TimberPile01', 'Beams', 'LogBlock01', 'MoriaBucketA', 'MoriaHammerA',
+              'MoriaHammerB', 'EreborCutter01'],
+        banners=['EreborBanner', 'BlueMtnBanner'], treasure=['EreborGold01'], light=['BlueMtnGodRay'],
+        sounds=['Amb_FireMoria1', 'Amb_WaterTroughMoria', 'Amb_DirtFall1']),
+    'goblin': dict(
+        columns=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'MoriaRubble01', 'MoriaRubble02'],   # the halls' columns fallen
+        arches=[], torches=['GenericTorch2'],
+        remains=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'Bones04', 'Bones07', 'Cocooned02'],
+        furniture=['TimberPile01', 'Beams', 'LogBlock01', 'BarricadeSharp'],
+        webs=['ThickWebs01', 'ThickWebs02'], tower=['EttenmoorsGoblinKingFortressTower'],
+        sounds=['Amb_BatSqueakSkitter1', 'Amb_FireMoria1', 'Amb_DirtFall1']),
+    'natural': dict(
+        columns=[], arches=[], torches=[], furniture=[],
+        remains=['Bones04', 'Bones07'],
+        rocks=['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02', 'IronHillsRockyOutcropping01',
+               'IronHillsRockyOutcropping03', 'IronHillsRockyOutcropping05'],
+        fungus=['MirkwoodShrub03', 'OptBushLG01', 'MirkwoodShrub03'],
+        sounds=['Amb_WaterTroughMoria', 'Amb_BatSqueakSkitter1', 'Amb_DirtFall1']),
+}
+
+
 FALL_DROP = 72.0      # the stock small falls' drop at scale 1 (vendor docs/game/water.md)
 FALL_UPSTREAM = math.pi / 2   # their upstream side (the lip) is the model's +y
 
@@ -1269,7 +1362,8 @@ def decorate(m, t, objectives, seed):
     from companion.biomes.ecology import _installed
     from companion.generation.features import _Builder
     rng = random.Random(seed + 990)
-    kit = {k: _installed(v) for k, v in DECOR.items()}
+    delving = getattr(t, 'delving', None)
+    kit = {k: _installed(v) for k, v in {**DECOR, **KIND_DECOR.get(delving, {})}.items()}
     blocked = t.rock.copy() | (t.start_dist < 680)
     for x0, y0, r in objectives:
         (rs, cs), d = t.window(x0, y0, r)
@@ -1349,6 +1443,39 @@ def decorate(m, t, objectives, seed):
         if kit['sounds']:
             from mapworkshop.mapkit.blank import add_object
             add_object(m, rng.choice(kit['sounds']), cx2, cy2, 0.0, layer='Ambience')
+    # The delving's own touches: a dwarf hall's banners and light shafts, gold in its tombs; a goblin warren's webs
+    # and its king's tower.
+    if delving == 'dwarf':
+        for outline, kind in t.chambers:
+            if kind not in ('start', 'great', 'tomb', 'guard'):
+                continue
+            cx2 = sum(p[0] for p in outline) / len(outline)
+            cy2 = sum(p[1] for p in outline) / len(outline)
+            if kind in ('great', 'guard'):
+                for p_ in outline[::max(1, len(outline) // 6)]:        # banners round the walls
+                    bx, by = cx2 + (p_[0] - cx2) * .85, cy2 + (p_[1] - cy2) * .85
+                    put('banners', bx, by, 'DwarfBanners', radius=30, angle=math.atan2(cy2 - by, cx2 - bx))
+            if kind == 'great':
+                for _ in range(rng.randint(1, 3)):
+                    a, d = rng.random() * math.tau, rng.uniform(80, 260)
+                    put('light', cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'LightShafts', radius=60)
+            if kind == 'tomb':
+                for _ in range(rng.randint(2, 4)):
+                    a, d = rng.random() * math.tau, rng.uniform(30, 140)
+                    put('treasure', cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'DwarfGold', radius=24)
+    elif delving == 'goblin':
+        for outline, kind in t.chambers:
+            if kind in ('start',):
+                continue
+            cx2 = sum(p[0] for p in outline) / len(outline)
+            cy2 = sum(p[1] for p in outline) / len(outline)
+            for p_ in outline[::max(1, len(outline) // 4)]:            # webs in the corners
+                put('webs', cx2 + (p_[0] - cx2) * .8, cy2 + (p_[1] - cy2) * .8, 'Webs', radius=30)
+        if kit.get('tower') and rng.random() < .5:
+            (gx, gy), great_r = t.great_hall
+            a = rng.random() * math.tau
+            put('tower', gx + great_r * .55 * math.cos(a), gy + great_r * .55 * math.sin(a), 'GoblinTower', radius=80)
+
     # Fallen rock and rubble along the walls; a few pale fungus clumps.
     wall_band = (~t.rock) & (distance_to(t.rock) * CELL < 90) & (t.start_dist > 700) & (t.corridor_dist > 120)
     ys, xs = np.nonzero(wall_band)
@@ -1366,15 +1493,23 @@ def decorate(m, t, objectives, seed):
     return counts
 
 
-def lighting(m):
-    """Dim, warm torchlight from above; deep shadow."""
+LIGHT = {   # (light rgb+intensity, fill, fog colour): warm lamp-light, smoky dim red, cold blue-grey
+    'dwarf': ((.66, .52, .36, .46), (.2, .1, .03), (16, 11, 8)),
+    'goblin': ((.5, .36, .3, .34), (.14, .05, .04), (12, 7, 6)),
+    'natural': ((.42, .48, .56, .38), (.06, .09, .13), (8, 10, 13)),
+}
+
+
+def lighting(m, kind=None):
+    """The delving's light: dwarf lamp-light, goblin smoke, natural cold (LIGHT); deep shadow."""
     from mapworkshop.formats.lighting import decode, encode
     from mapworkshop.mapkit import weather
     chunk = m.chunk('GlobalLighting')
     data = decode(chunk.data, chunk.version)
-    weather._apply_light(data, dict(light=(.62, .5, .38, .42), fill=(.18, .09, .03)))
+    light, fill, fog = LIGHT.get(kind, ((.62, .5, .38, .42), (.18, .09, .03), (14, 10, 8)))
+    weather._apply_light(data, dict(light=light, fill=fill))
     chunk.data = encode(data, chunk.version)
-    return 'Weather\n' + '\n'.join(weather._fog_lines(((14, 10, 8), 2600, 9000))) + '\nEnd\n'
+    return 'Weather\n' + '\n'.join(weather._fog_lines((fog, 2600, 9000))) + '\nEnd\n'
 
 
 def add_cave_sky(m, t):

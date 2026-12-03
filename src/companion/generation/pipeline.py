@@ -443,7 +443,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
                               funnels=flow_kind != 'classic')
-        eco = underground.palette(eco)
+        eco = underground.palette(eco, getattr(t, 'delving', None))
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
@@ -1110,7 +1110,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if below:
         low, high = underground.camera_ground()
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
-        ini += underground.lighting(m)
+        ini += underground.lighting(m, getattr(t, 'delving', None))
         underground.add_cave_sky(m, t)
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
