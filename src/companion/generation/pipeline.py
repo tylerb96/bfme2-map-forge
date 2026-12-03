@@ -391,6 +391,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if sum(teams) != player_count:
             raise ValueError(f'teams {teams} must sum to player_count {player_count}')
         starts = symmetry.mirrored_positions(center, radius, teams, start_angle)
+        if below and underground.choose_form(seed, teams) == 'descent':
+            starts = underground.descent_starts(center, radius, teams, start_angle, seed)
     else:
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     if aspect > 1:

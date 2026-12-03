@@ -326,6 +326,37 @@ def place_bridges(m, t):
     return made
 
 
+def choose_form(seed, teams):
+    """Where the two sides stand (owner 2026-12-03: "imagine a map where the teams are almost next to each other at the
+    top and then the tunnels or hallways go down to a battle area towards the bottom"): facing each other across the
+    middle, or - two sides, by chance - side by side along the top (descent), with the middle (the great hall, the
+    lake, the battle) down in the open lower part of the map. Its own dice."""
+    if not teams or len(teams) != 2:
+        return 'facing'
+    return odds.draw('ug_form', ['facing', 'descent'], [.62, .38], random.Random(seed + 9600))
+
+
+def descent_starts(center, radius, teams, up, seed):
+    """Two teams side by side along the top of the ring (round from `up`), each base on the ring: as close together as a
+    wall of rock between the nearest two enemies' halls allows, or a little further, by chance."""
+    rng = random.Random(seed + 9601)
+    out = []
+    spread = min(max(radius * .5, 900.0), 1200.0) * (1.1 if max(teams) >= 3 else 1.0)
+    step = spread / radius
+    hall = START_HALL * (1 if sum(teams) <= 4 else .88)
+    half_gap = math.asin(min(.95, (hall + 120) / radius))         # the nearest enemies' halls a wall apart
+    for t, size in enumerate(teams):
+        span = (size - 1) / 2 * step
+        delta = max(rng.uniform(.75, 1.05) * (half_gap + span), half_gap + span)
+        delta = min(delta, math.pi * .62)
+        sign = -1 if t == 0 else 1
+        mid = up + sign * delta
+        for i in range(size):
+            a = mid + (i - (size - 1) / 2) * step
+            out.append((center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)))
+    return out
+
+
 def choose_layout(seed):
     """The delving's whole plan for a seed (build draws the same)."""
     return FORCE_LAYOUT or odds.draw('cave_plan', LAYOUTS, [.24, .2, .2, .2, .16], random.Random(seed + 940))
@@ -444,12 +475,25 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     y = (yy - border) * CELL
     ex, ey = width * CELL, height * CELL
     center = (ex / 2, ey / 2)
-    PLANNED_CENTER[0] = center
     n = len(starts)
+    form = choose_form(seed, teams)
+    if form == 'descent':
+        # the sides stand along the top: the middle of the delving (its hub - great hall, lake, battle ground) lies
+        # below them, and every way runs down to it
+        mx_ = sum(p[0] for p in starts) / n - center[0]
+        my_ = sum(p[1] for p in starts) / n - center[1]
+        L_ = math.hypot(mx_, my_) or 1.0
+        r_s = sum(math.dist(p, center) for p in starts) / n
+        center = (center[0] - mx_ / L_ * r_s * .42, center[1] - my_ / L_ * r_s * .42)
+    PLANNED_CENTER[0] = center
     if variant == 'auto':
         # The lake less often (owner 2026-12-01: "reducing just how many of them have a central lake/pond"):
         # 25% -> 15%, the plain halls more.
         variant = odds.draw('cave_variant', ['abyss', 'lake', 'halls'], [.5, .15, .35], rng)
+        # Two sides: now and then a great rift between them instead of walls of rock, crossed by a few bridges and
+        # narrow causeways of living rock (owner 2026-12-03: "a big abyss between teams instead of walls"; own dice)
+        if teams and len(teams) == 2 and random.Random(seed + 9500).random() < .3:
+            variant = 'rift'
 
     # --- Plan one wedge (start 0), then rotate it to every start --------------------------------
     s0 = starts[0]
@@ -567,6 +611,18 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         arch = 'crossroads'               # the lake fills the middle: no streets there
     angle_of = [math.atan2(starts[i][1] - center[1], starts[i][0] - center[0]) for i in range(n)]
     pairs = list(zip(order, order[1:] + order[:1])) if n > 2 else [(order[0], order[1]), (order[1], order[0])]
+    # Teams: the layout's links, junctions, gates and battle caverns stand between enemy neighbours only - teammates
+    # share one cavern (delve_plan.team_caverns), so a gallery between them would only run into their own hall
+    from companion.generation import delve_plan as _dp
+    team_at = {i: g for g, members in enumerate(_dp.team_groups(teams, n)) for i in members}
+    rivals = lambda a_, b_: team_at[a_] != team_at[b_]                     # noqa: E731
+    if teams and any(len(m) > 1 for m in _dp.team_groups(teams, n)):
+        pairs = [(a_, b_) for a_, b_ in pairs if rivals(a_, b_)]
+
+    def between(i, j):
+        ai = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0])
+        aj = math.atan2(starts[j][1] - center[1], starts[j][0] - center[0])
+        return ai + math.remainder(aj - ai, 2 * math.pi) / 2
 
     def replay(seed_):
         """A fresh copy of one random state: the same draws for every base -
@@ -627,9 +683,17 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         # each base reaches the hall by its own road. No ring.
         chambers.append((_blob(center, great * 1.05, rng, .15, 36), 'great'))
         road = replay(seed + 941)
+        team_game = teams and any(len(m) > 1 for m in _dp.team_groups(teams, n))
         for i in range(n):
             r_ = road()
-            g = angle_of[i] + math.pi / n + stray(r_)
+            if team_game:
+                k_ = order.index(i)
+                j_ = order[(k_ + 1) % n]
+                if not rivals(i, j_):
+                    continue                       # (no gate between teammates)
+                g = between(i, j_) + stray(r_)
+            else:
+                g = angle_of[i] + math.pi / n + stray(r_)
             far = reach * r_.uniform(1.05, 1.18) * (r_.uniform(.85, 1.1) if own else 1.0)
             gate = (center[0] + far * math.cos(g), center[1] + far * math.sin(g))
             tunnels.append((_wander(center, gate, r_, wander * .25), tunnel_w * 1.3))
@@ -732,6 +796,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                             best = (d, p)
                 if best is not None:
                     tunnels.append(([si] + _wander(door, best[1], r_, wander * .7), tunnel_w * .75))
+    side_from = len(tunnels)
     if own and free > 0:
         # Side caves off the network: a few caverns out in the rock, each tied
         # back to the nearest hall by its own winding passage - a delving that
@@ -758,6 +823,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     if n > 1 and brng.random() < BATTLE_CAVERN_CHANCE:
         for k in range(n):
             i, j = order[k], order[(k + 1) % n]
+            if not rivals(i, j):
+                continue                           # teammates share a cavern: the battles are between the sides
             g = random.Random(seed + 9301) if symmetric else random.Random(seed + 9301 + 17 * k)
             if not symmetric and g.random() > .85:
                 continue
@@ -805,7 +872,10 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     and math.dist(tunnels[k][0][0], tunnels[k][0][-1]) > 1]
         # the ways between neighbours (ring links, the battle caverns' passages) stay their own ways: two lanes, not one
         distinct = set(ring_links) | set(range(battle_from, battle_to))
-        tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct)
+        branches = {k for k in routable if (k < layout_from and math.dist(tunnels[k][0][-1], center) > 60)
+                    or side_from <= k < battle_from}
+        tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct,
+                                              branches)
     tunnels[:] = [tn for tn in tunnels if tn is not None]
 
     # --- Carve --------------------------------------------------------------------------------
@@ -820,6 +890,25 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         draw.line(pts, fill=255, width=max(3, int(w / CELL)), joint='curve')
         cdraw.line(pts, fill=255, width=1)
     chasm_img = Image.new('L', (W, H), 0)
+    if variant == 'rift':
+        # One rift across the whole delving, along the line between the two sides: a string of rough caverns along
+        # its lips and the chasm down their middle, longer than they are so it can't be walked round.
+        cdraw2 = ImageDraw.Draw(chasm_img)
+        rrng = random.Random(seed + 9501)
+        side_a = [starts[i] for i in range(teams[0])]
+        side_b = [starts[i] for i in range(teams[0], n)]
+        ca_ = (sum(p[0] for p in side_a) / len(side_a), sum(p[1] for p in side_a) / len(side_a))
+        cb_ = (sum(p[0] for p in side_b) / len(side_b), sum(p[1] for p in side_b) / len(side_b))
+        mid = ((ca_[0] + cb_[0]) / 2, (ca_[1] + cb_[1]) / 2)
+        heading = math.atan2(cb_[1] - ca_[1], cb_[0] - ca_[0]) + math.pi / 2 + rrng.uniform(-.15, .15)
+        length = math.hypot(ex, ey) * 1.05
+        breadth = rrng.uniform(380, 520)
+        lip = [(mid[0] + f * length * .42 * math.cos(heading), mid[1] + f * length * .42 * math.sin(heading))
+               for f in (-1, -.5, 0, .5, 1)]
+        for cavern in _cave_chain(lip, rrng, small=breadth * .75, big=breadth * 1.05, step=breadth * .8):
+            draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
+        for crack in _crack(mid, heading, length, breadth, rrng)[:1]:
+            cdraw2.polygon([(px / CELL + border, py / CELL + border) for px, py in crack], fill=255)
     if variant == 'abyss':
         cdraw2 = ImageDraw.Draw(chasm_img)
         shape_seed = seed + 955
@@ -901,7 +990,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     bridges = []        # (bank, bank): stone bridges over a chasm or the lake (seat_bridges)
     bridge_objects = []
     deck = np.zeros(z.shape, bool)
-    if variant == 'abyss':
+    if variant in ('abyss', 'rift'):
         crack = (np.asarray(chasm_img) > 0)
         signed_crack = np.where(crack, distance_to(~crack), -distance_to(crack)) * CELL
         crack = (signed_crack + 40 * fbm(x, y, scale=120, seed=seed + 956, octaves=2)) > 0
@@ -1007,7 +1096,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             rows_, cols_ = zip(*c['cells'])
             left[list(rows_), list(cols_)] = True
         if left.any():
-            crack &= ~((tunnel_core < 160) & (distance_to(left) * CELL < 260))
+            # (across a rift the way over is a narrow causeway of living rock, Khazad-dum's kind: single file)
+            crack &= ~((tunnel_core < (75 if variant == 'rift' else 160)) & (distance_to(left) * CELL < 260))
         abyss = crack & ~spine
         fords = []
         z = np.where(abyss, FLOOR - ABYSS_DEPTH * smoothstep(0, 60, distance_to(~abyss) * CELL), z)

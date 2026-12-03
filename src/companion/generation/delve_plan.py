@@ -242,7 +242,7 @@ def _astar_turns(cost, a, b, turn=3.0):
     return path[::-1]
 
 
-def route_tunnels(tunnels, routable, chambers, extent, planned, rng, distinct=()):
+def route_tunnels(tunnels, routable, chambers, extent, planned, rng, distinct=(), branches=()):
     """Dig the routable tunnels through the rock: round the rooms they don't serve, joining earlier tunnels rather
     than running beside or across them. The widest (the main ways) are dug first. Returns the new tunnel list."""
     ex, ey = extent
@@ -270,14 +270,24 @@ def route_tunnels(tunnels, routable, chambers, extent, planned, rng, distinct=()
         r, c = cell(p)
         return [k for k, m_ in enumerate(room_cells) if m_[r, c]]
 
-    order = sorted(routable, key=lambda k: -tunnels[k][1])
+    # the main ways first (widest first), then the side rooms' passages: each branches off the nearest way already
+    # dug - a short passage to a room off the road, a dead end you may or may not look down - not a road of its own
+    order = sorted([k for k in routable if k not in branches], key=lambda k: -tunnels[k][1]) +         sorted([k for k in routable if k in branches], key=lambda k: -tunnels[k][1])
     out = list(tunnels)
     for k in order:
         if tunnels[k] is None:
             continue
         line, w = tunnels[k]
         a, b = line[0], line[-1]
+        if k in branches and dug.any():
+            rr, cc = np.nonzero(dug)
+            cb_ = cell(b)
+            j = int(np.argmin((rr - cb_[0]) ** 2 + (cc - cb_[1]) ** 2))
+            near_ = (float(cc[j] * GRID), float(rr[j] * GRID))
+            if math.dist(near_, b) < math.dist(a, b):
+                a = near_
         if math.dist(a, b) < 400:
+            out[k] = ([a, b], w) if k in branches else out[k]
             continue
         ends = set(rooms_at(a)) | set(rooms_at(b))
         own = np.zeros((H, W), bool)
@@ -323,15 +333,23 @@ def route_tunnels(tunnels, routable, chambers, extent, planned, rng, distinct=()
         ls = LineString(world).simplify(GRID * .9)
         new = list(ls.coords)
         if not planned:
-            # a dug way wanders a little between its turns
+            # a dug way wanders between its turns (a slow sideways meander, fading out at its ends) - not ruled
             from companion.generation.terrain import chaikin, resample
-            pts_ = resample(new, 120.0)
-            jit = []
-            for j, p in enumerate(pts_):
-                if 0 < j < len(pts_) - 1:
-                    p = (p[0] + rng.uniform(-35, 35), p[1] + rng.uniform(-35, 35))
-                jit.append(p)
-            new = chaikin(jit, 2)
+            from mapworkshop.mapkit.earth import gradient_noise
+            pts_ = resample(new, 60.0)
+            if len(pts_) > 3:
+                arr = np.asarray(pts_)
+                seg = np.diff(arr, axis=0)
+                along = np.concatenate([[0.0], np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))])
+                tang = np.gradient(arr, axis=0)
+                tang /= np.maximum(np.hypot(tang[:, 0], tang[:, 1]), 1e-6)[:, None]
+                normal = np.stack([-tang[:, 1], tang[:, 0]], axis=1)
+                amp = rng.uniform(60, 130) * min(1.0, along[-1] / 900)
+                off = amp * gradient_noise(along, np.full_like(along, .5), rng.uniform(380, 700), rng.randrange(1 << 30))
+                taper = np.minimum(1, np.minimum(along, along[-1] - along) / 220.0)
+                arr = arr + normal * (off * taper)[:, None]
+                pts_ = [tuple(p) for p in arr]
+            new = chaikin(pts_[::2] + [pts_[-1]], 2)
             new[0], new[-1] = a, b
         out[k] = (new, w)
         for r_, c_ in path:
