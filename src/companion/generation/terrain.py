@@ -1061,26 +1061,39 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
             lift = lift * (1 - np.clip(gaussian(bad.astype(float), 8) * 20, 0, 1))
         t.z = z_before_lifts + lift
-        # ...and the land's own steep spots inside the map (a hill's rim, a ridge's flank) are eased too: with no
-        # rock asked for, the open ground is open (inspect1.png: impassable patches mid-map). The frame and the
-        # water keep their own.
-        edge = np.minimum(np.minimum(t.x, t.extent[0] - t.x), np.minimum(t.y, t.extent[1] - t.y))
-        inner = edge > 600
-        if getattr(t, 'frame', None) is not None:
-            inner &= t.frame < .02
-        if t.water_level is not None:
-            inner &= t.z > t.water_level + 2
-        for sigma in (3, 5, 8, 12, 16, 20):
-            gy, gx = np.gradient(t.z, CELL)
-            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & inner
-            if not bad.any():
-                break
-            near = gaussian(bad.astype(float), sigma * .7) > .02
-            t.z = np.where(near & inner, gaussian(t.z, sigma), t.z)
+        ease_impassable(t)
     _ease(t)
     t.refresh()
     return t
 
+
+
+def ease_impassable(t):
+    """Rock: None - no impassable ground inside the map: its steep spots (a hill's rim, a ridge's flank, a steep
+    shore) are eased until under the game's impassable slope. The frame and the map's outer edge keep theirs; the
+    shores are eased down to a little under the water line, and what was water stays water. Run at the end of the
+    build and again just before the heights are written (later steps - pools, shores, pads - can steepen ground:
+    stress 2000 had 41 of 175 Rock None maps over 3%)."""
+    from companion.generation import texturing
+    edge = np.minimum(np.minimum(t.x, t.extent[0] - t.x), np.minimum(t.y, t.extent[1] - t.y))
+    inner = edge > 600
+    if getattr(t, 'frame', None) is not None:
+        inner &= t.frame < .02
+    wet0 = None
+    if t.water_level is not None:
+        # (the whole drop of a steep shore, down to the bed: the water is kept under the water line below)
+        wet0 = t.z < t.water_level
+    for sigma in (3, 5, 8, 12, 16, 20, 28):
+        gy, gx = np.gradient(t.z, CELL)
+        bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & inner
+        if not bad.any():
+            break
+        # blended in by a soft weight round each steep spot: a hard-edged mask left a new step where it ended
+        # (case 39: steep ground .082 -> .086 after easing)
+        wgt = np.clip(gaussian(bad.astype(float), sigma * .7) * 6, 0, 1) * gaussian(inner.astype(float), 3)
+        t.z = t.z + wgt * (gaussian(t.z, sigma) - t.z)
+        if wet0 is not None:
+            t.z = np.where(wet0, np.minimum(t.z, t.water_level - 1.0), t.z)
 
 def _ease(t):
     """A last light smoothing of the walkable slopes (owner 2026-12-02: "smooth things just a bit ... units and

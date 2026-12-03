@@ -1035,6 +1035,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     _progress(0.68, 'Painting the ground and growing the woods')
     # Heights are final: refresh derived fields and write them ----------------------------------
+    if options.rock == 'none' and not below:
+        terrain.ease_impassable(t)       # (the steps since the build - pools, shores, pads - steepened some)
     t.refresh()
     blank.set_heights(m, np.clip(t.z, 0, 2559))
     blank.starts(m, starts)
