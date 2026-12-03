@@ -1324,7 +1324,10 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
         badness += 2
         warnings.append(f'Only {round(min(buildable) * 100)}% of the ground near one base is buildable.')
     even_teams = bool(teams) and len(teams) > 1 and len(set(teams)) == 1
-    if (not teams or even_teams) and player_count > 1:
+    # Three or more sides of uneven size (2v2v3, 2v3v3 - roadmap 0.9.8-3): each side's land by its head count; a
+    # pair team got .51-.88 of its share and nothing retried it (local/scratch/threeside.py, territory_view.py)
+    per_head = bool(teams) and len(teams) >= 3 and len(set(teams)) > 1
+    if (not teams or even_teams or per_head) and player_count > 1:
         try:
             from mapworkshop.mapkit.checks import strategy
             analysis, *_ = strategy.analyse(m)
@@ -1333,8 +1336,19 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
                 # Teams are consecutive blocks of starts: each team's share against an equal one.
                 k = teams[0]
                 shares = [sum(shares[t * k:(t + 1) * k]) for t in range(len(teams))]
-            ideal = 1.0 / len(shares)
-            spread = max(abs(s - ideal) for s in shares) / ideal
+            if per_head:
+                blocks, k = [], 0
+                for size in teams:
+                    blocks.append(sum(shares[k:k + size]))
+                    k += size
+                # Only a side well short of its land counts (owner 2026-12-02: 'it's not all about territory ...
+                # having choke points is worth a lot'): a smaller but defensible share can play as well; under
+                # ~70% of the per-head share is a fault, scaled so it is retried like any other.
+                short = max(1 - b_ / (size / player_count) for b_, size in zip(blocks, teams))
+                spread = max(0.0, short - .30) / .30 * (BALANCED_TOLERANCE + .01) + (BALANCED_TOLERANCE if short > .30 else 0.0)
+            else:
+                ideal = 1.0 / len(shares)
+                spread = max(abs(s - ideal) for s in shares) / ideal
             report['territory_spread'] = round(spread, 3)
             rush = [p.get('nearest_opponent') for p in analysis['players']]
             report['rush_distance'] = rush
