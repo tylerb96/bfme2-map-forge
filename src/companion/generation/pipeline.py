@@ -443,7 +443,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
-                              funnels=flow_kind != 'classic')
+                              funnels=flow_kind != 'classic', teams=teams)
         eco = underground.palette(eco, getattr(t, 'delving', None))
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)

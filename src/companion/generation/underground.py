@@ -44,7 +44,7 @@ START_RADIUS = .32   # starts sit closer in than on the surface, so every hall i
 SIZE_BONUS = 60      # extra cells per side: delvings need rock around them
 # Farm rings that fit inside a start hall (the surface rings reach 1,460).
 FARM_RINGS = ((430.0, 570.0, 4), (610.0, 760.0, 5), (780.0, 860.0, 4))
-FARM_GAP = 400.0     # a little tighter than the surface's 480: cave halls are smaller
+FARM_GAP = 370.0     # tighter than the surface's 480 (its packed home farms: 360): cave halls are smaller
 # The bridges over the lakes, chasms and rivers: walk-on-top bridge objects
 # from the official maps, placed as those maps place them (seat_bridges).
 # Up to 0.9.6.2 they were spanned bridges (paired 0x10/0x20 endpoints of a
@@ -410,7 +410,7 @@ def _wander(a, b, rng, amount):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-          variant='auto', warnings=None, free=0.0, funnels=False):
+          variant='auto', warnings=None, free=0.0, funnels=False, teams=None):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -431,13 +431,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     PLANNED[0] = delving == 'dwarf'
     try:
         return _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
-                      free, funnels, rng, delving)
+                      free, funnels, rng, delving, teams)
     finally:
         PLANNED[0] = False
 
 
 def _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings, free,
-           funnels, rng, delving):
+           funnels, rng, delving, teams=None):
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
     x = (xx - border) * CELL
@@ -472,7 +472,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     side_specs.append((outer, rng.uniform(420, 600), rng.choice(outer_kinds)))
     side_specs.append((inner, rng.uniform(320, 460), 'guard'))
     hall_wobble = rng.uniform(.12, .2)
-    tunnel_w = rng.uniform(300, 380)
+    tunnel_w = rng.uniform(300, 380) * .8      # (narrower galleries, 2026-12-03: delvings read as too open)
     wander = rng.uniform(140, 260)
     plan_rng_state = rng.getstate()
     own = not symmetric             # every base its own plan (own dice: seed + 9100 + 37 i)
@@ -502,6 +502,17 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             specs.append((c, local.uniform(300, 620), kind))
         return specs or list(side_specs)
 
+    solid = []          # rock left standing in a base's hall (x, y, radius): its pillars
+    hall_styles = []
+
+    def hall_of(si, r, local, wob):
+        """A base's own cavern, its shape by chance (delve_plan.base_hall)."""
+        from companion.generation import delve_plan
+        outs, pil, style = delve_plan.base_hall(si, r, local, wob, center, _blob)
+        solid.extend(pil)
+        hall_styles.append(style)
+        return [(o, 'start') for o in outs]
+
     def for_start(i):
         angle = (2 * math.pi * i / n) if symmetric else 0.0
         local = random.Random()
@@ -513,7 +524,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         out_ch, out_tn = [], []
         if own:
             hr = hall_r * local.uniform(1 - .12 * free, 1 + .08 * free)
-            out_ch.append((_blob(si, hr, local, hall_wobble * local.uniform(.8, 1.6)), 'start'))
+            out_ch += hall_of(si, hr, local, hall_wobble * local.uniform(.8, 1.6))
             for (cc, r, kind) in own_specs(i, local):
                 out_ch.append((_blob(cc, r, local, .25 + .1 * free, raw=kind in RAW_KINDS), kind))
                 out_tn.append((_wander(si, cc, local, wander * (.6 + .6 * free)), tunnel_w * local.uniform(.65, .9)))
@@ -522,13 +533,13 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             out_tn.append((_wander(si, center, local, wander * (1 + .8 * free)), tunnel_w))
             return out_ch, out_tn, out_tn[-1][0]
         if symmetric:
-            out_ch.append((_blob(si, hall_r, local, hall_wobble), 'start'))
+            out_ch += hall_of(si, hall_r, local, hall_wobble)
             for (c, r, kind) in side_specs:
                 cc = _rotate(c, center, angle)
                 out_ch.append((_blob(cc, r, local, .25, raw=kind in RAW_KINDS), kind))
                 out_tn.append((_wander(si, cc, local, wander * .6), tunnel_w * .8))
         else:
-            out_ch.append((_blob(si, hall_r, local, hall_wobble), 'start'))
+            out_ch += hall_of(si, hall_r, local, hall_wobble)
             to_c = math.atan2(center[1] - si[1], center[0] - si[0])
             for (c, r, kind) in side_specs:
                 rel = math.atan2(c[1] - s0[1], c[0] - s0[0]) - to_center
@@ -581,12 +592,14 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
 
     layout = arch
     layout_from = len(tunnels)          # the layout's own tunnels follow the bases'
+    ring_links = []
     if arch == 'ring':
         # Halls round a centre: a tunnel to each neighbour; the heart a
         # pillared great hall, a ring gallery round a shrine, or a warren.
         ring_rng = replay(seed + 911)
         for a_, b_ in (pairs if n > 2 else pairs[:1]):
             tunnels.append((_wander(starts[a_], starts[b_], ring_rng(), wander), tunnel_w))
+        ring_links = list(range(layout_from, len(tunnels)))     # (dug through the rock: delve_plan)
         layout = odds.draw('cave_heart', ['great', 'gallery', 'warren'], [.45, .3, .25], rng)
         if layout == 'great':
             chambers.append((_blob(center, great, rng, .15, 36), 'great'))
@@ -691,6 +704,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                 p1 = (center[0] + span * math.cos(a0), center[1] + span * math.sin(a0))
                 tunnels.append(([p0, p1], tunnel_w * .7))
                 chambers.append((_blob(p1, 200, random.Random(seed + 947), .12, 20), 'guard'))
+    layout_end = len(tunnels)           # the layout's designed ways (streets, processional roads, chains) end here
     if funnels and arch in ('crossroads', 'city'):
         # Several ways (owner, 2026-11-29: "a lot of single choke point maps"): here a base's only
         # way out was its own road to the middle - one door for every hall. A flank tunnel from
@@ -740,6 +754,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     # gap the same one; elsewhere each gap draws its own. Own dice (seed + 9300).
     brng = random.Random(seed + 9300)
     battle_caves = []                     # (centre, radius): kept clear of pillars (below)
+    battle_from = len(tunnels)
     if n > 1 and brng.random() < BATTLE_CAVERN_CHANCE:
         for k in range(n):
             i, j = order[k], order[(k + 1) % n]
@@ -759,6 +774,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             battle_caves.append((c, r))
             for s_ in (starts[i], starts[j]):
                 tunnels.append((_wander(s_, c, g, wander * .8), tunnel_w * g.uniform(.85, 1.0)))
+    battle_to = len(tunnels)
     if variant == 'lake':
         # The underground lake needs a big cavern to fill, whatever the layout.
         lrng = random.Random(seed + 960)
@@ -769,6 +785,28 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         lake_turn = lrng.uniform(0, math.pi)
         chambers.append((_oval(center, lake_hall, lake_aspect, lake_turn, random.Random(seed + 961), .18), 'great'))
         great = lake_hall
+
+    # --- Fit the plan to the rock (delve_plan): halls apart, rooms where there's room, tunnels dug round them ------
+    from companion.generation import delve_plan
+    prng = random.Random(seed + 9400)
+    groups = delve_plan.team_groups(teams, n)
+    team_of = {i: g for g, members in enumerate(groups) for i in members}
+    # a team's bases share one great cavern on its side (owner 2026-12-03); bases alone get their own halls
+    tunnels[:] = delve_plan.team_caverns(chambers, tunnels, starts, groups, center, hall_r, delving == 'dwarf', prng,
+                                         (ex, ey), solid, great)
+    widths = delve_plan.squeeze_halls(chambers, starts, center, hall_r, (ex, ey), team_of)
+    delve_plan.alcoves(chambers, starts, center, widths, hall_r, (ex, ey), _blob, prng, team_of)
+    chambers[:], dropped, moves = delve_plan.fit_rooms(chambers, starts, widths, (ex, ey), prng, mirrored=symmetric)
+    tunnels[:] = delve_plan.drop_dead_ends(tunnels, chambers, dropped)          # a room not dug: no tunnel to it
+    tunnels[:] = delve_plan.follow_moves(tunnels, moves)                        # a room moved: its tunnel follows
+    if not symmetric:
+        routable = [k for k in list(range(layout_from)) + ring_links + list(range(layout_end, len(tunnels)))
+                    if tunnels[k] is not None and tunnels[k][1] != 150.0
+                    and math.dist(tunnels[k][0][0], tunnels[k][0][-1]) > 1]
+        # the ways between neighbours (ring links, the battle caverns' passages) stay their own ways: two lanes, not one
+        distinct = set(ring_links) | set(range(battle_from, battle_to))
+        tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct)
+    tunnels[:] = [tn for tn in tunnels if tn is not None]
 
     # --- Carve --------------------------------------------------------------------------------
     img = Image.new('L', (W, H), 0)
@@ -840,6 +878,14 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     for (bx, by), br in battle_caves:
         pillars &= np.hypot(x - bx, y - by) > br * .7      # a battle cavern's floor stays open (a pillar or two at its edge)
     open_mask &= ~pillars
+    for px_, py_, pr_ in solid:                     # the pillars left standing in a base's hall
+        open_mask &= np.hypot(x - px_, y - py_) > pr_ * (1 + .25 * rough)
+    # Nothing dug that no one can reach (owner 2026-12-03: "unreachable rooms"): floor cut off from every base is
+    # left as rock.
+    from companion.generation.fastflood import flood
+    reached = flood(open_mask, [(int(round(py_ / CELL)) + border, int(round(px_ / CELL)) + border) for px_, py_ in starts])
+    if reached.any():
+        open_mask &= reached
 
     # Heights: floor with a little texture, walls rising steeply to the rock mass.
     depth_into_rock = distance_to(open_mask) * CELL
@@ -1174,9 +1220,14 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.bridges = [o[6] for o in bridge_objects]           # ramp end to ramp end (the preview draws these)
     t.deck = deck
     t.great_hall = (center, great)
+    t.hall_styles = hall_styles
+    yr = random.Random(seed + 9420)                 # each base's paved yard its own size (a mirrored map: all alike)
+    t.yards = [yr.uniform(330, 480)] * n if symmetric else [yr.uniform(330, 480) for _ in range(n)]
     t.layout = layout
     t.refresh()
-    worn = 1 - smoothstep(30, 90, tunnel_core)
+    # worn floors (a dwarf gallery's rugs) only where the way runs between walls - not scored across an open hall
+    walled = 1 - smoothstep(220, 360, distance_to(t.rock) * CELL)
+    worn = (1 - smoothstep(30, 90, tunnel_core)) * walled
     t.track = worn * (smoothstep(400, 600, start_dist) * .7 + .3)
     return t
 
@@ -1280,9 +1331,10 @@ def paint_labels(t, eco, seed):
     labels[mid > .15] = ri['grass_alt']
     labels[(mid < -.25) & (fine > 0)] = ri['grass_lush']
     labels[(t.track > .35 + .1 * fine)] = ri['track']
-    for sx_, sy_ in t.starts:                                   # paved yards round each fortress
-        (rs, cs), d = t.window(sx_, sy_, 520)
-        labels[rs, cs][d < 430 + 60 * fine[rs, cs]] = ri['field']
+    for k_, (sx_, sy_) in enumerate(t.starts):                  # paved yards round each fortress, each its own
+        yard = (getattr(t, 'yards', None) or [430.0] * len(t.starts))[k_]
+        (rs, cs), d = t.window(sx_, sy_, yard + 160)
+        labels[rs, cs][d < yard + 110 * mid[rs, cs] + 50 * fine[rs, cs]] = ri['field']
     center, great = t.great_hall
     hall = np.hypot(t.x - center[0], t.y - center[1]) < great * (.75 + .1 * fine)
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
