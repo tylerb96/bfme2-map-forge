@@ -326,9 +326,9 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
         if p.kinds['tree'] >= copse_cap:
             break
         x, y = world(r, c, jx, jy)
-        if any(math.hypot(x - a, y - b) < 300 for a, b in copses):
+        if any(math.hypot(x - a, y - b) < 260 for a, b in copses):
             continue
-        n = rng.choice((1, 1, 1, 2, 2, 3, 4, 5))
+        n = rng.choice((1, 2, 2, 3, 3, 4, 5, 6))      # (trees ran 14/km2 vs the designed maps' 20-31: decor_compare.py)
         added = 0
         for k in range(n * 3):
             if added >= n:
