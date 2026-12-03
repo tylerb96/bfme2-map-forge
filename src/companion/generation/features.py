@@ -270,7 +270,7 @@ class _Builder:
         self.placed = []          # (x, y, radius)
         self.count = 0
 
-    def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None):
+    def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None, scale=None):
         from mapworkshop.mapkit.blank import add_object
         from mapworkshop.mapkit.variety import spot_random
         if not template:
@@ -286,6 +286,8 @@ class _Builder:
             return False
         local = spot_random(self.seed, template, x, y)
         extra = [('originalOwner', 3, owner)] if owner else []
+        if scale:
+            extra.append(('objectPrototypeScale', 2, float(round(scale, 3))))
         add_object(self.m, template, x, y, angle=local.random() * math.tau if angle is None else angle, layer=layer, extra=extra)
         self.placed.append((x, y, radius))
         self.count += 1
