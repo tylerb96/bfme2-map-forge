@@ -361,7 +361,7 @@ def _cave_chain(line, rng, small=140, big=380, step=260):
     rough outline - the way natural caverns join, not a carved tunnel."""
     out = []
     for p in resample(line, step)[1:-1]:
-        out.append(_blob(p, rng.uniform(small, big), rng, .35, 18))
+        out.append(_blob(p, rng.uniform(small, big), rng, .35, 18, raw=True))     # (natural caverns: never planned)
     return out
 
 
@@ -375,7 +375,7 @@ def _blob(center, radius, rng, wobble=.22, points=28, raw=False):
     """An irregular closed outline (a chamber's wall line) - in a dwarf delving a planned room instead: an octagon
     for a hall, a square for a smaller room, turned square to the map's middle (raw: a mine or pit, left rough)."""
     phase = rng.uniform(0, 100)
-    if PLANNED[0] and not raw and wobble < .3:
+    if PLANNED[0] and not raw:
         sides = 8 if radius > 520 else 4
         turn = math.atan2(PLANNED_CENTER[0][1] - center[1], PLANNED_CENTER[0][0] - center[0]) + math.pi / sides
         rr = radius / math.cos(math.pi / sides) * (.92 if sides == 4 else .97)    # about the same floor area
@@ -632,18 +632,18 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             mid = angle_of[a_] + math.pi / n + stray(rj)
             jr = reach * rj.uniform(.68, .84) * (rj.uniform(.8, 1.15) if own else 1.0)
             junction = (center[0] + jr * math.cos(mid), center[1] + jr * math.sin(mid))
-            chambers.append((_blob(junction, rj.uniform(260, 340), rj, .3), 'mine'))
+            chambers.append((_blob(junction, rj.uniform(260, 340), rj, .3, raw=True), 'mine'))
             tunnels.append((_wander(starts[a_], junction, rj, wander * .9), tunnel_w * .72))
             tunnels.append((_wander(starts[b_], junction, there(), wander * .9), tunnel_w * .72))
             rd = dig()
             out = reach * rd.uniform(1.0, 1.12)
             end = (center[0] + out * math.cos(mid + rd.uniform(-.2, .2)), center[1] + out * math.sin(mid + rd.uniform(-.2, .2)))
             tunnels.append((_wander(junction, end, rd, wander * .6), tunnel_w * .5))
-            chambers.append((_blob(end, rd.uniform(170, 240), rd, .3), 'mine'))
+            chambers.append((_blob(end, rd.uniform(170, 240), rd, .3, raw=True), 'mine'))
     elif arch == 'caverns':
         # Natural caverns: no carved tunnels - every way is a chain of caves,
         # wide and narrow by turns, round a big rough cavern in the middle.
-        chambers.append((_blob(center, great * 1.2, rng, .35, 30), 'great'))
+        chambers.append((_blob(center, great * 1.2, rng, .35, 30, raw=True), 'great'))
         chain = replay(seed + 945)
         for a_, b_ in (pairs if n > 2 else pairs[:1]):
             r_ = chain()
@@ -730,7 +730,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             if min(math.dist(c, s_) for s_ in starts) < hall_r * 1.1:
                 continue
             near = min([*starts, center], key=lambda p_: math.dist(p_, c))
-            chambers.append((_blob(c, xrng.uniform(220, 480), xrng, .3), xrng.choice(['cave', 'mine', 'tomb', 'cave'])))
+            kind_r = xrng.choice(['cave', 'mine', 'tomb', 'cave'])
+            chambers.append((_blob(c, xrng.uniform(220, 480), xrng, .3, raw=kind_r != 'tomb'), kind_r))
             tunnels.append((_wander(near, c, xrng, wander * 1.2), tunnel_w * xrng.uniform(.5, .75)))
     # Battle caverns (owner 2026-12-01: "ensure that we have nice open areas for battles as well as the corridors
     # and bridges and lakes, and side rooms"): between two neighbouring bases, partway to the middle, a broad open
@@ -754,7 +755,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             r = min(g.uniform(620, 900) * (1 if n <= 4 else .85), min(math.dist(c, s_) for s_ in starts) - hall_r - 140)
             if r < 380:
                 continue
-            chambers.append((_blob(c, r, g, .22, 30), 'cave'))
+            chambers.append((_blob(c, r, g, .22, 30, raw=True), 'cave'))
             battle_caves.append((c, r))
             for s_ in (starts[i], starts[j]):
                 tunnels.append((_wander(s_, c, g, wander * .8), tunnel_w * g.uniform(.85, 1.0)))
@@ -801,7 +802,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             heading = a + crng.uniform(-.3, .3)
             ends_ = [(mid[0] + sgn * length * .5 * math.cos(heading), mid[1] + sgn * length * .5 * math.sin(heading))
                      for sgn in (-1, 1)]
-            for cavern in [_blob(mid, length * .3, crng, .25)] + _cave_chain([ends_[0], mid, ends_[1]], crng,
+            for cavern in [_blob(mid, length * .3, crng, .25, raw=True)] + _cave_chain([ends_[0], mid, ends_[1]], crng,
                                                                                small=length * .17, big=length * .28,
                                                                                step=length * .18):
                 draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
@@ -812,7 +813,17 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     rough = fbm(x, y, scale=160, seed=seed + 920, octaves=3)
     to_rock = distance_to(~open_mask) * CELL
     to_open = distance_to(open_mask) * CELL
-    signed = np.where(open_mask, to_rock, -to_open) + 55 * rough
+    amp = 55.0
+    if delving == 'dwarf':
+        # planned walls stay straight; only the raw caverns where they mine keep their rough rock
+        raw_img = Image.new('L', (W, H), 0)
+        rdraw = ImageDraw.Draw(raw_img)
+        for outline, kind in chambers:
+            if kind in RAW_KINDS:
+                rdraw.polygon([(px / CELL + border, py / CELL + border) for px, py in outline], fill=255)
+        raw_near = distance_to(np.asarray(raw_img) > 0) * CELL < 120
+        amp = np.where(raw_near, 55.0, 8.0)
+    signed = np.where(open_mask, to_rock, -to_open) + amp * rough
     open_mask = signed > 0
 
     # Rock pillars inside big open spaces (never on tunnels, starts or the hall centre).
@@ -824,6 +835,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     pillar_noise = fbm(x, y, scale=340, seed=seed + 930, octaves=1)
     pillars = (pillar_noise > (.42 if variant == 'halls' else .52)) & (tunnel_core > 200)
     pillars &= (start_dist > hall_r + 60) & (np.hypot(x - center[0], y - center[1]) > great * .55)
+    if delving == 'dwarf':
+        pillars &= raw_near          # carved halls have columns, not living rock (decorate)
     for (bx, by), br in battle_caves:
         pillars &= np.hypot(x - bx, y - by) > br * .7      # a battle cavern's floor stays open (a pillar or two at its edge)
     open_mask &= ~pillars
@@ -1305,8 +1318,8 @@ KIND_DECOR = {
         remains=['MoriaSkeletonA', 'Bones04'],
         furniture=['MoriaTableA', 'MoriaTableB', 'MoriaChairA', 'MoriaBoxA', 'MoriaBoxB', 'EreborTable01', 'EreborRack01',
                    'EreborRack02', 'EreborBBQ01'],
-        rubble=['MoriaDebrisPileA', 'MoriaDebrisPileB', 'MoriaRubble01', 'BlueMtnRubble'],
-        mine=['EreborCart01', 'EreborCart02', 'EreborCart03', 'EBMineCartC', 'EBMineCartD', 'EreborWheel',
+        rubble=['MoriaDebrisPileB', 'MoriaRubble01', 'BlueMtnRubble'],   # (MoriaDebrisPileA: no texture; EBMineCart*: a 400x800 scripted prop)
+        mine=['EreborCart01', 'EreborCart02', 'EreborCart03', 'EreborWheel',
               'EreborWheel2', 'BlueMtnWheel', 'TimberPile01', 'Beams', 'LogBlock01', 'MoriaBucketA', 'MoriaHammerA',
               'MoriaHammerB', 'EreborCutter01'],
         banners=['EreborBanner', 'BlueMtnBanner'], treasure=['EreborGold01'], light=['BlueMtnGodRay'],
@@ -1386,6 +1399,12 @@ def decorate(m, t, objectives, seed):
     ux, uy, vx, vy = math.cos(axis), math.sin(axis), -math.sin(axis), math.cos(axis)
     rows = rng.choice((2, 2, 3))
     spacing = rng.uniform(220, 300)
+    if delving == 'dwarf':
+        # a planned hall: one column design throughout, rows closer and more of them
+        rows, spacing = rng.choice((2, 4, 4)), rng.uniform(190, 240)
+        one = rng.choice(kit.get('columns') or [None])
+        if one:
+            kit['columns'] = [one]
     for rr in range(rows):
         off = (rr - (rows - 1) / 2) * rng.uniform(380, 520)
         for k in range(-6, 7):
