@@ -379,6 +379,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
         n_houses = rng.randint(3, 6)
+        used_here = set()        # (owner 2026-12-02: no identical cottages side by side)
         used_once = set()        # a mill, a windmill, a tower: one to a village (two windmills stood side by side)
         a0 = rng.random() * math.tau
         for k in range(n_houses * 3):
@@ -387,7 +388,9 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             a = a0 + k * (math.tau / n_houses) + rng.uniform(-.3, .3)
             rr = rng.uniform(110, 200)
             hx, hy = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
-            pick = _pick(rng, houses)
+            fresh = [h for h in houses if h not in used_here]           # neighbours differ while the pool lasts
+            pick = _pick(rng, fresh or houses)
+            used_here.add(pick)
             if ONE_PER_VILLAGE.search(pick) and pick in used_once:
                 pick = _pick(rng, [h for h in houses if not ONE_PER_VILLAGE.search(h)] or houses)
             if ONE_PER_VILLAGE.search(pick):

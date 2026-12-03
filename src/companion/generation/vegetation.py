@@ -320,12 +320,13 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
     # With the Forest slider set, copses and lone trees follow it too: at 0
     # only a few lone trees stand in the open.
     user = eco.numbers.get('forest_user')
-    copse_cap = TREE_CAP - 20 if user is None else min(TREE_CAP - 20, p.kinds['tree'] + 20 + int(900 * user))
+    # (1400 per slider step, was 900: trees ran 12.6/km2 against the designed maps' 20-31 - decor_compare.py)
+    copse_cap = TREE_CAP - 20 if user is None else min(TREE_CAP - 20, p.kinds['tree'] + 20 + int(1400 * user))
     for r, c, jx, jy in _sample_cells(rng_np, copse_weight, 3000):
         if p.kinds['tree'] >= copse_cap:
             break
         x, y = world(r, c, jx, jy)
-        if any(math.hypot(x - a, y - b) < 380 for a, b in copses):
+        if any(math.hypot(x - a, y - b) < 300 for a, b in copses):
             continue
         n = rng.choice((1, 1, 1, 2, 2, 3, 4, 5))
         added = 0
@@ -511,8 +512,17 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
                 group = rng.randint(2, 4) if role == 'rock' else rng.randint(1, 3) if role == 'animal' else 1
                 for g in range(group):
                     gx, gy = (x, y) if g == 0 else (x + rng.gauss(0, 40), y + rng.gauss(0, 40))
+                    if role == 'rock' and g > 0:
+                        # a group of rocks of mixed models (72% of rocks stood beside their twin - twins.py)
+                        others = [tp for tp, _, rl in kit if rl == 'rock' and tp != template] or                                  [tp for tp, _ in lists['rocks_large'] if tp != template]
+                        if others:
+                            template_g = rng.choice(others)
+                        else:
+                            template_g = template
+                    else:
+                        template_g = template
                     solid = role in ('rock', 'tree', 'solid')
-                    ok = p.put(_ambience.member(rng, template) if role == 'animal' else template, gx, gy, f'Habitat_{name}', gap=KIT_GAP[role], solid=solid,
+                    ok = p.put(_ambience.member(rng, template) if role == 'animal' else template_g, gx, gy, f'Habitat_{name}', gap=KIT_GAP[role], solid=solid,
                                allow=(where & open_cliff) if name == 'cliff' else None,
                                max_slope=.95 if name == 'cliff' else .75)
                     if ok and g == 0:
