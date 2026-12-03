@@ -1024,6 +1024,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             objectives += [(x, y, r + 40) for _, x, y, r in placed_scenes]
             feature_report['scenes'] = scene_report
 
+        # Landmarks (generation/landmarks.py): now and then a recognisable piece where the map has the spot for it -
+        # the famous ones very rarely. Vegetation keeps clear of them.
+        from companion.generation import landmarks
+        marks = landmarks.place(m, t, shares, places, seed)
+        objectives += [(x, y, 160) for _, _, x, y in marks]
+        if marks:
+            feature_report['landmarks'] = [(tpl, tier) for tpl, tier, _, _ in marks]
+
     if not below:
         # Stone bridges where a main route fords a river, in settled land, seated while the heights can
         # still change: level ends, deep water under the deck (underground.seat_bridges - ground under a

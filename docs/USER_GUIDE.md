@@ -361,6 +361,14 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   face more enemies directly than others, a barrier of rock (a ridge, or a mass in the middle) closes just enough of those
   fronts that every base faces about as many - never fewer than two. Blocked neighbours still meet the long way round, and
   no road crosses a barrier. Each base gets its own share of sites and lairs, near it. (Rock: None means no barriers.)
+- **Life.** Each place gets the life that belongs there: livestock grazing by the hamlets (sheep in the Shire,
+  horses in Rohan, goats in the hills), a village green of grass, flowers, hedges, fruit trees and a corn patch,
+  ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
+  crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
+  village's houses all differ.
+- **Landmarks.** Now and then a map has a landmark where the land suits it: a tower on a high rise, a mill on a
+  stream by a hamlet, a lighthouse on a shore, a dragon's lair in a northern cliff, a shipwreck on the coast, great
+  bones in a wasteland. The famous places are very rare - most maps of their region never see one.
 - **Islands and islets.** Islands come in many shapes - headlands, inlets, long or crescent isles - and the open sea may
   hold a few small islets without a base: one with a capturable site, a lair, a nest of lairs, or level ground for another
   fortress. You reach them by ship (or a sandbar on island chains); on fair maps every side is as near one as the others.
