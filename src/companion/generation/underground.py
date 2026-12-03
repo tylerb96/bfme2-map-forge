@@ -494,6 +494,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         # narrow causeways of living rock (owner 2026-12-03: "a big abyss between teams instead of walls"; own dice)
         if teams and len(teams) == 2 and random.Random(seed + 9500).random() < .3:
             variant = 'rift'
+    if variant == 'rift' and not (teams and len(teams) == 2):
+        variant = 'abyss'                                   # a rift runs between two sides; without them, a chasm
 
     # --- Plan one wedge (start 0), then rotate it to every start --------------------------------
     s0 = starts[0]
@@ -1120,8 +1122,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             crack &= ~((tunnel_core < (75 if variant == 'rift' else 160)) & (distance_to(left) * CELL < 260))
         abyss = crack & ~spine
         fords = []
-        depth_ = ABYSS_DEPTH * (2.2 if variant == 'rift' else 1.0)          # a rift: bottomless to the eye
-        z = np.where(abyss, FLOOR - depth_ * smoothstep(0, 60, distance_to(~abyss) * CELL), z)
+        depth_ = ABYSS_DEPTH * (2.2 if variant == 'rift' and dwarrowdelf else 1.0)   # Dwarrowdelf's rift: bottomless to the eye
+        z = np.where(abyss, FLOOR - depth_ * smoothstep(0, 60 * depth_ / ABYSS_DEPTH, distance_to(~abyss) * CELL), z)  # the lip as steep as ever
         carved = z
         z, deck, bridge_objects, filled = seat_bridges(z, x, y, bridges, abyss, open_mask & ~abyss, FLOOR - 60.0,
                                                        border)
@@ -1647,9 +1649,15 @@ def decorate(m, t, objectives, seed):
                             put('torches', px - math.sin(heading) * side * back, py + math.cos(heading) * side * back,
                                 'Torches', radius=40)
                             break
+    # Remarkable rooms (owner 2026-12-03: "wonder when you stumble across something remarkable"): now and then one side
+    # room, the most out-of-the-way, holds something - a hoard, a tomb, an old forge, a spider's den - and on a big
+    # map, rarely, a second. Chosen from the remote rooms by chance; no lines are drawn to them.
+    wonders = remarkable_rooms(m, t, b, rng, seed)
+    t.wonders = {i: k for i, k in wonders.items()}
+    counts.update({f'wonder_{k}': 1 for k in wonders.values()})
     # Chamber dressing.
-    for outline, kind in t.chambers:
-        if kind in ('start', 'great', 'cave'):
+    for idx_, (outline, kind) in enumerate(t.chambers):
+        if kind in ('start', 'great', 'cave') or idx_ in wonders:
             continue
         cx2 = sum(p[0] for p in outline) / len(outline)
         cy2 = sum(p[1] for p in outline) / len(outline)
@@ -1726,6 +1734,115 @@ def decorate(m, t, objectives, seed):
             elif choice < .78:
                 put('fungus', px, py, 'CaveFungus', radius=20, max_slope=.9)
     return counts
+
+
+WONDERS = {   # kind -> odds by delving (dwarf, goblin, natural)
+    'hoard': (.30, .30, .30), 'tomb': (.30, .10, .15), 'forge': (.30, .0, .0), 'den': (.0, .45, .45),
+    'dragon': (.10, .15, .10),
+}
+
+
+def remarkable_rooms(m, t, b, rng, seed):
+    """One rare set piece in an out-of-the-way side room (WONDERS): {chamber index: kind}. ~55% of maps hold one, a
+    big one (6+ bases) now and then a second. The room's normal dressing is skipped."""
+    from companion.biomes.ecology import _installed
+    pick = random.Random(seed + 9800)
+    n = 1 if pick.random() < .55 else 0
+    if n and sum(1 for _, k in t.chambers if k == 'start') >= 6 and pick.random() < .3:
+        n = 2
+    if not n:
+        return {}
+    rooms = []
+    for i, (outline, kind) in enumerate(t.chambers):
+        if kind in ('start', 'great', 'cave'):
+            continue
+        cx, cy = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
+        rad = sum(math.dist(p, (cx, cy)) for p in outline) / len(outline)
+        r_, c_ = t.cell(cx, cy)
+        if t.rock[r_, c_] or rad < 150:
+            continue
+        rooms.append((float(t.start_dist[r_, c_]) + pick.uniform(0, 600), i, cx, cy, rad))
+    rooms.sort(reverse=True)
+    col = {'dwarf': 0, 'goblin': 1}.get(getattr(t, 'delving', None), 2)
+    kinds = [k for k, w in WONDERS.items() if w[col] > 0]
+    out = {}
+    for _, i, cx, cy, rad in rooms[:n]:
+        kind = pick.choices(kinds, weights=[WONDERS[k][col] for k in kinds])[0]
+        if kind in out.values():
+            kind = pick.choice(kinds)
+        _dress_wonder(m, b, kind, cx, cy, rad, pick, _installed)
+        out[i] = kind
+    return out
+
+
+def _dress_wonder(m, b, kind, cx, cy, rad, rng, installed):
+    def one(names):
+        names = installed(names)
+        return rng.choice(names) if names else None
+
+    def ring(names, n, d0, d1, radius=14, layer='Wonder', face_in=False, scale=None):
+        for _ in range(n):
+            a, d = rng.random() * math.tau, rng.uniform(d0, d1) * rad
+            nm = one(names)
+            if nm:
+                b.put(nm, cx + d * math.cos(a), cy + d * math.sin(a), layer, radius=radius,
+                      angle=a + math.pi if face_in else None, scale=scale)
+    gold = ['EreborGold01']
+    # (no chests or sarcophagus: their textures aren't in the game - they draw as magenta boxes)
+    carts = ['EreborCart01', 'EreborCart02', 'EreborCart03']
+    bones = [f'Bones0{k}' for k in range(1, 8)]
+    if kind in ('hoard', 'dragon'):
+        if kind == 'dragon':              # the hoard's keeper, long dead on it (placed first: the gold fills round it)
+            a = rng.random() * math.tau
+            for names, d, sc, off in ((['DragonBones'], .4, 2.0, 0.0), (['GiantSkull01', 'GiantSkull02'], .62, 2.0, .6)):
+                nm = one(names)
+                for k in range(6):       # walk round the room until the bones find floor
+                    aa = a + off + k * 1.05
+                    if nm and b.put(nm, cx + d * rad * math.cos(aa), cy + d * rad * math.sin(aa), 'Wonder', radius=30,
+                                    angle=aa, scale=sc, max_slope=.8):
+                        break
+        nm = one(['DragonsTreasure'])
+        if nm:
+            b.put(nm, cx, cy, 'Wonder', radius=40)
+        ring(gold, rng.randint(7, 11), .15, .55, radius=10)
+        ring(carts, rng.randint(2, 4), .4, .7, radius=20)
+        if kind == 'dragon':
+            ring(bones, rng.randint(3, 6), .3, .8, radius=12)
+    elif kind == 'tomb':
+        a = rng.random() * math.tau
+        ux, uy = math.cos(a), math.sin(a)
+        nm = one(['DragonsTreasure'])           # the king's grave-gold on the bier's place
+        if nm:
+            b.put(nm, cx, cy, 'Wonder', radius=40, angle=a, scale=.8)
+        cols = ['TombColumn01', 'TombColumn02', 'TombColumn03', 'TombColumn04']
+        for k in range(-2, 3):                      # two rows of columns along the bier
+            for side in (-1, 1):
+                d = k * .26 * rad
+                px, py = cx + ux * d - uy * side * .38 * rad, cy + uy * d + ux * side * .38 * rad
+                nm = one(cols)
+                if nm:
+                    b.put(nm, px, py, 'Wonder', radius=12, angle=a, scale=1.5)
+        for side in (-1, 1):                        # guardians at the head
+            nm = one(['Statue01', 'Statue02', 'Statue03'])
+            if nm:
+                b.put(nm, cx + ux * .55 * rad - uy * side * .2 * rad, cy + uy * .55 * rad + ux * side * .2 * rad,
+                      'Wonder', radius=20, angle=a + math.pi)
+        ring(gold, rng.randint(2, 4), .1, .3, radius=8)
+    elif kind == 'forge':
+        ring(['EreborCutter01'], rng.randint(3, 5), .2, .6, radius=16)
+        ring(carts, rng.randint(3, 5), .3, .7, radius=20)
+        ring(gold, rng.randint(3, 6), .1, .5, radius=10)
+        ring(['EreborTorch', 'GenericTorch2'], rng.randint(3, 5), .5, .75, radius=20)
+        from mapworkshop.mapkit.blank import add_object
+        snd = installed(['Amb_HissSteamLava1'])
+        if snd:
+            add_object(m, snd[0], cx, cy, 0.0, layer='Ambience')
+    elif kind == 'den':
+        ring([f'ThickWebs0{k}' for k in range(1, 8)], rng.randint(8, 12), .4, .85, radius=30, face_in=True)
+        ring([f'SpiderWebs{k:02d}' for k in range(1, 12)], rng.randint(4, 8), .2, .7, radius=24)
+        ring([f'Cocooned0{k}' for k in range(1, 8)] + ['VictimWeb01', 'VictimWeb02'], rng.randint(5, 9), .15, .65,
+             radius=14)
+        ring(bones, rng.randint(4, 8), .1, .7, radius=10)
 
 
 LIGHT = {   # (light rgb+intensity, fill, fog colour): warm lamp-light, smoky dim red, cold blue-grey

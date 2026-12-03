@@ -711,6 +711,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         or bool(getattr(t, 'sea', None) is not None and t.sea.any())
     site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
                                                   height=height, seed=seed, water_available=bool(shore) and big_water)
+    inn_typed = not lairs.is_random((site_requests or {}).get('Inn', 'random'))
+    if below and site_counts.get('Inn') and not inn_typed:
+        # Underground no Inns on Auto: the game's only inn is a timber house from the villages of men, out of place in a
+        # delving (owner 2026-12-03 saw them standing in a dwarf hall) - outposts and signal fires take their places.
+        # An inn the player asks for is still placed.
+        for k_ in range(site_counts.pop('Inn')):
+            kind_ = 'Outpost' if k_ % 2 == 0 else 'SignalFire'
+            site_counts[kind_] = site_counts.get(kind_, 0) + 1
     if capturable_sites.resolve_counts.trimmed:
         warnings.append(f'A map holds at most {capturable_sites.MAX_TOTAL_SITES} capturable sites in all, so '
                         f'{capturable_sites.resolve_counts.trimmed} of the ones you asked for were left out '

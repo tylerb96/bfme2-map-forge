@@ -129,6 +129,8 @@ def facts(t, result, teams=None, forest=None, below=False):
     if below:
         out['cave'] = getattr(t, 'variant', None)
         out['layout'] = getattr(t, 'layout', None)
+        out['wonders'] = sorted(set((getattr(t, 'wonders', None) or {}).values()))
+        out['dwarrowdelf'] = bool(getattr(t, 'dwarrowdelf', False))
     return out
 
 
@@ -338,9 +340,26 @@ GROWN_WORDS = {      # what grew on the map (growth.py), several ways each
 }
 
 
+WONDER_HINT = {   # a hint, never where: the find is the player's (underground.WONDERS)
+    'hoard': ['Somewhere off the ways, a hoard lies forgotten.', 'Old gold waits in some side-hall, unguarded now.'],
+    'dragon': ['Tales tell of a worm that died upon its gold, deep in some forgotten hall.',
+               'Something vast once slept on a hoard down here. It sleeps still - forever.'],
+    'tomb': ['A lord of the deep lies entombed in a hall of his own.', 'Somewhere a tomb keeps its silent watch.'],
+    'forge': ['An old forge stands cold in some far chamber.', 'The smiths who dug here left their forge behind.'],
+    'den': ['Webs thicken in one far hall. Something still hunts there.', 'Not every hall here is empty of hunger.'],
+}
+
+
 def _ground_sentence(fa, rng):
     if fa['realm'] == 'underground':
-        return ''
+        bits = []
+        if fa.get('dwarrowdelf'):
+            bits.append(rng.choice(['Its great hall stands on a forest of mighty columns.',
+                                    'Pillars beyond counting hold up its great hall.']))
+        for w in fa.get('wonders') or []:
+            if w in WONDER_HINT and rng.random() < .7:
+                bits.append(rng.choice(WONDER_HINT[w]))
+        return ' '.join(bits[:2])
     bits = []
     for kind in (fa.get('grown') or [])[:2]:
         if kind in GROWN_WORDS:
