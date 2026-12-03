@@ -928,6 +928,13 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 kind = site_one if fair_islets else prng.choices(kinds, weights=weights)[0]
                 neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
                 placed_sites = placed_sites + [(kind, ix, iy, near)]
+    # Special areas (generation/special_areas.py, roadmap 0.9.8-1): a signal fire to the high ground near it (below
+    # Balanced, where sites aren't evened per base), an outpost on a rise ringed by an old hold's broken walls.
+    special_report = {}
+    if not below and placed_sites:
+        from companion.generation import special_areas
+        placed_sites, special_report = special_areas.place(m, t, placed_sites, starts, accept, seed,
+                                                           move=sym['sites'] < BALANCED)
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
@@ -1003,6 +1010,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                  objectives, crowded=player_count >= 6)
         places = feature_report.pop('places', [])
         feature_report['planned'] = dict(counts)
+        if any(special_report.values()):
+            feature_report['special'] = special_report
         feature_report['islets'] = len(islets)
         feature_report['layout'] = layout_kind
         feature_report['frame'] = getattr(t, 'frame_kind', None)
