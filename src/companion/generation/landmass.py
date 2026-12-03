@@ -308,7 +308,16 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
                         stretch)
         edge = np.maximum(edge, sea_r * .55)
         edge = np.minimum(edge, R - 800.0 + 400 * fray + 300 * coast)         # a ring of land stays round it
-        water = (rr < edge) & ~keep
+        reach = rr
+        if len(ring_starts) == 2:
+            # Two sides face each other across a narrow middle - the sea there was a pond (knobs 3.7% of the map) -
+            # but the gaps between them are each half the map: the sea runs long across, between the two sides,
+            # its reach towards each base unchanged (own dice; on a fair map the same either way, as it is symmetric).
+            h2 = math.atan2(ring_starts[1][1] - ring_starts[0][1], ring_starts[1][0] - ring_starts[0][0])
+            k2 = random.Random(seed + 6392).uniform(1.6, 2.2)
+            reach = rr * np.sqrt(np.cos(ang - h2) ** 2 + (np.sin(ang - h2) / k2) ** 2)
+            edge = np.minimum(edge, (R - 650.0 + 300 * coast) * reach / np.maximum(rr, 1.0))   # land still rings it
+        water = (reach < edge) & ~keep
         isle = sea_r * rng.uniform(.22, .32)
         if sea_r > 900:
             water &= rho > isle * (1 + .3 * big + .2 * coast)                            # an island in the middle
@@ -341,19 +350,40 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
     from companion.generation.terrain import distance_to
     keep = start_dist < 650.0                            # only a base's own yard is never sea here
     owned = []
-    for g in groups:
+    # Islands of many shapes (owner 2026-12-01: "why are islands still so circular and uniform looking?"): the
+    # round core that holds the base and its farms, grown by 2-4 lobes out to the sides and back (headlands,
+    # long or crescent islands), bitten by inlets beyond the farms, the whole warped. On a fair map every
+    # island takes the same draws, turned with its base, so each is the same shape.
+    wx = x + rng.uniform(150, 330) * fbm(nx, ny, scale=rng.uniform(500, 800), seed=seed + 6321, octaves=2)
+    wy = y + rng.uniform(150, 330) * fbm(nx + 4100, ny - 2700, scale=rng.uniform(500, 800), seed=seed + 6322, octaves=2)
+    for k_, g in enumerate(groups):
+        irng = random.Random(seed + 6330 + (0 if fair else 31 * k_))
         d = np.full(x.shape, np.inf)
+        bites = []
         for px, py in g:
             away = math.atan2(py - center[1], px - center[0])
             qx, qy = px + shift * math.cos(away), py + shift * math.sin(away)
-            d = np.minimum(d, np.hypot(x - qx, y - qy))
+            d = np.minimum(d, np.hypot(wx - qx, wy - qy))
+            for _ in range(irng.randint(2, 4)):
+                turn = away + irng.uniform(-2.0, 2.0)                  # to the sides and back, never toward the middle
+                dist = land_r * irng.uniform(.45, 1.0)
+                rad = land_r * irng.uniform(.35, .7)
+                lx, ly = qx + dist * math.cos(turn), qy + dist * math.sin(turn)
+                d = np.minimum(d, np.hypot(wx - lx, wy - ly) * land_r / rad)
+            for _ in range(irng.randint(0, 3)):
+                turn = away + irng.uniform(-2.6, 2.6)
+                dist = land_r * irng.uniform(.95, 1.25)
+                bites.append((qx + dist * math.cos(turn), qy + dist * math.sin(turn), land_r * irng.uniform(.18, .35), px, py))
+        for bx, by, br, px, py in bites:                              # inlets, clear of the base's farms
+            inlet = (np.hypot(wx - bx, wy - by) < br) & (np.hypot(x - px, y - py) > reach * .95)
+            d = np.where(inlet, np.inf, d)
         if len(g) > 1:                                                                   # a team's island joins its bases
             for (ax, ay), (bx, by) in zip(g, g[1:]):
                 vx, vy = bx - ax, by - ay
                 L2 = vx * vx + vy * vy or 1.0
                 tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
                 d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
-        owned.append(d < land_r * (1 + .16 * coast))
+        owned.append(d < land_r * (1 + .24 * coast))
     # However the shores wander, a strait stays between any two islands.
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     land = np.zeros(x.shape, bool)
@@ -366,6 +396,12 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             mine = mine & (distance_to(others & ~mine) * cell > gap * .5 + 10)
         land |= mine
     water = ~land & ~keep
+    islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
+    if islets:
+        for ix, iy, ir, _ in islets:
+            water &= ~((np.hypot(wx - ix, wy - iy) < ir * (1 + .25 * coast)) & (distance_to(land) * cell > gap))
+        info['islets'] = [(round(ix), round(iy), round(ir), k) for ix, iy, ir, k in islets]
+        info['islets_fair'] = bool(fair)
     bars = np.zeros(x.shape, bool)
     if kind == 'island_chain':
         # Sandbars: between each island and the next round the map, a shallow
@@ -389,6 +425,65 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             info['bars'] += int(more.any())
     return water, bars, info
 
+
+
+ISLET_COUNTS = ((0, .3), (1, .3), (2, .25), (3, .15))   # a free map's islets (a fair map: one per strait, or one mid-sea)
+# What an islet holds (owner 2026-12-01: "They can also have lairs or nests on them or just be a good spot for
+# another fortress"), its chance and its size: a capturable site, a lair, a nest of lairs, or room to build.
+ISLET_KINDS = (('site', .4, (230.0, 420.0)), ('lair', .25, (260.0, 420.0)), ('nest', .15, (420.0, 600.0)),
+               ('expansion', .2, (550.0, 750.0)))
+
+
+def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
+    """Islets with no base (owner 2026-12-01: "why aren't there ever islands generated that don't have a fortress,
+    like smallish islands with an outpost or something?"): small islands out in the open sea, each kept a strait
+    from every island, for a prize to stand on (pipeline: islet_prizes). A fair map puts one in each strait
+    between neighbouring islands, at the same distance from the middle - or one in the middle - so every side is
+    as near one as the others. Returns [(x, y, radius, kind)]."""
+    from companion.generation.terrain import distance_to
+    rng = random.Random(seed + 6350)
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
+    sea_d = distance_to(land) * cell
+    h, w = land.shape
+
+    def room(px, py, r):
+        c, rr = int(round(px / cell)), int(round(py / cell))
+        if not (0 <= rr < h and 0 <= c < w):
+            return False
+        # a whole strait from every island (half of one left wadeable water round an islet in a 2-player strait: the
+        # islands joined on foot - knobs sea-islands-2p)
+        return sea_d[rr, c] > r + gap + 60 and min(px, py, x[0, -1] - px, y[-1, 0] - py) > r + 250
+
+    def kind_and_r():
+        k = rng.choices([k for k, _, _ in ISLET_KINDS], weights=[wt for _, wt, _ in ISLET_KINDS])[0]
+        return k, rng.uniform(*dict((k_, r_) for k_, _, r_ in ISLET_KINDS)[k])
+
+    cents = [(float(np.mean([p[0] for p in g])), float(np.mean([p[1] for p in g]))) for g in groups]
+    out = []
+    if fair:
+        style = rng.choices(['straits', 'middle', 'none'], weights=[.5, .35, .15])[0]
+        kind, r = kind_and_r()
+        if style == 'straits' and len(cents) >= 2:
+            heads = sorted(math.atan2(cy - center[1], cx - center[0]) for cx, cy in cents)
+            mids = [(a + ((b if b > a else b + 2 * math.pi) - a) / 2) for a, b in zip(heads, heads[1:] + heads[:1])]
+            if len(cents) == 2:
+                mids = mids[:2]
+            frac = rng.uniform(.35, .6)
+            spots = [(center[0] + frac * R * math.cos(a), center[1] + frac * R * math.sin(a)) for a in mids]
+            if all(room(px, py, r) for px, py in spots):
+                out = [(px, py, r, kind) for px, py in spots]
+        if style != 'none' and not out and room(center[0], center[1], r):     # no room in the straits: mid-sea
+            out.append((center[0], center[1], r, kind))
+        return out
+    n = rng.choices([c for c, _ in ISLET_COUNTS], weights=[wt for _, wt in ISLET_COUNTS])[0]
+    for _ in range(n):
+        kind, r = kind_and_r()
+        for _try in range(40):
+            px, py = rng.uniform(.1, .9) * x[0, -1], rng.uniform(.1, .9) * y[-1, 0]
+            if room(px, py, r) and all(math.dist((px, py), (qx, qy)) > r + qr + gap for qx, qy, qr, _ in out):
+                out.append((px, py, r, kind))
+                break
+    return out
 
 def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed):
     """Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders):
@@ -561,7 +656,10 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
     big = fbm(nx, ny, scale=rng.uniform(1200, 2000), seed=seed + 6319, octaves=2)
     gulf = _smooth(.2, .65, fbm(nx, ny, scale=rng.uniform(600, 900), seed=seed + 6320, octaves=2))
     shore = shore + rng.uniform(1400, 2400) * big - rng.uniform(400, 800) * gulf
-    shore = np.maximum(shore, base_r * .95)               # (never into the middle: a coast, not an inland sea)
+    # (never into the middle: a coast, not an inland sea - its floor wandering too, else a shore pushed down onto it
+    # is one arc round the middle: knobs shore-coast-4p once maps varied in size)
+    floor = base_r * (1.02 + .14 * fbm(nx, ny, scale=rng.uniform(700, 1100), seed=seed + 6321, octaves=2))
+    shore = np.maximum(shore, floor)
     # Yard and inner farms stay land; the farms take the sides and front.
     # A base may stand on a headland: the land kept round it bent by the bays' noise too.
     water = _from_edge((rho > shore) & ~(start_dist + 120 * np.clip(bays, -.5, 1) < 780.0))

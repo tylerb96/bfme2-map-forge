@@ -80,7 +80,7 @@ def draw_case(rng, i):
     symmetry = None
     if rng.random() < .4:
         symmetry = {k: rng.choice([0, 30, 60, 75, 90, 100]) for k in ('terrain', 'bases', 'lairs', 'sites')}
-    opts['geography'] = rng.choice([0, 30, 60, 85, 85, 100])
+    opts['geography'] = rng.choice([0, 30, 50, 50, 60, 85, 100])
     cx, cy = rng.choice(REGIONS)
     cx, cy = cx + rng.uniform(-.03, .03), cy + rng.uniform(-.03, .03)
     w, h = rng.uniform(.003, .02), rng.uniform(.003, .02)
@@ -113,6 +113,15 @@ def run_case(case):
     hard, soft, info = [], [], {}
     t0 = time.time()
     try:
+        from companion.generation import terrain, underground
+        cap = {}
+        for mod in (terrain, underground):
+            orig = mod.build
+
+            def wrap(*a, _o=orig, **k):
+                cap['t'] = _o(*a, **k)
+                return cap['t']
+            mod.build = wrap
         r = pipeline.generate(poly, player_count=case['players'], teams=case['teams'], fairness=case['fairness'],
                               seed=case['seed'], options=pipeline.Options(**case['opts']), symmetry=case['symmetry'],
                               lair_requests=lair_requests, site_requests=case['site_requests'])
@@ -120,11 +129,119 @@ def run_case(case):
         info = dict(title=r.title, realm=r.features.get('realm', 'surface'), landform=r.features.get('landform'),
                     landmass=(r.features.get('landmass') or {}).get('kind') if isinstance(r.features.get('landmass'), dict)
                     else r.features.get('landmass'), secs=round(secs))
+        info.update(_profile(r, cap.get('t'), case))
         hard, soft = check(r, case, secs)
+        hard, soft = hard + info.pop('_hard', []), soft + info.pop('_soft', [])
     except Exception as error:
         hard = [f'crash: {type(error).__name__}: {error}'[:300]]
         info = dict(trace=traceback.format_exc()[-2500:], secs=round(time.time() - t0))
     return dict(case, hard=hard, soft=soft, **info)
+
+
+# The ground as players meet it, measured as local/scratch/playcompare.py measures the official and community maps
+# (owner 2026-12-02: "too many slopes? buildable area too small? movement janky?"): each finding is a value outside
+# the designed maps' range (set from playcompare's 10th-90th percentiles of the official multiplayer maps).
+GROUND_LIMITS = (('build', .65, 1.0), ('steepw', 0.0, .22), ('bump', 0.0, 1.2), ('base_build', .55, 1.0))   # official p10-p90: build .68-.94, steepw .01-.17, bump .07-1.4, base_build .53-.95
+
+
+def _ground(t, starts):
+    """walkable, buildable, near-flat, steep-but-walkable shares of the land in the play area, the ground's small-scale
+    jitter, and the least buildable share round a base (as playcompare.measure)."""
+    import numpy as np
+    from companion.generation.terrain import gaussian as gaussian_filter
+    b = t.border
+    z, s = t.z[b:-b, b:-b], t.slope[b:-b, b:-b]
+    land = ~t.water[b:-b, b:-b]
+    H, W = z.shape
+    e = np.zeros(z.shape, bool)
+    e[int(H * .08):int(H * .92), int(W * .08):int(W * .92)] = True
+    L = land & e
+    if L.sum() < 1000:
+        return {}
+    walk = L & (s < .95)
+    jitter = np.abs(z - gaussian_filter(z, 2.0))
+    yy, xx = np.indices(z.shape)
+    vals = []
+    for x, y in starts:
+        near = (np.hypot(xx - x / 10.0, yy - y / 10.0) < 130) & land
+        if near.sum() > 50:
+            vals.append(float((near & (s < .2)).sum() / near.sum()))
+    return dict(walk=round(float(walk.sum() / L.sum()), 3), build=round(float((L & (s < .2)).sum() / L.sum()), 3),
+                flat=round(float((L & (s < .08)).sum() / L.sum()), 3),
+                steepw=round(float((L & (s >= .3) & (s < .95)).sum() / L.sum()), 3),
+                bump=round(float(jitter[walk].mean()), 2), base_build=round(min(vals), 3) if vals else None)
+
+
+def _profile(r, t, case):
+    """What the map is and how it plays (the grown-land stress test, owner 2026-12-01: "really understand how it
+    will behave across all possibilities and thousands of maps to find weaknesses"): its composition, flow,
+    impassable share, farms per base, fair sites at Mirror, base heights. Hard/soft findings under _hard/_soft."""
+    import numpy as np
+    from companion.generation import pipeline
+    from mapworkshop.mapkit import pathing
+    out, hard, soft = {}, [], []
+    form = (getattr(t, 'form', None) or {}) if t is not None else {}
+    out['grown'] = [f.get('kind') for f in (form.get('growth') or {}).get('features') or []]
+    lv = form.get('levels') or {}
+    out['levels'] = f"{lv.get('count', 1)}{(lv.get('bank') or '')[:1]}"
+    out['water'] = r.features.get('waterform')
+    out['rock'] = r.features.get('rock')
+    out['mood'] = r.features.get('atmosphere')
+    out['islets'] = r.features.get('islets', 0)
+    try:
+        grid = pathing.terrain_grid(r.map)
+        out['impassable'] = round(float((grid == 2).mean()), 4)
+        # Rock None means no impassable ground in the play area: the map's frame (the mountains or wall round a
+        # round or framed map) and its outer edge are impassable by design (stress 2000: 59 maps flagged, the
+        # frame of round maps - local/scratch/stress_rn.png)
+        if t is not None:
+            b = t.border
+            grid = grid[:t.z.shape[0] - 2 * b, :t.z.shape[1] - 2 * b]     # (corners: one more each way than cells)
+        play = np.ones(grid.shape, bool)
+        if t is not None and getattr(t, 'frame', None) is not None:
+            fr = t.frame[b:-b, b:-b] if b else t.frame
+            if fr.shape == grid.shape:
+                play &= fr < .02
+        H, W = grid.shape
+        e = np.zeros(grid.shape, bool)
+        e[int(H * .08):int(H * .92), int(W * .08):int(W * .92)] = True
+        play &= e
+        out['impassable_play'] = round(float((grid[play] == 2).mean()), 4) if play.any() else None
+        if case['opts'].get('rock') == 'none' and (out['impassable_play'] or 0) > .03                 and r.features.get('realm', 'surface') == 'surface':
+            hard.append(f"Rock None with {out['impassable_play']:.1%} impassable in the play area")
+    except Exception as e:
+        out['impassable'] = None
+    per = [sum(1 for *_, s in r.farms if s == i) for i in range(case['players'])]
+    out['farms'] = [min(per), max(per)]
+    if max(per) - min(per) > 3:
+        soft.append(f'farms uneven between bases {min(per)}-{max(per)}')
+    flow = r.checks.get('flow') or {}
+    lanes = [p.get('lanes') for p in flow.get('pairs') or [] if not p.get('sea') and p.get('lanes') is not None]
+    out['lanes_min'] = min(lanes) if lanes else None
+    out['grade'] = flow.get('grade')
+    # (underground: tunnels are narrow by design - owner 2026-11: the cave chokes stay as they are)
+    if lanes and min(lanes) <= 1 and case['players'] >= 2 and r.features.get('realm', 'surface') == 'surface':
+        soft.append('a single way between neighbours')
+    if t is not None and getattr(t, 'z', None) is not None:
+        hs = [float(t.z[t.cell(x, y)]) for x, y in r.starts]
+        out['base_heights'] = round(max(hs) - min(hs), 1)
+    if t is not None and getattr(t, 'slope', None) is not None and r.features.get('realm', 'surface') == 'surface':
+        out.update(_ground(t, r.starts))
+        for key, lo, hi in GROUND_LIMITS:
+            v = out.get(key)
+            if v is not None and not lo <= v <= hi:
+                soft.append(f'{key} {v} outside the range of the designed maps ({lo}-{hi})')
+    sym = pipeline.resolve_symmetry(case['fairness'], case['symmetry'])
+    if sym['sites'] >= 90 and case['players'] > 1 and not case['site_requests']:
+        from collections import Counter
+        near = Counter((k, min(range(len(r.starts)), key=lambda j: math.dist((x, y), r.starts[j])))
+                       for k, x, y, *_ in r.placed_sites if k != 'ShipWright')
+        for kind in {k for k, _ in near}:
+            counts = [near.get((kind, j), 0) for j in range(len(r.starts))]
+            if max(counts) != min(counts):
+                soft.append(f'{kind} not equal per base at Mirror: {counts}')
+    out['_hard'], out['_soft'] = hard, soft
+    return out
 
 
 def check(r, case, secs):

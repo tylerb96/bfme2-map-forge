@@ -98,6 +98,7 @@ def facts(t, result, teams=None, forest=None, below=False):
     if t.water_level is not None and out['landmass'] in ('coast', 'bay', 'isthmus', 'inland_sea'):
         out['sea_at'] = _side(t.deep, t, extent)
     # ground: levels and where the raised ground is, the landmark, forest
+    out['grown'] = [f.get('kind') for f in (form.get('growth') or {}).get('features') or []]
     lv = form.get('levels') or {}
     out['levels'] = int(lv.get('count', 1) or 1)
     land = ~t.water if t.water is not None else np.ones(t.z.shape, bool)
@@ -307,9 +308,11 @@ def _land_sentence(fa, rng):
     text = f'{_cap(land)} {where} {region}'
     if fa.get('sea_at') and fa['landmass'] in ('coast', 'bay'):
         text += rng.choice([f", the sea to {fa['sea_at']}", f", open to the sea in {fa['sea_at']}"])
-    water = _water_clauses(fa, rng)[:2]
+    water = _water_clauses(fa, rng)
     flowing = [w for w in water if w.startswith(('a river', 'a broad', 'a stream', 'a braided'))]
     still = [w for w in water if w not in flowing]
+    # two clauses at most - but a lake is never the one dropped for a second stream (GUI test: a great lake unsaid)
+    flowing, still = (flowing[:1], still[:1]) if still else (flowing[:2], [])
     lead = rng.choice(['cut by', 'crossed by', 'with', 'split by'] if flowing and flowing[0].startswith(('a river', 'a broad', 'a braided'))
                       else ['crossed by', 'with'])
     if flowing:
@@ -320,10 +323,28 @@ def _land_sentence(fa, rng):
     return text + '.'
 
 
+GROWN_WORDS = {      # what grew on the map (growth.py), several ways each
+    'step': ['a long line of bluffs splits high ground from low, with a few ways up',
+             'the land breaks at a long escarpment', 'a steep bank runs across it, climbed only here and there'],
+    'trench': ['a rift cuts across it along the low ground, with few ways down', 'a deep gorge runs from side to side',
+               'a sunken valley splits the land'],
+    'ridge': ['a mountain ridge runs through it, crossed only at its passes', 'a high ridge walls part of it off, broken by passes'],
+    'raise': ['flat-topped heights rise from the plain, each with its way up', 'mesas stand over the open ground',
+              'a great table of high ground rises from it'],
+    'sink': ['hollows sink into the low ground', 'the ground falls away into deep hollows', 'pits open in the low land'],
+    'ring': ['a broken crater wall encircles part of it', 'an old crater rim rises round a hollow, breached in places'],
+    'cells': ['the land is broken into tables at different heights', 'a patchwork of plateaus, each its own height'],
+    'swells': ['long swells roll across it', 'the ground lifts in long, low waves'],
+}
+
+
 def _ground_sentence(fa, rng):
     if fa['realm'] == 'underground':
         return ''
     bits = []
+    for kind in (fa.get('grown') or [])[:2]:
+        if kind in GROWN_WORDS:
+            bits.append(rng.choice(GROWN_WORDS[kind]))
     if fa['landmass'] in LANDMASS and fa['landform'] in LANDFORM_CLAUSE:
         bits.append(LANDFORM_CLAUSE[fa['landform']])
     hi = fa.get('high_at')

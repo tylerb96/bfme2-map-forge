@@ -25,6 +25,7 @@ on rises. Nothing goes on start plateaus, farm-marker pads, objectives or
 the travel corridors themselves, and every feature stays away from bases.
 """
 import math
+import re
 import random
 
 import numpy as np
@@ -188,6 +189,13 @@ KITS = {
 FREE = {'shire', 'rohan', 'gondor', 'lothlorien', 'mirkwood', 'fangorn', 'fornost', 'erebor', 'dale'}
 DARK = {'mordor', 'isengard', 'harad', 'rhun', 'ettenmoors'}
 
+
+def _ambience_member(rng, name):
+    from companion.generation.ambience import member      # (a herd's own variants - owner: "all the horses look the same")
+    return member(rng, name)
+
+
+ONE_PER_VILLAGE = re.compile(r'mill|tower|watch|temple|church|chapel|keep', re.I)
 
 def _installed_roads(names):
     """Road/trail types the install defines (TerrainRoads INI, via the render catalog)."""
@@ -371,6 +379,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
         n_houses = rng.randint(3, 6)
+        used_here = set()        # (owner 2026-12-02: no identical cottages side by side)
+        used_once = set()        # a mill, a windmill, a tower: one to a village (two windmills stood side by side)
         a0 = rng.random() * math.tau
         for k in range(n_houses * 3):
             if b.count >= n_houses:
@@ -378,7 +388,14 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             a = a0 + k * (math.tau / n_houses) + rng.uniform(-.3, .3)
             rr = rng.uniform(110, 200)
             hx, hy = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
-            b.put(_pick(rng, houses), hx, hy, 'Hamlet', radius=55, angle=math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.25, .25))
+            fresh = [h for h in houses if h not in used_here]           # neighbours differ while the pool lasts
+            pick = _pick(rng, fresh or houses)
+            used_here.add(pick)
+            if ONE_PER_VILLAGE.search(pick) and pick in used_once:
+                pick = _pick(rng, [h for h in houses if not ONE_PER_VILLAGE.search(h)] or houses)
+            if ONE_PER_VILLAGE.search(pick):
+                used_once.add(pick)
+            b.put(pick, hx, hy, 'Hamlet', radius=55, angle=math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.25, .25))
         if b.count < 2:
             continue
         houses_placed = b.count
@@ -404,7 +421,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         animals = _installed(spec.get('animals', []))
         for _ in range(rng.randint(3, 8) if animals else 0):
             a, rr = rng.random() * math.tau, rng.uniform(60, 240)
-            b.put(_pick(rng, animals), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'HamletAnimals', radius=8)
+            b.put(_ambience_member(rng, _pick(rng, animals)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'HamletAnimals', radius=8)
         mill = _installed([spec.get('mill')]) if spec.get('mill') else []
         if mill and near_water[t.cell(x0, y0)] < 700:
             for k in range(20):

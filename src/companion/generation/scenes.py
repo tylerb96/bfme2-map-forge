@@ -9,6 +9,7 @@ like animals and walls and buildings and piers and anything else that will make 
 a route, in a base's yard or on a farm pad."""
 import math
 import random
+import re
 from collections import defaultdict
 
 import numpy as np
@@ -32,6 +33,11 @@ EVIL = {'mordor': 1.0, 'isengard': 1.0, 'ettenmoors': .8, 'harad': .6, 'rhun': .
         'moria': .8}
 SCENES_PER_KM2 = .32     # the pool's maps carry ~17 scenes on ~30 km2 (before duplicates); ours have hamlets too
 YARD = 800.0             # no scene this near a base
+
+
+# Pieces that belong in the water whatever the scene's record says (a scene with pylons and ripples stood in a
+# dry hollow: local/scratch/life/close33.png)
+WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_water', re.I)
 
 
 def _library():
@@ -94,7 +100,9 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
         z0 = t.z[r0, c0]
         wet_needed = any(it[6] for it in items)
         wet_ok = False
+        wet_needed = wet_needed or any(WATERY.search(it[0]) for it in items)
         for tpl, dx, dy, a, s, solid, on_water in items:
+            on_water = on_water or bool(WATERY.search(tpl))
             px, py = x + dx * c_ - dy * s_, y + dx * s_ + dy * c_
             if not (60 < px < ex - 60 and 60 < py < ey - 60):
                 return None

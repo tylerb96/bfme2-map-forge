@@ -363,7 +363,7 @@ def main():
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
             page.click('.tab[data-tab="players"]')
-            if forge_body().get('geography') != 85:
+            if forge_body().get('geography') != 50:
                 wrong.append(f'geography default {forge_body().get("geography")}')
             page.fill('#geography', '30')
             page.dispatch_event('#geography', 'input')
@@ -381,8 +381,8 @@ def main():
             check('every slider, count, seed and camera value is sent as set', not wrong, '; '.join(wrong[:4]))
             page.unroute('**/api/generate')
             page.click('#preset-chips .chip >> text=Reset all')
-            check('Reset all puts Geography back to 85 and the symmetry dials to Balanced (60)',
-                  page.input_value('#geography') == '85' and page.input_value('#sym-terrain') == '60',
+            check('Reset all puts Geography back to 50 and the symmetry dials to Balanced (60)',
+                  page.input_value('#geography') == '50' and page.input_value('#sym-terrain') == '60',
                   f"{page.input_value('#geography')} {page.input_value('#sym-terrain')}")
             page.click('#preset-chips .chip >> text=1v1 duel')
             errors[:] = [e for e in errors if 'intercepted' not in e and '400' not in e]

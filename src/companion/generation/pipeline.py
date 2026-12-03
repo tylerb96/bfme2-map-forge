@@ -49,7 +49,7 @@ class Options:
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
     flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
-    geography: int = 85             # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
+    geography: int = 50             # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
                                     # 0 = the spot doesn't matter (owner: default 85, like the other dials)
     ai_expansion: bool = True       # markers showing the computer players where a new fortress fits (ai_hints.py)
     look: str = 'auto'              # auto | mirrored | varied: on a fair map, every share an exact copy or dressed
@@ -94,6 +94,7 @@ class GenerationResult:
 
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
 BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off equal is a fault (retried)
+NARROW_1V1 = 1000.0              # a 1v1's narrowest land front under this is a fault (retried)
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
@@ -321,6 +322,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
         size = int(round(size * (.92 + .016 * farm_min) / 10) * 10)
+        # ...and every Auto map its own size, by chance (owner 2026-12-01: maps all one size looked alike) - upward only:
+        # the size is the least the map needs, and a smaller one crowded seas, shores and lakes (knobs, three maps)
+        size = int(round(size * random.Random(seed + 3401).uniform(.97, 1.18) / 10) * 10)
         owners = len(teams) if teams else player_count
         size = int(round(size * landmass.size_factor(land_kind, owners, player_count) / 10) * 10)
         if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:
@@ -391,11 +395,24 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     if aspect > 1:
         starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
+    # Free-for-all layouts beyond the ring (layouts.py; owner 2026-12-01: "I don't love the idea of using a ring for
+    # ffa every single time"): grids, dice, staggered rows - by chance, below Mirror (the land isn't copied between
+    # shares then), on open land or islands. Their neighbour links are evened by barriers in the terrain (blocked).
+    layout_kind, layout_open, layout_blocked = 'ring', None, []
+    # (every dial below Mirror: a player who sets lairs or sites to Mirror asks for equal distances, which the ring
+    # gives - on a pattern the land can't always offer them; knobs sl-100)
+    if (not teams and not below and player_count >= 4 and max(sym.values()) < MIRROR and land_kind in ('continent', 'islands', 'island_chain')):
+        from companion.generation import layouts
+        layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301))
+        if laid is not None:
+            starts = laid
+            fold, mirror = 1, 0.0
     symmetric = not teams
     # Fortress symmetry: at 100 the bases stand on a perfect ring (or team
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
-    exact_bases = sym['bases'] >= MIRROR
+    # a pattern keeps its places down to Balanced; below, it loosens as a ring does (owner: Wild "all over the place")
+    exact_bases = sym['bases'] >= MIRROR or (layout_kind != 'ring' and sym['bases'] >= BALANCED)
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
@@ -427,7 +444,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
                               funnels=flow_kind != 'classic')
-        eco = underground.palette(eco)
+        eco = underground.palette(eco, getattr(t, 'delving', None))
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
@@ -455,7 +472,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < MIRROR),
                           rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
                           pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
-                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50)
+                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50,
+                          links=layout_open, blocked=layout_blocked)
 
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
@@ -492,6 +510,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     farm_points = [(x, y) for x, y, _ in farms]
 
     def accept(x, y):
+        if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):
+            return False                       # a turned copy off the map (stress 2000: 5 crashes on an empty window)
         r, c = t.cell(x, y)
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
@@ -501,7 +521,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
             return False
         (rs, cs), d = t.window(x, y, 110)
-        return float(np.ptp(t.z[rs, cs][d < 110])) < 60
+        under = t.z[rs, cs][d < 110]
+        return under.size > 0 and float(np.ptp(under)) < (120 if ROUGH[0] else 60)
+
+    # A base whose own ground has no level spot for its share (rough land, crowded with lairs and roads) takes a
+    # rougher one as a last resort - the pad is levelled after (knobs kinds-4p: two bases of a grid had no site).
+    ROUGH = [False]
 
     lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count, width=width,
                                        height=height, seed=seed, max_total=options.max_lairs)
@@ -550,6 +575,60 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
             clear_from_starts=lair_clear, local_band=1500, exact=bool(typed))
+    elif layout_kind != 'ring' and sym['lairs'] >= BALANCED and player_count > 1:
+        # A free-for-all pattern (layouts.py): each base its own share of the lairs, on its own ground (the fair
+        # placer's wedges round the middle don't fit a grid or a dice: a warg lair 1,050 from one base, 1,595 from
+        # another - knobs sl-100); a total that doesn't divide places its spares with the usual placer after.
+        per = {k: c // player_count for k, c in lair_counts.items()}
+        placed_lairs, lair_fairness = [], []
+        for i in range(player_count):
+            for band in (lair_band, max(lair_band, 2300.0), 3000.0):
+                mine = {k: n - sum(1 for k2, *_, j in placed_lairs if j == i and k2 == k) for k, n in per.items()}
+                mine = {k: n for k, n in mine.items() if n > 0}
+                if not mine:
+                    break
+                more, _ = lairs.place_lairs_fair_retrying(
+                    m, [starts[i]], mine, width, height, border, seed=seed + 59 * i, fairness=100,
+                    clear_from_starts=lair_clear, local_band=band,
+                    accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y) and min(
+                        range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i
+                    and all(math.dist((x, y), h) > 400 for h in _have))           # never on a lair already placed
+                placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
+        # ...at about the same distance from each base: a lair far off the others' distance (more than 350 from their
+        # median) is placed again in a band round it, the old one taken away only once the new one stands
+        # (knobs sl-100: warg lairs 1,266-1,953 from their bases).
+        for kind, rank in [(k, q) for k, n in per.items() for q in range(n)]:
+            first = {}                              # each base's rank-th nearest lair of the kind (nearest first)
+            for i in range(player_count):
+                mine = sorted((math.dist((x, y), starts[i]), x, y) for k2, x, y, j in placed_lairs if k2 == kind and j == i)
+                if len(mine) > rank:
+                    first[i] = mine[rank]
+            if len(first) < 2:
+                continue
+            med = sorted(d for d, _, _ in first.values())[len(first) // 2]
+            for i, (d, x, y) in first.items():
+                if abs(d - med) <= 350:
+                    continue
+                more, _ = lairs.place_lairs_fair_retrying(
+                    m, [starts[i]], {kind: 1}, width, height, border, seed=seed + 71 * i, fairness=100,
+                    clear_from_starts=max(lair_clear, med - 250), local_band=med + 250,
+                    accept=lambda px, py, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(px, py) and min(
+                        range(player_count), key=lambda j: math.dist((px, py), starts[j])) == _i
+                    and all(math.dist((px, py), h) > 400 for h in _have))
+                if more:
+                    m.set_objects([o for o in m.objects()
+                                   if not (o['template'] == kind and math.dist((o['x'], o['y']), (x, y)) < 2)])
+                    placed_lairs = [lr for lr in placed_lairs if not (lr[0] == kind and math.dist(lr[1:3], (x, y)) < 2)]
+                    placed_lairs = placed_lairs + [(k3, px, py, i) for k3, px, py, *_ in more]
+        spare = {k: c - sum(1 for k2, *_ in placed_lairs if k2 == k) for k, c in lair_counts.items()}
+        spare = {k: n for k, n in spare.items() if n > 0}
+        if spare:
+            have = [(q[1], q[2]) for q in placed_lairs]
+            more, _ = lairs.place_lairs_fair_retrying(
+                m, starts, spare, width, height, border, seed=seed + 61, fairness=sym['lairs'],
+                accept=lambda x, y: accept(x, y) and all(math.dist((x, y), h) > 400 for h in have),
+                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of)
+            placed_lairs = placed_lairs + list(more)
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
             m, starts, lair_counts, width, height, border, seed=seed, fairness=sym['lairs'], accept=accept,
@@ -637,6 +716,53 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not (sym['sites'] >= MIRROR and copies_ok):
         typed_sites = {k for k, v in (site_requests or {}).items() if not lairs.is_random(v)}
         site_counts = fair_placement.even_kinds(site_counts, typed_sites, player_count, sym['sites'], seed + 6951, teams)
+    if sym['lairs'] >= MIRROR and player_count > 1 and placed_lairs:
+        # Fair lairs: every base its own share by where the lairs stand (as the sites, below) - mirrored copies the
+        # land shifted could leave one base one lair and its neighbour three (knobs sl-p3, inspect4.png).
+        from collections import Counter
+
+        def nearest_base(x, y):
+            return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
+
+        def clearly(x, y):
+            """The base a spot clearly belongs to - nearer it than any other by 200 - else -1: a lair on the line
+            between two bases is nobody's share (knobs sl-p3: one counted for a base, by 4 units, was its neighbour's)."""
+            d = sorted((math.dist((x, y), starts[j]), j) for j in range(player_count))
+            return d[0][1] if len(d) < 2 or d[1][0] - d[0][0] >= 200 else -1
+        totals = Counter(k for k, *_ in placed_lairs)
+        want_l = {k: c // player_count for k, c in totals.items() if c >= player_count}
+        held = Counter((k, clearly(x, y)) for k, x, y, *_ in placed_lairs)
+        # Only as many move as some base is short of its share: a total that doesn't divide keeps its spares where
+        # they stand (6 wargs typed for 4 bases are 6 lairs - knobs count-typed-mirror).
+        short_l = {k: sum(max(0, n - held[(k, j)]) for j in range(player_count)) for k, n in want_l.items()}
+        moved = []
+        for lair in list(placed_lairs):
+            k, x, y = lair[0], lair[1], lair[2]
+            c = clearly(x, y)
+            if k in want_l and short_l[k] > 0 and (c == -1 or held[(k, c)] > want_l[k]):   # (one on the line first)
+                held[(k, c)] -= 1
+                short_l[k] -= 1
+                moved.append(lair)
+        if moved:
+            gone = [(lr[0], lr[1], lr[2]) for lr in moved]
+            m.set_objects([o for o in m.objects()
+                           if not any(o['template'] == k and math.dist((o['x'], o['y']), (x, y)) < 2 for k, x, y in gone)])
+            placed_lairs = [lr for lr in placed_lairs if lr not in moved]
+        placed_lairs = [(k, x, y, clearly(x, y)) for k, x, y, *_ in placed_lairs]
+        for i in range(player_count):
+            mine = Counter(k for k, *_, j in placed_lairs if j == i)
+            for kind, n in want_l.items():
+                lack = n - mine.get(kind, 0)
+                for band in (lair_band, max(lair_band, 2300.0), 3000.0):
+                    if lack <= 0:
+                        break
+                    more, _ = lairs.place_lairs_fair_retrying(
+                        m, [starts[i]], {kind: lack}, width, height, border, seed=seed + 41 * i, fairness=100,
+                        accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y)
+                        and clearly(x, y) == _i and all(math.dist((x, y), h) > 400 for h in _have),   # its own ground
+                        clear_from_starts=lair_clear, local_band=band)
+                    placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
+                    lack -= len(more)
     lair_points = [(x, y) for _, x, y, _ in placed_lairs]
     if sym['sites'] >= MIRROR and copies_ok:
         placed_sites, site_fairness, left_sites = capturable_sites.place_sites_mirrored(
@@ -652,16 +778,163 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             warnings.append(f'Every base has the same capturable sites in the same places; {len(left_sites)} more '
                             f'would have broken the symmetry and were left out.')
         site_counts_land = sum(v for k, v in site_counts.items() if k != 'ShipWright') - len(left_sites)
+    elif layout_kind != 'ring' and sym['sites'] >= BALANCED and player_count > 1:
+        # A free-for-all pattern (layouts.py): the fair placer shares the map out in wedges round the middle, which a
+        # grid or a dice doesn't have (8 players on a dice: one base three sites, two none - knobs kinds-8p). Each
+        # base takes its own share instead, on its own ground, further out for a cramped one.
+        per = {k: c // player_count for k, c in site_counts.items() if k != 'ShipWright' and c >= player_count}
+        placed_sites, site_fairness = [], []
+        for i in range(player_count):
+            for band, rough in ((site_band, False), (max(site_band, 1700.0), False), (2400.0, False), (2400.0, True)):
+                ROUGH[0] = rough
+                mine = {k: n - sum(1 for k2, *_, j in placed_sites if j == i and k2 == k) for k, n in per.items()}
+                mine = {k: n for k, n in mine.items() if n > 0}
+                if not mine:
+                    break
+                more, _ = capturable_sites.place_sites_fair_retrying(
+                    m, [starts[i]], mine, width, height, border, rivers=(), shore=shore,
+                    lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 53 * i,
+                    fairness=100, clear_from_starts=SITE_CLEAR, local_band=band,
+                    accept=lambda x, y, _i=i: accept(x, y) and min(
+                        range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i)
+                placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
+            ROUGH[0] = False
+        # a total that doesn't divide (2 inns typed for 4 bases) places its spares with the usual placer - typed counts
+        # are honoured (knobs: typed sites {}, asked Inn=2)
+        spare = {k: c - sum(1 for k2, *_ in placed_sites if k2 == k) for k, c in site_counts.items() if k != 'ShipWright'}
+        spare = {k: n for k, n in spare.items() if n > 0}
+        if spare:
+            more, _ = capturable_sites.place_sites_fair_retrying(
+                m, starts, spare, width, height, border, rivers=(), shore=shore,
+                lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 67,
+                fairness=sym['sites'], accept=accept, clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
+            placed_sites = placed_sites + list(more)
+        site_counts_land = None
     else:
         placed_sites, site_fairness = capturable_sites.place_sites_fair_retrying(
             m, starts, site_counts, width, height, border, rivers=(), shore=shore,
             lair_positions=lair_points, seed=seed, fairness=sym['sites'], accept=accept,
             clear_from_starts=SITE_CLEAR, local_band=site_band, groups=team_of)
         site_counts_land = None
+    if sym['sites'] >= MIRROR and player_count > 1:
+        # Fair sites on land that isn't mirrored: every base its own share, near it. The shared placer could
+        # hand a base's outpost to its neighbour where its own ground had no room (inspect1.png: base 0 had
+        # none, base 3 two); a base short of its share looks further out on its own, never takes another's.
+        from collections import Counter
+        from mapworkshop.mapkit.sites import FLAG
+
+        def nearest(x, y):
+            return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
+        # (each base's share of what was placed: a 2-fold layout places per half of the map, two bases each)
+        totals = Counter(k for k, *_ in placed_sites)
+        want = {k: c // player_count for k, c in totals.items() if k != 'ShipWright' and c >= player_count}
+        # A site is the base's it stands nearest to, whatever it was placed for: one that ended nearer another
+        # base already holding its share is taken up (with its flag) and placed again for its own base.
+        held = Counter((k, nearest(x, y)) for k, x, y, *_ in placed_sites)
+        short_s = {k: sum(max(0, n - held[(k, j)]) for j in range(player_count)) for k, n in want.items()}
+        moved = []
+        for site in list(placed_sites):
+            k, x, y = site[0], site[1], site[2]
+            j = nearest(x, y)
+            if k in want and short_s[k] > 0 and held[(k, j)] > want[k]:      # only as many as some base lacks
+                held[(k, j)] -= 1
+                short_s[k] -= 1
+                moved.append(site)
+        if moved:
+            gone = [(x, y) for _, x, y, *_ in moved]
+            objs = m.objects()
+            drop = set()
+            for idx, o in enumerate(objs):
+                for gx, gy in gone:
+                    if (o['template'] in want and math.dist((o['x'], o['y']), (gx, gy)) < 2) or                                 (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260):
+                        drop.add(idx)
+            m.set_objects([o for idx, o in enumerate(objs) if idx not in drop])
+            placed_sites = [s_ for s_ in placed_sites if s_ not in moved]
+        placed_sites = [(k, x, y, nearest(x, y)) for k, x, y, *_ in placed_sites]
+        for i in range(player_count):
+            mine = Counter(k for k, *_, j in placed_sites if j == i)
+            for kind, n in want.items():
+                lack = n - mine.get(kind, 0)
+                for band in (1100.0, 1600.0, 2200.0):
+                    if lack <= 0:
+                        break
+                    more, _ = capturable_sites.place_sites_fair_retrying(
+                        m, [starts[i]], {kind: lack}, width, height, border, rivers=(), shore=shore,
+                        lair_positions=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 37 * i,
+                        fairness=100, accept=lambda x, y, _i=i: accept(x, y) and nearest(x, y) == _i,   # its own ground
+                        clear_from_starts=SITE_CLEAR, local_band=band)
+                    placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
+                    lack -= len(more)
+        # ...and as far out for every base: a base whose one site of a kind stands much nearer or farther than the
+        # others' has it moved to about their distance, on its own ground, if such a spot is free (knobs sl-100:
+        # outposts 665-1411 from their bases). Where none is, it stays.
+        for kind, n in want.items():
+            if n != 1:
+                continue
+            own = {}
+            for k, x, y, j in placed_sites:
+                if k == kind and j not in own:
+                    own[j] = (x, y)
+            if len(own) < player_count:
+                continue
+            dist = {j: math.dist(p_, starts[j]) for j, p_ in own.items()}
+            med = sorted(dist.values())[player_count // 2]
+            for i in range(player_count):
+                if abs(dist[i] - med) <= 300:
+                    continue
+                others = lair_points + [(x, y) for k, x, y, j in placed_sites if (k, j) != (kind, i)]
+                more, _ = capturable_sites.place_sites_fair_retrying(
+                    m, [starts[i]], {kind: 1}, width, height, border, rivers=(), shore=shore,
+                    lair_positions=others, seed=seed + 53 * i, fairness=100,
+                    accept=lambda x, y, _i=i: accept(x, y) and nearest(x, y) == _i
+                    and abs(math.dist((x, y), starts[_i]) - med) < 250,
+                    clear_from_starts=SITE_CLEAR, local_band=med + 300)
+                if not more:
+                    continue
+                gx, gy = own[i]
+                objs = m.objects()
+                m.set_objects([o for o in objs if not (
+                    (o['template'] == kind and math.dist((o['x'], o['y']), (gx, gy)) < 2)
+                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260))])
+                placed_sites = [s_ for s_ in placed_sites if not (s_[0] == kind and s_[1] == gx and s_[2] == gy)]
+                placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
     if island_outposts:
         placed_sites = placed_sites + capturable_sites.island_outposts(
             m, t, starts, island_outposts, width, height, border, accept,
             avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6960)
+    # Islets (landmass._islets), each reached by ship (or a sandbar), holding what it drew: a capturable site, a
+    # lair, a nest of lairs, or level ground to build another fortress on - the same on every islet of a fair map.
+    islets = [] if below else (((getattr(t, 'form', None) or {}).get('landmass') or {}).get('islets') or [])
+    if islets:
+        from mapworkshop.mapkit.sites import neutral_site
+        prng = random.Random(seed + 6990)
+        fair_islets = ((t.form or {}).get('landmass') or {}).get('islets_fair')
+        kinds, weights = ['Outpost', 'SignalFire', 'Inn'], [.5, .3, .2]
+        site_one = odds.draw('islet_prize', kinds, weights, prng)
+        lair_kinds = [k for k, *_ in placed_lairs] or ['WargLair']
+        lair_one = prng.choice(lair_kinds)
+        for ix, iy, ir, what in islets:
+            near = min(range(len(starts)), key=lambda j: math.dist((ix, iy), starts[j]))
+            if what == 'expansion':
+                t.flatten_pad(ix, iy, ir * .55, ir * .8)               # room for a fortress and its first buildings
+            elif what in ('lair', 'nest'):
+                kind = lair_one if fair_islets else prng.choice(lair_kinds)
+                spots = [(ix, iy)] if what == 'lair' else                     [(ix + ir * .42 * math.cos(a), iy + ir * .42 * math.sin(a))
+                     for a in [prng.uniform(0, 2 * math.pi) + k * 2 * math.pi / 3 for k in range(3)]]
+                for lx, ly in spots:
+                    lairs.creep_lair(m, kind, lx, ly, angle=0.0)
+                    placed_lairs = placed_lairs + [(kind, lx, ly, near)]
+            else:
+                kind = site_one if fair_islets else prng.choices(kinds, weights=weights)[0]
+                neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
+                placed_sites = placed_sites + [(kind, ix, iy, near)]
+    # Special areas (generation/special_areas.py, roadmap 0.9.8-1): a signal fire to the high ground near it (below
+    # Balanced, where sites aren't evened per base), an outpost on a rise ringed by an old hold's broken walls.
+    special_report = {}
+    if not below and placed_sites:
+        from companion.generation import special_areas
+        placed_sites, special_report = special_areas.place(m, t, placed_sites, starts, accept, seed,
+                                                           move=sym['sites'] < BALANCED)
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
@@ -680,6 +953,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if help_level == 'lots' and pocket_here:
             placed_sites = placed_sites + capturable_sites.pass_towers(
                 m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
+            capturable_sites.pass_barricades(m, t, pocket_here, seed)    # (round 2: cover beside each pass)
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
@@ -737,6 +1011,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                  objectives, crowded=player_count >= 6)
         places = feature_report.pop('places', [])
         feature_report['planned'] = dict(counts)
+        if any(special_report.values()):
+            feature_report['special'] = special_report
+        feature_report['islets'] = len(islets)
+        feature_report['layout'] = layout_kind
+        feature_report['frame'] = getattr(t, 'frame_kind', None)
+        feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.
         mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0
@@ -755,6 +1035,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             objectives += [(x, y, r + 40) for _, x, y, r in placed_scenes]
             feature_report['scenes'] = scene_report
 
+        # Landmarks (generation/landmarks.py): now and then a recognisable piece where the map has the spot for it -
+        # the famous ones very rarely. Vegetation keeps clear of them.
+        from companion.generation import landmarks
+        marks = landmarks.place(m, t, shares, places, seed)
+        objectives += [(x, y, 160) for _, _, x, y in marks]
+        if marks:
+            feature_report['landmarks'] = [(tpl, tier) for tpl, tier, _, _ in marks]
+
     if not below:
         # Stone bridges where a main route fords a river, in settled land, seated while the heights can
         # still change: level ends, deep water under the deck (underground.seat_bridges - ground under a
@@ -766,6 +1054,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     _progress(0.68, 'Painting the ground and growing the woods')
     # Heights are final: refresh derived fields and write them ----------------------------------
+    if options.rock == 'none' and not below:
+        terrain.ease_impassable(t)       # (the steps since the build - pools, shores, pads - steepened some)
     t.refresh()
     blank.set_heights(m, np.clip(t.z, 0, 2559))
     blank.starts(m, starts)
@@ -831,7 +1121,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if below:
         low, high = underground.camera_ground()
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
-        ini += underground.lighting(m)
+        ini += underground.lighting(m, getattr(t, 'delving', None))
         underground.add_cave_sky(m, t)
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
@@ -862,6 +1152,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                               ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright']))
     except Exception as e:          # a measurement must never cost the player a map
         checks['flow']['error'] = f'{type(e).__name__}: {e}'
+    # A 1v1 with a very narrow front between the two is a meat grinder (owner: 1v1s 'almost never'; R4): the
+    # designed 1v1s' narrowest front runs ~1,700-2,200, ours ~2,350 but with a tail under 1,000 (bays, braided
+    # rivers, basin pools - local/scratch/front_cmp.py). Such a map counts a fault, so it is made again and the
+    # more open attempt kept.
+    one_v_one = player_count == 2 and (not teams or list(teams) == [1, 1])
+    land_pairs = [pr for pr in checks['flow'].get('pairs') or () if not pr.get('sea') and pr.get('frontage')]
+    if one_v_one and not below and land_pairs:
+        narrow = min(pr['frontage'] for pr in land_pairs)
+        if narrow < NARROW_1V1:
+            score += .3 + .7 * (1 - narrow / NARROW_1V1)
+            checks['flow']['narrow_front'] = round(narrow)
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
@@ -1045,7 +1346,10 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
         badness += 2
         warnings.append(f'Only {round(min(buildable) * 100)}% of the ground near one base is buildable.')
     even_teams = bool(teams) and len(teams) > 1 and len(set(teams)) == 1
-    if (not teams or even_teams) and player_count > 1:
+    # Three or more sides of uneven size (2v2v3, 2v3v3 - roadmap 0.9.8-3): each side's land by its head count; a
+    # pair team got .51-.88 of its share and nothing retried it (local/scratch/threeside.py, territory_view.py)
+    per_head = bool(teams) and len(teams) >= 3 and len(set(teams)) > 1
+    if (not teams or even_teams or per_head) and player_count > 1:
         try:
             from mapworkshop.mapkit.checks import strategy
             analysis, *_ = strategy.analyse(m)
@@ -1054,8 +1358,19 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
                 # Teams are consecutive blocks of starts: each team's share against an equal one.
                 k = teams[0]
                 shares = [sum(shares[t * k:(t + 1) * k]) for t in range(len(teams))]
-            ideal = 1.0 / len(shares)
-            spread = max(abs(s - ideal) for s in shares) / ideal
+            if per_head:
+                blocks, k = [], 0
+                for size in teams:
+                    blocks.append(sum(shares[k:k + size]))
+                    k += size
+                # Only a side well short of its land counts (owner 2026-12-02: 'it's not all about territory ...
+                # having choke points is worth a lot'): a smaller but defensible share can play as well; under
+                # ~70% of the per-head share is a fault, scaled so it is retried like any other.
+                short = max(1 - b_ / (size / player_count) for b_, size in zip(blocks, teams))
+                spread = max(0.0, short - .30) / .30 * (BALANCED_TOLERANCE + .01) + (BALANCED_TOLERANCE if short > .30 else 0.0)
+            else:
+                ideal = 1.0 / len(shares)
+                spread = max(abs(s - ideal) for s in shares) / ideal
             report['territory_spread'] = round(spread, 3)
             rush = [p.get('nearest_opponent') for p in analysis['players']]
             report['rush_distance'] = rush

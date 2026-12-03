@@ -49,6 +49,7 @@ from mapworkshop.mapkit.variety import spot_random
 
 from companion.biomes.ecology import kind
 from companion.generation.terrain import CORRIDOR_HALF, START_FLAT, gaussian, smoothstep
+from companion.generation import ambience as _ambience    # (herd variants: ambience.member)
 
 MARSH_SHRUBS = [('EttenmoorsShrub02', 4.0), ('GladdenFieldsShrub02', 3.0), ('MinasMorgulShrub02', 1.0),
                 ('ForlindonShrub03', 1.0)]
@@ -81,10 +82,12 @@ def masks(t, farms, objectives):
     # per km2 at 350-700; ours had nothing inside 500 and almost no trees inside 700. The AI's base layouts
     # reach ~300 (Bases.big) and the engine keeps 350 clear for the fortress: grass and shrubs (small
     # geometry) from YARD_COVER, trees, rocks and anything solid from YARD_SOLID.
-    hard = (t.start_dist < YARD_SOLID) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
+    yard = getattr(t, 'yard_dist', None)
+    yard = t.start_dist if yard is None else yard           # the yard's own wandering outline, not a circle
+    hard = (yard < YARD_SOLID) | (t.corridor_dist < CORRIDOR_HALF * .7) | (t.slope > .75)
     if getattr(t, 'rock', None) is not None:
         hard = hard | t.rock          # impassable rock: no trees, hamlets or ruins on it
-    soft = (t.start_dist < YARD_COVER) | (t.track > .35)
+    soft = (yard < YARD_COVER) | (t.track > .35)
     if t.water_level is not None:
         hard |= t.z < t.water_level + .8
     ex, ey = t.extent
@@ -110,6 +113,11 @@ def forest_field(t, eco, hard, seed):
     wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
     s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)
     s = s + .45 * np.exp(-t.water_dist / 500.0)
+    if getattr(t, 'frame_kind', None) == 'forest':
+        # The woods close the map's edge (terrain: the 'forest' frame) - thick toward the rim, thinning inward
+        ex_, ey_ = t.extent
+        edge_ = np.minimum(np.minimum(t.x, ex_ - t.x), np.minimum(t.y, ey_ - t.y))
+        s = s + 1.1 * (1 - smoothstep(350, 1100, edge_))
     s = s + .006 * np.clip(gaussian(t.z, 10) - t.z, -25, 25)
     s = s - .8 * np.clip((t.slope - .35) / .4, 0, 1)
     clear = distance_to(hard) * 10.0
@@ -312,14 +320,15 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
     # With the Forest slider set, copses and lone trees follow it too: at 0
     # only a few lone trees stand in the open.
     user = eco.numbers.get('forest_user')
-    copse_cap = TREE_CAP - 20 if user is None else min(TREE_CAP - 20, p.kinds['tree'] + 20 + int(900 * user))
+    # (1400 per slider step, was 900: trees ran 12.6/km2 against the designed maps' 20-31 - decor_compare.py)
+    copse_cap = TREE_CAP - 20 if user is None else min(TREE_CAP - 20, p.kinds['tree'] + 20 + int(1400 * user))
     for r, c, jx, jy in _sample_cells(rng_np, copse_weight, 3000):
         if p.kinds['tree'] >= copse_cap:
             break
         x, y = world(r, c, jx, jy)
-        if any(math.hypot(x - a, y - b) < 380 for a, b in copses):
+        if any(math.hypot(x - a, y - b) < 260 for a, b in copses):
             continue
-        n = rng.choice((1, 1, 1, 2, 2, 3, 4, 5))
+        n = rng.choice((1, 2, 2, 3, 3, 4, 5, 6))      # (trees ran 14/km2 vs the designed maps' 20-31: decor_compare.py)
         added = 0
         for k in range(n * 3):
             if added >= n:
@@ -354,7 +363,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
 
     edge_band = ((forest > .02) & (forest < .4)) | ((forest <= .02) & (forest_dist < 70))
     edge_band &= ~soft
-    clumps(edge_band.astype(float), 'ForestEdgeShrubs', lists['edge_shrubs'], int(SHRUB_CAP * .36), 105, (3, 7), 30, 22)
+    # (.25 of the cap, was .36: the rest goes to the villages' green - ambience._village_green; owner 2026-12-02)
+    clumps(edge_band.astype(float), 'ForestEdgeShrubs', lists['edge_shrubs'], int(SHRUB_CAP * .25), 105, (3, 7), 30, 22)
     clumps(((forest > .45) & ~soft).astype(float), 'Understory', lists['under_shrubs'], int(SHRUB_CAP * .12), 150, (1, 3), 40, 45)
     if t.water_level is not None:
         shore = (t.water_dist < 40) & (t.z > t.water_level - 1.8) & (t.slope < .45) & ~(soft & ~t.water)
@@ -433,7 +443,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
     dzy, dzx = np.gradient(t.z, 10.0)
     hillside = (~hard) & (t.slope > .14) & (t.slope < .6)
     flats = (~hard) & (t.slope <= .14)
-    groups_wanted = int((10 + 75 * rockiness) * area_factor)
+    groups_wanted = int((6 + 45 * rockiness) * area_factor)     # (was 10 + 75: rocks 2-3x the designed maps')
     groups = 0
     rock_weight = hillside * 1.0 + flats * .12 + (forest > .4) * .15
     for r, c, jx, jy in _sample_cells(rng_np, rock_weight.astype(float), groups_wanted * 6):
@@ -444,7 +454,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             continue
         groups += 1
         downhill = math.atan2(-dzy[int(r), int(c)], -dzx[int(r), int(c)])
-        for _ in range(rng.randint(2, 5)):
+        for _ in range(rng.randint(1, 3)):
             a, d = downhill + rng.uniform(-1.1, 1.1), rng.uniform(45, 170)
             p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
                   max_slope=.85)
@@ -452,7 +462,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
     if t.water_level is not None:
         steep &= t.z > t.water_level + .8
     if lists['rocks_small'] and steep.any():
-        n = int((15 + 60 * rockiness) * area_factor)
+        n = int((10 + 35 * rockiness) * area_factor)
         for r, c, jx, jy in _sample_cells(rng_np, steep.astype(float), n * 3):
             if p.counts['SteepScree'] >= n:
                 break
@@ -485,6 +495,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             if name in OPEN_HABITATS and role in ('rock', 'solid'):
                 continue              # open fields stay clean, as on the real maps; rocks gather at cliffs and shores
             share = KIT_SHARE * (.5 if name in OPEN_HABITATS else 1.0)
+            if role == 'rock' and name in ('cliff', 'cliff_foot'):
+                share *= .5        # the grown land has more cliffs: rocks 2-3x the designed maps' (decor_compare.py)
             n = min(KIT_MOST, int(per_km2 * km2 * share + rng.random()))
             if role == 'animal':
                 # Animals bring a place to life even where its habitat is small (forests are 2-4% of most maps,
@@ -500,8 +512,17 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
                 group = rng.randint(2, 4) if role == 'rock' else rng.randint(1, 3) if role == 'animal' else 1
                 for g in range(group):
                     gx, gy = (x, y) if g == 0 else (x + rng.gauss(0, 40), y + rng.gauss(0, 40))
+                    if role == 'rock' and g > 0:
+                        # a group of rocks of mixed models (72% of rocks stood beside their twin - twins.py)
+                        others = [tp for tp, _, rl in kit if rl == 'rock' and tp != template] or                                  [tp for tp, _ in lists['rocks_large'] if tp != template]
+                        if others:
+                            template_g = rng.choice(others)
+                        else:
+                            template_g = template
+                    else:
+                        template_g = template
                     solid = role in ('rock', 'tree', 'solid')
-                    ok = p.put(template, gx, gy, f'Habitat_{name}', gap=KIT_GAP[role], solid=solid,
+                    ok = p.put(_ambience.member(rng, template) if role == 'animal' else template_g, gx, gy, f'Habitat_{name}', gap=KIT_GAP[role], solid=solid,
                                allow=(where & open_cliff) if name == 'cliff' else None,
                                max_slope=.95 if name == 'cliff' else .75)
                     if ok and g == 0:
@@ -511,7 +532,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
 
     # Remains at creep lairs, animals in the open ------------------------------------------------
     for lx, ly in lairs:
-        for _ in range(rng.randint(3, 5)):
+        for _ in range(rng.randint(2, 4)):     # (remains: a few, not a boneyard - owner: life with a story)
             a, d = rng.random() * math.tau, rng.uniform(90, 190)
             if lists['remains']:
                 p.put(_weighted(rng, lists['remains']), lx + d * math.cos(a), ly + d * math.sin(a), 'LairRemains',
@@ -531,7 +552,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             added = 0
             for _ in range(rng.randint(1, 4)):
                 a, d = rng.random() * math.tau, abs(rng.gauss(0, 35))
-                added += p.put(animal, x + d * math.cos(a), y + d * math.sin(a), 'Wildlife', gap=14, solid=False)
+                added += p.put(_ambience.member(rng, animal), x + d * math.cos(a), y + d * math.sin(a), 'Wildlife', gap=14, solid=False)
             if added:
                 spots.append((x, y))
 

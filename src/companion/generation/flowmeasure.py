@@ -214,11 +214,13 @@ def team_ids(players, teams):
     return [k for k, n in enumerate(teams) for _ in range(n)]
 
 
-def pairs_of(starts, tid):
-    """Each base and its nearest enemy (deduplicated)."""
+def pairs_of(starts, tid, blocked=()):
+    """Each base and its nearest enemy (deduplicated) - not one a free-for-all layout walls off on purpose
+    (`blocked`, layouts.py: a barrier evens the bases' fronts; they meet the long way round)."""
     out = set()
+    shut = {tuple(sorted(p)) for p in blocked or ()}
     for i in range(len(starts)):
-        foes = [j for j in range(len(starts)) if tid[j] != tid[i]]
+        foes = [j for j in range(len(starts)) if tid[j] != tid[i] and tuple(sorted((i, j))) not in shut]
         if foes:
             j = min(foes, key=lambda q: math.dist(starts[i], starts[q]))
             out.add(tuple(sorted((i, j))))
@@ -233,7 +235,7 @@ def measure(t, starts, tid, keep_cut=False):
     for x, y in starts:
         r, q = t.cell(x, y)
         cells.append((r / k, q / k))
-    out = measure_grid(cost, water, cells, starts, tid, keep_cut=keep_cut)
+    out = measure_grid(cost, water, cells, starts, tid, keep_cut=keep_cut, blocked=getattr(t, 'blocked', ()))
     if keep_cut:
         from companion.generation import terrain
         for p in out:
@@ -242,12 +244,12 @@ def measure(t, starts, tid, keep_cut=False):
     return out
 
 
-def measure_grid(cost, water, cells, starts, tid, keep_cut=False):
+def measure_grid(cost, water, cells, starts, tid, keep_cut=False, blocked=()):
     """measure() on ready grids: cells = each base's (row, col) on them."""
     h, w = cost.shape
     yy, xx = np.mgrid[0:h, 0:w]
     out = []
-    for i, j in pairs_of(starts, tid):
+    for i, j in pairs_of(starts, tid, blocked):
         c = cost.copy()
         for s in (i, j):
             c[np.hypot(yy - cells[s][0], xx - cells[s][1]) * FLOW < YARD] = np.inf
@@ -328,7 +330,7 @@ def sea_pairs(t, starts, tid, ports):
     for side, cells in side_ports.items():
         bodies[side] = [flood(water, [c]) for c in cells]
     out = set()
-    for i, j in pairs_of(starts, tid):
+    for i, j in pairs_of(starts, tid, getattr(t, 'blocked', ())):
         a, b = side_ports.get(tid[i]), side_ports.get(tid[j])
         if not a or not b:
             continue
@@ -399,7 +401,8 @@ def across(t, starts, teams):
     yy, xx = np.mgrid[0:h, 0:w]
     X, Y = (xx + .5) * step - t.border * terrain.CELL, (yy + .5) * step - t.border * terrain.CELL
     dist = [np.hypot(X - sx, Y - sy) for sx, sy in starts]
-    pairs = far_pairs(starts, (ex / 2, ey / 2))
+    shut = {tuple(sorted(p)) for p in getattr(t, 'blocked', ()) or ()}
+    pairs = [p for p in far_pairs(starts, (ex / 2, ey / 2)) if tuple(sorted(p)) not in shut]   # walled off by design
     core = core_radii(starts)
     fails = []
     for i, j in pairs:

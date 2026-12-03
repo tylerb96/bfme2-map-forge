@@ -441,7 +441,7 @@ function resetAll() {
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
   setSymmetry(60);
-  $('geography').value = 85; refreshGeography();
+  $('geography').value = 50; refreshGeography();
   setSeg('look', 'auto');
   $('farm-min').value = '6';
   $('max-lairs').value = '16';
@@ -1546,7 +1546,7 @@ function applySettings(s) {
   $('camera-height').value = s.camera_height || '';
   $('farm-min').value = String(s.farm_min ?? 6);
   $('max-lairs').value = String(s.max_lairs ?? 16);
-  $('geography').value = s.geography ?? 85; refreshGeography();
+  $('geography').value = s.geography ?? 50; refreshGeography();
   $('nests').value = String(s.nests ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';

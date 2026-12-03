@@ -193,6 +193,46 @@ def pass_towers(m, t, pocket_info, accept, avoid=()):
     return out
 
 
+
+def pass_barricades(m, t, pocket_info, seed):
+    """Lots of help, round 2 (roadmap 0.9.8-2): a short line of barricades either side of each pocket pass, on the
+    pocket's side and clear of the way through (never across it: the pass keeps its width) - cover for the smaller
+    side holding its pass. Returns how many pieces were set down."""
+    import random
+    from mapworkshop.mapkit.blank import add_object
+    from companion.biomes.ecology import _installed
+    from companion.generation.terrain import CORRIDOR_HALF
+    pieces = _installed(['BarricadeSharp', 'Barricade02d'])
+    if not pieces:
+        return 0
+    rng = random.Random(seed + 7311)
+    cx, cy = pocket_info['center']
+    placed = 0
+    for px, py in pocket_info.get('passes_at') or ():
+        d = math.dist((px, py), (cx, cy)) or 1.0
+        ux, uy = (cx - px) / d, (cy - py) / d               # into the pocket
+        for side in (1, -1):
+            lateral = None
+            for lat in range(80, 401, 20):                  # out from the way until well clear of it
+                x, y = px + ux * 190 - uy * lat * side, py + uy * 190 + ux * lat * side
+                r, c = t.cell(x, y)
+                if 0 <= r < t.z.shape[0] and 0 <= c < t.z.shape[1] and t.corridor_dist[r, c] > CORRIDOR_HALF + 60:
+                    lateral = lat
+                    break
+            if lateral is None:
+                continue
+            for ahead in (150, 195, 240):
+                x, y = px + ux * ahead - uy * lateral * side, py + uy * ahead + ux * lateral * side
+                r, c = t.cell(x, y)
+                if not (0 <= r < t.z.shape[0] and 0 <= c < t.z.shape[1]):
+                    continue
+                if t.water[r, c] or t.slope[r, c] > .35 or t.corridor_dist[r, c] < CORRIDOR_HALF + 50:
+                    continue
+                add_object(m, rng.choice(pieces), x, y, math.atan2(uy, ux) + math.pi / 2, layer='PassBarricades')
+                placed += 1
+    return placed
+
+
 def _site_candidates_and_placer(m, width, height, border, clear_from_starts, local_band, spacing, rivers, accept=None,
                                 shore=None):
     """The candidate spots for fair_placement (land points, plus shore points

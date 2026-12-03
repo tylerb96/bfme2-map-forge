@@ -54,9 +54,15 @@ MAX_BUILD_SLOPE = 0.55          # mapkit/author.py's own max slope for valid bui
 FORD_DEPTH = 3.0                # wadeable: BFME2 AIData's water limits are 5 (shallow) and 6 (deep)
 DEEP_WATER = 6.0                # the game's pathfinder: water more than 6 deep is impassable (mapkit.pathing)
 BEACH_DEPTH = 2.5               # the walkable shelf along a lake's or deep river's shore
-START_FLAT = 620.0              # fully level radius around each start (the fortress and first ring of buildings)
-START_BLEND = 1100.0            # level ground eases back into the land by here
-START_CALM = 1900.0             # relief is softened out to here, for the farm rings
+START_FLAT = 450.0              # fully level radius around each start: the fortress and its first buildings (official yards ~450; owner 2026-12-01 "maybe the base yards are too large")
+START_BLEND = 750.0             # level ground eases back into the land by here
+# Water keeps this far from a base (lakes on rivers, ponds, lake sites, a moat): the old yard reach - the smaller
+# yards above left lakes room to reach into a base (knobs play-3v1: a base stood in a lake's deep water).
+WATER_CLEAR = 1100.0
+# On a crowded map (6+ bases) each base's ground stays level out to here under the tiers and grown features, for
+# its farm rings.
+CROWD_YARD = 1000.0       # (was 1500: 8 such discs flattened most of the map back; farms per base unchanged at 830-1500 - local/scratch/crowd_farms.py)
+START_CALM = 1200.0             # relief is softened out to here, for the farm rings
 RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
 # On a mirrored map the rivers run down the gaps between the bases, which on
 # a crowded map are narrower than that: these are the closest a centreline
@@ -276,14 +282,16 @@ class Terrain:
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
 
 
-CALM_STYLES = (('rolling', .2), ('calm', .45), ('still', .35))
+CALM_STYLES = (('rolling', .1), ('calm', .35), ('still', .55))   # owner 2026-12-01: bold lines carry the map, not a blanket of bumps
 # Levels (owner 2026-12-01: "a lot of the maps feel overly flat ... some unique variations in height or natural
 # 'ramps' to create elevations would be neat. I think a lot of the community maps are good at this").
 # Measured (local/scratch/relief.py): official multiplayer maps have 1-2 flat levels, community maps 1-4
 # (about half 2+), 20-100 apart; ours always 1, lumpy (28% rolling ground against 7-12%).
-LEVEL_COUNTS = ((1, .35), (2, .45), (3, .2))
-LEVEL_STEPS = ((25, .2), (35, .25), (50, .3), (70, .15), (95, .1))
-LEVEL_BANKS = (('soft', .45), ('steep', .55))     # a rise you walk up anywhere, or a steep bank (still walkable)
+LEVEL_COUNTS = ((1, .3), (2, .45), (3, .2), (4, .05))      # official median 1.5 levels, community 2 (relief.py)
+LEVEL_STEPS = ((20, .2), (30, .3), (45, .25), (65, .17), (95, .08))   # official steps median 37, community 55; tall ones the exception
+# a rise you walk up anywhere, a steep (still walkable) bank, or a cliff line walked only where a ramp is cut
+LEVEL_BANKS = (('soft', .55), ('steep', .05), ('cliff', .4))   # owner 2026-12-02: buildable ground and smooth movement as on the designed maps (local/scratch/playcompare.py)   # broad steep banks paint as land; cliffs the exception
+LEVEL_CLIFF = 1.3      # a cliff bank's slope (impassable: over texturing.IMPASSABLE_SLOPE)
 LEVEL_RAMP = .16       # the slope of a ramp where a road climbs a bank
 LEVEL_CLEAR = 220.0    # levels keep this far from water
 LEVEL_EDGE = 300.0     # ...from the map's edge
@@ -299,14 +307,15 @@ def _calm(t, seed):
     if style == 'rolling':
         return dict(style=style)
     strength = .7 if style == 'calm' else .95
-    sigma = rng.uniform(30, 45)                              # the land's big shape, its waves gone (ours roll 50-400 long)
+    sigma = rng.uniform(60, 95) if style == 'still' else rng.uniform(35, 55)   # wide: open ground lies as plains
     # Open low ground only, judged broadly (cell by cell it left a patchwork of smoothed and kept cells: wrinkles on
     # every hill - eye test 2026-12-01): gentle on the whole and not standing above its surroundings.
     gentle = 1 - smoothstep(.35, .55, gaussian(t.slope, 6))     # rolling ground runs .06-.3; walls and cliffs kept
-    gentle = gentle * (1 - smoothstep(15, 35, gaussian(t.z, 6) - gaussian(t.z, 60)))  # hills, ridges, massifs kept
+    gentle = gentle * (1 - smoothstep(30, 60, gaussian(t.z, 6) - gaussian(t.z, 60)))  # hills, ridges, massifs kept (small bumps go)
     keep = smoothstep(START_FLAT, START_FLAT + 250, t.start_dist)      # a base's plateau is level already; roads follow
     if t.water_level is not None:
-        keep = keep * smoothstep(80, 160, t.water_dist)
+        wet_now = t.z < t.water_level                       # the water as it is now: the last pools too (a pool half-filled)
+        keep = keep * smoothstep(80, 160, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
     w = strength * gentle * keep
     # Faded out with a wobble toward rock and the mountain frame: a plain cut-off ran parallel to the map's
     # edge and left a straight crease 700 long (knobs' natural shapes, 2026-12-01).
@@ -329,105 +338,164 @@ def _calm(t, seed):
     return dict(style=style)
 
 
-def _levels(t, seed):
-    """Raise the land in one or two tiers (a map of 2 or 3 levels), as designed maps are laid out: broad
-    natural shapes (noise in the folded coordinates, so a fair map's shares match) joined to the floor below
-    by a bank - a soft rise or a steep (still walkable) bank, drawn per map - that eases into a long ramp
-    wherever a road climbs it. The shapes are steered clear of the bases' level ground, water, the map's edge
-    and the frame, so a level's own bank keeps away from them; the rock and roads rise with the land. Returns
-    what was drawn."""
+def _levels(t, seed, no_cliffs=False):
+    """The land stands on tiers, as the designed maps do (local/scratch/struct_community.png: Hollin, Dunharrow,
+    Eryn Laer): 1-3 broad tiers raised over the floor - each a big natural shape (noise in the folded
+    coordinates, so a fair map's shares match) - joined to the ground below by a soft rise, a steep bank or a
+    cliff line that is walked only where a road climbs it on a ramp. The tiers run right through the map, bases
+    and all: a base stands wholly on one tier (its yard is never split by a bank), so bases and the land round
+    them stand at different heights. The edge, water and the frame are kept clear. A cliff that would cut any
+    ground off from the bases is eased to a steep bank. Returns what was drawn."""
     rng = random.Random(seed + 4530)
     count = rng.choices([c for c, _ in LEVEL_COUNTS], weights=[w for _, w in LEVEL_COUNTS])[0]
     if count == 1:
         return dict(count=1)
     bank = rng.choices([b for b, _ in LEVEL_BANKS], weights=[w for _, w in LEVEL_BANKS])[0]
+    if no_cliffs and bank == 'cliff':
+        bank = 'soft'                                   # Rock: None - no impassable walls anywhere
     ex, ey = t.extent
     # The folded coordinates only on a fair map: elsewhere they made Wild maps half-mirrored (knobs).
     nx, ny = (t.sx, t.sy) if t.fold > 1 else (t.x, t.y)
-    # Every taper wobbles: a plain distance made banks parallel to the map's edge (straight, 700 long - knobs'
-    # natural shapes) and circular round a base.
     wob = 160.0 * fbm(nx + 900, ny - 700, scale=420, seed=seed + 4539, octaves=2)
     if t.fold > 1:
-        # A fair map's shares are turned copies: the edge taper by the distance from the middle, the same in every
-        # share (the distance to a rectangle's sides isn't - knobs' mirrored ground fell to .85).
         edge = min(ex, ey) / 2 - np.hypot(t.x - ex / 2, t.y - ey / 2) + wob
     else:
         edge = np.minimum(np.minimum(t.x, ex - t.x), np.minimum(t.y, ey - t.y)) + wob
-    # Where a level may rise: not by a base's level ground, the map's edge, water or the frame. These steer the
-    # noise that draws the levels (below), so a level's own natural bank keeps clear of them - tapering the lift
-    # instead drew a bank parallel to the border all round the map (eye test 2026-12-01, eye_rock.png).
-    away = smoothstep(START_FLAT + 150, START_FLAT + 700, t.start_dist + wob) * smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2.5, edge)
-    # ...and a hard limit for safety, close in, where the steering wasn't enough
-    allowed = smoothstep(START_FLAT + 50, START_FLAT + 250, t.start_dist)
+    away = smoothstep(LEVEL_EDGE * .5, LEVEL_EDGE * 2.5, edge)
+    allowed = np.ones(t.z.shape)
     land = np.ones(t.z.shape, bool)
     if t.water_level is not None:
-        away = away * smoothstep(60, LEVEL_CLEAR + 200, t.water_dist + .5 * wob)
-        allowed = allowed * smoothstep(40, 120, t.water_dist)
-        land = ~t.water
+        # The water as it is now (t.water_dist can predate the last pools: a lift filled one - knobs pools 55% deep)
+        wet_now = t.z < t.water_level
+        wd = distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6)
+        away = away * smoothstep(60, LEVEL_CLEAR + 200, wd + .5 * wob)
+        allowed = allowed * smoothstep(40, 120, wd)
+        land = ~wet_now
     if getattr(t, 'frame', None) is not None:
-        allowed = allowed * (1 - smoothstep(0, .08, t.frame))      # (not in the steering: the frame isn't the same in every share)
+        allowed = allowed * (1 - smoothstep(0, .08, t.frame))
     open_ = land & (away > .5)
     if open_.mean() < .08:
         return dict(count=1, why='no room')
     ramp_w = 1 - smoothstep(CORRIDOR_HALF * .8, CORRIDOR_HALF * 2.2, t.corridor_dist)   # 1 on a road
     z0, slope0 = t.z.copy(), t.slope.copy()
-    drawn, steps = [], []
-    for tier in range(count - 1):
-        step = float(rng.choices([s for s, _ in LEVEL_STEPS], weights=[w for _, w in LEVEL_STEPS])[0])
-        step *= rng.uniform(.9, 1.1)
-        scale = rng.uniform(1800, 2800)                                     # a few broad shapes, not many small
-        n = fbm(nx + 5100 * (tier + 1), ny - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=2)
-        n = n - 2.5 * (1 - away)                                           # steered clear of bases, edge, water
-        where = open_ if tier == 0 else open_ & (sd_prev > 250)
-        if where.sum() < 3000:
-            break
-        share = rng.uniform(.3, .55) if tier == 0 else rng.uniform(.3, .5)
-        cut = np.quantile(n[where], 1 - share)
-        mask = gaussian(((n > cut) & land & (where if tier else True)).astype(float), 14) > .5   # long smooth edges, no specks
-        if mask.sum() < 3000:
-            break
-        sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
-        # a steep bank stays under the rock texture's slope (.42) unless it is tall: thin bright stripes otherwise
-        slope = (.2 if bank == 'soft' else (.36 if step < 60 else .5)) * rng.uniform(.9, 1.05)
-        width = 1.5 * step / slope                                          # smoothstep's steepest is 1.5/width
-        width = width + (1.5 * step / LEVEL_RAMP - width) * ramp_w
-        t.z = t.z + step * smoothstep(-width / 2, width / 2, sd) * allowed
-        drawn.append(float((mask & (allowed > .9)).mean()))
-        steps.append(round(step))
-        sd_prev = sd
-    if not drawn:
-        return dict(count=1, why='no room')
-    if t.fold > 1:
-        # A fair map: every share takes the first share's lift (through the folded coordinates, as its noise
-        # does) - the ramps follow the roads, and near the middle, where the roads meet, they differ a little
-        # between shares (knobs' mirrored ground fell to .78).
-        H, W = t.z.shape
-        rows = np.clip(np.round(t.sy / CELL).astype(int) + t.border, 0, H - 1)
-        cols = np.clip(np.round(t.sx / CELL).astype(int) + t.border, 0, W - 1)
-        lift = (t.z - z0)[rows, cols]
-        t.z = z0 + lift
-    # A bank that rises over ground already steep could add up past the impassable slope and close a narrow
-    # gap (the game's pathfinder also blocks the cells beside impassable ones: a 6-player map lost a way -
-    # knobs 2026-12-01). Where it does, the rise is spread more gently, until no new impassable ground is left.
+    starts = [t.cell(px, py) for px, py in t.starts]
+
+    yard_wob = np.clip(150 + 220 * fbm(nx, ny, scale=420, seed=seed + 4561, octaves=2), 0, 320)
+
+    cliff_tiers = []          # the tiers draw() drew as cliffs
+
+    def draw(kind):
+        t.z = z0.copy()
+        drawn, steps, sd_prev = [], [], None
+        cliff_tiers.clear()
+        trng = random.Random(seed + 4533)
+        for tier in range(count - 1):
+            step = float(trng.choices([s for s, _ in LEVEL_STEPS], weights=[w for _, w in LEVEL_STEPS])[0])
+            step *= trng.uniform(.9, 1.1)
+            scale = trng.uniform(1600, 2800)                                   # a few broad shapes, not many small
+            n = fbm(nx + 5100 * (tier + 1), ny - 2300 * (tier + 1), scale=scale, seed=seed + 4531 + tier, octaves=2)
+            n = n - 2.5 * (1 - away)                                            # steered clear of edge and water
+            where = open_ if tier == 0 else open_ & (sd_prev > 250)
+            if where.sum() < 3000:
+                break
+            share = trng.uniform(.35, .6) if tier == 0 else trng.uniform(.25, .5)
+            cut = np.quantile(n[where], 1 - share)
+            mask = gaussian(((n > cut) & land & (where if tier else True)).astype(float), 14) > .5
+            # A tall step is never a steep bank: a band hundreds wide that units crawl up and nothing is built on
+            # (local/scratch/steep_stage.py: steps of 70-100 took steep ground from .09 to .26). A cliff with ramps
+            # takes it, as on the designed maps - or a soft rise where no cliff may stand.
+            tk = kind if not (kind == 'steep' and step >= 55) else ('soft' if no_cliffs else 'cliff')
+            if tk == 'cliff':
+                cliff_tiers.append(tier)
+            slope = {'soft': .13, 'steep': .36, 'cliff': LEVEL_CLIFF}[tk] * trng.uniform(.9, 1.05)
+            width = 1.5 * step / slope                                          # smoothstep's steepest is 1.5/width
+            # A base stands wholly on one tier: its yard, and the bank's whole width beyond it, take the tier of
+            # the base itself.
+            yard = START_FLAT + 1.5 * step / min(slope, LEVEL_RAMP * 2) / 2 + 80
+            if len(t.starts) >= 6:
+                yard = max(yard, CROWD_YARD)                # a crowded map keeps each base's farm rings on one level
+            for (r, c) in starts:
+                near = np.hypot(t.x - t.x[r, c], t.y - t.y[r, c]) - yard_wob < yard     # (outline wanders: no ring)
+                # the base takes the tier most of its ground is on - not the one under its own spot: that cut a pit,
+                # or raised a plateau, with a bank all round the base (local/scratch/slopeview.png: unbuildable rings)
+                mask = np.where(near, bool(mask[near].mean() >= .5), mask)
+            if mask.sum() < 3000:
+                break
+            sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
+            ramps = ramp_w
+            if tk == 'cliff':
+                # A cliff line is broken by natural ramps along its length (about a third of it), as the designed
+                # maps cut them - not only where a road climbs it - so no tier is walled in.
+                g = fbm(nx - 3100 * (tier + 1), ny + 1700 * (tier + 1), scale=trng.uniform(380, 620),
+                        seed=seed + 4541 + tier, octaves=2)
+                ramps = np.maximum(ramp_w, smoothstep(.22, .3, g))     # a short change: no wide smear of half-steep ground
+            width = width + (1.5 * step / LEVEL_RAMP - width) * ramps
+            t.z = t.z + step * smoothstep(-width / 2, width / 2, sd) * allowed
+            drawn.append(float((mask & (allowed > .9)).mean()))
+            steps.append(round(step))
+            sd_prev = sd
+        if not drawn:
+            return None
+        if t.fold > 1:
+            # A fair map: every share takes the first share's lift (through the folded coordinates, as its noise does).
+            H, W = t.z.shape
+            rows = np.clip(np.round(t.sy / CELL).astype(int) + t.border, 0, H - 1)
+            cols = np.clip(np.round(t.sx / CELL).astype(int) + t.border, 0, W - 1)
+            t.z = z0 + (t.z - z0)[rows, cols]
+            # ...but each share's own water and frame stay as they are: a lift copied from a share with no pool there
+            # filled one (knobs: a pools lake only 55% deep, traced to here).
+            t.z = z0 + (t.z - z0) * allowed
+        return drawn, steps
+
     from companion.generation import texturing
-    limit = texturing.IMPASSABLE_SLOPE * .9
-    for sigma in (6, 10, 16, 24, 36, 50):
-        dy, dx = np.gradient(t.z, CELL)
-        bad = (np.hypot(dx, dy) > limit) & (slope0 <= limit)
-        if not bad.any():
+    from companion.generation.fastflood import flood
+    limit = .72 if no_cliffs else texturing.IMPASSABLE_SLOPE * .9     # Rock: None - well clear of the game's limit
+
+    def walkable(z):
+        dy, dx = np.gradient(z, CELL)
+        w = np.hypot(dx, dy) < texturing.IMPASSABLE_SLOPE
+        if t.water_level is not None:
+            w &= z >= t.water_level - DEEP_WATER
+        if getattr(t, 'rock', None) is not None:
+            w &= ~t.rock
+        return w
+
+    before = flood(walkable(z0), starts[:1])
+
+    def connected():
+        """Every base still reaches every other, and the ground they reached before is still reached (less
+        what the banks themselves now cover)."""
+        w = walkable(t.z)
+        after = flood(w, starts[:1])
+        return all(after[s] for s in starts) and (before & w & ~after).sum() < 200
+
+    def soften():
+        """Where a bank rises over ground already steep, spread the rise more gently."""
+        for sigma in (6, 10, 16, 24):
+            dy, dx = np.gradient(t.z, CELL)
+            bad = (np.hypot(dx, dy) > limit) & (slope0 <= limit)
+            if not bad.any():
+                return
+            near = gaussian(bad.astype(float), sigma * .7) > .02
+            lift = t.z - z0
+            t.z = z0 + np.where(near, gaussian(lift, sigma), lift)
+
+    # A cliff, then a steep bank, then a soft rise: the first that leaves the map whole (a bank may be
+    # unwalkable where it crosses ground already steep, or as a cliff line, but never cuts ground off).
+    order = {'cliff': ['cliff', 'soft'], 'steep': ['steep', 'soft'], 'soft': ['soft']}[bank]   # (a cliff that would cut ground off: a soft rise, not a steep band)
+    for kind in order:
+        out = draw(kind)
+        if out is None:
             break
-        near = gaussian(bad.astype(float), sigma * .7) > .02
-        lift = t.z - z0
-        t.z = z0 + np.where(near, gaussian(lift, sigma), lift)
-    else:
-        dy, dx = np.gradient(t.z, CELL)
-        bad = (np.hypot(dx, dy) > limit) & (slope0 <= limit)
-        if bad.any():                                  # still: no levels on this map rather than a sealed pocket
-            t.z = z0
+        if kind != 'cliff' and not cliff_tiers:      # (softening a cliff smears it into a wide half-steep band)
+            soften()
+        t.z = z0 + (t.z - z0) * allowed       # softening blurs the rise outward: the water and frame stay as they were
+        if connected():
             t.refresh()
-            return dict(count=1, why='would seal ground')
+            return dict(count=len(out[0]) + 1, bank=kind, steps=out[1], share=[round(d, 2) for d in out[0]])
+    t.z = z0
     t.refresh()
-    return dict(count=len(drawn) + 1, bank=bank, steps=steps, share=[round(d, 2) for d in drawn])
+    return dict(count=1, why='no room' if out is None else 'would cut ground off')
 
 
 def _wobble(dx, dy, rng, turn=0.0):
@@ -476,20 +544,35 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
     wx = sx + warp * fbm(sx, sy, scale=1700, seed=seed + 11, octaves=3)
     wy = sy + warp * fbm(sx + 7919, sy - 3343, scale=1700, seed=seed + 12, octaves=3)
     broad = fbm(wx, wy, scale=v['broad'], seed=seed + 21, octaves=3)
-    hills = fbm(wx, wy, scale=v['hills'], seed=seed + 22, octaves=4)
+    hills = fbm(wx, wy, scale=v['hills'], seed=seed + 22, octaves=3 if v.get('ground') == 'smooth' else 4)
     ridged = (1 - np.abs(fbm(wx, wy, scale=v['ridges'], seed=seed + 23, octaves=4))) ** 2 * 2 - 1
-    billow = np.abs(fbm(wx, wy, scale=v['billow'], seed=seed + 24, octaves=3)) * 2 - 1
+    billow = np.abs(fbm(wx, wy, scale=v['billow'] * 1.6, seed=seed + 24, octaves=2)) * 2 - 1   # broad swells, not cells
     detail = (base_w * hills + ridge_w * ridged + billow_w * billow) / (base_w + ridge_w + billow_w)
-    combined = v['broad_w'] * broad + detail
+    combined = max(v['broad_w'], .55) * broad + v.get('detail', 1.0) * detail
     combined = np.sign(combined) * np.abs(combined) ** v['sharpen']   # flat valleys, defined hills
     amplitude = (45 + 160 * rough + 110 * ridge_w) * v['amp']
+    # smooth ground lies nearly flat between its tiers (the designed maps' plains); rolling swells; rugged all of it
+    amplitude *= {'smooth': .35, 'rolling': .7}.get(v.get('ground'), 1.0)
     z = bias + combined * amplitude
     # A rim: real skirmish maps are bowls, framed by rising ground.
     edge = np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
     rim_width = v['rim'] + 250 * fbm(sx, sy, scale=1200, seed=seed + 31, octaves=2)
     crest = .55 + .45 * (fbm(sx, sy, scale=600, seed=seed + 32, octaves=3) + 1) / 2 + .25 * np.clip(ridged, 0, 1)
-    rim = smoothstep(0, 1, 1 - edge / rim_width) ** 1.5
-    z = z + (70 + 170 * rough + 90 * ridge_w) * v['rim_h'] * rim * crest
+    rim_hgt = (70 + 170 * rough + 90 * ridge_w) * v['rim_h']
+    # A short rise the plains run up to - but never so short it turns into an unwalkable strip along the edge
+    # (knobs: Rock None had 3.4% cliff): as steep as it may be and stay walkable.
+    frame = v.get('frame', 'mountains')
+    if frame == 'hills':                       # a low, wide rise: the plains roll on to the edge
+        rim_hgt, rim_width = rim_hgt * .35, rim_width * 1.4
+    elif frame == 'forest':                    # a low rim; the woods close the edge (vegetation.forest_field)
+        rim_hgt = rim_hgt * .3
+    if frame == 'cliffs':
+        # a sheer wall at the very edge (impassable, like the mountains it stands for), the plains up to its foot
+        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .28, 260.0)) ** .5
+        rim_hgt = rim_hgt * 1.15
+    else:
+        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
+    z = z + rim_hgt * rim * crest
     return z, ridged
 
 
@@ -507,7 +590,7 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False):
+          funnels=False, loose=False, links=None, blocked=()):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -537,8 +620,17 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
              ridges=vr.uniform(900, 1800), billow=vr.uniform(500, 1000), broad_w=vr.uniform(.3, .8),
              sharpen=vr.uniform(1.2, 1.75), amp=vr.uniform(.8, 1.3), rim=vr.uniform(650, 1100),
              rim_h=vr.uniform(.6, 1.35))
+    # The ground's own character, by chance (owner 2026-12-01: 20 maps "look the same at a glance"; the relief
+    # view showed a blanket of small bumps on every map - local/scratch/struct_ours_*.png): most maps smooth, so
+    # their tiers, cliffs, rivers and ridges carry them as on the designed maps; some rolling, a few rugged.
+    v['ground'] = vr.choices(['smooth', 'rolling', 'rugged'], weights=[.55, .3, .15])[0]
+    v['detail'] = {'smooth': vr.uniform(.2, .35), 'rolling': vr.uniform(.45, .65), 'rugged': vr.uniform(.8, 1.0)}[v['ground']]
     v['amp'] *= relief_scale
     v['rim_h'] *= .5 + .5 * relief_scale
+    # The map's frame, by chance (owner 2026-12-01: twenty maps "look the same at a glance" - every one framed by
+    # the same rising mountains): mountains, low hills, a cliff wall, or the woods closing in.
+    from companion.generation import odds as _odds
+    v['frame'] = _odds.draw('frame', ['mountains', 'hills', 'cliffs', 'forest'], [.4, .2, .15, .25], random.Random(seed + 3402))
     style = (rough, ridge_w, billow_w, base_w, hs.elevation_bias, v)
 
     # 1-2. Landforms and rim: mirrored relief and free relief, blended by `mirror`.
@@ -569,8 +661,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         near = np.hypot(x - px, y - py) < 450
         levels.append(float(np.median(z[near])))
     level = float(np.mean(levels))
+    # Each base stands at its own ground's height (owner 2026-12-01: "not every base needs to be at the same
+    # height"): one shared level pulled the land round every base into a bowl - most of the maps' sloping ground
+    # (local/scratch/gentle_where.py). On a mirrored map the shares are copies, so their bases match anyway.
+    nearest = np.argmin(np.stack([np.hypot(x - px, y - py) for px, py in starts]), axis=0)
+    own = np.asarray(levels, float)[nearest]
     calm = smoothstep(START_BLEND * .8, START_CALM, start_dist)
-    z = level + (z - level) * (.3 + .7 * calm)
+    z = own + (z - own) * (.55 + .45 * calm)
     # The level ground's edge wanders (between ~560 and ~770 from the base)
     # rather than ending in a perfect circle; at least 560 stays level for
     # the fortress and its buildings. On a fair map every base gets the same
@@ -580,10 +677,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     for i, (px, py) in enumerate(starts):
         heading = math.atan2(center[1] - py, center[0] - px)
         rng_ = random.Random(seed + 2200 + (0 if fair_edge else 17 * i))
-        shift = 45 + 105 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
+        # (owner 2026-12-01: the round yards were the one shape every map shared - wander further, outward)
+        shift = 120 + 150 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
         plateau = np.minimum(plateau, np.hypot(x - px, y - py) - shift * smoothstep(START_FLAT * .8, START_FLAT, np.hypot(x - px, y - py) + 150))
     flat = 1 - smoothstep(START_FLAT, START_BLEND, plateau)
-    z = z * (1 - flat) + level * flat
+    z = z * (1 - flat) + own * flat
 
     # 3b. The landform archetype (landforms.py): the map's one big idea.
     # With little terrain symmetry the map's centrepiece needn't sit in the
@@ -640,6 +738,34 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                                         start_angle=start_angle, choice=rock, farm_min=farm_min,
                                                         vary=funnels, crown_at=lf_center if t_loose else None)
     form['massif'] = massif
+    # 3d''. Barriers between neighbours a free-for-all layout blocks (layouts.py: grids, dice, staggered rows - so
+    # every base faces about as many bases directly): a ridge of rock on the two bases' shared border, and a mass at
+    # the middle of their line where they face each other across open ground. Clear of every base's yard and inner
+    # farms; the long way round, past the other bases, stays open. Not at Rock: None.
+    if blocked and rock != 'none':
+        brng = random.Random(seed + 3310)
+        dists = [np.hypot(x - px, y - py) for px, py in starts]
+        wob = fbm(x, y, scale=520, seed=seed + 3311, octaves=3)
+        barrier = np.zeros(z.shape, bool)
+        for a, b in blocked:
+            da, db = dists[a], dists[b]
+            others = [dists[k] for k in range(len(starts)) if k not in (a, b)]
+            third = np.min(others, axis=0) if others else np.full(z.shape, np.inf)
+            near = np.minimum(da, db)
+            half = brng.uniform(130, 220) * (1 + .45 * wob)
+            shared = (np.abs(da - db) < half) & (near < third - 200)
+            span = math.dist(starts[a], starts[b])
+            mx, my = (starts[a][0] + starts[b][0]) / 2, (starts[a][1] + starts[b][1]) / 2
+            core = np.hypot(x - mx, y - my) < np.clip(span * .17, 280, 620) * (1 + .3 * wob)
+            barrier |= (shared | core) & (near > START_FLAT + 750)
+        barrier = gaussian(barrier.astype(float), 3) > .5
+        if barrier.any():
+            lift = brng.uniform(90, 160) * (.75 + .35 * (fbm(x, y, scale=260, seed=seed + 3312, octaves=3) + 1) / 2)
+            body = gaussian(barrier.astype(float), 4)
+            z = z + lift * body
+            rock_lift = rock_lift + lift * body
+            rock_mask = rock_mask | barrier
+        form['barriers'] = len(blocked)
     # 3d'. Uneven teams (pocket.py): the smaller side's pocket, walled by hard
     # rock with a few passes. Its passes clear any rock drawn above.
     hard = np.zeros(z.shape, bool)
@@ -701,6 +827,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 
     t = Terrain(z=z, x=x, y=y, sx=sx, sy=sy, border=border, width=width, height=height, starts=list(starts),
                 start_level=level)
+    t.yard_dist = plateau + 450.0 - START_FLAT       # distance to a base, by its yard's wandering outline (vegetation)
     t.start_dist = start_dist
     t.form = form
     t.loose = t_loose
@@ -715,6 +842,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     t.bars = bars                   # an island chain's wadeable sandbars
     t.hard = hard                   # rock no road cuts through (an uneven-teams pocket's wall)
     t.rock_lift = rock_lift         # how much the rock raised the ground, for cutting passes
+    t.links, t.blocked = links, list(blocked or [])   # the layout's open and blocked neighbours (layouts.py)
+    t.frame_kind = v.get('frame', 'mountains')      # the map's frame (vegetation thickens the woods at a forest edge)
 
     _tick(0.62)
     # 4. Water ----------------------------------------------------------------------
@@ -803,7 +932,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             _lake(t, wseed, rng, at=form.get('center', center), radius=form['lake_radius'], sym=n if fair else 0)
         elif great and fair and crater:
             _lake(t, wseed, rng, at=center, radius=form['radius'] * rng.uniform(.5, .62), central=True, sym=n)
-        elif waterform == 'lakes' or (hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
+        # Rivers & lakes promises lakes even when the landform already set one in the middle (it was an else-if:
+        # a basin's central lake left the option with that one lake - knobs 2026-12-01).
+        if waterform == 'lakes' or (not central and not (great and fair and crater)
+                                    and hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
             if fair:
                 made = _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
                 if waterform == 'lakes' and not made:
@@ -888,8 +1020,93 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # stripes, then scratch-like ledges). Last, so nothing re-roughens it; never a base's plateau, water or
     # its banks, the frame; by chance per map, rolling single-level land too.
     form['calm'] = _calm(t, seed)
-    form['levels'] = _levels(t, seed)
+    z_before_lifts = t.z.copy()
+    form['levels'] = _levels(t, seed, no_cliffs=rock == 'none')
+    # 7. Grown features (growth.py): bold shapes found in the finished land and grown out of it - an existing rise
+    # made a bluff, a rift along the low ground, a ridge along the high, mesas from its highs, hollows in its lows -
+    # 0-3 a map, leaning on the region (owner 2026-12-01: twenty maps "look the same at a glance"; procedural, not a
+    # catalogue). Last, as the tiers are, so nothing carves them away: they keep off water and the frame, and ease
+    # into ramps where the roads cross them. Fair maps grow them in one share and copy it; every base still reaches
+    # every other.
+    from companion.generation import growth
+    avoid = np.ones(t.z.shape)
+    if t.water_level is not None:
+        wet_now = t.z < t.water_level                       # the water as it is now, the last pools included
+        avoid = avoid * smoothstep(80, 320, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
+    if getattr(t, 'frame', None) is not None:
+        avoid = avoid * (1 - smoothstep(0, .08, t.frame))
+    road = 1 - smoothstep(CORRIDOR_HALF, CORRIDOR_HALF * 2.6, t.corridor_dist)
+    t.z, form['growth'] = growth.grow(t.z, t.x, t.y, t.sx, t.sy, t.starts, center, t.extent, seed,
+                                      fair=t.fold > 1, start_flat=START_FLAT,
+                                      weights=getattr(profile, 'weights', None), avoid=avoid, road=road,
+                                      water_level=t.water_level, no_cliffs=rock == 'none',
+                                      yard=START_FLAT + 380 if len(starts) <= 5 else CROWD_YARD)
+    if rock == 'none':
+        # Rock: None means no impassable ground the map didn't already have: wherever the tiers and grown features
+        # pushed a slope past the game's limit (texturing flags > IMPASSABLE_SLOPE), their rise is spread wider,
+        # and as a last resort taken back there (knobs: Rock None still had 3.4% cliff).
+        from companion.generation import texturing
+        gy, gx = np.gradient(z_before_lifts, CELL)
+        was = np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8
+        lift = t.z - z_before_lifts
+        for sigma in (6, 10, 16, 24, 36, 50, 70):
+            gy, gx = np.gradient(z_before_lifts + lift, CELL)
+            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
+            if not bad.any():
+                break
+            near = gaussian(bad.astype(float), sigma * .7) > .02
+            lift = np.where(near, gaussian(lift, sigma), lift)
+        else:
+            gy, gx = np.gradient(z_before_lifts + lift, CELL)
+            bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & ~was
+            lift = lift * (1 - np.clip(gaussian(bad.astype(float), 8) * 20, 0, 1))
+        t.z = z_before_lifts + lift
+        ease_impassable(t)
+    _ease(t)
+    t.refresh()
     return t
+
+
+
+def ease_impassable(t):
+    """Rock: None - no impassable ground inside the map: its steep spots (a hill's rim, a ridge's flank, a steep
+    shore) are eased until under the game's impassable slope. The frame and the map's outer edge keep theirs; the
+    shores are eased down to a little under the water line, and what was water stays water. Run at the end of the
+    build and again just before the heights are written (later steps - pools, shores, pads - can steepen ground:
+    stress 2000 had 41 of 175 Rock None maps over 3%)."""
+    from companion.generation import texturing
+    edge = np.minimum(np.minimum(t.x, t.extent[0] - t.x), np.minimum(t.y, t.extent[1] - t.y))
+    inner = edge > 600
+    if getattr(t, 'frame', None) is not None:
+        inner &= t.frame < .02
+    wet0 = None
+    if t.water_level is not None:
+        # (the whole drop of a steep shore, down to the bed: the water is kept under the water line below)
+        wet0 = t.z < t.water_level
+    for sigma in (3, 5, 8, 12, 16, 20, 28):
+        gy, gx = np.gradient(t.z, CELL)
+        bad = (np.hypot(gx, gy) > texturing.IMPASSABLE_SLOPE * .8) & inner
+        if not bad.any():
+            break
+        # blended in by a soft weight round each steep spot: a hard-edged mask left a new step where it ended
+        # (case 39: steep ground .082 -> .086 after easing)
+        wgt = np.clip(gaussian(bad.astype(float), sigma * .7) * 6, 0, 1) * gaussian(inner.astype(float), 3)
+        t.z = t.z + wgt * (gaussian(t.z, sigma) - t.z)
+        if wet0 is not None:
+            t.z = np.where(wet0, np.minimum(t.z, t.water_level - 1.0), t.z)
+
+def _ease(t):
+    """A last light smoothing of the walkable slopes (owner 2026-12-02: "smooth things just a bit ... units and
+    movement janky?"): the creases where banks, tiers and grown shapes meet the ground taken out, so units move
+    smoothly - local/scratch/playcompare.py had the ground twice as bumpy as the designed maps. Flat ground, cliffs
+    and water stay as they are."""
+    gy, gx = np.gradient(t.z, CELL)
+    s = np.hypot(gx, gy)
+    m = smoothstep(.06, .14, s) * (1 - smoothstep(.25, .38, s))     # gentle creases only: blurring a cliff's shoulder widens it into half-steep ground
+    if t.water_level is not None:
+        m = m * smoothstep(t.water_level + 2, t.water_level + 10, t.z)
+    for _ in range(2):
+        t.z = t.z + m * (gaussian(t.z, 1.6) - t.z)
 
 
 SECOND_CROSSING_APART = (900.0, 2400.0)    # the second ford this far from the first, drawn per map (own dice)
@@ -916,7 +1133,7 @@ def _second_crossings(t, cost, lake_water, center, seed, same_land=None):
     river_c = _coarse(t, river) > .3
     hc, wc = river_c.shape
     yy, xx = np.mgrid[0:hc, 0:wc]
-    pairs = flowmeasure.pairs_of(t.starts, t.team_ids)
+    pairs = flowmeasure.pairs_of(t.starts, t.team_ids, getattr(t, 'blocked', ()))
     fair = getattr(t, 'fair', False) and len(t.starts) > 1
     n = len(t.starts)
     order = sorted(range(n), key=lambda i: math.atan2(t.starts[i][1] - center[1], t.starts[i][0] - center[0]))
@@ -1629,7 +1846,7 @@ def _on_river(t, rng, radius):
         pts = resample(river['line'], 60.0)
         for x_, y_ in pts[len(pts) // 4: 3 * len(pts) // 4]:
             r, c = t.cell(x_, y_)
-            if t.start_dist[r, c] < radius + START_BLEND * .95:
+            if t.start_dist[r, c] < radius + WATER_CLEAR * .95:
                 continue
             if sea_dist is not None and sea_dist[r, c] < radius + 400:      # not where the river meets the sea
                 continue
@@ -1956,6 +2173,7 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
                                                        octaves=2))
     bank = L + 1.0 + np.maximum(d - 1, 0) * radius * np.clip(steep, .05, .5)
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
     t.z = t.z + (carved - t.z) * reach
     if radius >= 300 and kind in ('round', 'lobed', 'long') and shape_rng.random() < .45:
@@ -2094,6 +2312,7 @@ def _sym_lake(t, seed, rng, at, radius, n, central=True, great=False):
     bed = _bed(L, np.clip(1 - d, 0, 1) * radius, depth, shelf=min(30.0, radius * .12), drop=min(70.0, radius * .18))
     bank = L + 1.0 + np.maximum(d - 1, 0) * radius * shape_rng.uniform(.15, .3)
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * radius)     # the shore's slope stays local
     t.z = t.z + (carved - t.z) * reach
     if radius >= 300 and shape_rng.random() < .4:
@@ -2128,6 +2347,7 @@ def _moat(t, seed, rng, center, foot):
     bed = _bed(L, np.clip(1 - d, 0, 1) * half, depth, shelf=24.0, drop=min(55.0, half * .45))
     bank = L + 1.0 + np.maximum(d - 1, 0) * half * .35
     carved = np.minimum(t.z, np.where(d < 1, bed, bank))
+    carved = np.where(t.start_dist < START_FLAT + 300, t.z, carved)   # never into a base's yard, whatever the lake's shape
     reach = 1 - smoothstep(500, 900, np.maximum(d - 1, 0) * half)
     carved = t.z + (carved - t.z) * reach
     # A causeway towards each base, so every army can reach the island.
@@ -2353,19 +2573,24 @@ def _corridors(t, center, seed):
     # it, and never get a ford raised across it - a ford there is a shallow
     # causeway through the middle of the lake, and the lake stops reading as one.
     lake_water = np.zeros(t.z.shape, bool)
+    lake_inner = np.zeros(t.z.shape, bool)          # a lake's interior: never forded, even by the last-resort ford
     if t.water_level is not None:
         for lake in t.lakes:
             if lake.get('moat'):
                 continue
             if lake.get('mask') is not None:
                 lake_water |= lake['mask']
+                lake_inner |= distance_to(~lake['mask']) * CELL > 70
                 continue
             lx, ly = lake['center']
-            lake_water |= np.hypot(t.x - lx, t.y - ly) < lake['radius'] * 1.6
+            dl = np.hypot(t.x - lx, t.y - ly)
+            lake_water |= dl < lake['radius'] * 1.6
+            lake_inner |= dl < max(lake['radius'] * .75, lake['radius'] - 70)
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
         lake_water &= t.water
-        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 600 * _coarse(t, lake_water)
+        # (lake water far dearer than a deep river: a road crossed a lake on a river, where no ford is laid - knobs wm-rivers-8p)
+        cost += 4 * _coarse(t, t.water) + 70 * _coarse(t, t.deep) + 4000 * _coarse(t, lake_water)
     rock = getattr(t, 'rock_lift', None)
     if rock is not None:
         # Round the rock where there's a way round; through it (a cut pass) where not.
@@ -2406,6 +2631,11 @@ def _corridors(t, center, seed):
                 dry = step + 120
                 return center[0] + ux * dry, center[1] + uy * dry
         return center
+    if getattr(t, 'links', None):
+        # A free-for-all layout (layouts.py): roads join the neighbours it leaves open - never across a barrier it
+        # put between two others - and no spokes to a middle a barrier may hold.
+        pairs = [(t.starts[a], t.starts[b]) for a, b in t.links]
+        style = 'ring'
     spokes = [(s, landfall(s)) for s in (t.starts if style != 'ring' else [])]
     if any(b != center for _, b in spokes):
         # The middle is water (a confluence pool, a lake): a spoke would stop
@@ -2522,6 +2752,28 @@ def _corridors(t, center, seed):
                     lift = lift * ~lake_water[rs, cs]     # a wide ford by a river's mouth leaves the lake deep
                 t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + ford * lift, patch)
             t.fords = pts
+        # Whatever the lake rule left: a road still crossing deep water gets a ford there too - a short causeway at a
+        # lake's mouth rather than a road no army can follow (knobs wm-rivers-8p: roads crowding one river).
+        sea = getattr(t, 'sea', None)
+        still = mask & (t.z < L - FORD_DEPTH)
+        if sea is not None:
+            still &= ~sea                     # never across the sea: islands are crossed by ship (a ford joined two)
+        # nor in a lake's or pool's interior (a ford there left pools as crescents - knobs pools 71%); at its edge - where
+        # a lake meets its river, the one way a road had - it may
+        still &= ~lake_inner
+        if still.any():
+            ys, xs = np.nonzero(still)
+            extra = []
+            for r, c in zip(ys, xs):
+                p = (float(t.x[r, c]), float(t.y[r, c]))
+                if all(math.dist(p, q) > 120 for q in list(t.fords) + extra):
+                    extra.append(p)
+            for px, py in extra:
+                (rs, cs), d = t.window(px, py, 200)
+                lift = (1 - smoothstep(90, 200, d)) * ~lake_inner[rs, cs]   # never lifting a lake's interior (pools 71%)
+                patch = t.z[rs, cs]
+                t.z[rs, cs] = np.where(patch < L, patch * (1 - lift) + np.maximum(patch, L - FORD_DEPTH + .3) * lift, patch)
+            t.fords = list(t.fords) + extra
 
     # Grade: blend the corridor band towards a smoothed surface (dry land only).
     soft = gaussian(t.z, 5)

@@ -39,6 +39,8 @@ def _make(job):
     symmetry = opts.pop('symmetry', None)
     lair_requests, site_requests = opts.pop('lair_requests', None), opts.pop('site_requests', None)
     underground.FORCE_LAYOUT = opts.pop('ug_layout', None)
+    from companion.generation import layouts
+    layouts.FORCE = opts.pop('layout', None)      # a check of the ring's own behaviour keeps the ring (layouts.py)
     retry = opts.pop('retry', False)          # the balance retry players get (off by default: speed)
     captured = {}
     for mod in (terrain, underground):
@@ -291,10 +293,13 @@ CHECKS = [
      lambda m: next((f'{k}: {m[k]["mirror"]:.2f}' for k in m if m[k]['mirror'] < .9), None)),
     ('fairness: lower fairness is less mirrored',
      # (square: a turn of a rectangle isn't the rectangle - mirroring is measured on squares)
-     [job('f0', fairness=0, landform='open', water='none', shape='square'),
-      job('f60', fairness=60, landform='open', water='none', shape='square'),
+     [job('f0', fairness=0, landform='open', water='none', shape='square', layout='ring'),
+      job('f60', fairness=60, landform='open', water='none', shape='square', layout='ring'),
       job('f100', fairness=100, landform='open', water='none', shape='square')],
-     lambda m: None if m['f0']['mirror'] < m['f60']['mirror'] < m['f100']['mirror'] else
+     # Below Mirror the land isn't folded (fold 1 at 0 and at 60 alike), so their order is chance - on a flat map one
+     # small tier swung 60's score from .2 to .74 (dev/next) or to .07 (2026-12-02, local/scratch/mirror_stage.py).
+     # What the dial promises: Mirror clearly mirrored, the lower settings clearly not.
+     lambda m: None if m['f100']['mirror'] > max(m['f0']['mirror'], m['f60']['mirror']) + .4 else
      f"f0 {m['f0']['mirror']:.2f}, f60 {m['f60']['mirror']:.2f}, f100 {m['f100']['mirror']:.2f}"),
     ('fairness: territory within 10% for 3-7 players at 100',
      [job(f'terr-{n}', players=n, fairness=100, retry=True) for n in (3, 5, 6, 7)],
@@ -423,11 +428,11 @@ CHECKS = [
      [job('rain', atmosphere='rain'), job('cam-default')],
      lambda m: _rain(m)),
     ('symmetry: fortress dial scatters the bases',
-     [job(f'sb-{v}', symmetry=dict(bases=v), shape='square') for v in (0, 50, 100)],   # (a ring, not an oval)
+     [job(f'sb-{v}', symmetry=dict(bases=v), shape='square', layout='ring') for v in (0, 50, 100)],   # (a ring, not an oval)
      lambda m: None if (_ring_error(m['sb-100']) < 5 and _ring_error(m['sb-50']) > 100
                         and _ring_error(m['sb-0']) > _ring_error(m['sb-50']))
      else 'ring error ' + str({k: round(_ring_error(v)) for k, v in m.items()})),
-    ('symmetry: lair and objective dials give identical copies at 100',
+    ('symmetry: lair and objective dials give every share the same play at 100',
      [job(f'sl-{v}', symmetry=dict(lairs=v, sites=v)) for v in (0, 100)]
      + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
         job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
@@ -591,7 +596,8 @@ def _ports_by_owner(r, t, teams):
     for g in groups:
         land = flood(walk, [t.cell(*r.starts[g[0]])])
         out.append(sum(1 for p in ports if land[t.cell(*p)]
-                       and min(math.dist(p, r.starts[i]) for i in g) < 2600))
+                       # (3200: landmass.ensure_ports' own farthest reach, when the near shore is all farms or lairs)
+                       and min(math.dist(p, r.starts[i]) for i in g) < 3200))
     return out
 
 
@@ -828,13 +834,37 @@ def _rain(m):
     return None
 
 
+def _same_play(spots, starts, heads, slack=450.0):
+    """Equal gameplay per share (owner 2026-12-01: "It's okay if mirror isn't 100% mirrored, as long as the
+    gameplay is the same and it's fair for both teams"): each share's base has the same lairs or objectives - the
+    same kinds, as many - at about the same distances (within `slack`), whether or not they are exact copies.
+    Returns None, or what differs."""
+    import collections
+    near = collections.defaultdict(list)
+    for kind, x, y in spots:
+        h = min(heads, key=lambda i: math.dist((x, y), starts[i]))
+        near[h].append((kind, math.dist((x, y), starts[h])))
+    kinds = [collections.Counter(k for k, _ in near[h]) for h in heads]
+    if any(kc != kinds[0] for kc in kinds):
+        return f'different kinds per share: {[dict(k) for k in kinds]}'
+    for kind in kinds[0]:
+        dists = [sorted(d for k, d in near[h] if k == kind) for h in heads]
+        for i in range(len(dists[0])):
+            col = [ds[i] for ds in dists]
+            if max(col) - min(col) > slack:
+                return f'{kind} at {[round(c) for c in col]} from their bases'
+    return None
+
+
 def _copies(m):
     for key, heads in (('sl-100', [0, 1, 2, 3]), ('sl-p3', [0, 1, 2]), ('sl-teams', [0, 2])):
         for what in ('lair_spots', 'site_spots'):
             r = m[key]
-            share = _mirrored_share(r[what], r['starts'], r['center'], heads)
-            if share is None or share < .99:
-                return f'{key} {what}: {share} of them have identical copies ({len(r[what])} placed)'
+            if not r[what]:
+                return f'{key} {what}: none placed'
+            differs = _same_play(r[what], r['starts'], heads)
+            if differs:
+                return f'{key} {what}: {differs}'
     low = _mirrored_share(m['sl-0']['lair_spots'], m['sl-0']['starts'], m['sl-0']['center'], [0, 1, 2, 3])
     if low is not None and low > .5:
         return f'lairs at 0 are still {low:.0%} mirrored'
