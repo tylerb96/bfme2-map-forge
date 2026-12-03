@@ -953,6 +953,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if help_level == 'lots' and pocket_here:
             placed_sites = placed_sites + capturable_sites.pass_towers(
                 m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
+            capturable_sites.pass_barricades(m, t, pocket_here, seed)    # (round 2: cover beside each pass)
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
