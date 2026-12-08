@@ -1139,6 +1139,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         mood = atmosphere.choose(profile.weights, options.atmosphere, seed)
         ini += atmosphere.apply(m, t, mood)
         veg['ambience'] = ambience.populate(m, t, profile.weights, forest, places, mood, seed)
+    # Nothing snow-capped stands where the ground has no snow (asset_rules.SNOW_TWINS): after every placer, scenes included.
+    from companion.biomes import asset_rules
+    feature_report['thawed'] = asset_rules.thaw(m, t, labels, eco.textures, seed, weather=mood)
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform

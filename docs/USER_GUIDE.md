@@ -58,7 +58,8 @@ fortress and the AI's first buildings their room.
 Every kind of ground has its own things in it, as on the official and the best community maps: rocks
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
 the woods, dead trees and old bones out on the plains, spruces and snowy rocks in the north, rock clumps and
-molten rock in Mordor. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
+molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
+snow; where the ground has none it is the same thing without the snow. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
 and livestock by a hamlet, a dock with its boats and nets where a hamlet meets the water, an orc camp out in
 the wilds, a battlefield's barricades and fallen beside a road between the sides, ruins under a cliff -
 each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town

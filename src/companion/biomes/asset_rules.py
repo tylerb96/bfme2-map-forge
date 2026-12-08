@@ -188,3 +188,134 @@ NOT_IN_SCENES.update(BROKEN)
 def scene_fits(items):
     """A scene may be set down on open ground: none of its pieces needs a setting the open ground can't give."""
     return not any(it[0] in NOT_IN_SCENES for it in items)
+
+
+# Snow is part of some models (snow on a rock's top, a spruce's boughs, a ruin's ledges). Such a thing reads as wrong
+# anywhere the ground has no snow (owner 2026-12-07: "Does snow underground make sense? Seems odd to me like grass
+# underground"). On surface maps of the snowy regions most of them stood on bare grass: Moria, Erebor and Ettenmoors
+# maps (local/scratch/snow_probe.py) had 160-500 snow-capped shrubs, trees, rocks and ruins with no snow within 40,
+# some on maps with no snow at all. EA puts 60% of its snow-capped objects on snow and most of the rest beside it
+# (the catalogue: local/wip/catalogue). Each gets its plain twin - where the game has it, the same mesh without the
+# snow (identical bounds: the lairs, ruined tower, Osgiliath and Gondor pieces, statues, most rocks, two shrubs);
+# otherwise a plain piece of about its size from the same region's kit. A snow lair is a child of the plain lair
+# (same gameplay, only the look differs).
+SNOW_TWINS = {
+    'CaveTrollLairSnow': ['CaveTrollLair'], 'MoriarGoblinLairSnow': ['MoriarGoblinLair'],
+    'RuinedTowerSnow': ['RuinedTower'], 'RivGazebo_S': ['RivGazebo'],
+    **{f'GondorBuildingGenericNew0{i}Snow': [f'GondorBuildingGenericNew0{i}Rubble'] for i in range(1, 9)},
+    **{f'OsgiliathRubble0{i}Snow': [f'OsgiliathRubble0{i}'] for i in range(1, 5)},
+    **{f'OsgiliathRuin{i:02d}Snow': [f'OsgiliathRuin{i:02d}'] for i in range(1, 25)},
+    'SnowyStatue01': ['OsgiliathStatue03'], 'SnowyStatue02': ['GondorAmonHenS3'], 'SnowyStatue03': ['GondorAmonHenS4'],
+    'SnowyShrub01': ['EttenmoorsShrub02'], 'SnowyShrub02': ['EttenmoorsShrub03'], 'SnowyShrub03': ['EttenmoorsShrub03'],
+    'SnowyShrub04': ['EttenmoorsShrub03'], 'SnowyShrub05': ['EttenmoorsShrub01'],
+    'SnowyRock03': ['DarkRockGrey03'], 'SnowyRock05': ['RockGrey05'], 'SnowyRock06': ['DarkRockGrey06'],
+    'SnowyRock09': ['DarkRockGrey09'], 'SnowyRock10': ['DarkRockGrey10'], 'SnowyRock13': ['DarkRockGrey13'],
+    'SnowyRock16': ['DarkRockGrey16'], 'SnowyRock18': ['DarkRockGrey18'],
+    **{f'SnowyRock{i:02d}': ['DarkRockGrey02', 'DarkRockGrey07', 'DarkRockGrey17'] for i in (2, 7, 17, 19)},
+    **{f'SnowyRock{i:02d}': ['DarkRockGrey05', 'DarkRockGrey14', 'DarkRockGrey08'] for i in (4, 8, 11, 14, 15)},
+    **{f'TreeSnowySpruce0{i}': ['TreeEvergreen01b', 'TreeEvergreen01c', 'TreeEvergreen03b'] for i in range(1, 5)},
+    'TreeSnowyDead01': ['TreeDead01'], 'TreeSnowyDead02': ['TreeDead02'], 'TreeSnowyDead03': ['TreeIronHillsDead02'],
+    'TreeSnowyDead04': ['TreeDead07'], 'TreeSnowyDead05': ['TreeDead07', 'TreeDead01'],
+    'TreeSnowyDead06': ['TreeIronHillsDead01'], 'TreeSnowyDead07': ['TreeIronHillsDead02'],
+    'TreeSnowyDead08': ['TreeIronHillsDead02'], 'TreeSnowyDeadLog01': ['TreeIronHillsDeadLog01'],
+    # (the big dwarf ruins: BlueMtnColD is a fallen column beside its stump - the Blue Mountains wall pieces have open
+    # undersides and read as tables on open ground; local/scratch/review/dwruin)
+    'DwarvishRuinSnow01': ['TombColumn01', 'TombColumn04'], 'DwarvishRuinSnow04': ['BlueMtnColD', 'BlueMtnRubble2'],
+    'DwarvishRuinSnow02': ['BlueMtnRubble2'], 'DwarvishRuinSnow03': ['BlueMtnColD'],
+    **{f'DwarvishRuinSnow0{i}': ['BlueMtnRubble', 'TombColumn02', 'TombColumn03'] for i in (5, 6, 7)},
+    **{f'ElvenRuinSnowy0{i}': ['HarlindonRuin03'] for i in (1, 2, 3)},
+}
+# Each one's width across at scale 1 (the larger of its box's two sides; from the catalogue's model bounds), so a
+# twin of another size is scaled to cover the same ground (a dwarf gate ruin's twin stump at 1x stood like a pillar).
+SNOW_SIZE = {
+    'BlueMtnColD': 162.0, 'BlueMtnRubble': 50.9, 'BlueMtnRubble2': 55.0, 'CaveTrollLair': 112.1, 'CaveTrollLairSnow': 112.1,
+    'DarkRockGrey02': 56.5, 'DarkRockGrey03': 87.3, 'DarkRockGrey05': 135.9, 'DarkRockGrey06': 73.7,
+    'DarkRockGrey07': 92.0, 'DarkRockGrey08': 75.7, 'DarkRockGrey09': 60.1, 'DarkRockGrey10': 55.9,
+    'DarkRockGrey13': 92.3, 'DarkRockGrey14': 112.9, 'DarkRockGrey16': 88.2, 'DarkRockGrey17': 66.4,
+    'DarkRockGrey18': 74.8, 'DwarvishRuinSnow01': 62.4, 'DwarvishRuinSnow02': 59.4, 'DwarvishRuinSnow03': 89.9,
+    'DwarvishRuinSnow04': 83.3, 'DwarvishRuinSnow05': 16.6, 'DwarvishRuinSnow06': 19.4, 'DwarvishRuinSnow07': 48.3,
+    'ElvenRuinSnowy01': 110.3, 'ElvenRuinSnowy02': 115.1, 'ElvenRuinSnowy03': 92.7, 'EttenmoorsShrub01': 19.6,
+    'EttenmoorsShrub02': 16.6, 'EttenmoorsShrub03': 24.1, 'GondorAmonHenS3': 11.6, 'GondorAmonHenS4': 11.6,
+    'GondorBuildingGenericNew01Rubble': 96.9, 'GondorBuildingGenericNew01Snow': 96.9,
+    'GondorBuildingGenericNew02Rubble': 123.6, 'GondorBuildingGenericNew02Snow': 123.6,
+    'GondorBuildingGenericNew03Rubble': 91.0, 'GondorBuildingGenericNew03Snow': 91.0,
+    'GondorBuildingGenericNew04Rubble': 134.5, 'GondorBuildingGenericNew04Snow': 134.5,
+    'GondorBuildingGenericNew05Rubble': 123.2, 'GondorBuildingGenericNew05Snow': 123.2,
+    'GondorBuildingGenericNew06Rubble': 85.2, 'GondorBuildingGenericNew06Snow': 85.2,
+    'GondorBuildingGenericNew07Rubble': 97.1, 'GondorBuildingGenericNew07Snow': 97.1,
+    'GondorBuildingGenericNew08Rubble': 104.1, 'GondorBuildingGenericNew08Snow': 104.1, 'HarlindonRuin03': 98.6,
+    'MoriarGoblinLair': 77.1, 'MoriarGoblinLairSnow': 77.1, 'OsgiliathRubble01': 141.5,
+    'OsgiliathRubble01Snow': 141.5, 'OsgiliathRubble02': 131.7, 'OsgiliathRubble02Snow': 131.7,
+    'OsgiliathRubble03': 138.8, 'OsgiliathRubble03Snow': 138.9, 'OsgiliathRubble04': 131.0,
+    'OsgiliathRubble04Snow': 130.4, 'OsgiliathRuin01': 88.6, 'OsgiliathRuin01Snow': 88.6, 'OsgiliathRuin02': 81.1,
+    'OsgiliathRuin02Snow': 81.1, 'OsgiliathRuin03': 118.5, 'OsgiliathRuin03Snow': 118.5, 'OsgiliathRuin04': 66.7,
+    'OsgiliathRuin04Snow': 66.7, 'OsgiliathRuin05': 67.4, 'OsgiliathRuin05Snow': 67.4, 'OsgiliathRuin06': 21.5,
+    'OsgiliathRuin06Snow': 21.5, 'OsgiliathRuin07': 38.8, 'OsgiliathRuin07Snow': 38.8, 'OsgiliathRuin08': 51.0,
+    'OsgiliathRuin08Snow': 51.0, 'OsgiliathRuin09': 55.1, 'OsgiliathRuin09Snow': 55.1, 'OsgiliathRuin10': 60.6,
+    'OsgiliathRuin10Snow': 60.6, 'OsgiliathRuin11': 49.5, 'OsgiliathRuin11Snow': 49.5, 'OsgiliathRuin12': 24.4,
+    'OsgiliathRuin12Snow': 24.4, 'OsgiliathRuin13': 62.4, 'OsgiliathRuin13Snow': 62.4, 'OsgiliathRuin14': 64.8,
+    'OsgiliathRuin14Snow': 64.8, 'OsgiliathRuin15': 67.2, 'OsgiliathRuin15Snow': 67.2, 'OsgiliathRuin16': 68.5,
+    'OsgiliathRuin16Snow': 68.5, 'OsgiliathRuin17': 68.5, 'OsgiliathRuin17Snow': 237.2, 'OsgiliathRuin18': 68.5,
+    'OsgiliathRuin19': 68.5, 'OsgiliathRuin20': 62.1, 'OsgiliathRuin20Snow': 62.1, 'OsgiliathRuin21': 35.0,
+    'OsgiliathRuin21Snow': 60.6, 'OsgiliathRuin22': 18.2, 'OsgiliathRuin22Snow': 18.2, 'OsgiliathRuin23': 36.9,
+    'OsgiliathRuin23Snow': 36.9, 'OsgiliathRuin24': 62.6, 'OsgiliathRuin24Snow': 62.6, 'OsgiliathStatue03': 17.0,
+    'RivGazebo': 81.4, 'RivGazebo_S': 81.4, 'RockGrey05': 136.6, 'RuinedTower': 61.2, 'RuinedTowerSnow': 61.2,
+    'SnowyRock02': 56.2, 'SnowyRock03': 87.3, 'SnowyRock04': 100.8, 'SnowyRock05': 136.6, 'SnowyRock06': 73.7,
+    'SnowyRock07': 94.0, 'SnowyRock08': 75.7, 'SnowyRock09': 60.1, 'SnowyRock10': 55.9, 'SnowyRock11': 38.9,
+    'SnowyRock13': 92.3, 'SnowyRock14': 111.7, 'SnowyRock15': 168.9, 'SnowyRock16': 88.2, 'SnowyRock17': 66.0,
+    'SnowyRock18': 74.8, 'SnowyRock19': 17.4, 'SnowyShrub01': 16.9, 'SnowyShrub02': 24.5, 'SnowyShrub03': 27.6,
+    'SnowyShrub04': 24.1, 'SnowyShrub05': 19.6, 'SnowyStatue01': 17.0, 'SnowyStatue02': 11.6, 'SnowyStatue03': 11.6,
+    'TombColumn01': 14.4, 'TombColumn02': 38.7, 'TombColumn03': 30.1, 'TombColumn04': 13.1, 'TreeDead01': 68.5,
+    'TreeDead02': 62.3, 'TreeDead07': 52.9, 'TreeEvergreen01b': 46.5, 'TreeEvergreen01c': 46.5,
+    'TreeEvergreen03b': 59.4, 'TreeIronHillsDead01': 39.2, 'TreeIronHillsDead02': 37.5,
+    'TreeIronHillsDeadLog01': 107.1, 'TreeSnowyDead01': 68.5, 'TreeSnowyDead02': 62.3, 'TreeSnowyDead03': 52.0,
+    'TreeSnowyDead04': 85.4, 'TreeSnowyDead05': 75.1, 'TreeSnowyDead06': 49.3, 'TreeSnowyDead07': 33.6,
+    'TreeSnowyDead08': 44.8, 'TreeSnowyDeadLog01': 90.4, 'TreeSnowySpruce01': 48.5, 'TreeSnowySpruce02': 41.4,
+    'TreeSnowySpruce03': 45.4, 'TreeSnowySpruce04': 30.8,
+}
+SNOW_REACH = 120.0      # a snow-capped thing may stand this far from snow ground (at a drift's edge)
+SNOWFALL_REACH = 300.0  # ... further while snow is falling (the 'snow' atmosphere paints no snow on the ground)
+
+
+def thaw(m, t, labels, textures, seed, weather=None):
+    """Swap every snow-capped object with no snow ground within SNOW_REACH (SNOWFALL_REACH while snow falls) for its
+    plain twin (SNOW_TWINS). Returns how many were swapped."""
+    import random
+    import numpy as np
+    from companion.biomes.ecology import _installed
+    snowy = [i for i, n in enumerate(textures) if 'snow' in (n or '').lower()]
+    snow = np.isin(labels, snowy) if snowy else np.zeros(labels.shape, bool)
+    H, W = snow.shape
+    acc = np.pad(snow.astype(np.int32), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    k = int((SNOWFALL_REACH if weather == 'snow' else SNOW_REACH) // 10)
+    rng = random.Random(seed + 7310)
+    objs = m.objects()
+    swapped = 0
+    for o in objs:
+        twins = SNOW_TWINS.get(o.get('template'))
+        if not twins:
+            continue
+        r, c = t.cell(o['x'], o['y'])
+        r, c = min(max(r, 0), H - 1), min(max(c, 0), W - 1)
+        y0, y1, x0, x1 = max(r - k, 0), min(r + k + 1, H), max(c - k, 0), min(c + k + 1, W)
+        if acc[y1, x1] - acc[y0, x1] - acc[y1, x0] + acc[y0, x0] > 0:
+            continue
+        plain = _installed(twins)
+        if plain:
+            twin = rng.choice(plain)
+            ratio = SNOW_SIZE.get(o['template'], 1.0) / SNOW_SIZE.get(twin, SNOW_SIZE.get(o['template'], 1.0))
+            o['template'] = twin
+            if abs(ratio - 1) > .15:
+                props = list(o.get('properties') or [])
+                k_ = next((i for i, p in enumerate(props) if p[0] == 'objectPrototypeScale'), None)
+                scale = (props[k_][2] if k_ is not None else 1.0) * min(max(ratio, .5), 2.0)
+                entry = ('objectPrototypeScale', 2, round(scale, 3))
+                if k_ is None:
+                    props.append(entry)
+                else:
+                    props[k_] = entry
+                o['properties'] = props
+            swapped += 1
+    if swapped:
+        m.set_objects(objs)
+    return swapped
