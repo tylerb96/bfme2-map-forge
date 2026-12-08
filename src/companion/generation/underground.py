@@ -94,7 +94,7 @@ FORCE_LAYOUT = None  # tests: draw this layout instead of one at random
 def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x, y, border, templates,
            half=50.0):
     """A fall into still water off a cavern wall: walking out from `origin`
-    in direction `a`, find the wall (60 of solid rock - not a pillar; never
+    in direction `a`, find the wall (150 of solid rock - not a pillar; never
     across a tunnel), carry the water to its foot in a narrow arm, and put
     the fall's foot where the water meets the wall. Returns (z, fall) or None."""
     H, W = z.shape
@@ -104,8 +104,8 @@ def _inlet(z, open_mask, tunnel_core, origin, a, start_r, max_r, water_level, x,
         c_, r_ = int((origin[0] + ca * rr) / CELL) + border, int((origin[1] + sa * rr) / CELL) + border
         if not (0 <= r_ < H and 0 <= c_ < W) or not open_mask[r_, c_]:
             run += 1
-            if run >= 6:
-                wall = rr - 50.0
+            if run >= 15:                     # 150 of rock: a wall, not a pillar (see the lake hall's inlets)
+                wall = rr - 140.0
                 break
         else:
             if tunnel_core[r_, c_] < 120:
@@ -1226,6 +1226,12 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             spine &= distance_to(deck) * CELL > 40          # never into a bridge's span
         lake &= ~spine & ~filled
         z = np.where(spine & (u < 1.1), np.maximum(z, FLOOR + 2.5), z)
+        # Water squeezed thinner than ~80 between causeways (they fan out to the island like spokes) is floor, not
+        # slivers of lake cracking the hub (eye review 2026-12-07); never under a bridge, which keeps its water.
+        core_ = distance_to(~lake) > 4
+        sliver = lake & (distance_to(core_) > 4.5) & (distance_to(deck) * CELL > 60 if deck.any() else True)
+        lake &= ~sliver
+        z = np.where(sliver, np.maximum(z, FLOOR + 2.5), z)
         bridge_keep = deck | spine                          # no inlet through a bridge, its banks or a causeway
         for o in bridge_objects:
             for e in o[6]:
@@ -1261,8 +1267,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     c_, r_ = int((center[0] + ca * rr) / CELL) + border, int((center[1] + sa * rr) / CELL) + border
                     if not (0 <= r_ < H and 0 <= c_ < W) or not open_mask[r_, c_]:
                         run += 1
-                        if run >= 6:                  # 60 of solid rock: the hall's wall, not a pillar
-                            wall = rr - 50.0
+                        if run >= 15:                 # 150 of solid rock: the hall's wall, not a pillar standing in
+                            wall = rr - 140.0         # the lake (60 let a fall pour off a rock islet: eye review 2026-12-07)
                             break
                     else:
                         if tunnel_core[r_, c_] < 120:
@@ -1341,10 +1347,24 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.layout = layout
     t.refresh()
     # worn floors (a dwarf gallery's rugs) only where the way runs between walls - not scored across an open hall
-    walled = 1 - smoothstep(220, 360, distance_to(t.rock) * CELL)
+    # A gallery: rock close by, and little open floor round it (under ~55% of a 500-unit square open) - so a way
+    # crossing a great hall, a Dwarrowdelf's open floor or a rift's lip isn't striped with rugs that read as long
+    # shadows from the camera (eye review 2026-12-07).
+    walled = (1 - smoothstep(120, 220, distance_to(t.rock) * CELL)) * (1 - smoothstep(.45, .6, _open_share(~t.rock, 25)))
     worn = (1 - smoothstep(30, 90, tunnel_core)) * walled
     t.track = worn * (smoothstep(400, 600, start_dist) * .7 + .3)
     return t
+
+
+def _open_share(open_, half):
+    """The share of open cells in the (2*half+1)-cell square round each cell (a box mean by summed tables)."""
+    a = np.pad(open_.astype(np.float64), half, mode='edge')
+    s = a.cumsum(0).cumsum(1)
+    s = np.pad(s, ((1, 0), (1, 0)))
+    k = 2 * half + 1
+    h, w = open_.shape
+    tot = s[k:k + h, k:k + w] - s[:h, k:k + w] - s[k:k + h, :w] + s[:h, :w]
+    return tot / (k * k)
 
 
 def _crack(mid, angle, length, breadth, rng):
@@ -1451,7 +1471,15 @@ def paint_labels(t, eco, seed):
         (rs, cs), d = t.window(sx_, sy_, yard + 160)
         labels[rs, cs][d < yard + 110 * mid[rs, cs] + 50 * fine[rs, cs]] = ri['field']
     center, great = t.great_hall
-    hall = np.hypot(t.x - center[0], t.y - center[1]) < great * (.75 + .1 * fine)
+    if getattr(t, 'delving', None) == 'dwarf':
+        # a planned hall's floor: a clean octagon of laid stone, not a ragged patch (eye review 2026-12-07: a noisy
+        # brown blob on the paved floor read as spilt mud)
+        a_ = random.Random(seed + 982).random() * math.pi / 4
+        u_ = (t.x - center[0]) * math.cos(a_) + (t.y - center[1]) * math.sin(a_)
+        v_ = -(t.x - center[0]) * math.sin(a_) + (t.y - center[1]) * math.cos(a_)
+        hall = np.maximum(np.maximum(np.abs(u_), np.abs(v_)), (np.abs(u_) + np.abs(v_)) / math.sqrt(2)) < great * .72
+    else:
+        hall = np.hypot(t.x - center[0], t.y - center[1]) < great * (.75 + .1 * fine)
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
     labels[t.rock] = ri['rock']
     labels[t.slope > .8] = ri['cliff']
@@ -1461,9 +1489,11 @@ def paint_labels(t, eco, seed):
     return labels
 
 
+# Free-standing columns must have a capped top: the Moria great-hall and throne columns are open shafts built to meet
+# a ceiling, and from the camera above each showed a black hole at its top (eye review 2026-12-07).
 DECOR = dict(
-    columns=['MoriaModuleDwarvenGreatHallColumnA', 'MoriaModuleDwarvenGreatHallColumnB', 'MoriaModuleDwarvenGreatHallColumnC'],
-    throne_columns=['MoriaModuleDwarvenThroneColumn'],
+    columns=['EreborColumn01', 'BlueMtnCol'],
+    throne_columns=['EreborColumn01'],
     arches=['MoriaModuleDwarvenCorridorArch'],
     torches=['GenericTorch2', 'EreborTorch'],
     remains=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'Bones04', 'Bones07'],
@@ -1479,15 +1509,14 @@ DECOR = dict(
 
 KIND_DECOR = {
     'dwarf': dict(
-        columns=['MoriaModuleDwarvenGreatHallColumnA', 'MoriaModuleDwarvenGreatHallColumnB', 'MoriaModuleDwarvenGreatHallColumnC',
-                 'BlueMtnCol'],
+        columns=['EreborColumn01', 'BlueMtnCol'],
         arches=['MoriaModuleDwarvenCorridorArch'], torches=['EreborTorch', 'GenericTorch2'],
         remains=['MoriaSkeletonA', 'Bones04'],
         furniture=['MoriaTableA', 'MoriaTableB', 'MoriaChairA', 'MoriaBoxA', 'MoriaBoxB', 'EreborTable01', 'EreborRack01',
                    'EreborRack02', 'EreborBBQ01'],
         rubble=['MoriaDebrisPileB', 'MoriaRubble01', 'BlueMtnRubble'],   # (MoriaDebrisPileA: no texture; EBMineCart*: a 400x800 scripted prop)
         mine=['EreborCart01', 'EreborCart02', 'EreborCart03', 'EreborWheel',
-              'EreborWheel2', 'BlueMtnWheel', 'TimberPile01', 'Beams', 'LogBlock01', 'MoriaBucketA', 'MoriaHammerA',
+              'EreborWheel2', 'TimberPile01', 'Beams', 'LogBlock01', 'MoriaBucketA', 'MoriaHammerA',
               'MoriaHammerB', 'EreborCutter01'],
         banners=['EreborBanner', 'BlueMtnBanner'], treasure=['EreborGold01'], light=['BlueMtnGodRay'],
         sounds=['Amb_FireMoria1', 'Amb_WaterTroughMoria', 'Amb_DirtFall1']),
@@ -1501,8 +1530,10 @@ KIND_DECOR = {
     'natural': dict(
         columns=[], arches=[], torches=[], furniture=[],
         remains=['Bones04', 'Bones07'],
-        rocks=['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02', 'IronHillsRockyOutcropping01',
-               'IronHillsRockyOutcropping03', 'IronHillsRockyOutcropping05'],
+        # stalagmites and dark boulders; not the Iron Hills outcroppings, which are surface rock (a grassy top, snow-blue
+        # spikes) and broke the feel of a cave (eye review 2026-12-07)
+        rocks=['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02', 'RockColumn01', 'RockColumn03',
+               'RockColumn05', 'RockColumn07', 'RockColumn09', 'MordorRockClump01', 'MordorRockClump05', 'MordorRockClump09'],
         fungus=['MirkwoodShrub03', 'OptBushLG01', 'MirkwoodShrub03'],
         sounds=['Amb_WaterTroughMoria', 'Amb_BatSqueakSkitter1', 'Amb_DirtFall1']),
 }
@@ -1510,6 +1541,53 @@ KIND_DECOR = {
 
 FALL_DROP = 72.0      # the stock small falls' drop at scale 1 (vendor docs/game/water.md)
 FALL_UPSTREAM = math.pi / 2   # their upstream side (the lip) is the model's +y
+
+# The tall props' heights at scale 1 (mapworkshop.render.footprint.bounds), so each is sized to the delving: its rock
+# walls stand WALL_HEIGHT (70) over the floor, and a column three times the walls' height holds nothing up (the
+# eye review, 2026-12-07: 2.2x columns 450 high over 70-high walls, casting shadows across the whole delving).
+# Community Moria maps scale their columns 0.4-0.6 for the same reason.
+TALL = {'EreborColumn01': 227.0, 'BlueMtnCol': 228.0, 'EreborBanner': 97.0, 'BlueMtnBanner': 97.0, 'Statue01': 88.0,
+        'Statue02': 89.0, 'Statue03': 85.0, 'EreborWheel': 145.0, 'EreborWheel2': 138.0,
+        'EttenmoorsGoblinKingFortressTower': 236.0, 'LavaFall01': 122.0}
+STAND = {'columns': 1.6, 'banners': .95, 'statues': 1.15, 'mine': 1.15, 'tower': 2.1}   # height over WALL_HEIGHT
+
+
+def fit_scale(template, times):
+    """The scale that makes a tall prop `times` the walls' height (never larger than its own size), or None."""
+    h = TALL.get(template)
+    if not h:
+        return None
+    return min(1.0, times * WALL_HEIGHT / h)
+
+
+def wall_spot(t, x, y, reach=140.0, gap=(6.0, 22.0), rock=None):
+    """The floor just off the nearest rock face within `reach` of (x, y): (px, py, facing), facing the way from the
+    wall out into the room (radians), or None. For what hangs on a wall or stands against it: webs, banners, a lava
+    fall down a chasm's side (rock = the chasm's walls)."""
+    if rock is None:
+        rock = t.rock
+    cache = t.__dict__.setdefault('_wall_fields', {})
+    key = id(rock)
+    if key not in cache:
+        d = distance_to(rock) * CELL
+        gy, gx = np.gradient(d)
+        cache[key] = (d, gx, gy)
+    d, gx, gy = cache[key]
+    (rs, cs), dist = t.window(x, y, reach)
+    sub = d[rs, cs]
+    ok = (sub >= gap[0]) & (sub <= gap[1]) & (dist <= reach)
+    if not ok.any():
+        return None
+    k = np.argmin(np.where(ok, dist, np.inf))
+    r, c = np.unravel_index(k, sub.shape)
+    r, c = r + rs.start, c + cs.start
+    nx, ny = gx[r, c], gy[r, c]
+    if nx == 0 and ny == 0:
+        return None
+    # rows run with y and columns with x (t.x[r, c], t.y[r, c]); the gradient of the distance points away from the rock
+    sy = 1.0 if t.y[min(r + 1, t.y.shape[0] - 1), c] >= t.y[r, c] else -1.0
+    sx = 1.0 if t.x[r, min(c + 1, t.x.shape[1] - 1)] >= t.x[r, c] else -1.0
+    return float(t.x[r, c]), float(t.y[r, c]), math.atan2(ny * sy, nx * sx)
 
 
 def place_falls(m, t, seed):
@@ -1555,7 +1633,10 @@ def decorate(m, t, objectives, seed):
         names = kit.get(kind) or []
         if not names:
             return False
-        ok = b.put(rng.choice(names), x0, y0, layer, radius=radius, angle=angle, max_slope=max_slope, scale=scale)
+        name = rng.choice(names)
+        if scale is None and kind in STAND:           # tall props sized to the delving's walls (TALL)
+            scale = fit_scale(name, STAND[kind])
+        ok = b.put(name, x0, y0, layer, radius=radius, angle=angle, max_slope=max_slope, scale=scale)
         if ok:
             counts[layer] = counts.get(layer, 0) + 1
         return ok
@@ -1575,15 +1656,17 @@ def decorate(m, t, objectives, seed):
         if one:
             kit['columns'] = [one]
         if getattr(t, 'dwarrowdelf', False):
-            # Dwarrowdelf: the whole hall a forest of great columns, twice a man's hall's height, in long straight rows
+            # Dwarrowdelf: the whole hall a forest of great columns, half as tall again as a hall's (2.2-2.6 times the
+            # walls), in long straight rows
             rows, spacing, row_gap = 9, rng.uniform(250, 290), rng.uniform(250, 290)
-            col_scale = rng.uniform(2.0, 2.4)
+            col_scale = rng.uniform(2.2, 2.6)          # times the walls' height (fit_scale), not the model's scale
     for rr in range(rows):
         off = (rr - (rows - 1) / 2) * (row_gap or rng.uniform(380, 520))
         for k in range(-9, 10):
             px, py = cx + ux * k * spacing + vx * off, cy + uy * k * spacing + vy * off
             if math.hypot(px - cx, py - cy) < great * .8 and t.corridor_dist[t.cell(px, py)] > (55 if col_scale else 70):
-                put('columns', px, py, 'GreatHallColumns', radius=45 if col_scale else 30, angle=axis, scale=col_scale)
+                put('columns', px, py, 'GreatHallColumns', radius=45 if col_scale else 30, angle=axis,
+                    scale=col_scale and fit_scale(kit['columns'][0], col_scale))
     if col_scale:
         # Dwarrowdelf: every great open floor (not the bases' halls, not the ways) stands in one forest of columns, all
         # in the same straight rows - the great hall's grid carried on through the halls beyond
@@ -1599,7 +1682,8 @@ def decorate(m, t, objectives, seed):
                 r_, c_ = t.cell(px, py)
                 if wall_d[r_, c_] < 150 or t.start_dist[r_, c_] < 950 or t.corridor_dist[r_, c_] < 55 or t.abyss[r_, c_]:
                     continue
-                put('columns', px, py, 'GreatHallColumns', radius=45, angle=axis, scale=col_scale)
+                put('columns', px, py, 'GreatHallColumns', radius=45, angle=axis,
+                    scale=fit_scale(kit['columns'][0], col_scale))
     # ...and along a dwarf rift's lips, colonnades the length of the hall
     for a_, b_ in getattr(t, 'colonnades', []):
         for px, py in resample([a_, b_], rng.uniform(250, 280)):
@@ -1607,25 +1691,37 @@ def decorate(m, t, objectives, seed):
             if t.abyss[r_, c_] or t.rock[r_, c_] or t.corridor_dist[r_, c_] < 150:
                 continue
             put('columns', px, py, 'Colonnade', radius=45, angle=math.atan2(b_[1] - a_[1], b_[0] - a_[0]),
-                scale=col_scale or rng.uniform(2.0, 2.4))
-    # Fire far below (dwarf and goblin delvings): a red glow of lava falls in the depths of an abyss, and its roar
+                scale=fit_scale(kit['columns'][0], col_scale or 2.2) if kit.get('columns') else None)
+    # Fire far below (dwarf and goblin delvings): lava pouring down the abyss's side walls from the lip to the floor,
+    # a red glow in the depths, and its roar. Each fall hangs on the wall face, as tall as the drop where it stands
+    # (eye review 2026-12-07: falls set upright in the chasm's middle at 2.2-3x stood out of it like posts).
     if t.abyss.any() and delving in ('dwarf', 'goblin') and _installed(['LavaFall01']):
         from mapworkshop.mapkit.blank import add_object
-        deep = distance_to(~t.abyss) * CELL
-        rows_, cols_ = np.nonzero(deep > 45)
+        lip = FLOOR
+        floor_z = float(np.percentile(t.z[t.abyss], 5))
+        drop = lip - floor_z
+        edge = distance_to(~t.abyss) * CELL
+        ramp = 60 * drop / ABYSS_DEPTH                 # the side wall's width (underground.build's smoothstep)
+        band = t.abyss & (edge > ramp * .35) & (edge < ramp * .6)
+        rows_, cols_ = np.nonzero(band)
         picks = list(range(len(rows_)))
         rng.shuffle(picks)
         lit = []
         for k_ in picks:
-            if len(lit) >= 16:
+            if len(lit) >= 14:
                 break
             px, py = float(t.x[rows_[k_], cols_[k_]]), float(t.y[rows_[k_], cols_[k_]])
-            if any(math.dist((px, py), q) < 260 for q in lit):
+            if any(math.dist((px, py), q) < 320 for q in lit):
                 continue
-            lit.append((px, py))
-            add_object(m, 'LavaFall01', px, py, angle=rng.uniform(0, math.tau), layer='AbyssFire',
-                       extra=[('objectPrototypeScale', 2, round(rng.uniform(2.2, 3.0), 3))])
-        for px, py in lit[::4]:
+            w_ = wall_spot(t, px, py, reach=ramp, gap=(ramp * .35, ramp * .6), rock=~t.abyss)
+            if not w_:
+                continue
+            here = float(t.z[t.cell(w_[0], w_[1])])
+            lit.append((w_[0], w_[1]))
+            # the sheet (thin along x) turned flat to the wall, its foot on the floor, its top at the lip
+            add_object(m, 'LavaFall01', w_[0], w_[1], angle=w_[2], layer='AbyssFire', z=floor_z - here,
+                       extra=[('objectPrototypeScale', 2, round(drop * .97 / TALL['LavaFall01'], 3))])
+        for px, py in lit[::3]:
             if _installed(['Amb_FireMoria1']):
                 add_object(m, 'Amb_FireMoria1', px, py, layer='AbyssFire')
         counts['AbyssFire'] = len(lit)
@@ -1663,7 +1759,7 @@ def decorate(m, t, objectives, seed):
         cy2 = sum(p[1] for p in outline) / len(outline)
         rad = sum(math.dist(p, (cx2, cy2)) for p in outline) / len(outline)
         mix = dict(guard=['furniture', 'remains', 'rubble', 'torches'], mine=['mine', 'mine', 'rubble', 'torches'],
-                   tomb=['ruins', 'remains', 'throne_columns', 'rubble'], pit=['remains', 'remains', 'rocks', 'rubble'],
+                   tomb=['ruins', 'remains', 'ruins', 'rubble'], pit=['remains', 'remains', 'rocks', 'rubble'],
                    grotto=['rocks', 'rocks', 'rubble', 'remains'])[kind]
         for _ in range(rng.randint(8, 16)):
             a, d = rng.random() * math.tau, rng.uniform(.25, .8) * rad
@@ -1695,9 +1791,11 @@ def decorate(m, t, objectives, seed):
             cx2 = sum(p[0] for p in outline) / len(outline)
             cy2 = sum(p[1] for p in outline) / len(outline)
             if kind in ('great', 'guard'):
-                for p_ in outline[::max(1, len(outline) // 6)]:        # banners round the walls
-                    bx, by = cx2 + (p_[0] - cx2) * .85, cy2 + (p_[1] - cy2) * .85
-                    put('banners', bx, by, 'DwarfBanners', radius=30, angle=math.atan2(cy2 - by, cx2 - bx))
+                for p_ in outline[::max(1, len(outline) // 6)]:        # banners hung on the walls, facing the room
+                    w_ = wall_spot(t, p_[0], p_[1], reach=160, gap=(4.0, 12.0))
+                    if w_:
+                        put('banners', w_[0], w_[1], 'DwarfBanners', radius=30, angle=w_[2] - math.pi / 2,
+                            max_slope=1.2)
             if kind == 'great':
                 for _ in range(rng.randint(1, 3)):
                     a, d = rng.random() * math.tau, rng.uniform(80, 260)
@@ -1712,8 +1810,10 @@ def decorate(m, t, objectives, seed):
                 continue
             cx2 = sum(p[0] for p in outline) / len(outline)
             cy2 = sum(p[1] for p in outline) / len(outline)
-            for p_ in outline[::max(1, len(outline) // 4)]:            # webs in the corners
-                put('webs', cx2 + (p_[0] - cx2) * .8, cy2 + (p_[1] - cy2) * .8, 'Webs', radius=30)
+            for p_ in outline[::max(1, len(outline) // 4)]:            # webs on the walls, flat against the rock
+                w_ = wall_spot(t, p_[0], p_[1], reach=160, gap=(4.0, 14.0))
+                if w_:
+                    put('webs', w_[0], w_[1], 'Webs', radius=30, angle=w_[2] - math.pi / 2, max_slope=1.2)
         if kit.get('tower') and rng.random() < .5:
             (gx, gy), great_r = t.great_hall
             a = rng.random() * math.tau
@@ -1826,7 +1926,7 @@ def _dress_wonder(m, b, kind, cx, cy, rad, rng, installed):
             nm = one(['Statue01', 'Statue02', 'Statue03'])
             if nm:
                 b.put(nm, cx + ux * .55 * rad - uy * side * .2 * rad, cy + uy * .55 * rad + ux * side * .2 * rad,
-                      'Wonder', radius=20, angle=a + math.pi)
+                      'Wonder', radius=20, angle=a + math.pi, scale=fit_scale(nm, STAND['statues']))
         ring(gold, rng.randint(2, 4), .1, .3, radius=8)
     elif kind == 'forge':
         ring(['EreborCutter01'], rng.randint(3, 5), .2, .6, radius=16)
@@ -1838,10 +1938,21 @@ def _dress_wonder(m, b, kind, cx, cy, rad, rng, installed):
         if snd:
             add_object(m, snd[0], cx, cy, 0.0, layer='Ambience')
     elif kind == 'den':
-        ring([f'ThickWebs0{k}' for k in range(1, 8)], rng.randint(8, 12), .4, .85, radius=30, face_in=True)
-        ring([f'SpiderWebs{k:02d}' for k in range(1, 12)], rng.randint(4, 8), .2, .7, radius=24)
-        ring([f'Cocooned0{k}' for k in range(1, 8)] + ['VictimWeb01', 'VictimWeb02'], rng.randint(5, 9), .15, .65,
-             radius=14)
+        # webs hang on the den's walls and close its corners (never standing in the open floor)
+        for names, n in (([f'ThickWebs0{k}' for k in range(1, 8)], rng.randint(8, 12)),
+                         ([f'SpiderWebs{k:02d}' for k in range(1, 12)], rng.randint(5, 9))):
+            for _ in range(n):
+                a = rng.random() * math.tau
+                w_ = wall_spot(b.t, cx + rad * math.cos(a), cy + rad * math.sin(a), reach=rad * .6, gap=(4.0, 14.0))
+                nm = one(names)
+                if w_ and nm:
+                    b.put(nm, w_[0], w_[1], 'Wonder', radius=26, angle=w_[2] - math.pi / 2, max_slope=1.2)
+        for _ in range(rng.randint(5, 9)):         # the webs' catch, by the walls where the webs hang
+            a = rng.random() * math.tau
+            w_ = wall_spot(b.t, cx + rad * math.cos(a), cy + rad * math.sin(a), reach=rad * .6, gap=(10.0, 40.0))
+            nm = one([f'Cocooned0{k}' for k in range(1, 8)] + ['VictimWeb01', 'VictimWeb02'])
+            if w_ and nm:
+                b.put(nm, w_[0], w_[1], 'Wonder', radius=14, angle=w_[2], max_slope=1.0)
         ring(bones, rng.randint(4, 8), .1, .7, radius=10)
 
 

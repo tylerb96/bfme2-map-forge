@@ -271,8 +271,9 @@ def kind(template):
 
 
 def _installed(names):
+    from companion.biomes.asset_rules import BROKEN       # in the game's lists, but not drawable from its files
     templates = _assets().templates
-    return [n for n in names if n and n.lower() in templates]
+    return [n for n in names if n and n.lower() in templates and n not in BROKEN]
 
 
 def _installed_texture(name):

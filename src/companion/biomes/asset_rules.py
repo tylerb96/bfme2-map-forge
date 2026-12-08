@@ -1,0 +1,190 @@
+"""Rules for where each asset may go (roadmap 1.0, P1 polish; owner 2026-12-07: "be very thorough and careful about
+the rules for where each individual asset goes and how each one works").
+
+This first part covers the scenes copied from the official and community maps (scene_library). A scene is set
+down whole on open, nearly level ground, so it may not hold a piece that only made sense in the terrain of
+the map it came from. White Zabad-abad (owner, 2026-12-03: "random rock walls, waterfalls to nowhere", "the
+mountain around the large gate ... awkward at best") showed mountain-face meshes, a mountain gate and dry
+waterfalls standing on a flat field.
+
+NOT_IN_SCENES lists those pieces with the reason; a scene holding any of them is left out (its other pieces were
+composed round it). Made by local/scratch/scene_audit.py + scene_unfit.py from each model's bounds
+(mapworkshop.render.footprint.bounds), then read through by hand:
+- needs its own terrain or setting: falls and their haze (they need a cliff and water at both ends, and are
+  placed only where a placer makes both), mountain and cliff-edge meshes, gates and walls built into a mountain
+  or a city (Minas Tirith, Helm's Deep, Cirith Ungol, Isengard, the Grey Havens), Moria's interior modules,
+  bridges, stairs and walkways that need two levels, dock segments hundreds of units long, unique set pieces
+  (Barad-dur, Fornost's falling tower), test objects (TEMP_Sphere, a create-a-hero skull);
+- floats: a base 50+ above the ground (built to stand on something that isn't there);
+- sunk into a slope: a base 60+ below the ground (built into a hillside);
+- towers over 240 or wider than 420: out of scale with an open field.
+Kept although flagged: banners, cocoons and the Dol Guldur catwalk hang from their own scene's walls, webs and
+towers; a catapult wreck lies on the ground; reef fish float in water.
+"""
+
+NOT_IN_SCENES = {
+    'AtmosphereDome': 'needs its own terrain or setting; towers (639); huge (1279)',
+    'BaradDur': 'needs its own terrain or setting; floats (base 688); towers (925)',
+    'BaradDur1': 'needs its own terrain or setting; floats (base 688); towers (925)',
+    'BaradDur2': 'needs its own terrain or setting; floats (base 590); towers (699)',
+    'BaradDur3': 'needs its own terrain or setting; floats (base 467); towers (614)',
+    'BaradDur4': 'needs its own terrain or setting; floats (base 397); towers (498)',
+    'BaradDur5': 'needs its own terrain or setting; floats (base 157); towers (423)',
+    'BaradDur6': 'needs its own terrain or setting; floats (base 57)',
+    'BaradDur8': 'needs its own terrain or setting; floats (base 517); towers (614)',
+    'BaradDur9': 'needs its own terrain or setting; floats (base 199); towers (382)',
+    'BlueMountainsGateDoors': 'needs its own terrain or setting',
+    'BlueMountainWall': 'needs its own terrain or setting',
+    'BlueMoutainBridge': 'needs its own terrain or setting; sunk into a slope (base -170); huge (422)',
+    'BlueMtnArch01': 'needs its own terrain or setting',
+    'BlueMtnMainGate': 'needs its own terrain or setting; sunk into a slope (base -187); huge (516)',
+    'BlueMtnMountainLarge': 'needs its own terrain or setting; sunk into a slope (base -74); towers (333)',
+    'BlueMtnMountainOpen': 'needs its own terrain or setting; floats (base 58); towers (467); huge (483)',
+    'CaHero_Skull': 'needs its own terrain or setting',
+    'CelduinDockSegmentA': 'needs its own terrain or setting; huge (514)',
+    'CelduinDockSegmentB': 'needs its own terrain or setting; huge (614)',
+    'CelduinDockSegmentC': 'needs its own terrain or setting; huge (816)',
+    'CelduinDockSegmentE': 'needs its own terrain or setting; huge (616)',
+    'CelduinDockSegmentI': 'needs its own terrain or setting; huge (885)',
+    'CelduinDockSegmentK': 'needs its own terrain or setting; huge (616)',
+    'CelduinDockSegmentO': 'needs its own terrain or setting',
+    'CelduinDockSegmentQ': 'needs its own terrain or setting; huge (476)',
+    'CelduinDockSegmentR': 'needs its own terrain or setting; huge (476)',
+    'CelduinDrawBridge01': 'needs its own terrain or setting',
+    'DaleBridge': 'needs its own terrain or setting',
+    'EBMineCartB': 'needs its own terrain or setting',
+    'EreborBridge': 'needs its own terrain or setting',
+    'Ereborcatapult': 'needs its own terrain or setting; sunk into a slope (base -61)',
+    'EreborCeiling02': 'needs its own terrain or setting; floats (base 100)',
+    'EreborDestructableDoor': 'needs its own terrain or setting',
+    'EreborEdge': 'needs its own terrain or setting',
+    'EreborEdgeBridge': 'needs its own terrain or setting',
+    'EreborEdgeCorner': 'needs its own terrain or setting',
+    'EreborEdgeEnd': 'needs its own terrain or setting',
+    'EreborEdgeNiche': 'needs its own terrain or setting',
+    'EreborEdgeSpout': 'needs its own terrain or setting',
+    'EreborEdgeWall': 'needs its own terrain or setting',
+    'EreborMountainOpen': 'needs its own terrain or setting; sunk into a slope (base -82); towers (333); huge (480)',
+    'EreborTrack': 'needs its own terrain or setting',
+    'EreborTrackDown': 'needs its own terrain or setting',
+    'EreborTrackEnd': 'needs its own terrain or setting',
+    'EreborTrackMiddle': 'needs its own terrain or setting; floats (base 150)',
+    'EreborTrackTurn': 'needs its own terrain or setting',
+    'EreborWell': 'floats (base 57)',
+    'Fornost_FallingTower': 'needs its own terrain or setting; towers (258)',
+    'FornostSuperWeapon': 'needs its own terrain or setting',
+    'ForStronghold': 'needs its own terrain or setting',
+    'GBGHBase': 'huge (1462)',
+    'GBGHDecWallEA': 'sunk into a slope (base -150)',
+    'GBGHDecWallEB': 'sunk into a slope (base -150)',
+    'GBGHGenTowI': 'towers (242)',
+    'GBGHSeaSideA': 'needs its own terrain or setting',
+    'GBGHSeaSideB': 'needs its own terrain or setting',
+    'GBGHShipYard': 'needs its own terrain or setting; huge (885)',
+    'GBGHWallB': 'sunk into a slope (base -150)',
+    'GBGHWallTowA': 'needs its own terrain or setting; sunk into a slope (base -150)',
+    'GBGHWallTowC': 'needs its own terrain or setting; sunk into a slope (base -150)',
+    'GBWTopStair': 'needs its own terrain or setting',
+    'HelmsDeepdiStair1': 'needs its own terrain or setting; huge (638)',
+    'HelmsDeepdiWall1': 'needs its own terrain or setting',
+    'HelmsDeepdwStairsA2': 'needs its own terrain or setting',
+    'HelmsDeepGatehouseLeft': 'needs its own terrain or setting',
+    'HelmsDeepGatehouseRight': 'needs its own terrain or setting',
+    'HelmsDeepkiSectionA5': 'needs its own terrain or setting',
+    'HelmsDeepkiSectionB': 'needs its own terrain or setting',
+    'HelmsDeepRampart03': 'needs its own terrain or setting',
+    'HelmsDeepRampart04': 'needs its own terrain or setting; floats (base 94)',
+    'HelmsDeepSectionAi': 'needs its own terrain or setting',
+    'HighPass_FallingIceTower': 'needs its own terrain or setting; towers (321)',
+    'InvisibleCollision01': 'needs its own terrain or setting',
+    'IronHillsCulvert01': 'needs its own terrain or setting',
+    'IsengardCastleGate1': 'needs its own terrain or setting',
+    'IsengardCastleGate2': 'needs its own terrain or setting',
+    'IsengardDam': 'needs its own terrain or setting',
+    'LavaBridge': 'needs its own terrain or setting',
+    'Lavafall01': 'needs its own terrain or setting',
+    'MenWallPosternGateSmall': 'needs its own terrain or setting',
+    'MinisGate2': 'needs its own terrain or setting',
+    'MinisGate4R': 'needs its own terrain or setting',
+    'MinisGate5': 'needs its own terrain or setting',
+    'MinisGate7': 'needs its own terrain or setting',
+    'MinisStoneGuard1': 'needs its own terrain or setting',
+    'MinisStoneGuard2': 'needs its own terrain or setting',
+    'MinisWallBR': 'needs its own terrain or setting',
+    'MinisWallBuilding01': 'needs its own terrain or setting',
+    'MinisWallBuilding02': 'needs its own terrain or setting',
+    'MinisWallBuilding03': 'needs its own terrain or setting',
+    'MinisWallBuilding04': 'needs its own terrain or setting',
+    'MordorCirithUngolBridgeB': 'needs its own terrain or setting; floats (base 41)',
+    'MordorCirithUngolGateDoor': 'needs its own terrain or setting',
+    'MordorCirithUngolTowerC': 'needs its own terrain or setting; floats (base 105)',
+    'MordorCirithUngolTowerC_Prop': 'needs its own terrain or setting; floats (base 105)',
+    'MordorCirithUngolWallA': 'needs its own terrain or setting; floats (base 107)',
+    'MordorCirithUngolWallD': 'needs its own terrain or setting; floats (base 107)',
+    'MordorCirithUngolWallE': 'needs its own terrain or setting; floats (base 105)',
+    'MordorCirithUngolWallJ': 'needs its own terrain or setting; floats (base 107)',
+    'MordorCirithUngolWallN': 'needs its own terrain or setting; floats (base 108)',
+    'MoriaModuleCorridorStraightA1': 'needs its own terrain or setting',
+    'MoriaModuleCorridorStraightA2': 'needs its own terrain or setting',
+    'MoriaModuleCorridorStraightA3': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenCorridorArch': 'needs its own terrain or setting; floats (base 48)',
+    'MoriaModuleDwarvenCorridorStairsA': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenCorridorStraightA': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenGreatHallColumnC': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenThroneColumn': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenThroneRoom': 'needs its own terrain or setting; huge (635)',
+    'MoriaModuleDwarvenTrollPitA1': 'needs its own terrain or setting; towers (241); huge (439)',
+    'MoriaModuleDwarvenTrollPitA3': 'needs its own terrain or setting',
+    'MoriaModuleDwarvenTrollPitA5': 'needs its own terrain or setting',
+    'MoriaModuleMineStraightAMid': 'needs its own terrain or setting',
+    'MoriaModuleMineStraightC2': 'needs its own terrain or setting',
+    'MoriaModuleMineStraightC3': 'needs its own terrain or setting',
+    'OsgiliathBridge2Center': 'needs its own terrain or setting; sunk into a slope (base -128)',
+    'OsgiliathBridge2Left': 'needs its own terrain or setting; sunk into a slope (base -128)',
+    'OsgiliathBridgeCenter': 'needs its own terrain or setting; sunk into a slope (base -128)',
+    'OsgiliathStairs01': 'needs its own terrain or setting',
+    'OsgiliathStairs02': 'needs its own terrain or setting',
+    'OsgiliathStairs03': 'needs its own terrain or setting',
+    'RivendellWaterfall01': 'needs its own terrain or setting; towers (305)',
+    'RivendellWaterfall02': 'needs its own terrain or setting; towers (311)',
+    'RivGTower': 'needs its own terrain or setting',
+    'RivRHall': 'needs its own terrain or setting',
+    'RivRTower': 'needs its own terrain or setting',
+    'RivWalkCurv': 'needs its own terrain or setting',
+    'RivWalkCurvT': 'needs its own terrain or setting; floats (base 52)',
+    'RivWalkCurvT1': 'needs its own terrain or setting; floats (base 52)',
+    'RivWalkRamp': 'needs its own terrain or setting',
+    'RivWalkway': 'needs its own terrain or setting',
+    'RivWalkway3': 'needs its own terrain or setting',
+    'RivWalkway3T': 'needs its own terrain or setting; floats (base 52)',
+    'RivWalkwayT1': 'needs its own terrain or setting; floats (base 52)',
+    'TEMP_Sphere': 'needs its own terrain or setting',
+    'Tower_FromZeroHourThatCanTopple': 'needs its own terrain or setting',
+    'Waterfall1': 'needs its own terrain or setting',
+    'Waterfall2': 'needs its own terrain or setting',
+    'Waterfall3': 'needs its own terrain or setting',
+    'WaterfallC01': 'needs its own terrain or setting',
+    'WaterfallC02': 'needs its own terrain or setting',
+    'WaterfallC03': 'needs its own terrain or setting',
+    'WaterfallC04': 'needs its own terrain or setting',
+    'WeathertopStair': 'needs its own terrain or setting',
+    'WideWaterfall01': 'needs its own terrain or setting',
+    'WtrflHaze': 'needs its own terrain or setting',
+    'WtrflSteam': 'needs its own terrain or setting',
+}
+
+# Templates the game's own files can't draw (local/scratch/asset_audit.py, 2026-12-07: every template the
+# generator names, its model loaded and its textures looked up): never placed by anything. Particle proxies
+# (p_* models: WtrflHaze, BigDustCloud...) are drawn by their particle systems and aren't listed.
+BROKEN = {
+    'BlueMtnWheel': 'its model bb_wheel is not in the game files',
+    'Flag01': 'its texture pg03.tga is not in the game files (a magenta flag)',
+    'RuinStone01': 'its texture bib.tga is not in the game files',
+    'MordorBaseDefenceFoundation': 'its model obbfoundationx is not in the game files',
+}
+NOT_IN_SCENES.update(BROKEN)
+
+
+def scene_fits(items):
+    """A scene may be set down on open ground: none of its pieces needs a setting the open ground can't give."""
+    return not any(it[0] in NOT_IN_SCENES for it in items)

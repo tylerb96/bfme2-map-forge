@@ -41,10 +41,12 @@ WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_wa
 
 
 def _library():
+    from companion.biomes.asset_rules import scene_fits
     from companion.biomes.scene_library import SCENES
     by = defaultdict(list)
     for kind, culture, weight, radius, items in SCENES:
-        by[(kind, culture)].append((weight, radius, items))
+        if scene_fits(items):       # no pieces that need the terrain of the map they came from (asset_rules)
+            by[(kind, culture)].append((weight, radius, items))
     return by
 
 
