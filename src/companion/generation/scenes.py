@@ -16,6 +16,7 @@ import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
 
+from companion.biomes import asset_rules
 from companion.generation.terrain import CORRIDOR_HALF
 
 # Which cultures' scenes a region draws on (weights); 'generic' fills in everywhere.
@@ -103,6 +104,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
         wet_needed = any(it[6] for it in items)
         wet_ok = False
         wet_needed = wet_needed or any(WATERY.search(it[0]) for it in items)
+        seats = []
         for tpl, dx, dy, a, s, solid, on_water in items:
             on_water = on_water or bool(WATERY.search(tpl))
             px, py = x + dx * c_ - dy * s_, y + dx * s_ + dy * c_
@@ -113,12 +115,17 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
                 if not t.water[r, c]:
                     return None
                 wet_ok = True
+                seats.append(0.0)
                 continue
             if t.water[r, c] or t.slope[r, c] > .4 or abs(t.z[r, c] - z0) > 22:
                 return None
             if solid and (blocked[r, c] or t.corridor_dist[r, c] < CORRIDOR_HALF * .9):
                 return None
-        return None if (wet_needed and not wet_ok) else (c_, s_)
+            z = asset_rules.seat(t, tpl, px, py, a + turn, s)     # long pieces: sunk to the ground, never hanging
+            if z is None:
+                return None
+            seats.append(z)
+        return None if (wet_needed and not wet_ok) else (c_, s_, seats)
 
     kinds = [k for k in weights if weights[k] > 0]
     for _ in range(n * 4):
@@ -142,16 +149,16 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
             if any(math.dist((x, y), (a, b)) < rr + radius + 120 for a, b, rr in taken):
                 continue
             turns = [rng.random() * math.tau for _ in range(6 if kind == 'dock' else 2)]
-            rot = next((tr for tr in turns if fits(items, x, y, tr)), None)
-            if rot is None:
+            fit = next(((tr, f) for tr in turns for f in [fits(items, x, y, tr)] if f), None)
+            if fit is None:
                 continue
-            c_, s_ = math.cos(rot), math.sin(rot)
-            for tpl, dx, dy, a, s, solid, on_water in items:
+            rot, (c_, s_, seats) = fit
+            for (tpl, dx, dy, a, s, solid, on_water), z in zip(items, seats):
                 extra = [('uniqueID', 3, f'Scene{len(placed) + 1}_{tpl}_{report["objects"] + 1}')]
                 if abs(s - 1) > .01:
                     extra.append(('objectPrototypeScale', 2, float(s)))
                 add_object(m, tpl, x + dx * c_ - dy * s_, y + dx * s_ + dy * c_, angle=a + rot,
-                           layer=f'Scene_{kind.replace(" ", "")}', extra=extra)
+                           layer=f'Scene_{kind.replace(" ", "")}', extra=extra, z=z)
                 report['objects'] += 1
             placed.append((kind, x, y, radius))
             taken.append((x, y, radius + 60))

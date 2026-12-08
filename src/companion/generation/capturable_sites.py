@@ -21,6 +21,7 @@ import random
 
 from mapworkshop.mapkit.sites import LINKED, neutral_site, shipwright
 
+from companion.biomes import asset_rules
 from companion.generation import fair_placement, guardrails, lairs
 from companion.generation import odds
 
@@ -228,7 +229,11 @@ def pass_barricades(m, t, pocket_info, seed):
                     continue
                 if t.water[r, c] or t.slope[r, c] > .35 or t.corridor_dist[r, c] < CORRIDOR_HALF + 50:
                     continue
-                add_object(m, rng.choice(pieces), x, y, math.atan2(uy, ux) + math.pi / 2, layer='PassBarricades')
+                tpl = rng.choice(pieces)
+                z = asset_rules.seat(t, tpl, x, y, math.atan2(uy, ux) + math.pi / 2)     # sunk to the ground, never hanging
+                if z is None:
+                    continue
+                add_object(m, tpl, x, y, math.atan2(uy, ux) + math.pi / 2, layer='PassBarricades', z=z)
                 placed += 1
     return placed
 

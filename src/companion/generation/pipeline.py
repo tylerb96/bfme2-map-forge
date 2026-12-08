@@ -136,6 +136,49 @@ def resolve_symmetry(fairness=60, symmetry=None):
     return out
 
 
+
+CHANNEL_REACH = 280.0      # open water this far on both sides: a lake or the sea, not a river's channel
+
+
+def _channel_runs(line, height_at, level, step=60.0, rise=2.0):
+    """The stretches of a river's line that run in a channel, for its flowing strip. A river laid out before the
+    land was shaped may cross a lake, run along a strait or wrap round an island's coast (48 Auto maps,
+    2026-12-08: 1,012 of 1,717 strip sections over open water, on 24 maps) - a current drawn across still
+    water. A point is in a channel when the bank (ground `rise` above `level`) is within CHANNEL_REACH on both
+    sides; each run reaches one step past its channel into the open water it pours into, and runs under four
+    steps are dropped."""
+    from companion.generation.terrain import resample
+    pts = resample([tuple(map(float, p)) for p in line], step)
+    if len(pts) < 2:
+        return []
+
+    def bank(x, y, nx, ny):
+        d = 0.0
+        while d < CHANNEL_REACH and height_at(x + nx * d, y + ny * d) < level + rise:
+            d += 10.0
+        return d
+    inside = []
+    for i, (x, y) in enumerate(pts):
+        ax, ay = pts[max(i - 1, 0)]
+        bx, by = pts[min(i + 1, len(pts) - 1)]
+        hd = math.atan2(by - ay, bx - ax)
+        nx, ny = -math.sin(hd), math.cos(hd)
+        left, right = bank(x, y, nx, ny), bank(x, y, -nx, -ny)
+        inside.append(left < CHANNEL_REACH and right < CHANNEL_REACH)
+    runs, i = [], 0
+    while i < len(pts):
+        if not inside[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(pts) and inside[j + 1]:
+            j += 1
+        a, b = max(i - 1, 0), min(j + 1, len(pts) - 1)
+        if b - a + 1 >= 4:
+            runs.append(pts[a:b + 1])
+        i = j + 1
+    return runs
+
 def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None, lair_requests=None,
              site_requests=None, fairness=60, seed=None, options=None, balance_retry=True, symmetry=None):
     """drawn_polygon: shapely Polygon in the schematic's [0,1] space. teams:
@@ -1107,7 +1150,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if t.water_level is not None:
         from mapworkshop.mapkit.rivers import add_river, bank_width
         L = int(t.water_level)
-        blank.water_plane(m, 'Water', L, uv_speed=.035)
+        # Still water looks still (owner 2026-12-08: "lakes seem to have intense rivers or currents randomly in
+        # them"): the plane drifted with wtr_Riv03, a river's water (wind .02); EA's lakes are Wtr_Moat (.01, 43
+        # of their 64 maps' areas) or the near-still pond (.001). The sea keeps the moat's slow drift.
+        sea = getattr(t, 'sea', None)
+        has_sea = sea is not None and bool(np.asarray(sea).any())
+        blank.water_plane(m, 'Water', L, uv_speed=.035, shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D')
         # Let depth show: shallow fords and beaches stay see-through, water
         # turns opaque by ~12 deep (the blank map's 3 made a wadeable ford and
         # an impassable river look alike).
@@ -1121,10 +1169,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         for river in t.rivers:
             if river['kind'] == 'braided':
                 continue          # its strands are carved channels under the water plane, no single strip
-            try:
-                add_river(m, river['name'], river['line'], bank_width(river['line'], height_at, L + 1), L + 1)
-            except ValueError:
-                pass
+            for k, run in enumerate(_channel_runs(river['line'], height_at, L + 1)):
+                try:
+                    add_river(m, river['name'] + ('' if k == 0 else f'_{k + 1}'), run, bank_width(run, height_at, L + 1), L + 1)
+                except ValueError:
+                    pass
         ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = No\nEnd\n'
     camera = float(options.camera_height or auto_camera(width, height))
     blank.set_world(m, cameraMaxHeight=camera)

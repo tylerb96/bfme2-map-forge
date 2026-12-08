@@ -90,6 +90,10 @@ def masks(t, farms, objectives):
     soft = (yard < YARD_COVER) | (t.track > .35)
     if t.water_level is not None:
         hard |= t.z < t.water_level + .8
+        # Grass and shrubs stop at the shallows: a probe of 48 maps (2026-12-08) found ~250 meadow tufts a map
+        # drowned in open water - ghosts under the surface, spent from the land's budget. Reeds, marsh and
+        # shore pieces ask for the water themselves (`allow`) and stay.
+        soft |= t.z < t.water_level - 1.5
     ex, ey = t.extent
     outside = (t.x < 60) | (t.y < 60) | (t.x > ex - 60) | (t.y > ey - 60)
     hard |= outside

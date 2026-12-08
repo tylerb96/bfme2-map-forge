@@ -30,6 +30,7 @@ import random
 
 import numpy as np
 
+from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
 from companion.generation import terrain as terrain_module
 from companion.generation.terrain import CELL, START_FLAT, astar, chaikin, resample, smoothstep
@@ -285,10 +286,14 @@ class _Builder:
         if any(math.hypot(x - a, y - b) < radius + rr for a, b, rr in self.placed[-60:]):
             return False
         local = spot_random(self.seed, template, x, y)
+        turn = local.random() * math.tau if angle is None else angle
+        z = asset_rules.seat(t, template, x, y, turn, scale or 1.0)     # long ruins: sunk to the ground, never hanging
+        if z is None:
+            return False
         extra = [('originalOwner', 3, owner)] if owner else []
         if scale:
             extra.append(('objectPrototypeScale', 2, float(round(scale, 3))))
-        add_object(self.m, template, x, y, angle=local.random() * math.tau if angle is None else angle, layer=layer, extra=extra)
+        add_object(self.m, template, x, y, angle=turn, layer=layer, extra=extra, z=z)
         self.placed.append((x, y, radius))
         self.count += 1
         return True

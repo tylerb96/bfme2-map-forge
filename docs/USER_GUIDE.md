@@ -59,7 +59,10 @@ Every kind of ground has its own things in it, as on the official and the best c
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
 the woods, dead trees and old bones out on the plains, spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
-snow; where the ground has none it is the same thing without the snow. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
+snow; where the ground has none it is the same thing without the snow. Grass and shrubs stop at the
+shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
+its low side meets the ground, as on the official maps, so no end hangs in the air; where that would bury it,
+it goes elsewhere. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
 and livestock by a hamlet, a dock with its boats and nets where a hamlet meets the water, an orc camp out in
 the wilds, a battlefield's barricades and fallen beside a road between the sides, ruins under a cliff -
 each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town
@@ -394,7 +397,9 @@ How deep water behaves in the game: water more than 6 deep blocks armies; less c
 waded. Lakes and rivers are deep bank to bank - only a narrow shelf along the shore can be
 walked - and the water darkens with depth, so a ford looks shallow and a river looks deep.
 Streams, braided rivers and marsh are kept wadeable. Roads go round lakes rather than
-across them.
+across them. Rivers and streams flow (their water drifts downstream, between their banks); lakes,
+ponds and the sea lie still - a lake barely stirs, the sea drifts slowly - and a river's current ends
+where it pours into a lake or the sea.
 
 On a mirrored map a river can't simply run edge to edge (it would favour someone), so the
 same channel runs down every gap between the bases - straight through to a pool in the

@@ -13,6 +13,7 @@ import numpy as np
 from mapworkshop.mapkit.blank import add_object
 from mapworkshop.mapkit.sites import FLAG, flag_position, neutral_site
 
+from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
 
 HOLD_RUINS = ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'DwarvishRuinSnow05', 'DwarvishRuinSnow07']
@@ -86,7 +87,11 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
                     from companion.generation.terrain import CORRIDOR_HALF
                     if t.corridor_dist[r, c] < CORRIDOR_HALF + 30:
                         continue                                    # never on a route
-                    add_object(m, rng.choice(ruins), px, py, a + math.pi / 2, layer='HoldRuins')
+                    tpl = rng.choice(ruins)
+                    z = asset_rules.seat(t, tpl, px, py, a + math.pi / 2)     # sunk to the ground, never hanging
+                    if z is None:
+                        continue
+                    add_object(m, tpl, px, py, a + math.pi / 2, layer='HoldRuins', z=z)
                 report['holds'] += 1
         out.append(site)
     return out, report
