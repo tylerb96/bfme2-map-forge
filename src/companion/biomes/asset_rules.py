@@ -325,8 +325,9 @@ def thaw(m, t, labels, textures, seed, weather=None):
 # our pieces sit as well as EA's - except long ruins and rubble: 11.5% had a corner hanging 8+ in the air (EA 3.7%),
 # from slabs and broken walls 130-180 long set down by their centre on a ridge or a cliff's lip. EA sinks such pieces
 # into the ground (a negative z). seat() does the same, and turns the spot down when sinking would bury the piece.
-# FOOTPRINT: the model box (x0, y0, x1, y1, height) of every flat-bottomed piece the generator places that is 20 or
-# more across - scenes scale pieces up 2-3x (local/scratch/footprint_table.py, from the catalogue).
+# FOOTPRINT: the model box (x0, y0, x1, y1, height) of every flat-bottomed piece the generator places (its own and the
+# toolkit's sites and lairs) that is 20 or more across - scenes scale pieces up 2-3x - markers and decals left out
+# (local/scratch/footprint_table.py, from the catalogue).
 FOOTPRINT = {
     'BaradDur': (-112, 121, 107, 206, 237), 'BaradDur1': (-112, 121, 107, 206, 237),
     'BaradDur2': (-43, 122, 38, 204, 109), 'BaradDur3': (-51, 120, 46, 206, 147),
@@ -403,69 +404,68 @@ FOOTPRINT = {
     'EreborWheel2': (-46, -63, 46, 63, 138), 'EttenmoorsGoblinKingFortressTower': (-38, -43, 37, 43, 236),
     'EttenmoorsGoblinKingWall1': (-6, -19, 9, 19, 58), 'EttenmoorsGoblinKingWall2': (-6, -22, 11, 19, 63),
     'EttenmoorsGoblinKingWall3': (-6, -20, 10, 19, 58), 'EttenmoorsGoblinKingWall4': (-6, -19, 12, 19, 58),
-    'ExpansionLocatorTemplate': (-63, -63, 63, 70, 121), 'FangornTrollCave': (-86, -102, 71, 128, 110),
-    'FarmTemplate': (-301, -301, 301, 301, 72), 'FeedingTroughs': (-2, -14, 2, 14, 2),
+    'FangornTrollCave': (-86, -102, 71, 128, 110), 'FeedingTroughs': (-2, -14, 2, 14, 2),
     'Fern01': (-14, -13, 12, 14, 10), 'FireBonfire': (-14, -12, 15, 12, 25),
     'FireBonfireBigSmoke': (-14, -12, 15, 12, 25), 'FireCampfire': (-14, -12, 15, 12, 25),
-    'FireDrakeLair': (-41, -47, 60, 60, 71), 'Flag01': (0, 0, 0, 20, 15), 'Footprints': (-7, -58, 7, 58, 0),
-    'ForBRamp1': (-48, -65, 45, 126, 60), 'ForBRamp2': (-63, -52, 111, 58, 113), 'ForBWall1': (-77, -65, 76, 39, 60),
-    'ForBWall2': (-48, -65, 39, 39, 60), 'ForBWall3': (-62, -58, 83, 89, 60), 'ForBWall4': (-77, -65, 93, 79, 60),
-    'ForBWall5': (-19, -74, 18, 72, 60), 'ForStronghold': (-105, -156, 86, 141, 155),
-    'FornostBrokenStatue1': (-37, -35, 36, 34, 49), 'FornostBrokenStatue2': (-28, -22, 36, 20, 19),
-    'FornostBrokenStatue3': (-37, -63, 87, 44, 50), 'FornostSuperWeapon': (-144, -157, 114, 143, 221),
-    'GBCastleWallF': (-47, -37, 47, 37, 78), 'GBCastleWallsA': (-72, -70, 72, 70, 79),
-    'GBFireObject': (-10, -9, 11, 9, 32), 'GBGHArcade': (-53, -53, 90, 169, 95),
-    'GBGHBudHall': (-57, -94, 57, 94, 106), 'GBGHGenBudA': (-19, -19, 19, 19, 90),
-    'GBGHGenBudB': (-14, -20, 14, 20, 74), 'GBGHGenBudC': (-17, -19, 17, 19, 90),
-    'GBGHGenBudD': (-53, -24, 44, 24, 86), 'GBGHGenBudE': (-27, -58, 27, 58, 226),
-    'GBGHGenBudF': (-48, -57, 48, 57, 194), 'GBGHGenBudG': (-38, -64, 38, 44, 178),
-    'GBGHGenDecA': (-11, -11, 11, 11, 39), 'GBGHGenDecB': (-12, -12, 12, 12, 34),
-    'GBGHGenGazA': (-15, -15, 15, 15, 59), 'GBGHGenGazB': (-30, -30, 30, 30, 65),
-    'GBGHGenTowA': (-34, -34, 34, 34, 129), 'GBGHGenTowB': (-13, -13, 13, 13, 101),
-    'GBGHGenTowC': (-21, -21, 21, 21, 157), 'GBGHGenTowD': (-22, -22, 22, 22, 183),
-    'GBGHGenTowE': (-22, -22, 22, 22, 180), 'GBGHGenTowG': (-22, -22, 22, 22, 183),
-    'GBGHGenTowH': (-74, -34, 74, 34, 210), 'GBGHGenTowI': (-34, -34, 34, 34, 242),
-    'GBWTOPColumn1': (-9, -11, 8, 11, 74), 'GBWTOPColumn2': (-8, -18, 8, 18, 66),
-    'GBWTopRBud1': (-24, -35, 24, 35, 71), 'GBWTopRBud2': (-13, -40, 13, 40, 73),
-    'GBWTopRBud3': (-6, -32, 9, 34, 117), 'GBWTopStair': (-49, -135, 37, 138, 9),
-    'GBWTopStatue3': (-20, -18, 19, 17, 13), 'GBWTopWall1': (-25, -26, 25, 26, 58),
-    'GBWTopWall2': (-6, -22, 6, 22, 47), 'GBWTopWall3': (-14, -62, 14, 62, 64), 'GoblinTent2': (-36, -29, 29, 29, 26),
-    'GoblinTent3': (-40, -26, 32, 28, 57), 'GoblinTent4': (-42, -41, 51, 47, 35),
-    'GoblinTent5': (-54, -48, 41, 41, 33), 'GondorAmonHenB1': (-73, -100, 73, 100, 169),
-    'GondorAmonHenB2': (-61, -34, 61, 34, 106), 'GondorAmonHenB3': (-103, -79, 103, 79, 169),
-    'GondorAmonHenB4': (-111, -78, 111, 78, 148), 'GondorAmonHenB5': (-69, -65, 69, 65, 107),
-    'GondorAmonHenC1': (-21, -10, 21, 10, 44), 'GondorAmonHenC2': (-8, -11, 8, 11, 51),
-    'GondorAmonHenC3': (-20, -22, 20, 22, 62), 'GondorAmonHenC4': (-12, -11, 12, 11, 56),
-    'GondorAmonHenC5': (-25, -12, 17, 20, 37), 'GondorAmonHenR1': (-16, -16, 18, 14, 16),
-    'GondorAmonHenR2': (-22, -17, 16, 34, 12), 'GondorAmonHenR3': (-29, -12, 14, 16, 14),
-    'GondorAmonHenS1': (-24, -11, 17, 11, 34), 'GondorAmonHenS2': (-14, -21, 14, 21, 24),
-    'GondorAmonHenSP': (-50, -11, 53, 11, 20), 'GondorAmonHenW1': (-14, -86, 14, 86, 44),
-    'GondorAmonHenW2': (-5, -29, 5, 29, 43), 'GondorAmonHenW3': (-5, -56, 5, 56, 44),
-    'GondorAmonHenW4': (-5, -97, 5, 97, 44), 'GondorAmonHenW5': (-23, -46, 23, 46, 43),
-    'GondorBuildingGeneral01': (-17, -39, 15, 38, 74), 'GondorBuildingGeneral07': (-15, -28, 15, 28, 65),
-    'GondorBuildingGeneral09': (-14, -26, 14, 26, 65), 'GondorBuildingGeneral10': (-8, -26, 16, 26, 58),
-    'GondorBuildingGeneral11': (-19, -15, 20, 15, 95), 'GondorBuildingGeneral13': (-20, -56, 16, 56, 101),
-    'GondorBuildingGeneral14': (-15, -42, 15, 24, 64), 'GondorBuildingGeneral15NoFireD1': (-13, -33, 13, 36, 83),
-    'GondorBuildingGeneral16': (-20, -32, 23, 34, 64), 'GondorBuildingGeneral18': (-13, -14, 13, 14, 97),
-    'GondorBuildingGeneral19': (-15, -25, 16, 21, 68), 'GondorBuildingGeneral20': (-15, -28, 16, 28, 57),
-    'GondorBuildingGeneral22': (-11, -30, 11, 30, 50), 'GondorBuildingGeneral23': (-12, -17, 12, 16, 67),
-    'GondorBuildingGeneral24': (-13, -37, 12, 37, 103), 'GondorBuildingGeneral25': (-18, -42, 16, 42, 74),
-    'GondorBuildingGeneral26': (-13, -39, 13, 39, 74), 'GondorBuildingGeneral28': (-18, -22, 18, 22, 80),
-    'GondorBuildingGeneral29': (-17, -23, 17, 23, 105), 'GondorBuildingGeneral30': (-12, -58, 12, 32, 64),
-    'GondorBuildingGeneral33': (-14, -25, 14, 25, 72), 'GondorBuildingGeneral34': (-12, -19, 12, 19, 75),
-    'GondorBuildingGeneral35': (-12, -13, 12, 13, 55), 'GondorBuildingGeneral36': (-13, -27, 13, 27, 47),
-    'GondorBuildingGeneral37': (-12, -25, 12, 25, 47), 'GondorBuildingGeneral38': (-18, -41, 16, 39, 52),
-    'GondorBuildingGeneral41': (-10, -12, 9, 12, 75), 'GondorBuildingGeneral42': (-14, -37, 18, 37, 63),
-    'GondorBuildingGeneral47': (-18, -44, 21, 44, 88), 'GondorBuildingGeneral48': (-12, -30, 11, 32, 68),
-    'GondorBuildingGeneral49': (-15, -23, 15, 23, 78), 'GondorBuildingGeneral50': (-15, -37, 14, 34, 96),
-    'GondorBuildingGeneral54': (-16, -33, 17, 33, 55), 'GondorBuildingGeneral57': (-11, -39, 18, 39, 90),
-    'GondorBuildingGeneral58': (-16, -46, 16, 46, 81), 'GondorBuildingGeneral60': (-13, -36, 12, 36, 64),
-    'GondorBuildingGeneral63': (-13, -30, 13, 30, 82), 'GondorBuildingGeneral64': (-13, -35, 15, 35, 84),
-    'GondorBuildingGeneral65': (-20, -48, 21, 48, 84), 'GondorBuildingGeneral66': (-16, -31, 16, 31, 70),
-    'GondorBuildingGeneral68': (-17, -49, 14, 49, 73), 'GondorBuildingGeneral69': (-15, -17, 14, 16, 87),
-    'GondorBuildingGeneral70': (-15, -17, 15, 17, 77), 'GondorBuildingGeneral71': (-10, -19, 14, 19, 70),
-    'GondorBuildingGeneral72': (-14, -42, 15, 42, 92), 'GondorBuildingGeneral73': (-9, -12, 9, 12, 69),
-    'GondorBuildingGenericNew01': (-43, -41, 47, 41, 72), 'GondorBuildingGenericNew01Rubble': (-46, -40, 52, 43, 73),
+    'FireDrakeLair': (-41, -47, 60, 60, 71), 'Flag01': (0, 0, 0, 20, 15), 'ForBRamp1': (-48, -65, 45, 126, 60),
+    'ForBRamp2': (-63, -52, 111, 58, 113), 'ForBWall1': (-77, -65, 76, 39, 60), 'ForBWall2': (-48, -65, 39, 39, 60),
+    'ForBWall3': (-62, -58, 83, 89, 60), 'ForBWall4': (-77, -65, 93, 79, 60), 'ForBWall5': (-19, -74, 18, 72, 60),
+    'ForStronghold': (-105, -156, 86, 141, 155), 'FornostBrokenStatue1': (-37, -35, 36, 34, 49),
+    'FornostBrokenStatue2': (-28, -22, 36, 20, 19), 'FornostBrokenStatue3': (-37, -63, 87, 44, 50),
+    'FornostSuperWeapon': (-144, -157, 114, 143, 221), 'GBCastleWallF': (-47, -37, 47, 37, 78),
+    'GBCastleWallsA': (-72, -70, 72, 70, 79), 'GBFireObject': (-10, -9, 11, 9, 32),
+    'GBGHArcade': (-53, -53, 90, 169, 95), 'GBGHBudHall': (-57, -94, 57, 94, 106),
+    'GBGHGenBudA': (-19, -19, 19, 19, 90), 'GBGHGenBudB': (-14, -20, 14, 20, 74),
+    'GBGHGenBudC': (-17, -19, 17, 19, 90), 'GBGHGenBudD': (-53, -24, 44, 24, 86),
+    'GBGHGenBudE': (-27, -58, 27, 58, 226), 'GBGHGenBudF': (-48, -57, 48, 57, 194),
+    'GBGHGenBudG': (-38, -64, 38, 44, 178), 'GBGHGenDecA': (-11, -11, 11, 11, 39),
+    'GBGHGenDecB': (-12, -12, 12, 12, 34), 'GBGHGenGazA': (-15, -15, 15, 15, 59),
+    'GBGHGenGazB': (-30, -30, 30, 30, 65), 'GBGHGenTowA': (-34, -34, 34, 34, 129),
+    'GBGHGenTowB': (-13, -13, 13, 13, 101), 'GBGHGenTowC': (-21, -21, 21, 21, 157),
+    'GBGHGenTowD': (-22, -22, 22, 22, 183), 'GBGHGenTowE': (-22, -22, 22, 22, 180),
+    'GBGHGenTowG': (-22, -22, 22, 22, 183), 'GBGHGenTowH': (-74, -34, 74, 34, 210),
+    'GBGHGenTowI': (-34, -34, 34, 34, 242), 'GBWTOPColumn1': (-9, -11, 8, 11, 74),
+    'GBWTOPColumn2': (-8, -18, 8, 18, 66), 'GBWTopRBud1': (-24, -35, 24, 35, 71),
+    'GBWTopRBud2': (-13, -40, 13, 40, 73), 'GBWTopRBud3': (-6, -32, 9, 34, 117),
+    'GBWTopStair': (-49, -135, 37, 138, 9), 'GBWTopStatue3': (-20, -18, 19, 17, 13),
+    'GBWTopWall1': (-25, -26, 25, 26, 58), 'GBWTopWall2': (-6, -22, 6, 22, 47), 'GBWTopWall3': (-14, -62, 14, 62, 64),
+    'GoblinTent2': (-36, -29, 29, 29, 26), 'GoblinTent3': (-40, -26, 32, 28, 57),
+    'GoblinTent4': (-42, -41, 51, 47, 35), 'GoblinTent5': (-54, -48, 41, 41, 33),
+    'GondorAmonHenB1': (-73, -100, 73, 100, 169), 'GondorAmonHenB2': (-61, -34, 61, 34, 106),
+    'GondorAmonHenB3': (-103, -79, 103, 79, 169), 'GondorAmonHenB4': (-111, -78, 111, 78, 148),
+    'GondorAmonHenB5': (-69, -65, 69, 65, 107), 'GondorAmonHenC1': (-21, -10, 21, 10, 44),
+    'GondorAmonHenC2': (-8, -11, 8, 11, 51), 'GondorAmonHenC3': (-20, -22, 20, 22, 62),
+    'GondorAmonHenC4': (-12, -11, 12, 11, 56), 'GondorAmonHenC5': (-25, -12, 17, 20, 37),
+    'GondorAmonHenR1': (-16, -16, 18, 14, 16), 'GondorAmonHenR2': (-22, -17, 16, 34, 12),
+    'GondorAmonHenR3': (-29, -12, 14, 16, 14), 'GondorAmonHenS1': (-24, -11, 17, 11, 34),
+    'GondorAmonHenS2': (-14, -21, 14, 21, 24), 'GondorAmonHenSP': (-50, -11, 53, 11, 20),
+    'GondorAmonHenW1': (-14, -86, 14, 86, 44), 'GondorAmonHenW2': (-5, -29, 5, 29, 43),
+    'GondorAmonHenW3': (-5, -56, 5, 56, 44), 'GondorAmonHenW4': (-5, -97, 5, 97, 44),
+    'GondorAmonHenW5': (-23, -46, 23, 46, 43), 'GondorBuildingGeneral01': (-17, -39, 15, 38, 74),
+    'GondorBuildingGeneral07': (-15, -28, 15, 28, 65), 'GondorBuildingGeneral09': (-14, -26, 14, 26, 65),
+    'GondorBuildingGeneral10': (-8, -26, 16, 26, 58), 'GondorBuildingGeneral11': (-19, -15, 20, 15, 95),
+    'GondorBuildingGeneral13': (-20, -56, 16, 56, 101), 'GondorBuildingGeneral14': (-15, -42, 15, 24, 64),
+    'GondorBuildingGeneral15NoFireD1': (-13, -33, 13, 36, 83), 'GondorBuildingGeneral16': (-20, -32, 23, 34, 64),
+    'GondorBuildingGeneral18': (-13, -14, 13, 14, 97), 'GondorBuildingGeneral19': (-15, -25, 16, 21, 68),
+    'GondorBuildingGeneral20': (-15, -28, 16, 28, 57), 'GondorBuildingGeneral22': (-11, -30, 11, 30, 50),
+    'GondorBuildingGeneral23': (-12, -17, 12, 16, 67), 'GondorBuildingGeneral24': (-13, -37, 12, 37, 103),
+    'GondorBuildingGeneral25': (-18, -42, 16, 42, 74), 'GondorBuildingGeneral26': (-13, -39, 13, 39, 74),
+    'GondorBuildingGeneral28': (-18, -22, 18, 22, 80), 'GondorBuildingGeneral29': (-17, -23, 17, 23, 105),
+    'GondorBuildingGeneral30': (-12, -58, 12, 32, 64), 'GondorBuildingGeneral33': (-14, -25, 14, 25, 72),
+    'GondorBuildingGeneral34': (-12, -19, 12, 19, 75), 'GondorBuildingGeneral35': (-12, -13, 12, 13, 55),
+    'GondorBuildingGeneral36': (-13, -27, 13, 27, 47), 'GondorBuildingGeneral37': (-12, -25, 12, 25, 47),
+    'GondorBuildingGeneral38': (-18, -41, 16, 39, 52), 'GondorBuildingGeneral41': (-10, -12, 9, 12, 75),
+    'GondorBuildingGeneral42': (-14, -37, 18, 37, 63), 'GondorBuildingGeneral47': (-18, -44, 21, 44, 88),
+    'GondorBuildingGeneral48': (-12, -30, 11, 32, 68), 'GondorBuildingGeneral49': (-15, -23, 15, 23, 78),
+    'GondorBuildingGeneral50': (-15, -37, 14, 34, 96), 'GondorBuildingGeneral54': (-16, -33, 17, 33, 55),
+    'GondorBuildingGeneral57': (-11, -39, 18, 39, 90), 'GondorBuildingGeneral58': (-16, -46, 16, 46, 81),
+    'GondorBuildingGeneral60': (-13, -36, 12, 36, 64), 'GondorBuildingGeneral63': (-13, -30, 13, 30, 82),
+    'GondorBuildingGeneral64': (-13, -35, 15, 35, 84), 'GondorBuildingGeneral65': (-20, -48, 21, 48, 84),
+    'GondorBuildingGeneral66': (-16, -31, 16, 31, 70), 'GondorBuildingGeneral68': (-17, -49, 14, 49, 73),
+    'GondorBuildingGeneral69': (-15, -17, 14, 16, 87), 'GondorBuildingGeneral70': (-15, -17, 15, 17, 77),
+    'GondorBuildingGeneral71': (-10, -19, 14, 19, 70), 'GondorBuildingGeneral72': (-14, -42, 15, 42, 92),
+    'GondorBuildingGeneral73': (-9, -12, 9, 12, 69), 'GondorBuildingGenericNew01': (-43, -41, 47, 41, 72),
+    'GondorBuildingGenericNew01Rubble': (-46, -40, 52, 43, 73),
     'GondorBuildingGenericNew01Snow': (-46, -40, 52, 43, 73), 'GondorBuildingGenericNew02': (-40, -44, 40, 37, 73),
     'GondorBuildingGenericNew02Rubble': (-57, -35, 66, 70, 86),
     'GondorBuildingGenericNew02Snow': (-57, -35, 66, 70, 86), 'GondorBuildingGenericNew03': (-22, -21, 22, 28, 98),
@@ -510,28 +510,28 @@ FOOTPRINT = {
     'HelmsDeepRampart04': (-152, -52, 83, 52, 98), 'HelmsDeepSectionAi': (-112, -35, 117, 67, 65),
     'HelmsDeepdiStair1': (-101, -465, 225, 173, 115), 'HelmsDeepdiWall1': (-65, -67, 14, 67, 48),
     'HelmsDeepdwStairsA2': (-79, -50, 87, 49, 55), 'HelmsDeepkiSectionA5': (-6, -56, 139, 50, 149),
-    'HelmsDeepkiSectionB': (-56, -70, 99, 38, 149), 'IronHillsCulvert01': (-54, -16, 54, 50, 164),
-    'IsengardCastleGate1': (-50, -212, 88, 32, 77), 'IsengardCastleGate2': (-50, -17, 88, 212, 77),
-    'IsengardEconomyKeep': (-76, -78, 84, 80, 64), 'IsengardOrthancDoor': (-47, -59, 0, 59, 83),
-    'IsengardScaffolding01': (-38, -22, 39, 30, 68), 'IsengardScaffolding03': (-19, -14, 21, 14, 82),
-    'IsengardScaffolding05': (-19, -14, 19, 14, 86), 'IsengardScaffolding06': (-16, -47, 16, 47, 57),
-    'IsengardScaffolding08': (-35, -13, 36, 13, 76), 'IsengardScaffolding09': (-23, -30, 23, 31, 97),
-    'IsengardScaffolding10': (-43, -28, 42, 28, 90), 'IsengardScaffolding12': (-78, -17, 78, 17, 113),
-    'IsengardScaffolding13': (-35, -19, 37, 20, 104), 'IsengardScaffolding16': (-56, -19, 56, 19, 96),
-    'IsengardScaffolding17': (-43, -14, 43, 14, 64), 'IsengardTent': (-39, -39, 44, 39, 44),
-    'IsengardTent2': (-76, -78, 84, 80, 64), 'IthilienSupplies01': (-18, -18, 16, 16, 17),
-    'IthilienSupplies04': (-11, -16, 11, 12, 11), 'IthilienSupplies05': (-26, -30, 20, 20, 13),
-    'IthilienWeapRackSprs': (-8, -12, 10, 12, 36), 'LakeCoast02': (-42, -65, 94, 72, 0),
-    'LakeCoast03': (-42, -65, 94, 72, 0), 'LogBlock01': (-3, -20, 3, 20, 14), 'LogBlock02': (-6, -13, 6, 13, 36),
-    'LothlorienElrondsHouse1': (-46, -29, 45, 58, 114), 'LothlorienElrondsHouse2': (-56, -59, 40, 43, 109),
-    'LothlorienHouse1': (-40, -53, 41, 53, 50), 'LothlorienHouse2': (-28, -24, 29, 24, 50),
-    'LothlorienHouse3': (-46, -66, 46, 66, 50), 'LothlorienHouse4': (-65, -53, 67, 53, 50),
-    'MMBMMRuin1': (-20, -30, 20, 30, 57), 'MMBMMRuin3': (-23, -18, 23, 18, 64), 'MMBMMRuin4': (-24, -20, 24, 20, 104),
-    'MMBMMRuin5': (-26, -29, 26, 29, 46), 'MMBMMRuin6': (-49, -23, 49, 23, 83), 'MMBMMRuin7': (-26, -21, 26, 21, 97),
-    'MMBMMRuin8': (-34, -34, 34, 34, 66), 'MMDBalinDrB': (-50, -6, 49, 8, 78),
-    'MenWallPosternGateSmall': (-8, -19, 8, 19, 50), 'MinasMorgulRubble01': (-27, -39, 28, 35, 20),
-    'MinasMorgulRubble02': (-23, -27, 23, 27, 18), 'MinisGate2': (-42, -48, 40, 37, 104),
-    'MinisGate4R': (-15, -14, 10, 8, 76), 'MinisGate5': (-72, -70, 72, 70, 63),
+    'HelmsDeepkiSectionB': (-56, -70, 99, 38, 149), 'Inn': (-76, -73, 73, 69, 104),
+    'IronHillsCulvert01': (-54, -16, 54, 50, 164), 'IsengardCastleGate1': (-50, -212, 88, 32, 77),
+    'IsengardCastleGate2': (-50, -17, 88, 212, 77), 'IsengardEconomyKeep': (-76, -78, 84, 80, 64),
+    'IsengardOrthancDoor': (-47, -59, 0, 59, 83), 'IsengardScaffolding01': (-38, -22, 39, 30, 68),
+    'IsengardScaffolding03': (-19, -14, 21, 14, 82), 'IsengardScaffolding05': (-19, -14, 19, 14, 86),
+    'IsengardScaffolding06': (-16, -47, 16, 47, 57), 'IsengardScaffolding08': (-35, -13, 36, 13, 76),
+    'IsengardScaffolding09': (-23, -30, 23, 31, 97), 'IsengardScaffolding10': (-43, -28, 42, 28, 90),
+    'IsengardScaffolding12': (-78, -17, 78, 17, 113), 'IsengardScaffolding13': (-35, -19, 37, 20, 104),
+    'IsengardScaffolding16': (-56, -19, 56, 19, 96), 'IsengardScaffolding17': (-43, -14, 43, 14, 64),
+    'IsengardTent': (-39, -39, 44, 39, 44), 'IsengardTent2': (-76, -78, 84, 80, 64),
+    'IthilienSupplies01': (-18, -18, 16, 16, 17), 'IthilienSupplies04': (-11, -16, 11, 12, 11),
+    'IthilienSupplies05': (-26, -30, 20, 20, 13), 'IthilienWeapRackSprs': (-8, -12, 10, 12, 36),
+    'LakeCoast02': (-42, -65, 94, 72, 0), 'LakeCoast03': (-42, -65, 94, 72, 0), 'LogBlock01': (-3, -20, 3, 20, 14),
+    'LogBlock02': (-6, -13, 6, 13, 36), 'LothlorienElrondsHouse1': (-46, -29, 45, 58, 114),
+    'LothlorienElrondsHouse2': (-56, -59, 40, 43, 109), 'LothlorienHouse1': (-40, -53, 41, 53, 50),
+    'LothlorienHouse2': (-28, -24, 29, 24, 50), 'LothlorienHouse3': (-46, -66, 46, 66, 50),
+    'LothlorienHouse4': (-65, -53, 67, 53, 50), 'MMBMMRuin1': (-20, -30, 20, 30, 57),
+    'MMBMMRuin3': (-23, -18, 23, 18, 64), 'MMBMMRuin4': (-24, -20, 24, 20, 104), 'MMBMMRuin5': (-26, -29, 26, 29, 46),
+    'MMBMMRuin6': (-49, -23, 49, 23, 83), 'MMBMMRuin7': (-26, -21, 26, 21, 97), 'MMBMMRuin8': (-34, -34, 34, 34, 66),
+    'MMDBalinDrB': (-50, -6, 49, 8, 78), 'MenWallPosternGateSmall': (-8, -19, 8, 19, 50),
+    'MinasMorgulRubble01': (-27, -39, 28, 35, 20), 'MinasMorgulRubble02': (-23, -27, 23, 27, 18),
+    'MinisGate2': (-42, -48, 40, 37, 104), 'MinisGate4R': (-15, -14, 10, 8, 76), 'MinisGate5': (-72, -70, 72, 70, 63),
     'MinisGate7': (-105, -28, 105, 28, 63), 'MinisStoneGuard2': (-19, -8, 18, 9, 61),
     'MinisWallBR': (-23, -68, 27, 68, 16), 'MinisWallBuilding01': (-16, -14, 16, 14, 178),
     'MinisWallBuilding02': (-16, -20, 16, 20, 223), 'MinisWallBuilding03': (-19, -27, 19, 27, 202),
@@ -589,8 +589,8 @@ FOOTPRINT = {
     'PelennorFieldsBattleDebris09': (-21, -24, 19, 13, 11), 'PelennorFieldsBattleDebris10': (-15, -17, 22, 13, 9),
     'PileDebris01': (-19, -22, 21, 21, 42), 'PileDebris02': (-19, -20, 20, 19, 27),
     'PileDebris03': (-25, -20, 21, 21, 34), 'RailTie': (-11, -12, 11, 8, 20), 'RivGTower': (-24, -24, 24, 24, 168),
-    'RivGazebo_S': (-41, -27, 41, 27, 90), 'RivOPWall1': (-5, -85, 5, 85, 48), 'RivOPWall4': (-5, -66, 5, 66, 48),
-    'RivRHall': (-65, -116, 65, 116, 159), 'RivRTower': (-36, -46, 36, 46, 118),
+    'RivGazebo': (-41, -27, 41, 27, 90), 'RivGazebo_S': (-41, -27, 41, 27, 90), 'RivOPWall1': (-5, -85, 5, 85, 48),
+    'RivOPWall4': (-5, -66, 5, 66, 48), 'RivRHall': (-65, -116, 65, 116, 159), 'RivRTower': (-36, -46, 36, 46, 118),
     'RivWalkCurv': (-49, -55, 49, 55, 52), 'RivWalkCurvT': (-42, -55, 45, 49, 66),
     'RivWalkCurvT1': (-42, -55, 45, 49, 66), 'RivWalkRamp': (-52, -37, 52, 37, 54),
     'RivWalkway': (-37, -36, 37, 36, 52), 'RivWalkway3': (-37, -109, 37, 108, 52),
@@ -650,16 +650,15 @@ BURY_SHARE = .4         # sunk to meet the ground, a piece may lose this share o
 BURY_MIN = 6.0          # ... or this much, whichever is more
 
 
-def seat(t, template, x, y, angle, scale=1.0):
-    """The height offset (0 or below) that sits `template` on the ground at (x, y), turned by `angle`: sunk until its
-    low side meets the ground when a corner would hang more than HANG_OK. None when the ground under it is too
-    uneven for that (the high side would be buried past BURY_SHARE of its height). Pieces not in FOOTPRINT: 0."""
+def _ground(t, template, x, y, angle, scale=1.0):
+    """(centre, lowest, highest) ground height under `template`'s FOOTPRINT box at (x, y) turned by `angle`, or None
+    for a piece not in FOOTPRINT."""
     import math
     import numpy as np
     box = FOOTPRINT.get(template)
     if box is None:
-        return 0.0
-    x0, y0, x1, y1, height = (v * scale for v in box)
+        return None
+    x0, y0, x1, y1 = (v * scale for v in box[:4])
     u, v = np.meshgrid(np.linspace(x0, x1, 5), np.linspace(y0, y1, 5))
     ca, sa = math.cos(angle), math.sin(angle)
     wx = np.append(x + ca * u - sa * v, x)
@@ -671,9 +670,67 @@ def seat(t, template, x, y, angle, scale=1.0):
     dr, dc = fr - r0, fc - c0
     g = (t.z[r0, c0] * (1 - dr) * (1 - dc) + t.z[r0, c0 + 1] * (1 - dr) * dc + t.z[r0 + 1, c0] * dr * (1 - dc)
          + t.z[r0 + 1, c0 + 1] * dr * dc)
-    centre, low, high = g[-1], g[:-1].min(), g[:-1].max()
+    return float(g[-1]), float(g[:-1].min()), float(g[:-1].max())
+
+
+def unevenness(t, template, x, y, angle, scale=1.0):
+    """How far the ground under the piece's box rises from its lowest to its highest point (0 if not in FOOTPRINT)."""
+    g = _ground(t, template, x, y, angle, scale)
+    return 0.0 if g is None else g[2] - g[1]
+
+
+def seat(t, template, x, y, angle, scale=1.0):
+    """The height offset (0 or below) that sits `template` on the ground at (x, y), turned by `angle`: sunk until its
+    low side meets the ground when a corner would hang more than HANG_OK. None when the ground under it is too
+    uneven for that (the high side would be buried past BURY_SHARE of its height). Pieces not in FOOTPRINT: 0."""
+    g = _ground(t, template, x, y, angle, scale)
+    if g is None:
+        return 0.0
+    centre, low, high = g
+    height = FOOTPRINT[template][4] * scale
     if centre - low <= HANG_OK:
         return 0.0
     if high - low > max(BURY_MIN, BURY_SHARE * height):
         return None
     return -round(float(centre - low), 1)
+
+
+class Occupied:
+    """The ground under the flat-bottomed pieces placed so far (their FOOTPRINT boxes, turned and scaled, `margin`
+    wider), so clutter, a village's green and its beasts aren't set inside a house or a wall (2026-12-08: 48 maps,
+    ~10 a map - grass, flowers, fruit trees and sheep standing in the houses; a gap to the house's centre is not
+    enough for a house 150 across). `(x, y) in occupied`."""
+    GRID = 200.0
+
+    def __init__(self, objs=(), margin=6.0):
+        self.margin = margin
+        self.cells = {}
+        for o in objs:
+            self.add_object(o)
+
+    def add_object(self, o):
+        scale = next((float(v) for k, _, v in o.get('properties') or () if k == 'objectPrototypeScale'), 1.0)
+        self.add(o['template'], o['x'], o['y'], float(o.get('angle') or 0.0), scale)
+
+    def add(self, template, x, y, angle, scale=1.0):
+        import math
+        box = FOOTPRINT.get(template)
+        if box is None:
+            return
+        m = self.margin
+        x0, y0, x1, y1 = (v * scale for v in box[:4])
+        entry = (x, y, math.cos(angle), math.sin(angle), x0 - m, y0 - m, x1 + m, y1 + m)
+        reach = math.hypot(max(abs(x0), abs(x1)) + m, max(abs(y0), abs(y1)) + m)
+        g = self.GRID
+        for i in range(int((x - reach) // g), int((x + reach) // g) + 1):
+            for j in range(int((y - reach) // g), int((y + reach) // g) + 1):
+                self.cells.setdefault((i, j), []).append(entry)
+
+    def __contains__(self, point):
+        x, y = point
+        for ox, oy, ca, sa, x0, y0, x1, y1 in self.cells.get((int(x // self.GRID), int(y // self.GRID)), ()):
+            dx, dy = x - ox, y - oy
+            u, v = ca * dx + sa * dy, -sa * dx + ca * dy
+            if x0 < u < x1 and y0 < v < y1:
+                return True
+        return False

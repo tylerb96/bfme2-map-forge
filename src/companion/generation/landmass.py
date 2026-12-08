@@ -411,16 +411,33 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         pairs = list(zip(order, order[1:] + order[:1])) if len(order) > 2 else [(order[0], order[1])]
         width = rng.uniform(140, 200)
         wind = fbm(nx, ny, scale=500, seed=seed + 6312, octaves=2) * 90
+        # A natural shoal, not a ruled stripe (owner 2026-12-08: "too many and too long of fords ... like spaghetti";
+        # the bars were even bands with straight edges, side by side across the strait): each bows with the current,
+        # swells and narrows along its length (never under .75 of its width: an army's way), its edges frayed; carve()
+        # shelves its sides below wading depth and lifts stretches of its crest nearer the surface, pale sand under a
+        # hand of water (_bar_lift) - never above it: dry islets on a bar, or a bar broader than before, read as a
+        # narrow lane in the flow measure and turned two crossings into 'one way'. Own dice; on a mirrored map every
+        # bar bows alike.
+        brng = random.Random(seed + 6341)
+        swell = np.clip(1 + 1.6 * fbm(nx, ny, scale=brng.uniform(260, 380), seed=seed + 6342, octaves=2), .75, 1.1)
+        fray = 110 * fbm(nx, ny, scale=brng.uniform(90, 140), seed=seed + 6343, octaves=2)
+        info['_bar_lift'] = np.clip((fbm(nx, ny, scale=brng.uniform(130, 190), seed=seed + 6344, octaves=2) + .02) * 20, 0, 1.6)
+        fair_bow = brng.uniform(-.14, .14)
         for a, b in pairs:
             (ax, ay), (bx, by) = min(((p, q) for p in groups[a] for q in groups[b]), key=lambda pq: math.dist(*pq))
             vx, vy = bx - ax, by - ay
             L2 = vx * vx + vy * vy or 1.0
-            tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
-            off = np.hypot(x - (ax + tt * vx), y - (ay + tt * vy))
-            bars |= off + wind * np.sin(tt * math.pi) < width / 2     # the whole line; only water on it is raised
+            length = math.sqrt(L2)
+            raw = ((x - ax) * vx + (y - ay) * vy) / L2
+            tt = np.clip(raw, 0, 1)
+            bow = (fair_bow if fair else brng.uniform(-.14, .14)) * length * np.sin(tt * math.pi)
+            across = ((x - ax) * vy - (y - ay) * vx) / length - bow       # from the bowed line, signed
+            beyond = (raw - tt) * length                                   # past either end
+            off = np.hypot(across, beyond)
+            bars |= off + wind * np.sin(tt * math.pi) < width / 2 * swell + fray     # the whole line; only water on it is raised
         info['bars'] = len(pairs)
         if second_bars:
-            more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed)
+            more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed, (swell, fray))
             bars |= more
             info['bars'] += int(more.any())
     return water, bars, info
@@ -485,19 +502,29 @@ def _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed):
                 break
     return out
 
-def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed):
+
+SECOND_BAR_APART = 600.0     # a second bar's crossing at least this far from every first bar's
+SECOND_BAR_TRIES = 24       # crossings tried, nearest first, for one clear of every first bar
+SECOND_BAR_MIN = 350.0      # failing that the clearest, if at least this far from every first bar
+
+
+def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed, edge=(1.0, 0.0)):
     """Map flow F3 (step 23d; owner: 1v1 and FFA almost never meat grinders):
     a second, short sandbar between two neighbouring islands, where their
-    shores come close a second time - at least 700 from the first bar's
-    crossing (so not beside it), up to 2,500 along. A real bar: a short
+    shores come close a second time - SECOND_BAR_APART from every first bar
+    along its whole length (failing that the clearest, SECOND_BAR_MIN at
+    least: never alongside one), its mirrored copies too, up to 2,500 along. A real bar: a short
     wading strip from shore to shore across the strait, never a line ruled
     across open sea. On a mirrored map the first pair's bar is turned to
     every pair (a 1v1: to the far side too). Own dice. Returns its mask."""
+    from companion.generation.terrain import distance_to
     rng = random.Random(seed + 6330)
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
     water = ~land
     shore = land & (np.roll(water, 1, 0) | np.roll(water, -1, 0) | np.roll(water, 1, 1) | np.roll(water, -1, 1))
     out = np.zeros(x.shape, bool)
-    lines = []
+    first = bars & water
+    from_first = distance_to(first) * cell if first.any() else np.full(x.shape, 1e9)
     todo = pairs[:1] if fair else pairs
     for a, b in todo:
         crossing = bars & water
@@ -513,40 +540,68 @@ def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, se
         pc = np.stack([x[rc, cc], y[rc, cc]], 1)
         mid = pa.mean(0) / 2 + pb.mean(0) / 2
         c0 = pc[np.argmin(np.hypot(*(pc - mid).T))]
+        # Clear of every first bar along its whole length, at both shores: measured from the bar's middle alone, a
+        # long bar's own landfall lay inside the 700 and the second bar came ashore right beside it - two bands
+        # side by side, one way across (owner 2026-12-08: "parallel adjacent fords right next to each other").
+        first_gap = float(np.min(np.hypot(*(pb - c0).T)))      # the strait's width at the first bar
+        from_bars = distance_to(crossing) * cell
         far = np.hypot(*(pa - c0).T)
-        pa = pa[(far > 700) & (far < 2500)]
-        if not len(pa):
+        pa = pa[(from_bars[ra, ca][::3] > SECOND_BAR_MIN) & (far < 2500)]
+        pb = pb[from_bars[rb, cb][::3] > SECOND_BAR_MIN]
+        if not len(pa) or not len(pb):
             continue
         d = np.hypot(pa[:, None, 0] - pb[None, :, 0], pa[:, None, 1] - pb[None, :, 1])
         j = np.argmin(d, axis=1)
         gap = d[np.arange(len(pa)), j]
-        first_gap = float(np.min(np.hypot(*(pb - c0).T)))      # the strait's width at the first bar
         ok = gap < max(600.0, 2.5 * first_gap)
         if not ok.any():
             continue
         score = gap + np.array([rng.uniform(0, 80) for _ in range(len(gap))])
-        k = int(np.argmin(np.where(ok, score, np.inf)))
-        p, q = pa[k], pb[j[k]]
-        u = (q - p) / max(float(np.hypot(*(q - p))), 1.0)
-        lines.append((p - 90 * u, q + 90 * u))           # a little onto each shore
-    if fair and lines:
-        (p, q), n = lines[0], len(groups)
-        lines = []
-        for k in range(n if n > 2 else 2):
-            ang = 2 * math.pi * k / (n if n > 2 else 2)
-            c_, s_ = math.cos(ang), math.sin(ang)
-            turn = lambda v: (center[0] + (v[0] - center[0]) * c_ - (v[1] - center[1]) * s_,   # noqa: E731
-                              center[1] + (v[0] - center[0]) * s_ + (v[1] - center[1]) * c_)
-            lines.append((np.array(turn(p)), np.array(turn(q))))
-    for p, q in lines:
-        vx, vy = q[0] - p[0], q[1] - p[1]
-        L2 = vx * vx + vy * vy or 1.0
-        tt = np.clip(((x - p[0]) * vx + (y - p[1]) * vy) / L2, 0, 1)
-        bow = rng.uniform(-.25, .25) * math.sqrt(L2)        # a bar bows with the current
-        cx_, cy_ = p[0] + tt * vx - vy / math.sqrt(L2) * bow * np.sin(tt * math.pi), \
-            p[1] + tt * vy + vx / math.sqrt(L2) * bow * np.sin(tt * math.pi)
-        out |= np.hypot(x - cx_, y - cy_) < width * .6     # a little broader than the first
+        order = [int(k) for k in np.argsort(np.where(ok, score, np.inf)) if ok[k]]
+        # Never beside a first bar (owner 2026-12-08: "parallel adjacent fords right next to each other ... either
+        # make one wide one or just use one"), and on a mirrored map not its turned copies either: the nearest
+        # crossing whose every copy keeps SECOND_BAR_APART from every first bar. Dropping a copy instead left the
+        # pair one way across, and terrain._second_ways then laid long shoals round it - spaghetti.
+        fallback = None                                        # (clearance, bands): the clearest, if none is clear
+        for k in order[:SECOND_BAR_TRIES]:
+            p, q = pa[k], pb[j[k]]
+            u = (q - p) / max(float(np.hypot(*(q - p))), 1.0)
+            p, q = p - 90 * u, q + 90 * u                      # a little onto each shore
+            cand = [(p, q)]
+            if fair:
+                n = len(groups) if len(groups) > 2 else 2
+                cand = []
+                for m_ in range(n):
+                    ang = 2 * math.pi * m_ / n
+                    c_, s_ = math.cos(ang), math.sin(ang)
+                    turn = lambda v: np.array((center[0] + (v[0] - center[0]) * c_ - (v[1] - center[1]) * s_,  # noqa: E731
+                                               center[1] + (v[0] - center[0]) * s_ + (v[1] - center[1]) * c_))
+                    cand.append((turn(p), turn(q)))
+            bow = rng.uniform(-.25, .25)                       # a bar bows with the current (the copies alike)
+            bands = [_bar_band(x, y, p_, q_, bow, width * .6, edge) for p_, q_ in cand]   # a little broader than the first
+            clear = min((float(from_first[band & water].min()) if (band & water).any() else 1e9) for band in bands)
+            if clear >= SECOND_BAR_APART:
+                fallback = (clear, bands)
+                break
+            if clear >= SECOND_BAR_MIN and (fallback is None or clear > fallback[0]):
+                fallback = (clear, bands)
+        # None clear by SECOND_BAR_APART: the clearest still well apart (a 1v1 left with one bar otherwise).
+        if fallback is not None:
+            for band in fallback[1]:
+                out |= band
     return out
+
+
+def _bar_band(x, y, p, q, bow, half, edge=(1.0, 0.0)):
+    """A sandbar's band from p to q, bowed sideways by `bow` of its length at the middle, `half` either side -
+    times edge[0] (its swell) plus edge[1] (its fray), as the first bars are: not a ruled stripe."""
+    vx, vy = q[0] - p[0], q[1] - p[1]
+    L2 = vx * vx + vy * vy or 1.0
+    tt = np.clip(((x - p[0]) * vx + (y - p[1]) * vy) / L2, 0, 1)
+    b = bow * math.sqrt(L2)
+    cx_ = p[0] + tt * vx - vy / math.sqrt(L2) * b * np.sin(tt * math.pi)
+    cy_ = p[1] + tt * vy + vx / math.sqrt(L2) * b * np.sin(tt * math.pi)
+    return np.hypot(x - cx_, y - cy_) < half * edge[0] + edge[1]
 
 
 def _smooth(a, b, v):
@@ -795,7 +850,13 @@ def carve(z, water, bars, L, cell=10.0, info=None):
         # Skerries are sea stacks: steep rock, no room to build on.
         z = np.where(isles, L + 14 + 50 * np.clip(distance_to(~isles) * cell / 90, 0, 1), z)
     if bars.any():
-        z = np.where(bars & water, L - 2.0, z)       # wadeable (the game blocks water over 5-6 deep)
+        # Wadeable (the game blocks water over 5-6 deep), its crest rising here and there into sandbank islets, and
+        # its sides shelving into the deep rather than a sheer step from wading depth to the sea floor.
+        lift = info.get('_bar_lift')
+        z = np.where(bars & water, L - 2.0 + (lift if lift is not None else 0.0), z)
+        from_bar = distance_to(bars) * cell
+        side = L - 3.4 - 22.0 * np.clip(from_bar / 170.0, 0, 1) ** 1.4
+        z = np.where(water & ~bars & (from_bar < 170), np.maximum(z, side), z)
     return z
 
 

@@ -25,6 +25,7 @@ import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
 
+from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
 
 # Region -> (stream beds by weight, forest birds, open-ground birds, extras)
@@ -271,6 +272,7 @@ def _village_green(m, t, weights, places, rng, inside):
     budget_s = max(0, SHRUB_CAP_ALL - shrubs)
     budget_t = max(0, TREE_CAP_ALL - treecount)
     ok = inside & ~t.water & (t.slope < .25) & (t.start_dist > 700) & (t.corridor_dist > CORRIDOR_HALF + 10)
+    occupied = asset_rules.Occupied(objs)            # never inside a house, a wall or a scene's building
     placed = 0
     for hx, hy in homes:
         near = [(o['x'], o['y']) for o in objs if abs(o['x'] - hx) < 420 and abs(o['y'] - hy) < 420]
@@ -278,7 +280,7 @@ def _village_green(m, t, weights, places, rng, inside):
         def free(x, y, gap):
             r, c = t.cell(x, y)
             return (0 <= r < ok.shape[0] and 0 <= c < ok.shape[1] and ok[r, c]
-                    and all(math.dist((x, y), q) > gap for q in near))
+                    and all(math.dist((x, y), q) > gap for q in near) and (x, y) not in occupied)
 
         def put(name, x, y):
             nonlocal placed
@@ -303,6 +305,8 @@ def _village_green(m, t, weights, places, rng, inside):
                 if n_s >= share_s or (capped and budget_s <= 0):
                     break
                 px, py = x + rng.gauss(0, 14), y + rng.gauss(0, 14)
+                if (px, py) in occupied:
+                    continue
                 put(name, px, py)
                 n_s += 1
                 if capped:
@@ -391,6 +395,7 @@ def _livestock(m, t, weights, places, rng, inside):
         return 0
     from companion.generation.terrain import CORRIDOR_HALF
     ok = inside & ~t.water & (t.slope < .2) & (t.start_dist > 900) & (t.corridor_dist > CORRIDOR_HALF + 40)
+    occupied = asset_rules.Occupied(m.objects(), margin=12.0)     # no beast standing in a house
     placed = 0
     for kind, x, y in places:
         if kind != 'settlement':
@@ -409,7 +414,7 @@ def _livestock(m, t, weights, places, rng, inside):
             for _k in range(rng.randint(*herd)):
                 px, py = cx + rng.gauss(0, 45), cy + rng.gauss(0, 45)
                 r, c = t.cell(px, py)
-                if 0 <= r < ok.shape[0] and 0 <= c < ok.shape[1] and ok[r, c]:
+                if 0 <= r < ok.shape[0] and 0 <= c < ok.shape[1] and ok[r, c] and (px, py) not in occupied:
                     beast(m, rng, name, px, py, face, 'Livestock')
                     placed += 1
     return placed

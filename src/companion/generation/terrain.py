@@ -1218,10 +1218,17 @@ def _second_ways(t, center, seed, rounds=4):
     lone = pocket if len(pocket) == 1 else set()
     rng = random.Random(seed + 8700)
     made, tries, walls_cut = [], {}, 0
+    # An island chain's sandbar is its own crossing, and the chain lays its second bar itself (landmass._second_bars).
+    # Wading counts for little in the measure, so a bar reads as no land way at all - until the dry islets along it
+    # read as a lane, and a narrow one: then long shoals were laid round it, round after round (2026-12-08: five
+    # bands between two islands, the spaghetti the owner saw). A choke on a sandbar is left to the chain.
+    bars = getattr(t, 'bars', None)
+    near_bar = distance_to(bars) * CELL < 150 if bars is not None and bars.any() else None
     for _ in range(rounds):
         pairs = flowmeasure.measure(t, t.starts, t.team_ids, keep_cut=True)
         todo = [p for p in pairs if (flowmeasure.single_way(p) or flowmeasure.narrow_front(p)) and not (set(p['pair']) & lone)
-                and tries.get(tuple(p['pair']), 0) < 2 and p.get('cut')]
+                and tries.get(tuple(p['pair']), 0) < 2 and p.get('cut')
+                and not (near_bar is not None and any(near_bar[t.cell(*q)] for q in p['cut']))]
         new, this_round, chokes_seen = [], set(), []
         for p in todo:
             i, j = p['pair']

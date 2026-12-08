@@ -270,6 +270,7 @@ class _Builder:
         self.m, self.t, self.blocked, self.rng, self.seed = m, t, blocked, rng, seed
         self.placed = []          # (x, y, radius)
         self.count = 0
+        self.occupied = asset_rules.Occupied()      # the houses' and walls' own ground: no clutter inside them
 
     def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None, scale=None):
         from mapworkshop.mapkit.blank import add_object
@@ -285,6 +286,8 @@ class _Builder:
             return False
         if any(math.hypot(x - a, y - b) < radius + rr for a, b, rr in self.placed[-60:]):
             return False
+        if (x, y) in self.occupied:
+            return False
         local = spot_random(self.seed, template, x, y)
         turn = local.random() * math.tau if angle is None else angle
         z = asset_rules.seat(t, template, x, y, turn, scale or 1.0)     # long ruins: sunk to the ground, never hanging
@@ -294,6 +297,7 @@ class _Builder:
         if scale:
             extra.append(('objectPrototypeScale', 2, float(round(scale, 3))))
         add_object(self.m, template, x, y, angle=turn, layer=layer, extra=extra, z=z)
+        self.occupied.add(template, x, y, turn, scale or 1.0)
         self.placed.append((x, y, radius))
         self.count += 1
         return True
@@ -847,6 +851,9 @@ LANDMARKS = {
 }
 
 
+LANDMARK_LEVEL = 10.0     # a landmark's ground rises no more than this under it, end to end
+
+
 def landmark(m, t, eco_shares, blocked, seed, objectives):
     """Raise one landmark - a broken statue, a fallen tower, a fountain -
     on the map's summit (hill, plateau, crater) or, failing that, as near
@@ -864,6 +871,9 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     ex, ey = t.extent
     # Natural and Wild: where the landform's own middle is, off the centre (terrain.build, `loose`).
     cx, cy = form.get('summit') or (form.get('center') if getattr(t, 'loose', False) else None) or (ex / 2, ey / 2)
+    # It stands on level ground (FAULTS O-4: a Dol Guldur tower half sunk in a slope - the slope was read at its
+    # centre only): the ground under its largest piece rises no more than LANDMARK_LEVEL across.
+    big = max(main, key=lambda n: max(abs(v) for v in asset_rules.FOOTPRINT.get(n, (0, 0, 0, 0, 0))[:4]))
     best = None
     for k in range(400):
         rr = 0 if k == 0 else (k / 400) ** .5 * 650
@@ -873,6 +883,8 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
         if blocked[r, c] or t.water[r, c] or t.slope[r, c] > .4 or t.corridor_dist[r, c] < 120:
             continue
         if any(math.hypot(x - a2, y - b2) < d + 120 for a2, b2, d in objectives):
+            continue
+        if asset_rules.unevenness(t, big, x, y, math.atan2(ey / 2 - y, ex / 2 - x)) > LANDMARK_LEVEL:
             continue
         best = (x, y)
         break

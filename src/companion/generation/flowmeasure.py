@@ -68,6 +68,12 @@ def grids(t):
     water = t.water if t.water is not None else np.zeros(walk.shape, bool)
     k = max(1, int(round(FLOW / terrain.CELL)))
     cost = _pool(walk & ~water, k) + SHALLOW * _pool(walk & water, k)
+    bars = getattr(t, 'bars', None)
+    if bars is not None and bars.shape == walk.shape and bars.any():
+        # An island chain's sandbar is an army's road across the strait, not a ford's few files: counted at its whole
+        # width (at SHALLOW a bar 150-280 wide sat on LANE_MIN, and the least change of shape - a swell, a frayed
+        # edge - turned two crossings into one way or one into none).
+        cost = cost + (1 - SHALLOW) * _pool(walk & water & bars, k)
     return cost, _pool(water, k), k
 
 
