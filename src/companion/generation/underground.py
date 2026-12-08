@@ -36,9 +36,20 @@ from mapworkshop.mapkit.relief import distance_to
 from companion.generation import odds
 from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
-FLOOR = 100.0
+# The floor stands well above the lowest height a map holds (0) so the abyss can go deep: at 100 every abyss was cut off
+# 100 down with a flat bottom - "like an empty stream bed" (owner 2026-12-07). The reference cave maps' shafts drop
+# 200-350 and are black at the bottom.
+FLOOR = 500.0
 WALL_HEIGHT = 70.0
-ABYSS_DEPTH = 150.0
+ABYSS_DEPTH = 300.0
+RIFT_DEPTH = 450.0         # a Dwarrowdelf's rift
+FALL_INTO_DARK = 160.0     # falls off the abyss's lip end in mid-air, over the black depths
+DARK_BELOW = 90.0          # the abyss's walls are black from this far under the floor down (owner: "black like it descends forever")
+
+
+def abyss_ramp(depth):
+    """How far in from the lip the abyss's side wall reaches its bottom: steep, a little wider the deeper it goes."""
+    return 40.0 + .15 * depth
 START_HALL = 980.0
 START_RADIUS = .32   # starts sit closer in than on the surface, so every hall is walled in by rock
 SIZE_BONUS = 60      # extra cells per side: delvings need rock around them
@@ -607,7 +618,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     great = min(ex, ey) * rng.uniform(.09, .115)
     # Dwarrowdelf (owner 2026-12-03: "the style of that area in the movies"): a dwarf delving over an abyss, and now and
     # then any other, has a vast great hall filled with a forest of great columns (decorate); a dwarf rift is crossed
-    # only by thin spans of living rock, with fire far below (the abyss floor's glowing cracks)
+    # only by thin spans of living rock, with lava pouring off its lips into the black depths
     dwarrowdelf = delving == 'dwarf' and (variant in ('rift', 'abyss') or random.Random(seed + 9700).random() < .3)
     if dwarrowdelf:
         great *= 1.45
@@ -1122,8 +1133,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             crack &= ~((tunnel_core < (75 if variant == 'rift' else 160)) & (distance_to(left) * CELL < 260))
         abyss = crack & ~spine
         fords = []
-        depth_ = ABYSS_DEPTH * (2.2 if variant == 'rift' and dwarrowdelf else 1.0)   # Dwarrowdelf's rift: bottomless to the eye
-        z = np.where(abyss, FLOOR - depth_ * smoothstep(0, 60 * depth_ / ABYSS_DEPTH, distance_to(~abyss) * CELL), z)  # the lip as steep as ever
+        depth_ = RIFT_DEPTH if variant == 'rift' and dwarrowdelf else ABYSS_DEPTH   # Dwarrowdelf's rift: deeper still
+        z = np.where(abyss, FLOOR - depth_ * smoothstep(0, abyss_ramp(depth_), distance_to(~abyss) * CELL), z)
         carved = z
         z, deck, bridge_objects, filled = seat_bridges(z, x, y, bridges, abyss, open_mask & ~abyss, FLOOR - 60.0,
                                                        border)
@@ -1138,10 +1149,13 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         z = np.where(spine & abyss, FLOOR + 2.5, z)
         abyss &= ~spine & ~filled
         # Falls into the dark: a few thin streams pour off the chasms' lips,
-        # away from the bridges and the halls, at least 700 apart.
+        # away from the bridges and the halls, at least 550 apart. Each hangs
+        # on the side wall from the lip and ends FALL_INTO_DARK down, where the
+        # wall has turned black: the water simply goes on falling, out of sight.
         frng = random.Random(seed + 975)
         inside = distance_to(~abyss) * CELL
-        lip = abyss & (inside > 14) & (inside < 40) & (tunnel_core > 200) & (start_dist > hall_r + 150)
+        lip = (abyss & (np.abs(z - (FLOOR - FALL_INTO_DARK)) < 18) & (tunnel_core > 200)
+               & (start_dist > hall_r + 150))
         rows, cols = np.nonzero(lip)
         order = list(range(len(rows)))
         frng.shuffle(order)
@@ -1156,7 +1170,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                 continue
             towards = math.atan2(-gy[r_, c_], -gx[r_, c_])          # back towards the lip it pours off
             falls.append(dict(template=('WaterfallC02', 'WaterfallC04'), x=px, y=py, towards=towards,
-                              drop=ABYSS_DEPTH * .9, water=None))
+                              drop=FALL_INTO_DARK, water=None))
     elif variant == 'lake':
         water_level = FLOOR - 1.0
         d = np.hypot(x - center[0], y - center[1])
@@ -1414,24 +1428,27 @@ def camera_ground():
     return FLOOR - 10.0, FLOOR + 25.0
 
 
+# Solid rock (the tops between halls) and the abyss's depths are pure black, as on every reference cave map (EA's Blue
+# Mountains and the 1.09 Moria/Deepforge/Grubdeep/Deep Vein maps all paint them ParkingLotType1a): the halls read as
+# carved out of the dark. Painted rock looked like an open meadow from the camera (U-13).
 UNDERGROUND_PALETTE = dict(bed='RocksMud05', shore='RocksMud05', grass='RockMordor07', grass_alt='DirtMordor03',
                            grass_lush='RocksMud05', litter='StoneErebor08', field='StoneErebor05', dirt='StoneDG01',
-                           track='StoneErebor05', rock='RockMordor01', snow='CliffErebor06', cliff='CliffErebor03')
+                           track='StoneErebor05', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffErebor03')
 
 
 KIND_PALETTE = {
     # worked stone: Erebor floors, rugs on the paved ways, Erebor walls
     'dwarf': dict(bed='RocksMud05', shore='StoneErebor02', grass='StoneErebor01', grass_alt='StoneErebor03',
                   grass_lush='StoneErebor02', litter='StoneErebor08', field='StoneErebor05', dirt='DirtErebor01',
-                  track='RugErebor01', rock='RockErebor01', snow='RocksMordorCracksBig', cliff='CliffErebor03'),
+                  track='RugErebor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffErebor03'),
     # filth and black rock: Mordor dirt and mud, Morgul rock
     'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='DirtMordor06',
                    grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor05', dirt='DirtMinasMorgul01',
-                   track='DirtMordor01', rock='RockMinasMorgul02', snow='RocksMordorCracksBig', cliff='CliffMordor05'),
+                   track='DirtMordor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffMordor05'),
     # bare living rock: mud, Iron Hills dirt and rock, wet sand by the water
     'natural': dict(bed='RocksMud05', shore='SandType3Wet', grass='DirtIronHills01', grass_alt='RocksMud05',
                     grass_lush='DirtIronHills02', litter='RockIronHills01', field='DirtIronHills03', dirt='RocksMud05',
-                    track='DirtIronHills02', rock='RockIronHills02', snow='CliffIronHills04', cliff='CliffIronHills02'),
+                    track='DirtIronHills02', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffIronHills02'),
 }
 
 
@@ -1483,7 +1500,7 @@ def paint_labels(t, eco, seed):
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
     labels[t.rock] = ri['rock']
     labels[t.slope > .8] = ri['cliff']
-    labels[t.abyss & (t.slope <= .8)] = ri['snow']            # the abyss floor: near-black rock, or glowing cracks (dwarf, goblin)
+    labels[t.abyss & ((t.slope <= .8) | (t.z < FLOOR - DARK_BELOW))] = ri['snow']   # the abyss: black from part way down
     if t.water_level is not None:
         labels[t.z < t.water_level - .3] = ri['bed']
     return labels
@@ -1498,12 +1515,14 @@ DECOR = dict(
     torches=['GenericTorch2', 'EreborTorch'],
     remains=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'Bones04', 'Bones07'],
     furniture=['MoriaTableA', 'MoriaTableB', 'MoriaChairA', 'MoriaBoxA', 'MoriaBoxB', 'MoriaBoxC'],
-    rubble=['MoriaRubble01', 'MoriaRubble02', 'DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'BlueMtnRubble', 'BlueMtnRubble2'],
-    ruins=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvishRuinSnow01'],
+    # (no DwarvishRuinSnow*: snow is part of those models - U-12; no MoriaRubble*: self-lit BFME1 Moria pieces that
+    # glow blue like ice under the cave light - U-14)
+    rubble=['BlueMtnRubble', 'BlueMtnRubble2', 'MoriaDebrisPileB'],
+    ruins=['TombColumn01', 'TombColumn02', 'TombColumn03', 'TombColumn04'],
     mine=['EreborCart01', 'EreborCart03', 'EreborWheel', 'TimberPile01', 'Beams', 'LogBlock01'],
     rocks=['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02', 'DarkRockGrey07', 'DarkRockGrey17'],
     sounds=['Amb_FireMoria1', 'Amb_BatSqueakSkitter1', 'Amb_DirtFall1', 'Amb_RockTumbleMedium', 'Amb_WaterTroughMoria'],
-    fungus=['MirkwoodShrub03', 'OptBushLG01'],
+    fungus=[],   # the game has no cave fungus; the bushes that stood in for it read as grass underground (U-12)
 )
 
 
@@ -1514,14 +1533,14 @@ KIND_DECOR = {
         remains=['MoriaSkeletonA', 'Bones04'],
         furniture=['MoriaTableA', 'MoriaTableB', 'MoriaChairA', 'MoriaBoxA', 'MoriaBoxB', 'EreborTable01', 'EreborRack01',
                    'EreborRack02', 'EreborBBQ01'],
-        rubble=['MoriaDebrisPileB', 'MoriaRubble01', 'BlueMtnRubble'],   # (MoriaDebrisPileA: no texture; EBMineCart*: a 400x800 scripted prop)
+        rubble=['MoriaDebrisPileB', 'BlueMtnRubble', 'BlueMtnRubble2'],   # (MoriaDebrisPileA: no texture; EBMineCart*: a 400x800 scripted prop)
         mine=['EreborCart01', 'EreborCart02', 'EreborCart03', 'EreborWheel',
               'EreborWheel2', 'TimberPile01', 'Beams', 'LogBlock01', 'MoriaBucketA', 'MoriaHammerA',
               'MoriaHammerB', 'EreborCutter01'],
         banners=['EreborBanner', 'BlueMtnBanner'], treasure=['EreborGold01'], light=['BlueMtnGodRay'],
         sounds=['Amb_FireMoria1', 'Amb_WaterTroughMoria', 'Amb_DirtFall1']),
     'goblin': dict(
-        columns=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'MoriaRubble01', 'MoriaRubble02'],   # the halls' columns fallen
+        columns=['TombColumn02', 'TombColumn03', 'TombColumn01', 'BlueMtnRubble'],   # the halls' columns broken
         arches=[], torches=['GenericTorch2'],
         remains=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'Bones04', 'Bones07', 'Cocooned02'],
         furniture=['TimberPile01', 'Beams', 'LogBlock01', 'BarricadeSharp'],
@@ -1534,7 +1553,7 @@ KIND_DECOR = {
         # spikes) and broke the feel of a cave (eye review 2026-12-07)
         rocks=['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02', 'RockColumn01', 'RockColumn03',
                'RockColumn05', 'RockColumn07', 'RockColumn09', 'MordorRockClump01', 'MordorRockClump05', 'MordorRockClump09'],
-        fungus=['MirkwoodShrub03', 'OptBushLG01', 'MirkwoodShrub03'],
+        fungus=[],
         sounds=['Amb_WaterTroughMoria', 'Amb_BatSqueakSkitter1', 'Amb_DirtFall1']),
 }
 
@@ -1692,17 +1711,16 @@ def decorate(m, t, objectives, seed):
                 continue
             put('columns', px, py, 'Colonnade', radius=45, angle=math.atan2(b_[1] - a_[1], b_[0] - a_[0]),
                 scale=fit_scale(kit['columns'][0], col_scale or 2.2) if kit.get('columns') else None)
-    # Fire far below (dwarf and goblin delvings): lava pouring down the abyss's side walls from the lip to the floor,
-    # a red glow in the depths, and its roar. Each fall hangs on the wall face, as tall as the drop where it stands
-    # (eye review 2026-12-07: falls set upright in the chasm's middle at 2.2-3x stood out of it like posts).
+    # Fire far below (dwarf and goblin delvings): lava pouring off the abyss's lip down its side wall, and its roar.
+    # Each fall hangs on the wall face and ends FALL_INTO_DARK down, where the wall has turned black - the bottom
+    # is never seen (owner 2026-12-07: "black like it descends forever"). (Eye review 2026-12-07: falls set upright in
+    # the chasm's middle stood out of it like posts.)
     if t.abyss.any() and delving in ('dwarf', 'goblin') and _installed(['LavaFall01']):
         from mapworkshop.mapkit.blank import add_object
-        lip = FLOOR
-        floor_z = float(np.percentile(t.z[t.abyss], 5))
-        drop = lip - floor_z
-        edge = distance_to(~t.abyss) * CELL
-        ramp = 60 * drop / ABYSS_DEPTH                 # the side wall's width (underground.build's smoothstep)
-        band = t.abyss & (edge > ramp * .35) & (edge < ramp * .6)
+        drop = FALL_INTO_DARK
+        foot_z = FLOOR - drop
+        ramp = abyss_ramp(float(FLOOR - np.percentile(t.z[t.abyss], 5)))   # the side wall's width (build)
+        band = t.abyss & (np.abs(t.z - foot_z) < 20)
         rows_, cols_ = np.nonzero(band)
         picks = list(range(len(rows_)))
         rng.shuffle(picks)
@@ -1713,13 +1731,13 @@ def decorate(m, t, objectives, seed):
             px, py = float(t.x[rows_[k_], cols_[k_]]), float(t.y[rows_[k_], cols_[k_]])
             if any(math.dist((px, py), q) < 320 for q in lit):
                 continue
-            w_ = wall_spot(t, px, py, reach=ramp, gap=(ramp * .35, ramp * .6), rock=~t.abyss)
+            w_ = wall_spot(t, px, py, reach=ramp, gap=(ramp * .25, ramp * .7), rock=~t.abyss)
             if not w_:
                 continue
             here = float(t.z[t.cell(w_[0], w_[1])])
             lit.append((w_[0], w_[1]))
-            # the sheet (thin along x) turned flat to the wall, its foot on the floor, its top at the lip
-            add_object(m, 'LavaFall01', w_[0], w_[1], angle=w_[2], layer='AbyssFire', z=floor_z - here,
+            # the sheet (thin along x) turned flat to the wall, its top at the lip, its foot in the dark
+            add_object(m, 'LavaFall01', w_[0], w_[1], angle=w_[2], layer='AbyssFire', z=foot_z - here,
                        extra=[('objectPrototypeScale', 2, round(drop * .97 / TALL['LavaFall01'], 3))])
         for px, py in lit[::3]:
             if _installed(['Amb_FireMoria1']):
@@ -1819,7 +1837,7 @@ def decorate(m, t, objectives, seed):
             a = rng.random() * math.tau
             put('tower', gx + great_r * .55 * math.cos(a), gy + great_r * .55 * math.sin(a), 'GoblinTower', radius=80)
 
-    # Fallen rock and rubble along the walls; a few pale fungus clumps.
+    # Fallen rock and rubble along the walls (fungus only if a kit ever has a real cave fungus).
     wall_band = (~t.rock) & (distance_to(t.rock) * CELL < 90) & (t.start_dist > 700) & (t.corridor_dist > 120)
     ys, xs = np.nonzero(wall_band)
     if len(ys):
