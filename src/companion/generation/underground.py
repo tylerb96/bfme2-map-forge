@@ -895,6 +895,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     or side_from <= k < battle_from}
         tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct,
                                               branches)
+    delve_plan.back_doors(tunnels, chambers, starts, groups)    # a team cavern's ways out not all from one corner
     tunnels[:] = [tn for tn in tunnels if tn is not None]
 
     # --- Carve --------------------------------------------------------------------------------

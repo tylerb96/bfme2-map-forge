@@ -643,3 +643,49 @@ def team_caverns(chambers, tunnels, starts, groups, center, hall_r, planned, rng
         for k in spokes[keep_n:]:
             out[k] = None
     return out
+
+
+DOORS_APART = 1000.0   # a team cavern's ways out all within this of each other are one way out (flowmeasure: one lane)
+
+
+def back_doors(out, chambers, starts, groups):
+    """A team cavern whose every way out leaves from one corner gets a back door (roadmap P1.U1: a 2v2 rift's team
+    held its whole cavern through two tunnels side by side - a meat grinder; local/scratch/rift_cut.py, seed 8004):
+    from the base farthest from those ways, a tunnel to the nearest open ground on its own side that is well away
+    from them. Run on the routed tunnels (a side room's passage is re-dug off the nearest way). Own dice, so maps that
+    need none are unchanged."""
+    import random
+    from shapely.geometry import LineString, Point, Polygon
+    from companion.generation.underground import _wander
+    halls = [Polygon(o).buffer(60) for o, kind in chambers if kind == 'start' and len(o) >= 3]
+    for g in groups:
+        if len(g) < 2:
+            continue
+        own = [h for h in halls if sum(h.contains(Point(starts[i])) for i in g) >= 2]
+        if not own or own[0].geom_type != 'Polygon':
+            continue
+        pg = own[0]
+        ring = pg.exterior
+        exits, width = [], None
+        for tn in out:
+            if tn is None or len(tn[0]) < 2:
+                continue
+            line = LineString(tn[0])
+            if not line.intersects(ring) or pg.contains(line):
+                continue
+            cut = line.intersection(ring)
+            exits += [(q.x, q.y) for q in getattr(cut, 'geoms', [cut]) if q.geom_type == 'Point']
+            width = max(width or 0, tn[1])
+        if not exits or max(math.dist(a, b) for a in exits for b in exits) >= DOORS_APART:
+            continue
+        foes = [s for i, s in enumerate(starts) if i not in g]
+        targets = [p for tn in out if tn is not None for p in tn[0]]
+        targets += [_centre(o) for o, kind in chambers if kind != 'start']
+        targets = [p for p in targets if not pg.contains(Point(p)) and min(math.dist(p, e) for e in exits) >= DOORS_APART
+                   and all(math.dist(p, f) > 900 for f in foes)]
+        if not targets:
+            continue
+        base = max(g, key=lambda i: min(math.dist(starts[i], e) for e in exits))
+        to = min(targets, key=lambda p: math.dist(p, starts[base]))
+        rng = random.Random(int(starts[base][0] * 7 + starts[base][1] * 13))
+        out.append((_wander(starts[base], to, rng, 160.0), width))
