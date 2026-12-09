@@ -77,7 +77,7 @@ def _make(job):
         rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
         sea_mirror=_mask_mirror(t, getattr(t, 'sea', None), players if not teams else len(teams)),
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
-        ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'),
+        ports=_ports_by_owner(r, t, teams), by_sea=r.checks.get('by_sea'), port_sail=_port_sail(r, t),
         pocket=_pocket(t), exit_width=_exit_width(t, r.starts),
         pass_widths=[w_['width'] for w_ in ((getattr(t, 'form', None) or {}).get('pocket') or {}).get('ways', [])],
         extent=tuple(r.extent),
@@ -366,13 +366,13 @@ CHECKS = [
     ('farm sites: 1, 6 and 10 give that many at least, fewer let the land crowd in',
      [job(f'farm-{v}-{n}', players=n, farm_min=v, seed=1200 + n) for v in (1, 6, 10) for n in (2, 4, 8)],
      lambda m: _farm_min(m)),
-    ('land and sea: every kind is made, with a port for every island and base',
+    ('land and sea: every kind is made, a port on every island and, elsewhere, ports only on sea worth sailing',
      [job(f'sea-{kind}-{tag}', landmass=kind, **cfg) for kind in ('island_realm', 'inland_sea', 'islands', 'island_chain')
       for tag, cfg in (('2p', dict(players=2)), ('4p', dict(players=4, fairness=100)), ('2v2', dict(players=4, teams=[2, 2])),
                        ('6p', dict(players=6)))]
      + [job('sea-continent', landmass='continent')],
      lambda m: _seas(m)),
-    ('land and sea: coast, isthmus and bay keep every base joined by land, its farms and a port, mirrored when fair',
+    ('land and sea: coast, isthmus and bay keep every base joined by land and its farms, ports where worth it, mirrored when fair',
      [job(f'shore-{kind}-{tag}', landmass=kind, seed=1250 + k, **cfg) for kind in ('coast', 'isthmus', 'bay')
       for k, (tag, cfg) in enumerate((('2p', dict(players=2, fairness=100)), ('3p', dict(players=3, fairness=100)),
                                       ('4p', dict(players=4)), ('2v2', dict(players=4, teams=[2, 2], fairness=100)),
@@ -581,6 +581,47 @@ def _farm_min(m):
     return None
 
 
+def _port_sail(r, t):
+    """For each port, the largest body of sailable water (km2) within 250 of it."""
+    import numpy as np
+    from companion.generation.fastflood import flood
+    if t.water is None:
+        return []
+    sail = t.water & t.deep
+    out = []
+    for kind, x, y, *_ in r.placed_sites:
+        if kind != 'ShipWright':
+            continue
+        r0, c0 = t.cell(x, y)
+        win = sail[max(r0 - 25, 0):r0 + 26, max(c0 - 25, 0):c0 + 26]
+        best, seen = 0.0, np.zeros(sail.shape, bool)
+        for a, b in np.argwhere(win)[::7]:
+            a, b = a + max(r0 - 25, 0), b + max(c0 - 25, 0)
+            if not seen[a, b]:
+                body = flood(sail, [(a, b)])
+                seen |= body
+                best = max(best, float(body.sum()) * 100 / 1e6)
+        out.append(round(best, 2))
+    return out
+
+
+def _ports_ok(key, kind, r, fair=False):
+    """Islands: a port on every island. Elsewhere the land joins the bases: a port only where a fleet goes somewhere
+    (harbours.py) - never on less than harbours.MIN_KM2 of water a ship can sail - and on a fair map (fairness 100:
+    only the guaranteed ports, every side one or none; below it a rolled port is a site like any other) never some
+    sides and not others (owner 2026-12-03, W2)."""
+    from companion.generation.harbours import MIN_KM2
+    ports = r['ports'] or []
+    if kind == 'islands':
+        return None if ports and min(ports) >= 1 else f'{key}: ports per island {ports}'
+    if fair and ports and min(ports) == 0 and max(ports) >= 1:
+        return f'{key}: a port for some sides and not others {ports}'
+    small = [a for a in r['port_sail'] if a < MIN_KM2 * .9]
+    if small:
+        return f'{key}: ports on water a fleet goes nowhere on ({small} km2)'
+    return None
+
+
 def _ports_by_owner(r, t, teams):
     """Ports on each island owner's land (teams, else players), within reach."""
     from mapworkshop.mapkit.walkable import flood
@@ -612,8 +653,8 @@ def _seas(m):
             return f'{key}: made {r["landmass"]}'
         if r['sea'] < .04:
             return f'{key}: only {r["sea"]:.1%} sea'
-        if not r['ports'] or min(r['ports']) < 1:
-            return f'{key}: ports per island/base {r["ports"]}'
+        if _ports_ok(key, kind, r, fair=key.endswith('-4p')):
+            return _ports_ok(key, kind, r, fair=key.endswith('-4p'))
         if kind != 'islands' and not r['connected']:
             return f'{key}: bases cut off over land'
         if kind == 'islands' and r['connected']:
@@ -651,8 +692,8 @@ def _shores(m):
             return f'{key}: bases cut off over land ({r["unreachable"]} farm sites unreachable)'
         if min(r['farms']) < 6:
             return f'{key}: farms {r["farms"]}'
-        if not r['ports'] or min(r['ports']) < 1:
-            return f'{key}: ports per base/team {r["ports"]}'
+        if _ports_ok(key, kind, r, fair=tag in ('2p', '3p', '2v2')):
+            return _ports_ok(key, kind, r, fair=tag in ('2p', '3p', '2v2'))
         if kind == 'coast' and _round_coast(key, r):
             return _round_coast(key, r)
         # Fair (fairness 100, even shares): every share the same coast.

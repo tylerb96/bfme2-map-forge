@@ -2869,33 +2869,17 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
     return out
 
 
-PORT_WATER_KM2 = 3.0     # official shipwrights all float on 4-14 km2 (the map's main water); ponds got useless ports
 
 
 def useful_ports(t, spots, starts):
-    """The lake-shore port spots worth a ShipWright: on water of at least PORT_WATER_KM2 whose shores lie
-    nearest to two or more bases (ships can take an army somewhere). Owner 2026-11-30: "useless ports
-    that go to tiny bodies of water that have no room or use for the map"."""
-    from companion.generation.fastflood import flood
+    """The port spots worth a ShipWright: where a fleet can take an army somewhere a march can't match (harbours.py -
+    not by the size of the water). Owner 2026-11-30: "useless ports that go to tiny bodies of water that have no room
+    or use for the map"."""
+    from companion.generation import harbours
     if not spots or t.water is None:
         return []
-    bodies, keep = [], []
-    for px, py, ang in spots:
-        r, c = t.cell(px + 90 * math.cos(ang), py + 90 * math.sin(ang))
-        if not t.water[r, c]:
-            continue
-        body = next((b for b in bodies if b['mask'][r, c]), None)
-        if body is None:
-            mask = flood(t.water, [(r, c)])
-            rs, cs = np.nonzero(mask)
-            pick = slice(None, None, max(1, len(rs) // 400))
-            near = {min(range(len(starts)), key=lambda i: math.dist((t.x[a, b], t.y[a, b]), starts[i]))
-                    for a, b in zip(rs[pick], cs[pick])}
-            body = dict(mask=mask, ok=mask.sum() * CELL * CELL / 1e6 >= PORT_WATER_KM2 and len(near) >= 2)
-            bodies.append(body)
-        if body['ok']:
-            keep.append((px, py, ang))
-    return keep
+    h = harbours.of(t, starts)
+    return [(px, py, ang) for px, py, ang in spots if h.useful(px, py, ang)]
 
 
 def lake_shore(t, offset=14.0, step_deg=5):

@@ -747,7 +747,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # big enough to sail somewhere (terrain.useful_ports); ports the player asked for may use any lake.
     asked_ports = isinstance((site_requests or {}).get('ShipWright'), int) and site_requests['ShipWright'] > 0
     lake_spots = terrain.lake_shore(t) if not below else []
-    shore = [] if below else (lake_spots if asked_ports else terrain.useful_ports(t, lake_spots, starts))         + landmass.shore_spots(t)
+    # The sea's shore too (W2, owner 2026-12-03: ports "in useless areas and they are pointless a lot of the time"; a
+    # probe of 40 maps: 78 of 115 sea ports launched onto a pocket of deep water under 3 km2, walled off by shelves
+    # and bars).
+    sea_spots = [] if below else landmass.shore_spots(t)
+    shore = [] if below else (lake_spots + sea_spots if asked_ports else terrain.useful_ports(t, lake_spots + sea_spots, starts))
     # Ports are rolled at random only where there's a real lake (tarns at the
     # end of a stream are too small); an explicit request may use any shore.
     big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \
@@ -1010,7 +1014,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
-                                                            start_angle=start_angle)
+                                                            start_angle=start_angle, even=sym['sites'] >= BALANCED)
     for kind, x, y, *_ in placed_lairs + placed_sites:
         if kind != 'ShipWright':          # a port stands at the waterline; levelling would fill the lake edge
             t.flatten_pad(x, y, 110, 210)

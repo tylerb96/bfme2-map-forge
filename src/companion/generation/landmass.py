@@ -898,11 +898,13 @@ def on_sea(t, x, y, reach=250.0):
     return bool((sea[rs, cs] & t.deep[rs, cs]).any())
 
 
-def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=False, center=None, start_angle=0.0):
-    """A port for every island (every team's, or every player's) - and on an
-    island realm or inland sea, one near every base - unless one already
-    stands on that land within reach. Returns the ports added, as placed-site
-    entries (kind, x, y, owner)."""
+def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=False, center=None, start_angle=0.0,
+                 even=False):
+    """A port for every island (every team's, or every player's) - and on the
+    other sea maps one near every base where a fleet is worth having there
+    (harbours.py) - unless one already stands on that land within reach. `even`
+    (Balanced and Mirror): off the islands, every side such a port or none.
+    Returns the ports added, as placed-site entries (kind, x, y, owner)."""
     from mapworkshop.mapkit.sites import shipwright
     from companion.generation.fastflood import flood
     from companion.generation.economy import PAD_CLEAR
@@ -919,6 +921,21 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
     taken = [(x, y) for _, x, y, *_ in placed_sites] + [tuple(p) for p in lairs]
     farm_points = [(x, y) for x, y, _ in farms]
     added = []
+    from companion.generation import harbours as harbours_
+    harbours = harbours_.of(t, starts)
+    # Islands are reached by ship alone: every one gets its port, wherever it can (a useful one first). Elsewhere the
+    # land joins the bases, and a port goes only where a fleet can take an army somewhere a march can't match
+    # (harbours.py; W2, owner 2026-12-03: ports "in useless areas ... pointless a lot of the time" - a probe of 40
+    # maps: bays, coasts and isthmuses gave every base a port on an arm of the sea 0.04-1.5 km2 across).
+    needed = kind == 'islands'
+    ports_at = [(x, y) for kd, x, y, *_ in placed_sites if kd == 'ShipWright']
+    if even and not needed:
+        # Every side a port or none: one side's fleet and not its neighbour's is a gift, not variety.
+        for group in owners:
+            mine_ = lambda p: min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) in group   # noqa: E731
+            if not any(mine_((x, y)) and 650 < min(math.dist((x, y), starts[i]) for i in group) < 3200
+                       and harbours.useful(x, y, a) for x, y, a in spots):
+                return []
     for k, group in enumerate(owners):
         bases = [starts[i] for i in group]
         land = flood(walk, [t.cell(*bases[0])])
@@ -950,7 +967,14 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
                     continue
                 if any(math.dist((x, y), q) < gap for q in taken):
                     continue
+                if any(math.dist((x, y), q) < harbours_.PORT_APART for q in ports_at):
+                    continue                # ports spread along the water, not three in a row on one beach
                 score = abs(d - 1200)                                              # by the base, not in its yard
+                worth = harbours.useful(x, y, angle)
+                if not needed and not worth:
+                    continue                # land joins the bases: a port only where a fleet goes somewhere
+                if not worth:
+                    score += 10000          # an island's port where a fleet goes somewhere, if its shore has one
                 if best is None or score < best[0]:
                     best = (score, x, y, angle)
             if best is not None:
@@ -964,4 +988,5 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         shipwright(m, x, y, water=angle)
         added.append(('ShipWright', x, y, group[0]))
         taken.append((x, y))
+        ports_at.append((x, y))
     return added

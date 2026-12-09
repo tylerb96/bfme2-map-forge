@@ -83,7 +83,10 @@ def resolve_counts(requested: dict, player_count: int, width: int, height: int, 
     return resolved
 
 
-def min_separation(_kind_a, _kind_b):
+def min_separation(kind_a, kind_b):
+    if kind_a == kind_b == 'ShipWright':
+        from companion.generation.harbours import PORT_APART
+        return PORT_APART            # ports spread along the water, not in a row on one beach
     return SITE_SEPARATION
 
 
