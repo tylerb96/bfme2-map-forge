@@ -42,6 +42,7 @@ from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample,
 FLOOR = 500.0
 WALL_HEIGHT = 70.0
 ABYSS_DEPTH = 300.0
+THIN_WATER = 60.0          # a bridge whose water doesn't reach this far past its sides, along most of it, spans a slot
 RIFT_DEPTH = 450.0         # a Dwarrowdelf's rift
 FALL_INTO_DARK = 160.0     # falls off the abyss's lip end in mid-air, over the black depths
 DARK_BELOW = 90.0          # the abyss's walls are black from this far under the floor down (owner: "black like it descends forever")
@@ -1247,6 +1248,53 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         sliver = lake & (distance_to(core_) > 4.5) & (distance_to(deck) * CELL > 60 if deck.any() else True)
         lake &= ~sliver
         z = np.where(sliver, np.maximum(z, FLOOR + 2.5), z)
+        if bridge_objects and not symmetric:
+            # A bridge over a thread of water - the slot the slivers leave round its span, opening onto the lake
+            # (eye review ug2 mordor_3v3_ug, U-9) - is a rock causeway instead: a bridge spans a real gap.
+            thin_ = np.zeros(z.shape, bool)
+
+            def wet_at(px_, py_):
+                r_, c_ = int(round(py_ / CELL)) + border, int(round(px_ / CELL)) + border
+                return 0 <= r_ < H and 0 <= c_ < W and bool(lake[r_, c_])
+            for o in list(bridge_objects):
+                e0, e1 = o[6][0], o[6][-1]
+                L_ = math.dist(e0, e1) or 1.0
+                ux_, uy_ = (e1[0] - e0[0]) / L_, (e1[1] - e0[1]) / L_
+                off = BRIDGE_HALF + THIN_WATER
+                over, both = 0, 0
+                for f in np.arange(0, L_, 10.0):
+                    px_, py_ = e0[0] + ux_ * f, e0[1] + uy_ * f
+                    if not wet_at(px_, py_):
+                        continue
+                    over += 1
+                    both += wet_at(px_ - uy_ * off, py_ + ux_ * off) and wet_at(px_ + uy_ * off, py_ - ux_ * off)
+                if over and both < .3 * over:                 # water under it, but not either side: a slot
+                    bridge_objects.remove(o)
+                    # its edge wavers (a ruled band left the pool beside it a straight side)
+                    thin_ |= _segment_dist(x, y, e0, e1) < BRIDGE_HALF + 30 + 35 * fbm(x, y, scale=70, seed=seed + 973,
+                                                                                      octaves=2)
+            if thin_.any():
+                deck &= ~thin_
+                spine |= thin_ & (u < 1.1)
+                lake &= ~thin_
+                core_ = distance_to(~lake) > 4
+                sliver = lake & (distance_to(core_) > 4.5) & (distance_to(deck) * CELL > 60 if deck.any() else True)
+                # ...and the specks of water it leaves beside it
+                from companion.generation.fastflood import flood as _flood
+                near_ = lake & (distance_to(thin_) * CELL < 120)
+                left_ = near_.copy()
+                while left_.any():
+                    r0_, c0_ = np.argwhere(left_)[0]
+                    bit = _flood(lake, [(int(r0_), int(c0_))])
+                    left_ &= ~bit
+                    if bit.sum() < 80:
+                        sliver |= bit
+                lake &= ~sliver
+                z = np.where((thin_ & (u < 1.1)) | sliver, np.maximum(z, FLOOR + 2.5), z)
+                stray = ~lake & (z < water_level + .5) & (distance_to(thin_) * CELL < 200)   # low cells it left
+                if deck.any():
+                    stray &= distance_to(deck) * CELL > 60
+                z = np.where(stray, np.maximum(z, FLOOR + 2.5), z)
         bridge_keep = deck | spine                          # no inlet through a bridge, its banks or a causeway
         for o in bridge_objects:
             for e in o[6]:
