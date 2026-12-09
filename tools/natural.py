@@ -157,7 +157,8 @@ def analyse(t, fair=False, seed=0):
         masks.append(('water', (t.z < t.water_level)[b:-b, b:-b]))
     rock = getattr(t, 'rock', None)
     if rock is not None and not getattr(t, 'below', False):
-        masks.append(('rock', rock[b:-b, b:-b]))
+        sealed = getattr(t, 'sealed', None)    # impassable but not drawn as rock (terrain.cap_heights): not a shape
+        masks.append(('rock', (rock if sealed is None else rock & ~sealed)[b:-b, b:-b]))
     profiles = []
     for kind, mask in masks:
         for cells in _patches(mask):

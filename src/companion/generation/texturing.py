@@ -9,6 +9,8 @@ bases and sites and in occasional patches; worn tracks along the travel
 corridors; rock on steep ground; cliff faces (with cliff UV mapping, so
 steep texture doesn't smear); shore and riverbed at the water.
 """
+import math
+
 import numpy as np
 
 from mapworkshop.mapkit.blank import set_materials, terrain_cell_sizes
@@ -18,6 +20,29 @@ from companion.generation.terrain import gaussian
 
 CLIFF_SLOPE = .8
 IMPASSABLE_SLOPE = .95
+
+
+def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
+    """Bare, trampled ground round a base, a site or a lair. Not a disc (eye review 2026-12-09: every base and lair
+    stood on a round dirt patch, a stamp): each patch leans and stretches its own way (from where it is - no dice), its
+    outline is warped broadly and it thins out in patches towards its edge."""
+    (rs, cs), d = t.window(px, py, radius * 1.9)
+    xs, ys = t.x[rs, cs], t.y[rs, cs]
+    h = (math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1.0
+    ang, stretch = h * math.pi, 1.0 + .55 * ((h * 7.31) % 1.0)
+    c, s_ = math.cos(ang), math.sin(ang)
+    u = ((xs - px) * c + (ys - py) * s_) / stretch
+    v = (-(xs - px) * s_ + (ys - py) * c) * stretch ** .5
+    scale = max(60.0, radius * 1.3)
+    wx = fbm(xs, ys, scale=scale, seed=seed + 41, octaves=2)
+    wy = fbm(xs + 700, ys - 300, scale=scale, seed=seed + 42, octaves=2)
+    dd = np.hypot(u + .7 * radius * wx, v + .7 * radius * wy) / radius
+    f = fine[rs, cs]
+    score = 1.0 - dd + .55 * f + .3 * mid[rs, cs]
+    flat = slope[rs, cs] < .5
+    sub = labels[rs, cs]
+    sub[(score > .25) & flat] = ri['dirt']
+    sub[(score > 0) & (score <= .25) & (f > 0) & flat] = ri['grass_alt']
 
 
 def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
@@ -40,13 +65,7 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     labels[(mid > .44) & (fine > .12) & (slope < .3) & (forest < .2)] = ri['dirt']
 
     for px, py, radius in worn_spots:
-        (rs, cs), d = t.window(px, py, radius * 1.4)
-        sub = labels[rs, cs]
-        f = fine[rs, cs]
-        m_ = mid[rs, cs]
-        edge = radius * (1.0 + .45 * f + .35 * m_)
-        sub[(d < edge) & (slope[rs, cs] < .5)] = ri['dirt']
-        sub[(d >= edge) & (d < edge * 1.35) & (f > .05) & (slope[rs, cs] < .5)] = ri['grass_alt']
+        _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed)
 
     if field_mask is not None:
         labels[field_mask & (slope < .4)] = ri['field']
@@ -72,7 +91,8 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         labels[z < t.water_level - .4] = ri['bed']
 
     if getattr(t, 'rock', None) is not None and not getattr(t, 'below', False):
-        labels[t.rock] = ri['rock']             # impassable rock (landforms.massifs): bare
+        sealed = getattr(t, 'sealed', None)     # (steep ground the height cap eased, kept impassable: drawn as it is)
+        labels[t.rock if sealed is None else t.rock & ~sealed] = ri['rock']   # impassable rock (landforms.massifs): bare
     labels[slope > CLIFF_SLOPE] = ri['cliff']
     palette, varied = _variants(eco, labels, x, y, seed)
     palette, varied = _marsh(t, eco, labels, palette, varied, x, y, seed)

@@ -750,13 +750,16 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         dists = [np.hypot(x - px, y - py) for px, py in starts]
         wob = fbm(x, y, scale=520, seed=seed + 3311, octaves=3)
         barrier = np.zeros(z.shape, bool)
+        # The line between two bases is a near-straight curve: it wanders off it (the width alone varied, and the
+        # barrier's sides ran ruled for 700+ - natural.py, knobs nat-9)
+        drift = 160 * fbm(sx, sy, scale=480, seed=seed + 3313, octaves=3)
         for a, b in blocked:
             da, db = dists[a], dists[b]
             others = [dists[k] for k in range(len(starts)) if k not in (a, b)]
             third = np.min(others, axis=0) if others else np.full(z.shape, np.inf)
             near = np.minimum(da, db)
             half = brng.uniform(130, 220) * (1 + .45 * wob)
-            shared = (np.abs(da - db) < half) & (near < third - 200)
+            shared = (np.abs(da - db + drift) < half) & (near < third - 200)
             span = math.dist(starts[a], starts[b])
             mx, my = (starts[a][0] + starts[b][0]) / 2, (starts[a][1] + starts[b][1]) / 2
             core = np.hypot(x - mx, y - my) < np.clip(span * .17, 280, 620) * (1 + .3 * wob)
@@ -1076,10 +1079,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
 # 2026-12-08): EA's inner high points stand a median 57 above it (p90 175), the community maps' 46 (113); their frames
 # 131 (260) and 109 (234). Ours: inner 136 (235), frame 138 (266) but up to 684.
 HEIGHT_KNEE = 175.0       # inner ground more than this above the highest walkable ground within HEIGHT_REACH ...
-FRAME_KNEE = 260.0        # ... (in the frame, the outer 15% of the map, this) rolls off:
+FRAME_KNEE = 260.0        # ... (deep in a mountain mass - FRAME_DEEP - this) rolls off:
 HEIGHT_SOFT = 90.0        # it rises at most this much more, ever more gently (a rounded top, never a table)
 HEIGHT_REACH = 900.0
 CAP_SMOOTH = 220.0        # the lowering is smoothed over this (world units): broad, so the relief of the tops stays
+FRAME_DEEP = 450.0        # this far from the ground armies reach, a mountain may stand to FRAME_KNEE
 
 
 def cap_heights(t):
@@ -1115,9 +1119,11 @@ def cap_heights(t):
     ref = np.where(np.isfinite(ref), ref, float(np.percentile(z[walk], 95)))
     ref = np.kron(ref, np.ones((s, s)))[:h, :w]
     ref = gaussian(ref, 12)
-    ex, ey = t.extent
-    edge = np.minimum(np.minimum(t.x, ex - t.x) / ex, np.minimum(t.y, ey - t.y) / ey)
-    knee = ref + HEIGHT_KNEE + (FRAME_KNEE - HEIGHT_KNEE) * (1 - smoothstep(.12, .18, edge))
+    # Deep in a mountain mass (the frame, mostly) the knee is higher: by the distance from the ground the armies reach,
+    # which follows the land - a band at a share of the way to the map's edge ran parallel to it, and the ground it
+    # eased drew rock with ruler-straight edges (natural.py: rock straight edges 8 -> 51 in 60 maps, 2026-12-09)
+    deep = distance_to(walk) * CELL + 60 * fbm(t.x, t.y, scale=300, seed=7311, octaves=2)
+    knee = ref + HEIGHT_KNEE + (FRAME_KNEE - HEIGHT_KNEE) * smoothstep(FRAME_DEEP * .4, FRAME_DEEP, deep)
     excess = z - knee
     over = excess > 0
     if not over.any():
@@ -1138,6 +1144,11 @@ def cap_heights(t):
     from companion.generation import texturing
     gy, gx = np.gradient(t.z, CELL)
     eased = (np.hypot(dx, dy) > texturing.IMPASSABLE_SLOPE) & (np.hypot(gx, gy) <= texturing.IMPASSABLE_SLOPE)
+    # It is kept impassable as rock but drawn as the mountainside it is (t.sealed: not painted as rock - painted, it
+    # drew strips with straight edges through the mountains; natural.py rock edges 8 -> 17 in 60 maps).
+    if getattr(t, 'rock', None) is not None:
+        eased &= ~t.rock                    # (rock already is rock: only the new cells are sealed)
+    t.sealed = eased
     if eased.any():
         t.rock = eased if getattr(t, 'rock', None) is None else (t.rock | eased)
     return dict(cells=int((drop > 1).sum()), cut=round(float(drop.max()), 1), kept_steep=int(eased.sum()))
@@ -2024,6 +2035,9 @@ def _carve_channel(t, line, width_, depth, seed, folded=False):
     t.z = t.z + (carved - t.z) * reach
 
 
+MARSH_BANK = .22
+
+
 def _marsh(t, seed, rng):
     """Wetland: in the low ground away from the bases, the land sinks to the
     water plane and breaks into a mesh of shallow, wadeable pools and reedy
@@ -2031,12 +2045,19 @@ def _marsh(t, seed, rng):
     L = t.water_level
     inner = (slice(t.border, -t.border), slice(t.border, -t.border))
     low_cut = np.percentile(t.z[inner], rng.uniform(25, 40))
-    low = 1 - smoothstep(low_cut - 5, low_cut + 25, t.z)
+    # The marsh's edge wanders across the contour: one height alone drew it along the rim's foot, parallel to the
+    # map's edges - a near-rectangular marsh (eye review 2026-12-09, FAULTS T-8)
+    low = 1 - smoothstep(low_cut - 5, low_cut + 25, t.z + 45 * fbm(t.x, t.y, scale=380, seed=seed + 93, octaves=3))
     where = smoothstep(-.2, .25, fbm(t.sx, t.sy, scale=1100, seed=seed + 91, octaves=2))
     mask = smoothstep(.12, .4, low * where * smoothstep(START_BLEND, START_BLEND + 500, t.start_dist))
     pools = fbm(t.x, t.y, scale=rng.uniform(110, 170), seed=seed + 92, octaves=3)
     target = np.where(pools > .05, L - 1.0 - 1.6 * smoothstep(.05, .45, pools), L + .8 + 2.5 * smoothstep(-.4, .05, -pools))
-    t.z = t.z * (1 - mask) + np.maximum(target, L - FORD_DEPTH + .4) * mask
+    sunk = t.z * (1 - mask) + np.maximum(target, L - FORD_DEPTH + .4) * mask
+    if (mask > .05).any():
+        # ...and its bank eases down: the ground sinks at most MARSH_BANK per unit in from the marsh's edge (it fell
+        # 40 in 80 - a sheer bank round the marsh, T-8)
+        sunk = np.maximum(sunk, t.z - MARSH_BANK * distance_to(mask <= .05) * CELL)
+    t.z = sunk
     t.marsh = bool((mask > .5).any())
 
 

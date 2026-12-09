@@ -312,20 +312,35 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     return z, info
 
 
+CANYON_SWIRL = 260.0     # how far a canyon's line wanders across the boundary it follows (about, either way)
+
+
 def _canyon(x, y, sx, sy, starts, center, ex, rough, seed, rng):
     """A gorge along the boundaries between territories, meandering, with
     walls steep enough to read as cliffs. Open at the centre and the map
     edge, so it reads as a gorge rather than a moat."""
     pts = np.asarray(starts, float)
-    d = np.sort(np.stack([np.hypot(x - px, y - py) for px, py in pts]), axis=0)
+    # The gorge winds across the territory boundaries, not along them (eye review 2026-12-09: ruler-straight
+    # arms from the corners to the middle, FAULTS T-9): the ground is swirled about the middle by an angle that
+    # grows and shrinks with the distance out. On a mirrored map the swirl is the same at every angle, so every
+    # share is still the others turned (the boundaries are mirror lines there - folded noise can't move them);
+    # elsewhere each arm bends its own way.
+    cx, cy = center
+    rho = np.hypot(x - cx, y - cy)
+    if np.array_equal(sx, x):
+        wander = 2 * CANYON_SWIRL * fbm(x, y, scale=ex * .22, seed=seed + 1573, octaves=3)
+    else:
+        wander = 2 * CANYON_SWIRL * fbm(rho, np.zeros_like(rho), scale=ex * .22, seed=seed + 1573, octaves=3)
+    turn = wander / np.maximum(rho, ex * .12)
+    c, s_ = np.cos(turn), np.sin(turn)
+    wx, wy = cx + (x - cx) * c - (y - cy) * s_, cy + (x - cx) * s_ + (y - cy) * c
+    d = np.sort(np.stack([np.hypot(wx - px, wy - py) for px, py in pts]), axis=0)
     gap = (d[1] - d[0]) if len(pts) > 1 else np.full_like(x, 1e4)
     gap = np.abs(gap - 90 * fbm(sx, sy, scale=650, seed=seed + 1571, octaves=2))
     width = rng.uniform(110, 170) * (.8 + .4 * (fbm(sx, sy, scale=900, seed=seed + 1572, octaves=2) + 1) / 2)
     depth = 55 + 45 * rough + rng.uniform(0, 20)
     floor = 1 - smoothstep(width * .55, width, gap)
-    cx, cy = center
-    rc = np.hypot(x - cx, y - cy)
-    reach = smoothstep(ex * .09, ex * .16, rc) * (1 - smoothstep(ex * .43, ex * .5, rc))
+    reach = smoothstep(ex * .09, ex * .16, rho) * (1 - smoothstep(ex * .43, ex * .5, rho))
     return depth * floor * reach
 
 
@@ -425,7 +440,14 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
                 # A look-alike keeps the piece's footprint; its height suits its own kind.
                 h_ = abs(height) * (-1 if look in ('gully', 'dell', 'hollow') else 1)
             if look in ('butte', 'mesa'):
-                shape = 1 - smoothstep(.8 if look == 'butte' else .88, 1.0, rr)   # cliff-sided, flat-topped
+                # cliff-sided and high-topped, but not a stamped disc (FAULTS T-10): a ragged outline, a cliff band
+                # that widens and narrows, a talus skirt round the foot, a top that isn't a table
+                nx_, ny_ = (sx, sy) if look == kind else (x, y)
+                rr = rr * (1 + .22 * fbm(nx_, ny_, scale=max(50.0, size * .45), seed=seed + 1630 + k, octaves=2))
+                lip = (.55 if look == 'butte' else .65) + .25 * np.clip(
+                    fbm(nx_, ny_, scale=110, seed=seed + 1631 + k, octaves=2) + .5, 0, 1)
+                top = .9 + .1 * np.clip(fbm(nx_, ny_, scale=70, seed=seed + 1632 + k, octaves=2) * 2, -1, 1)
+                shape = np.maximum((1 - smoothstep(lip, 1.0, rr)) * top, .22 * (1 - smoothstep(.95, 1.45, rr)))
             elif look == 'spire':
                 shape = (1 - smoothstep(.0, 1.0, rr)) ** .6           # a steep rock needle
             elif look == 'crags':
@@ -672,7 +694,11 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         near = np.full(z.shape, np.inf)
         for b in heads:
             near = np.minimum(near, np.abs((ang - b + math.pi) % (2 * math.pi) - math.pi))
-        field = np.maximum(field, np.where(near > opening / 2, thick - np.abs(rho_c - cr), -1e9) + 90 * wob)
+        # its radius and girth wander (one radius drew arcs of a circle - roadmap P1.T3; own dice, the rest keep)
+        crng = random.Random(seed + 5119)
+        cr_ = cr * (1 + .22 * fbm(nx, ny, scale=crng.uniform(500, 800), seed=seed + 5117, octaves=2))
+        thick_ = thick * (.75 + .5 * np.clip(fbm(nx, ny, scale=300, seed=seed + 5118, octaves=2) + .5, 0, 1))
+        field = np.maximum(field, np.where(near > opening / 2, thick_ - np.abs(rho_c - cr_), -1e9) + 90 * wob)
         pieces.append(('crown', cr))
     if 'divide' in parts:
         # A long ridge between the two sides, with two or three gaps.
@@ -719,6 +745,9 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     # farm sites let the rock crowd closer (cramped maps), ten keep the
     # outer ring clear (economy.FARM_RINGS reach 700, 1,100 and 1,460).
     near = 780.0 if farm_min <= 3 else 1050.0 if farm_min <= 7 else 1250.0
+    # (the line wanders: a plain distance cut a spur's end into an arc of a circle round the base, too steep for the
+    # outline's own noise to break - natural.py, knobs nat-7/nat-9)
+    near = near + 150 * np.clip(fbm(nx, ny, scale=320.0, seed=seed + 5121, octaves=2) + .5, 0, 1)   # (outward only)
     keep = smoothstep(near, near + 300, start_dist)
     field = np.where(keep > 0, field * keep - 60 * (1 - keep), -1e9)
     # Leave room for the lairs, sites and hamlets: the rock takes at most a
@@ -733,10 +762,23 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         vals = field[inside & (field > thr)]
         thr = float(np.quantile(vals, 1 - cap / len(vals)))
         field = field - (thr - 30.0)
+    # Every outline broken at a short scale too: the longer wobbles alone still left stretches ruled straight for 700+
+    # (natural.py: rock straight edges, 8 in 60 maps - roadmap P1.T3)
+    field = field + 40 * fbm(nx, ny, scale=90.0, seed=seed + 5120, octaves=2)
     core = field > 30
     # (100 + 110 * rough) until 2026-12-09: inner high ground stood a median 136 above the highest walkable ground,
     # EA's 57 and the community maps' 46 (P1.T1, local/scratch/peak_ref.py); the rock reads as rock by its mask
     # and texture, not its height.
     height = (70 + 80 * rough) * (.85 + .3 * (fbm(nx, ny, scale=260, seed=seed + 5105, octaves=3) + .5))
-    lift = height * smoothstep(0, 80, field)
+    # Not a flat-topped block on an 80-unit wall (FAULTS T-1): an uneven steep foot, the body climbing inward to
+    # crags (local/scratch/massif_proto.py: Mirkwood 3v3 sheer walls 23 -> 5.5, block .42 -> .04).
+    foot_w = 80 * (.75 + .5 * np.clip(fbm(nx, ny, scale=180, seed=seed + 5115, octaves=2) + .5, 0, 1))
+    foot = smoothstep(0, foot_w, field)
+    body = smoothstep(60, 420, field)
+    crag = np.clip(1 - 2 * np.abs(fbm(nx, ny, scale=170, seed=seed + 5116, octaves=3)), 0, 1)
+    lift = height * foot * (.8 + .2 * body) * (.8 + .4 * crag * (.3 + .7 * body))
+    # (softly: on a mirrored map the folded field kinks along the mirror lines, and a body that climbs shows it as
+    # a straight crease - natural.py, ground creases 2 -> 6 in 60 maps)
+    from companion.generation.terrain import gaussian      # (here: terrain imports this module)
+    lift = gaussian(lift, 2.5)
     return z + lift, core, lift, dict(kind='+'.join(parts), amount=round(amount, 2), pieces=len(pieces))
