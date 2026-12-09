@@ -62,7 +62,9 @@ molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, rui
 snow; where the ground has none it is the same thing without the snow. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
 its low side meets the ground, as on the official maps, so no end hangs in the air; where that would bury it,
-it goes elsewhere. And scenes are set down whole where such a thing would be - a farmstead's fences, hay
+it goes elsewhere. Rocks too: once everything is placed, each rock is settled into the slope it lies on (a boulder
+on a hillside half sunk into it), turned or moved a few paces onto a ledge or the foot of a cliff where it has no
+seat as it lies, and taken away only where it can't sit anywhere near (a flat slab can't stand on a cliff face). And scenes are set down whole where such a thing would be - a farmstead's fences, hay
 and livestock by a hamlet, a dock with its boats and nets where a hamlet meets the water, an orc camp out in
 the wilds, a battlefield's barricades and fallen beside a road between the sides, ruins under a cliff -
 each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town

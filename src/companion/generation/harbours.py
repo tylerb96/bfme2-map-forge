@@ -25,7 +25,8 @@ from companion.generation.fastflood import flood
 from companion.generation.terrain import CELL, STRIDE
 
 SHIP_CLEAR = 40.0       # deep water a ship needs either side of it (a ford, a river's channel, a narrow arm: none)
-MIN_KM2 = .8            # and this much of it: room for a fleet
+MIN_KM2 = 2.5           # and at least this much of it (the reference maps' ports, local/scratch/port_ref.py:
+                        # EA's 90% on 3.5 km2 or more, 6% under 3; ours had 53% under 3)
 LANDING_REACH = 1600.0  # a landing this near an enemy's base puts an army at its door
 SIEGE_REACH = 900.0     # a fleet this near an enemy's base can bombard it
 LANDING_BANK = 400.0    # a landing is gentle shore this near the ship's water (the army wades in over the shelf)

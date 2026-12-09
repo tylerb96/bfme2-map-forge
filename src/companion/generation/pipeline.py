@@ -1195,6 +1195,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Nothing snow-capped stands where the ground has no snow (asset_rules.SNOW_TWINS): after every placer, scenes included.
     from companion.biomes import asset_rules
     feature_report['thawed'] = asset_rules.thaw(m, t, labels, eco.textures, seed, weather=mood)
+    # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
+    from companion.generation import finish
+    feature_report['rocks_seated'] = finish.seat_rocks(m, t)
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform

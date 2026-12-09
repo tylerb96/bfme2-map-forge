@@ -1,0 +1,75 @@
+"""The finishing stage (roadmap P0.3, P1.O1): after every placer, on the ground as the game will have it, each object
+is checked against its kind's rule and set right - or taken away when it has no good seat there."""
+import math
+
+from companion.biomes import asset_rules
+from companion.biomes.rock_shapes import ROCK_SHAPES
+
+TURNS = 12      # a rock with no seat as it lies is tried turned this many ways (a slab's short side down the slope) ...
+NUDGE = (25.0, 50.0)    # ... then moved this far (8 ways, 4 turns each) onto a ledge or the cliff's foot - off houses
+                        # and paths; a rock with no seat even so is taken away (a slab on a cliff face stood out
+                        # level from it like a shelf: models turn but never tilt)
+
+
+def _free(t, occupied, x, y):
+    if (x, y) in occupied:
+        return False
+    rc = t.cell(x, y)
+    for mask, limit in (('track', .35), ('paint_track', .5)):
+        grid = getattr(t, mask, None)
+        if grid is not None and grid[rc] >= limit:
+            return False
+    return True
+
+
+def _nudged(t, tpl, x, y, angle, scale, occupied):
+    for r in NUDGE:
+        for k in range(8):
+            nx, ny = x + r * math.cos(k * math.pi / 4), y + r * math.sin(k * math.pi / 4)
+            if not _free(t, occupied, nx, ny):
+                continue
+            for j in range(4):
+                a = angle + j * math.pi / 4
+                z = asset_rules.seat_rock(t, tpl, nx, ny, a, scale)
+                if z is not None:
+                    return nx, ny, a, z
+    return None
+
+
+def seat_rocks(m, t):
+    """Every rock sat on the final ground (asset_rules.seat_rock): sunk where an edge would hang, turned or moved a
+    little where that finds it a seat, removed where it has none. Returns (sunk, moved, removed)."""
+    keep, sunk, turned, removed = [], 0, 0, 0
+    occupied = None
+    for o in m.objects():
+        tpl = o.get('template')
+        if tpl not in ROCK_SHAPES:
+            keep.append(o)
+            continue
+        scale = next((float(v) for k, _, v in o.get('properties') or () if k == 'objectPrototypeScale'), 1.0)
+        angle = float(o.get('angle') or 0.0)
+        z = asset_rules.seat_rock(t, tpl, o['x'], o['y'], angle, scale)
+        if z is None:
+            for k in range(1, TURNS):
+                z = asset_rules.seat_rock(t, tpl, o['x'], o['y'], angle + k * 2 * math.pi / TURNS, scale)
+                if z is not None:
+                    o['angle'] = angle + k * 2 * math.pi / TURNS
+                    turned += 1
+                    break
+        if z is None:
+            if occupied is None:
+                occupied = asset_rules.Occupied(m.objects(), margin=10)
+            found = _nudged(t, tpl, o['x'], o['y'], angle, scale, occupied)
+            if found is not None:
+                o['x'], o['y'], o['angle'], z = found
+                turned += 1
+        if z is None:
+            removed += 1
+            continue
+        if z < 0:
+            o['z'] = min(float(o.get('z') or 0.0), z)
+            sunk += 1
+        keep.append(o)
+    if sunk or turned or removed:
+        m.set_objects(keep)
+    return sunk, turned, removed

@@ -735,3 +735,78 @@ class Occupied:
             if x0 < u < x1 and y0 < v < y1:
                 return True
         return False
+
+
+# Rocks (2026-12-08): nearly every rock model is a slice with a flat underside at its origin (biomes/rock_shapes.py,
+# measured from the models), made for level ground: on a slope its downhill edge stood in the air. A probe of 64 maps:
+# 64% of our rocks hung more than 8 at an edge, on EA's own maps 13%; rocks dressing cliffs and steep scree 89-96%.
+ROCK_VISIBLE = .5         # sunk to meet the ground, at least this share of a rock still shows above it ...
+ROCK_SHOW = 1.5           # ... (by this much): a rock is sunk no deeper than that ...
+ROCK_HANG_MAX = 8.0       # ... and if an edge still hangs more than this (EA's own rocks: 86% hang less), it has
+                          # no seat there
+
+
+def seat_rock(t, template, x, y, angle, scale=1.0):
+    """The height offset (0 or below) that sits a rock on the ground at (x, y), turned by `angle`: sunk until no part
+    of its underside (rock_shapes) stands more than HANG_OK above the ground - but no deeper than leaves ROCK_VISIBLE
+    of it showing. None when an edge would still hang more than ROCK_HANG_MAX. Rocks not in rock_shapes: 0."""
+    import math
+    import numpy as np
+    shape = _rock_grids(template)
+    if shape is None:
+        return 0.0
+    (x0, y0, x1, y1), under, top, u, v = shape
+    u, v, under, top = u * scale, v * scale, under * scale, top * scale
+    ca, sa = math.cos(angle), math.sin(angle)
+    wx, wy = x + ca * u - sa * v, y + sa * u + ca * v
+    h, w = t.z.shape
+    fr = np.clip(wy / 10.0 + t.border, 0, h - 1.001)
+    fc = np.clip(wx / 10.0 + t.border, 0, w - 1.001)
+    r0, c0 = fr.astype(int), fc.astype(int)
+    dr, dc = fr - r0, fc - c0
+    g = (t.z[r0, c0] * (1 - dr) * (1 - dc) + t.z[r0, c0 + 1] * (1 - dr) * dc + t.z[r0 + 1, c0] * dr * (1 - dc)
+         + t.z[r0 + 1, c0 + 1] * dr * dc)
+    base = float(_ground_at(t, x, y))
+    gap = float((base + under - g).max())
+    if gap <= HANG_OK:
+        return 0.0
+    deepest = float(np.quantile(base + top - g - ROCK_SHOW, 1 - ROCK_VISIBLE))     # (half of it still shows)
+    sink = max(0.0, min(gap - 1.0, deepest))          # (its lowest edge a unit into the ground, where it can be)
+    if gap - sink > ROCK_HANG_MAX:
+        return None
+    return -round(sink, 1)
+
+
+_ROCK_GRIDS = {}
+
+
+def _rock_grids(template):
+    """rock_shapes' grids for `template` as flat arrays over the squares the rock covers: (extent, under, top, u, v)
+    with (u, v) each square's centre in the object's frame; None for a rock not measured."""
+    if template not in _ROCK_GRIDS:
+        import numpy as np
+        from companion.biomes.rock_shapes import ROCK_SHAPES, GRID
+        found = ROCK_SHAPES.get(template)
+        if found is None:
+            _ROCK_GRIDS[template] = None
+        else:
+            (x0, y0, x1, y1), under, top = found
+            jj, ii = np.mgrid[0:GRID, 0:GRID]
+            have = np.array([[c is not None for c in row] for row in under])
+            u = x0 + (ii[have] + .5) * (x1 - x0) / GRID
+            v = y0 + (jj[have] + .5) * (y1 - y0) / GRID
+            und = np.array([c for row in under for c in row if c is not None], float)
+            tp = np.array([c for row, hv in zip(top, have) for c, k in zip(row, hv) if k], float)
+            _ROCK_GRIDS[template] = ((x0, y0, x1, y1), und, tp, u, v)
+    return _ROCK_GRIDS[template]
+
+
+def _ground_at(t, x, y):
+    """The ground's height at (x, y), bilinear (as the game reads it under an object's origin)."""
+    h, w = t.z.shape
+    fr = min(max(y / 10.0 + t.border, 0), h - 1.001)
+    fc = min(max(x / 10.0 + t.border, 0), w - 1.001)
+    r0, c0 = int(fr), int(fc)
+    dr, dc = fr - r0, fc - c0
+    return (t.z[r0, c0] * (1 - dr) * (1 - dc) + t.z[r0, c0 + 1] * (1 - dr) * dc + t.z[r0 + 1, c0] * dr * (1 - dc)
+            + t.z[r0 + 1, c0 + 1] * dr * dc)
