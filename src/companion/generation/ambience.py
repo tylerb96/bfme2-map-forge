@@ -272,6 +272,9 @@ def _village_green(m, t, weights, places, rng, inside):
     budget_s = max(0, SHRUB_CAP_ALL - shrubs)
     budget_t = max(0, TREE_CAP_ALL - treecount)
     ok = inside & ~t.water & (t.slope < .25) & (t.start_dist > 700) & (t.corridor_dist > CORRIDOR_HALF + 10)
+    ok &= t.track < .35                              # off the paths into the village (as the woods keep off them)
+    if getattr(t, 'paint_track', None) is not None:
+        ok &= t.paint_track < .5                     # nor on the drawn road
     occupied = asset_rules.Occupied(objs)            # never inside a house, a wall or a scene's building
     placed = 0
     for hx, hy in homes:
@@ -305,8 +308,9 @@ def _village_green(m, t, weights, places, rng, inside):
                 if n_s >= share_s or (capped and budget_s <= 0):
                     break
                 px, py = x + rng.gauss(0, 14), y + rng.gauss(0, 14)
-                if (px, py) in occupied:
-                    continue
+                r_, c_ = t.cell(px, py)
+                if not (0 <= r_ < ok.shape[0] and 0 <= c_ < ok.shape[1] and ok[r_, c_]) or (px, py) in occupied:
+                    continue                       # each tuft on good ground, not only the clump's middle
                 put(name, px, py)
                 n_s += 1
                 if capped:
@@ -395,6 +399,9 @@ def _livestock(m, t, weights, places, rng, inside):
         return 0
     from companion.generation.terrain import CORRIDOR_HALF
     ok = inside & ~t.water & (t.slope < .2) & (t.start_dist > 900) & (t.corridor_dist > CORRIDOR_HALF + 40)
+    ok &= t.track < .35                              # a pasture beside the path, not on it
+    if getattr(t, 'paint_track', None) is not None:
+        ok &= t.paint_track < .5                     # nor on the drawn road
     occupied = asset_rules.Occupied(m.objects(), margin=12.0)     # no beast standing in a house
     placed = 0
     for kind, x, y in places:

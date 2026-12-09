@@ -757,6 +757,9 @@ def _roads_by_land(t, lines, civil, mode, seed):
 MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a marsh island is all marsh)
 
 
+SPUR_CLEAR = 400.0      # a spur trail starts outside the pieces of its place within this of the place's centre
+
+
 def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     """mode: 'auto' | 'roads' | 'trails' | 'none'. The routes chosen to be drawn (_roads_by_land: by
     the land on Auto, all when asked) are merged where they run side by side (terrain.merge_parallel)
@@ -809,6 +812,10 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         route = (t.paint_track > .5)[::terrain_module.STRIDE, ::terrain_module.STRIDE]   # the drawn roads, not every route
         goals = set(map(tuple, np.argwhere(route)))
         spurs = []
+        # A path comes up to a place, not through it: it starts outside the houses, tents, ruin walls and lair pieces
+        # round its anchor (a road probe of 24 maps, 2026-12-08: spurs ran to each place's centre through its
+        # buildings - houses, tents and ruin walls standing on the trail).
+        occupied = asset_rules.Occupied(m.objects(), margin=14.0)
         for j, (ax, ay) in enumerate(anchors):
             if not goals:
                 break
@@ -818,6 +825,12 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             line = chaikin([terrain_module._from_coarse(t, r, c) for r, c in path][::2] + [terrain_module._from_coarse(t, *path[-1])], 3)
             if not fair:
                 line = terrain_module._wind(t, line, seed + 762 + j)
+            line = resample(line, 15.0)
+            inside = [k for k, q in enumerate(line) if math.dist(q, (ax, ay)) < SPUR_CLEAR and q in occupied]
+            if inside:
+                line = line[inside[-1] + 1:]
+            if len(line) < 3:
+                continue
             spurs.append(line)
             if trail:
                 trail_n += _road_pairs(m, trail[0], line, t, f'Path{j + 1}', 'Trails', TRAIL_SEGMENT)

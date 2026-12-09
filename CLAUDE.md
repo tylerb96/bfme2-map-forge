@@ -23,7 +23,7 @@ will not trade away. This file is the working practice that follows from it. The
    byte-identical (fingerprint them: the same job forged on main and on the branch, `res.map.encode()`
    hashed). For a change to how maps are made, compare a paired sample (`tools/skew.py 40 --take N
    --probe --save ...`) and look at preview sheets.
-3. **Run the suite before committing:** `local\winvenv\Scripts\python tools\suite.py` (12 tools, ~25 min;
+3. **Run the suite before committing:** `local\winvenv\Scripts\python tools\suite.py` (13 tools, ~35 min;
    `PYTHON_CPU_COUNT=8` halves the map workers when memory is short). A docs-only or tools-only change
    can run just the tools it touches.
 4. **Update the docs in the same change:** a change to what the app does updates `docs/USER_GUIDE.md`;

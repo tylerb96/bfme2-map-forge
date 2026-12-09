@@ -372,7 +372,8 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
   crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
   village's houses all differ. Nothing grows or grazes inside a house or a wall: the green, the clutter and the
-  beasts keep to the ground round the buildings.
+  beasts keep to the ground round the buildings, and off the paths. A path comes up to a village, a camp or a ruin
+  and stops at its edge rather than running through its houses and tents.
 - **Landmarks.** Now and then a map has a landmark where the land suits it: a tower on a high rise, a mill on a
   stream by a hamlet, a lighthouse on a shore, a dragon's lair in a northern cliff, a shipwreck on the coast, great
   bones in a wasteland. A landmark stands on level ground, never half buried in a slope. The famous places are very rare - most maps of their region never see one.

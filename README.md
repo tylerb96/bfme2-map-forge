@@ -67,7 +67,8 @@ local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
 local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
 local\winvenv\Scripts\python tools\gui_test.py # click through the interface in Edge (pip install playwright once)
-local\winvenv\Scripts\python tools\suite.py    # all of the above side by side (~15-20 min)
+local\winvenv\Scripts\python tools\suite.py    # all of the above side by side and the unit tests (~35 min)
+local\winvenv\Scripts\python tools\test_assets.py  # every template the generator names draws from the game's files
 local\winvenv\Scripts\python tools\stress.py 200   # many random maps through every hard playability check
 local\winvenv\Scripts\python tools\variety.py 150  # how varied Auto maps are (--save / --compare before and after)
 local\winvenv\Scripts\python tools\skew.py 40     # full-Auto grid: every player count, team makeup and preset
