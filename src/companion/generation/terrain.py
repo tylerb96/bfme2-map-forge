@@ -1014,7 +1014,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # (Not on Islands: every side on its own island across deep water is the point - ports, not fords.)
     islands = (form.get('landmass') or {}).get('kind') == 'islands'
     if funnels and not islands and not os.environ.get('BFME2_NO_WAYS'):     # (the switch: before/after studies)
-        made = _second_ways(t, center, seed) + _ways_across(t, center, seed)
+        # (An island chain or realm reaches across the map by ship: its far shores lie further than a short ford, so
+        # a way across reached only some bases - two shoals from one row of islands to a holm in mid-sea, a ford to
+        # nowhere: roadmap P1.W3, local/scratch/if_draw.py.)
+        far_by_ship = (form.get('landmass') or {}).get('kind') in ('island_chain', 'island_realm')
+        made = _second_ways(t, center, seed) + ([] if far_by_ship else _ways_across(t, center, seed))
         if made:
             t.second_ways = made
             t.corridors = list(t.corridors) + made
@@ -1281,6 +1285,13 @@ FLANK_RIVER_1V1 = .5                   # a 1v1's river runs on a flank, not betw
 SECOND_WAY_APART = (1000.0, 1600.0)   # a second way keeps this far from the first's choke (own dice per map)
 SECOND_WAY_DETOUR = 2.6               # ...on a route at most this much longer than the straight line
 SECOND_WAY_WET = 2600.0               # ...wading at most this far (a long sandbar or shoal)
+ISLAND_WADE = 900.0                   # ...on an island chain or realm: islands are crossed on short shallows or by ship
+                                      # (owner, roadmap P1.W3: no long fords on island maps - bridges or boats)
+
+
+def _wade_limit(t, limit):
+    kind = ((getattr(t, 'form', None) or {}).get('landmass') or {}).get('kind')
+    return min(limit, ISLAND_WADE) if kind in ('island_chain', 'island_realm') else limit
 SECOND_WAY_HALF = (170.0, 240.0)      # its half-width (varying along it)
 
 
@@ -1531,7 +1542,7 @@ def _way_in(t, i, hub, wseed):
     if t.water_level is not None:
         deep = _coarse(t, t.deep)
         wet = sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE
-        if wet > ACROSS_WET:
+        if wet > _wade_limit(t, ACROSS_WET):
             t._why = f'wet {wet:.0f}'
             return None
     return _bend(t, chaikin([a] + pts[1:-1:3] + [hub], 3), wseed,
@@ -1567,7 +1578,7 @@ def _way_round(t, i, j, cut, rng, wseed, through_wall=False):
         t._why = f'detour {length / math.dist(a, b):.2f}'
         return None
     deep = _coarse(t, t.deep) if t.water_level is not None else None
-    if deep is not None and sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE > SECOND_WAY_WET:
+    if deep is not None and sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE > _wade_limit(t, SECOND_WAY_WET):
         t._why = f'wet {sum(bool(deep[r, c]) for r, c in path) * CELL * STRIDE:.0f}'
         return None
     return _bend(t, chaikin([a] + pts[1:-1:3] + [b], 3), wseed,

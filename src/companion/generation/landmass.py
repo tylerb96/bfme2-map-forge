@@ -440,7 +440,65 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed, (swell, fray))
             bars |= more
             info['bars'] += int(more.any())
+        water, spits = _spits(x, y, nx, ny, water, bars, seed)
+        if spits:
+            info['spits'] = spits
     return water, bars, info
+
+
+BAR_LONG = 900.0     # a sandbar wades at most this far: a longer strait gets spits of land out from both shores
+
+
+def _spits(x, y, nx, ny, water, bars, seed):
+    """Roadmap P1.W3 (owner: "too many and too long of fords"; use bridges or require boats): a bar across a wide
+    strait waded 2,500 and more - a 6-player chain's two rows of islands, joined at the row ends across the middle
+    channel (local/scratch/island_fords.py). Where a bar's water runs longer than BAR_LONG, the land reaches out
+    along it from both shores - a spit, broad at its root and narrowing - and the sandbar is the last stretch between
+    the two tips (a tombolo's shape). The islands are joined as before, by the same bars. Noise on the folded
+    coordinates, so a mirrored map's spits match. Returns (water, the spits made)."""
+    from companion.generation.terrain import distance_to
+    from companion.generation.fastflood import flood
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
+    wet = bars & water
+    if not wet.any():
+        return water, 0
+    fray = fbm(nx, ny, scale=150.0, seed=seed + 6351, octaves=2)
+    land = ~water
+    near_land = land.copy()
+    near_land[1:] |= land[:-1]; near_land[:-1] |= land[1:]; near_land[:, 1:] |= land[:, :-1]; near_land[:, :-1] |= land[:, 1:]
+    left, made = wet.copy(), 0
+    add = np.zeros(water.shape, bool)
+    while left.any():
+        r0, c0 = np.argwhere(left)[0]
+        comp = flood(wet, [(int(r0), int(c0))])
+        left &= ~comp
+        rr, cc = np.nonzero(comp)
+        if len(rr) < 20:
+            continue
+        r1, r2, c1, c2 = max(rr.min() - 40, 0), rr.max() + 41, max(cc.min() - 40, 0), cc.max() + 41
+        sub = comp[r1:r2, c1:c2]
+        d = np.full(sub.shape, np.inf)
+        front = sub & near_land[r1:r2, c1:c2]
+        k = 0
+        while front.any():
+            d[front] = k
+            k += 1
+            g = front.copy()
+            g[1:] |= front[:-1]; g[:-1] |= front[1:]; g[:, 1:] |= front[:, :-1]; g[:, :-1] |= front[:, 1:]
+            front = g & sub & np.isinf(d)
+        half = (k - 1) * cell                       # the farthest a bar cell lies from either shore
+        if 2 * half <= BAR_LONG:
+            continue
+        cut = half - BAR_LONG / 2
+        dd = d * cell
+        grow = np.zeros(sub.shape, bool)
+        for frac, w in ((1 / 3, 300.0), (2 / 3, 220.0), (1.0, 140.0)):     # broad at the root, narrowing to the tip
+            core = sub & (dd <= frac * cut)
+            if core.any():
+                grow |= distance_to(core) * cell < w + 70 * fray[r1:r2, c1:c2]
+        add[r1:r2, c1:c2] |= grow & ~(sub & (dd > cut))    # never over the bar's own last stretch
+        made += 1
+    return water & ~add, made
 
 
 
