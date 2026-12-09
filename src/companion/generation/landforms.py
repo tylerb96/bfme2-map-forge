@@ -734,6 +734,9 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         thr = float(np.quantile(vals, 1 - cap / len(vals)))
         field = field - (thr - 30.0)
     core = field > 30
-    height = (100 + 110 * rough) * (.85 + .3 * (fbm(nx, ny, scale=260, seed=seed + 5105, octaves=3) + .5))
+    # (100 + 110 * rough) until 2026-12-09: inner high ground stood a median 136 above the highest walkable ground,
+    # EA's 57 and the community maps' 46 (P1.T1, local/scratch/peak_ref.py); the rock reads as rock by its mask
+    # and texture, not its height.
+    height = (70 + 80 * rough) * (.85 + .3 * (fbm(nx, ny, scale=260, seed=seed + 5105, octaves=3) + .5))
     lift = height * smoothstep(0, 80, field)
     return z + lift, core, lift, dict(kind='+'.join(parts), amount=round(amount, 2), pieces=len(pieces))

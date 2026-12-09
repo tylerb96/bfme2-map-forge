@@ -1579,12 +1579,37 @@ def fit_scale(template, times):
     return min(1.0, times * WALL_HEIGHT / h)
 
 
+WALL_RISE = 25.0        # rock that stands this much above the lowest ground within WALL_LOOK of it is a wall
+WALL_LOOK = 5           # (cells)
+
+
+def _raised_rock(t):
+    """t.rock where the rock within WALL_LOOK cells rises at least WALL_RISE above the open floor within WALL_LOOK
+    cells (a wall, a pillar) - not where it falls away below the floor (a chasm, the abyss). Kept on t."""
+    raised = t.__dict__.get('_raised_rock')
+    if raised is None:
+        def spread(a, pick):
+            for _ in range(WALL_LOOK):
+                nxt = a.copy()
+                nxt[1:] = pick(nxt[1:], a[:-1]); nxt[:-1] = pick(nxt[:-1], a[1:])
+                nxt[:, 1:] = pick(nxt[:, 1:], a[:, :-1]); nxt[:, :-1] = pick(nxt[:, :-1], a[:, 1:])
+                a = nxt
+            return a
+        rock_top = spread(np.where(t.rock, t.z, -np.inf), np.maximum)
+        floor = spread(np.where(t.rock, np.inf, t.z), np.minimum)
+        raised = t.rock & (rock_top > floor + WALL_RISE)
+        t._raised_rock = raised
+    return raised
+
+
 def wall_spot(t, x, y, reach=140.0, gap=(6.0, 22.0), rock=None):
     """The floor just off the nearest rock face within `reach` of (x, y): (px, py, facing), facing the way from the
     wall out into the room (radians), or None. For what hangs on a wall or stands against it: webs, banners, a lava
-    fall down a chasm's side (rock = the chasm's walls)."""
+    fall down a chasm's side (rock = the chasm's walls). By default only rock that rises from the floor beside it
+    (_raised_rock): a chasm is rock too, and webs and banners hung at its lip on nothing (2026-12-09: 36 of 126
+    goblin webs more than 60 from any wall, 20 with none within 120 - local/scratch/web_audit.py)."""
     if rock is None:
-        rock = t.rock
+        rock = _raised_rock(t)
     cache = t.__dict__.setdefault('_wall_fields', {})
     key = id(rock)
     if key not in cache:

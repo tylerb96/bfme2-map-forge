@@ -552,7 +552,10 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
     combined = np.sign(combined) * np.abs(combined) ** v['sharpen']   # flat valleys, defined hills
     amplitude = (45 + 160 * rough + 110 * ridge_w) * v['amp']
     # smooth ground lies nearly flat between its tiers (the designed maps' plains); rolling swells; rugged all of it
-    amplitude *= {'smooth': .35, 'rolling': .7}.get(v.get('ground'), 1.0)
+    # (rolling .7, rugged 1.0 until 2026-12-09: the walkable ground's heights spread a median 167, EA's maps 68 and
+    # the community's 62, and less of it lay flat: 63% under slope .08 against 79-85% - P1.T1, peak_ref.py,
+    # playcompare.py)
+    amplitude *= {'smooth': .35, 'rolling': .55, 'rugged': .75}.get(v.get('ground'), 1.0)
     z = bias + combined * amplitude
     # A rim: real skirmish maps are bowls, framed by rising ground.
     edge = np.minimum(np.minimum(x, ex - x), np.minimum(y, ey - y))
@@ -1062,9 +1065,82 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             lift = lift * (1 - np.clip(gaussian(bad.astype(float), 8) * 20, 0, 1))
         t.z = z_before_lifts + lift
         ease_impassable(t)
+    form['height_cap'] = cap_heights(t)
     _ease(t)
     t.refresh()
     return t
+
+
+# The height cap (roadmap P1.T1; owner: "Keep mountains and high points below the height of the player view because
+# too tall mountains are weird"). Measured above the highest walkable ground near it (local/scratch/peak_ref.py,
+# 2026-12-08): EA's inner high points stand a median 57 above it (p90 175), the community maps' 46 (113); their frames
+# 131 (260) and 109 (234). Ours: inner 136 (235), frame 138 (266) but up to 684.
+HEIGHT_KNEE = 175.0       # inner ground more than this above the highest walkable ground within HEIGHT_REACH ...
+FRAME_KNEE = 260.0        # ... (in the frame, the outer 15% of the map, this) rolls off:
+HEIGHT_SOFT = 90.0        # it rises at most this much more, ever more gently (a rounded top, never a table)
+HEIGHT_REACH = 900.0
+CAP_SMOOTH = 220.0        # the lowering is smoothed over this (world units): broad, so the relief of the tops stays
+
+
+def cap_heights(t):
+    """Lower ground that stands too far above the ground armies walk on near it (HEIGHT_KNEE, FRAME_KNEE): by about
+    what would bring its excess e down to HEIGHT_SOFT * tanh(e / HEIGHT_SOFT), smoothed broadly so the tops keep
+    their shape - shoulders and silhouettes kept, never a table. Ground the armies reach from the bases (and the water) is never touched: the reference is the
+    highest such ground nearby, which counts its own height. Returns what it did (for the report)."""
+    z = t.z
+    dy, dx = np.gradient(z, CELL)
+    walk = np.hypot(dx, dy) < .6
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    if t.water_level is not None:
+        walk &= z >= t.water_level
+    from companion.generation.fastflood import flood
+    seeds = [t.cell(x, y) for x, y in t.starts]
+    walk = flood(walk, [rc for rc in seeds if walk[rc]]) if any(walk[rc] for rc in seeds) else walk
+    if not walk.any():                      # (the ground the armies can reach: a frame's broad tops don't count)
+        return dict(cells=0, cut=0.0)
+    s = STRIDE
+    h, w = z.shape
+    hc, wc = -(-h // s), -(-w // s)
+    pad = np.full((hc * s, wc * s), -np.inf)
+    pad[:h, :w] = np.where(walk, z, -np.inf)
+    ref = pad.reshape(hc, s, wc, s).max(axis=(1, 3))
+    for _ in range(int(HEIGHT_REACH / (CELL * s))):
+        grown = ref.copy()
+        grown[1:] = np.maximum(grown[1:], ref[:-1]); grown[:-1] = np.maximum(grown[:-1], ref[1:])
+        ref = grown
+        grown = ref.copy()
+        grown[:, 1:] = np.maximum(grown[:, 1:], ref[:, :-1]); grown[:, :-1] = np.maximum(grown[:, :-1], ref[:, 1:])
+        ref = grown
+    ref = np.where(np.isfinite(ref), ref, float(np.percentile(z[walk], 95)))
+    ref = np.kron(ref, np.ones((s, s)))[:h, :w]
+    ref = gaussian(ref, 12)
+    ex, ey = t.extent
+    edge = np.minimum(np.minimum(t.x, ex - t.x) / ex, np.minimum(t.y, ey - t.y) / ey)
+    knee = ref + HEIGHT_KNEE + (FRAME_KNEE - HEIGHT_KNEE) * (1 - smoothstep(.12, .18, edge))
+    excess = z - knee
+    over = excess > 0
+    if not over.any():
+        return dict(cells=0, cut=0.0)
+    capped = knee + HEIGHT_SOFT * np.tanh(np.maximum(excess, 0) / HEIGHT_SOFT)
+    # Cutting each cell to `capped` flattened a tall frame into one level table (eye test, 2026-12-09); the mass is
+    # lowered instead by a broad, smooth amount, so its peaks and saddles keep their own ups and downs, fading out
+    # down its flanks (the ground below the knee's lower part, and every walkable cell, stays as it was).
+    share = gaussian(over.astype(float), CAP_SMOOTH / CELL)
+    drop = gaussian(np.where(over, z - capped, 0.0), CAP_SMOOTH / CELL) / np.maximum(share, 1e-3)
+    drop *= smoothstep(0, .3, share)                    # (the local mean cut over the ground that is too tall)
+    rise = knee - ref
+    drop *= smoothstep(.35 * rise, .85 * rise, z - ref)
+    t.z = z - drop
+    # The walk mask stays as it was: a lowered mountain is still a mountain. Ground too steep to cross before that
+    # the drop eased is kept impassable as rock (knobs rock-fair-6: lowered corner frames opened as walkable land in
+    # some shares of a six-fold map and not others - walkable land per share 0.04 apart without the cap, 0.19 with it).
+    from companion.generation import texturing
+    gy, gx = np.gradient(t.z, CELL)
+    eased = (np.hypot(dx, dy) > texturing.IMPASSABLE_SLOPE) & (np.hypot(gx, gy) <= texturing.IMPASSABLE_SLOPE)
+    if eased.any():
+        t.rock = eased if getattr(t, 'rock', None) is None else (t.rock | eased)
+    return dict(cells=int((drop > 1).sum()), cut=round(float(drop.max()), 1), kept_steep=int(eased.sum()))
 
 
 
