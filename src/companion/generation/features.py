@@ -864,9 +864,6 @@ LANDMARKS = {
 }
 
 
-LANDMARK_LEVEL = 10.0     # a landmark's ground rises no more than this under it, end to end
-
-
 def landmark(m, t, eco_shares, blocked, seed, objectives):
     """Raise one landmark - a broken statue, a fallen tower, a fountain -
     on the map's summit (hill, plateau, crater) or, failing that, as near
@@ -885,7 +882,7 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     # Natural and Wild: where the landform's own middle is, off the centre (terrain.build, `loose`).
     cx, cy = form.get('summit') or (form.get('center') if getattr(t, 'loose', False) else None) or (ex / 2, ey / 2)
     # It stands on level ground (FAULTS O-4: a Dol Guldur tower half sunk in a slope - the slope was read at its
-    # centre only): the ground under its largest piece rises no more than LANDMARK_LEVEL across.
+    # centre only): the ground under its largest piece rises no more than asset_rules.LANDMARK_LEVEL across.
     big = max(main, key=lambda n: max(abs(v) for v in asset_rules.FOOTPRINT.get(n, (0, 0, 0, 0, 0))[:4]))
     best = None
     for k in range(400):
@@ -897,7 +894,7 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
             continue
         if any(math.hypot(x - a2, y - b2) < d + 120 for a2, b2, d in objectives):
             continue
-        if asset_rules.unevenness(t, big, x, y, math.atan2(ey / 2 - y, ex / 2 - x)) > LANDMARK_LEVEL:
+        if asset_rules.unevenness(t, big, x, y, math.atan2(ey / 2 - y, ex / 2 - x)) > asset_rules.LANDMARK_LEVEL:
             continue
         best = (x, y)
         break

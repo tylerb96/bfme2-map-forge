@@ -648,6 +648,7 @@ FOOTPRINT = {
 HANG_OK = 3.0           # a lip this high under a corner doesn't show
 BURY_SHARE = .4         # sunk to meet the ground, a piece may lose this share of its height at the high end ...
 BURY_MIN = 6.0          # ... or this much, whichever is more
+LANDMARK_LEVEL = 10.0   # a landmark's ground rises no more than this under its footprint, end to end
 
 
 def _ground(t, template, x, y, angle, scale=1.0):

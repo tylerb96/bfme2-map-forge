@@ -1,4 +1,4 @@
-"""Landmarks: the recognisable pieces that give a map a story - Bag End in a Shire hillside, a lighthouse on a lake
+"""Landmarks: the recognisable pieces that give a map a story - Farmer Maggot's farm in the Shire, a lighthouse on a lake
 shore, a tower on the Tower Hills, a dragon's lair in a northern cliff, a shipwreck on a coast (owner 2026-12-02:
 "use as many of those sort of things as you can because those things give a map a story when used properly").
 
@@ -20,16 +20,11 @@ import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
 
+from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
 
 # (template, tier, {region: weight}, spot kind, clearance radius)
 LANDMARKS = [
-    # Bag End is only its front (mw item ShireBagend --footprint: an arc of walls 275 x 225, roof 44 up): it stands on
-    # level ground and the hill is raised behind it (owner 2026-12-02: slight terrain changes are fine to seat a
-    # landmark if gameplay isn't hurt) - see _seat.
-    # ('ShireBagend', 'famous', {'shire': 1.0}, 'level_hamlet', 200),   PARKED (owner 2026-12-02: 'don't worry about bag
-    # end now. We can try again later' - its seat (_seat) is not right yet; when it is, also 'the large tree on top of
-    # the hill like in the movie'). Only landmarks that fit the land with minimal reshaping meanwhile.
     ('ShireMaggotsFarm', 'famous', {'shire': 1.0}, 'fields', 150),
     ('ShireLongbottomFarm', 'famous', {'shire': 1.0}, 'fields', 150),
     ('ShireMill', 'regional', {'shire': 1.0, 'fornost': .3}, 'stream_hamlet', 170),
@@ -73,7 +68,7 @@ def _structure(name):
     return _STRUCT[name]
 
 
-def _spot(kind, t, places, rng, taken, radius):
+def _spot(kind, t, places, rng, taken, radius, fits=None):
     """A fitting spot for a landmark of `kind`, or None. Spots: open of objects and routes, out of the bases' ground."""
     from companion.generation.terrain import CORRIDOR_HALF, distance_to, CELL
     ex, ey = t.extent
@@ -92,14 +87,7 @@ def _spot(kind, t, places, rng, taken, radius):
     sea = getattr(t, 'sea', None)
     to_water = distance_to(wet) * CELL if wet.any() else np.full(t.z.shape, 1e6)
     flat = t.slope < .12
-    if kind == 'level_hamlet':
-        # a wide level patch by a hamlet (the piece brings its own mound)
-        from companion.generation.terrain import gaussian
-        level = gaussian((t.slope < .1).astype(float), 8) > .97
-        mask = base & dry & level & near_home & (to_water > 250)
-        # its hill reaches ~430 out: routes and the bases' ground keep clear of all of it
-        mask &= (t.corridor_dist > CORRIDOR_HALF + 330) & (t.start_dist > 1300 + 330)
-    elif kind == 'fields':
+    if kind == 'fields':
         mask = base & dry & flat & near_home & (to_water > 120)
     elif kind == 'stream_hamlet':
         streams = [rv for rv in (t.rivers or []) if rv.get('kind') != 'river']
@@ -156,13 +144,13 @@ def _spot(kind, t, places, rng, taken, radius):
         return None
     for i in rng.sample(range(len(rows)), min(len(rows), 400)):
         x, y = float(t.x[rows[i], cols[i]]), float(t.y[rows[i], cols[i]])
-        if all(math.dist((x, y), (a, b)) > radius + r for a, b, r in taken):
+        if all(math.dist((x, y), (a, b)) > radius + r for a, b, r in taken) and (fits is None or fits(x, y)):
             return x, y
     return None
 
 
 def _facing(kind, t, x, y):
-    """Which way the landmark turns: away from the slope behind (Bag End), towards the water (a lighthouse, a
+    """Which way the landmark turns: away from the cliff behind (a dragon's lair), towards the water (a lighthouse, a
     wreck), otherwise towards the map's middle."""
     r, c = t.cell(x, y)
     if kind == 'cliff':
@@ -173,31 +161,6 @@ def _facing(kind, t, x, y):
             return math.atan2(-float(gy.mean()), -float(gx.mean()))
     ex, ey = t.extent
     return math.atan2(ey / 2 - y, ex / 2 - x)
-
-
-def _seat(tpl, t, x, y, angle):
-    """Shape the ground a landmark needs: Bag End's hill behind its front - level before the door, rising to the
-    roof line behind the walls, easing out into a gentle grassy slope (at most ~.4: walkable, no new impassable
-    ground). Its spot is off the routes and out of the bases' ground already."""
-    if tpl != 'ShireBagend':
-        return
-    from companion.generation.terrain import smoothstep
-    c, s_ = math.cos(angle), math.sin(angle)
-    dx, dy = t.x - x, t.y - y
-    lx, ly = dx * c + dy * s_, -dx * s_ + dy * c            # the model's own frame
-    # Buried in the side of a large hill (owner 2026-12-02: 'way too much of the back of it visible ... It's supposed
-    # to be in the side of a large hill'). Seen alone (mw items ShireBagend --views): the walls and roofs run in an
-    # arc along the model's south (y -160..-82) and west (x -138..-77); the round door, path and garden face out of
-    # the arc (south and west), the chimneys stand inside it. So the hill fills the inside of the arc up to the
-    # roofs (~60) and rolls away behind to the north-east (walkable); the outside - door, path, garden - stays as
-    # the ground is.
-    inside = smoothstep(-170.0, -78.0, ly) * smoothstep(-165.0, -74.0, lx)      # (wide: the hill's ends taper, not a rock bank)
-    near = 1 - smoothstep(170.0, 260.0, np.hypot(lx + 10.0, ly + 50.0))     # the cut only at the house itself
-    cut = (1 - inside) * near
-    d = np.hypot(lx - 70.0, ly - 70.0)                                      # the hill's crown behind the arc
-    back = smoothstep(-230.0, -70.0, lx + ly)            # the door looks south-west: none of the hill in front of it
-    rise = 62.0 * (1 - smoothstep(130.0, 430.0, d)) * (1 - cut) * back       # it rolls away behind and to the sides
-    t.z = np.maximum(t.z, t.z + rise)
 
 
 def place(m, t, weights, places, seed):
@@ -223,19 +186,19 @@ def place(m, t, weights, places, seed):
             continue
         order = sorted(pool, key=lambda p: -p[0] * rng.random())
         for w, tpl, kind, radius in order:
-            spot = _spot(kind, t, places, rng, taken, radius)
+            # on level ground under its whole footprint (a probe of 48 maps, 2026-12-08: dragon bones across a slope
+            # rising 88 from end to end - the slope was read at the centre only), sat on its low side
+            def level(x_, y_, tpl=tpl, kind=kind):
+                return asset_rules.unevenness(t, tpl, x_, y_, _facing(kind, t, x_, y_)) <= asset_rules.LANDMARK_LEVEL
+            spot = _spot(kind, t, places, rng, taken, radius, level)
             if spot is None:
                 continue
             x, y = spot
             face = _facing(kind, t, x, y)
-            if tpl == 'ShireBagend':
-                # its front (the model's -y) towards the nearest hamlet: the door on the village
-                homes = [(hx, hy) for k, hx, hy in places if k == 'settlement']
-                if homes:
-                    hx, hy = min(homes, key=lambda h: math.dist(h, (x, y)))
-                    face = math.atan2(hy - y, hx - x) + math.pi / 2 + math.pi / 8   # (the door looks out to the model's south, a little west)
-            _seat(tpl, t, x, y, face)
-            add_object(m, tpl, x, y, face, layer='Landmark')
+            z = asset_rules.seat(t, tpl, x, y, face)
+            if z is None:
+                continue
+            add_object(m, tpl, x, y, face, layer='Landmark', z=z)
             taken.append((x, y, radius))
             out.append((tpl, tier, round(x), round(y)))
             break
