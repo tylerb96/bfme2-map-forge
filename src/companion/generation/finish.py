@@ -36,12 +36,15 @@ def _nudged(t, tpl, x, y, angle, scale, occupied):
     return None
 
 
-def seat_rocks(m, t):
+def seat_rocks(m, t, objs=None):
     """Every rock sat on the final ground (asset_rules.seat_rock): sunk where an edge would hang, turned or moved a
-    little where that finds it a seat, removed where it has none. Returns (sunk, moved, removed)."""
+    little where that finds it a seat, removed where it has none. Returns (sunk, moved, removed). `objs`: the map's
+    objects as just read (one read of the object list costs ~0.7 s on a big map: roadmap P1.C2)."""
     keep, sunk, turned, removed = [], 0, 0, 0
     occupied = None
-    for o in m.objects():
+    objs = objs if objs is not None else m.objects()
+    before = [dict(o) for o in objs]          # as they lie before any is moved (what stands where, for nudges)
+    for o in objs:
         tpl = o.get('template')
         if tpl not in ROCK_SHAPES:
             keep.append(o)
@@ -58,7 +61,7 @@ def seat_rocks(m, t):
                     break
         if z is None:
             if occupied is None:
-                occupied = asset_rules.Occupied(m.objects(), margin=10)
+                occupied = asset_rules.Occupied(before, margin=10)
             found = _nudged(t, tpl, o['x'], o['y'], angle, scale, occupied)
             if found is not None:
                 o['x'], o['y'], o['angle'], z = found

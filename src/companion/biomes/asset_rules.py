@@ -277,9 +277,10 @@ SNOW_REACH = 120.0      # a snow-capped thing may stand this far from snow groun
 SNOWFALL_REACH = 300.0  # ... further while snow is falling (the 'snow' atmosphere paints no snow on the ground)
 
 
-def thaw(m, t, labels, textures, seed, weather=None):
+def thaw(m, t, labels, textures, seed, weather=None, objs=None):
     """Swap every snow-capped object with no snow ground within SNOW_REACH (SNOWFALL_REACH while snow falls) for its
-    plain twin (SNOW_TWINS). Returns how many were swapped."""
+    plain twin (SNOW_TWINS). Returns how many were swapped. Given `objs` (the map's objects, already read), works on
+    them and leaves writing them back to the caller."""
     import random
     import numpy as np
     from companion.biomes.ecology import _installed
@@ -289,7 +290,8 @@ def thaw(m, t, labels, textures, seed, weather=None):
     acc = np.pad(snow.astype(np.int32), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
     k = int((SNOWFALL_REACH if weather == 'snow' else SNOW_REACH) // 10)
     rng = random.Random(seed + 7310)
-    objs = m.objects()
+    given = objs is not None
+    objs = objs if given else m.objects()
     swapped = 0
     for o in objs:
         twins = SNOW_TWINS.get(o.get('template'))
@@ -316,7 +318,7 @@ def thaw(m, t, labels, textures, seed, weather=None):
                     props[k_] = entry
                 o['properties'] = props
             swapped += 1
-    if swapped:
+    if swapped and not given:
         m.set_objects(objs)
     return swapped
 
