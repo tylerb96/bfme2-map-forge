@@ -179,6 +179,9 @@ def _channel_runs(line, height_at, level, step=60.0, rise=2.0):
         i = j + 1
     return runs
 
+REFILL_SLACK = 200.0    # a fair-share lair put back within this of where the one lifted off the line stood, if it can
+REFILL_FIT = 400.0      # ...and within this of every copy of its kind the other bases keep (knobs allows 450)
+
 def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None, lair_requests=None,
              site_requests=None, fairness=60, seed=None, options=None, balance_retry=True, symmetry=None):
     """drawn_polygon: shapely Polygon in the schematic's [0,1] space. teams:
@@ -810,14 +813,30 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             mine = Counter(k for k, *_, j in placed_lairs if j == i)
             for kind, n in want_l.items():
                 lack = n - mine.get(kind, 0)
-                for band in (lair_band, max(lair_band, 2300.0), 3000.0):
+                # First within REFILL_FIT of every copy of the kind the other bases keep (the same play for every
+                # share), near where the lair lifted off the line stood if that fits: refilled anywhere in the band,
+                # a troll lair came back 1,078 from one base against 1,562 from another (knobs sl-100, sl-teams,
+                # 2026-12-10).
+                kept = [math.dist((x, y), starts[j]) for k, x, y, j in placed_lairs if k == kind and j >= 0]
+                rings = []
+                if kept:
+                    lo, hi = max(lair_clear, max(kept) - REFILL_FIT), min(kept) + REFILL_FIT
+                    lifted = [math.dist(lr[1:3], starts[i]) for lr in moved if lr[0] == kind]
+                    if lifted:
+                        a = min(lifted)
+                        lo2, hi2 = max(lo, a - REFILL_SLACK), min(hi, a + REFILL_SLACK)
+                        if hi2 > lo2:
+                            rings.append((lo2, hi2 - lo2))
+                    if hi > lo:
+                        rings.append((lo, hi - lo))
+                for clear_i, band in rings + [(lair_clear, b) for b in (lair_band, max(lair_band, 2300.0), 3000.0)]:
                     if lack <= 0:
                         break
                     more, _ = lairs.place_lairs_fair_retrying(
                         m, [starts[i]], {kind: lack}, width, height, border, seed=seed + 41 * i, fairness=100,
                         accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y)
                         and clearly(x, y) == _i and all(math.dist((x, y), h) > 400 for h in _have),   # its own ground
-                        clear_from_starts=lair_clear, local_band=band)
+                        clear_from_starts=clear_i, local_band=band)
                     placed_lairs = placed_lairs + [(k, x, y, i) for k, x, y, *_ in more]
                     lack -= len(more)
     lair_points = [(x, y) for _, x, y, _ in placed_lairs]

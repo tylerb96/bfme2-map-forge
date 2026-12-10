@@ -31,6 +31,8 @@ MIN_TOTAL_LAIRS = 0
 MAX_TOTAL_LAIRS = 16  # Auto's cap across every type combined (the Max lairs setting; typed counts aren't capped)
 
 
+LAIR_AFFINITY_POWER = 1.0   # how strongly a region's lair affinities tilt the Auto kinds (was 2)
+
 def is_random(value) -> bool:
     return value is None or (isinstance(value, str) and value.lower() == RANDOM)
 
@@ -67,9 +69,10 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
     remaining = max(0, total_budget - explicit_total)
 
     random_pool = [t for t in LAIRS if t not in explicit and t not in profile.climate_forbidden]
-    # Squared, so a region's signature creatures clearly dominate (Mirkwood's
-    # spiders, the Barrow-downs' wights) instead of every lair turning up evenly.
-    weights = [max(profile.lair_affinity.get(t, 1.0), 0.0) ** 2 for t in random_pool]
+    # A region's signature creatures come first (Mirkwood's spiders, the Barrow-downs' wights) without taking every
+    # lair: squared, the Shire's wights drew 3 lairs in 4 and whole maps held nothing else (open-lands review
+    # 2026-12-10: 16 of 16, 8 of 8). As the regions give them, about 45% there - flavour, not the whole pick.
+    weights = [max(profile.lair_affinity.get(t, 1.0), 0.0) ** LAIR_AFFINITY_POWER for t in random_pool]
 
     resolved = {t: 0 for t in LAIRS}
     resolved.update(explicit)
