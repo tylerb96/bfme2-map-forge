@@ -44,6 +44,7 @@ WALL_HEIGHT = 70.0
 ABYSS_DEPTH = 300.0
 THIN_WATER = 60.0          # a bridge whose water doesn't reach this far past its sides, along most of it, spans a slot
 RIFT_DEPTH = 450.0         # a Dwarrowdelf's rift
+RIFT_END_MARGIN = 320.0   # a rift's hall or caves end this far inside the map's edge
 FALL_INTO_DARK = 160.0     # falls off the abyss's lip end in mid-air, over the black depths
 DARK_BELOW = 90.0          # the abyss's walls are black from this far under the floor down (owner: "black like it descends forever")
 
@@ -925,7 +926,23 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         heading = math.atan2(cb_[1] - ca_[1], cb_[0] - ca_[0]) + math.pi / 2 + rrng.uniform(-.15, .15)
         length = math.hypot(ex, ey) * 1.05
         breadth = rrng.uniform(380, 520)
-        lip = [(mid[0] + f * length * .42 * math.cos(heading), mid[1] + f * length * .42 * math.sin(heading))
+        # Its hall (or chain of caves) ends in rock short of the map's edge (RIFT_END_MARGIN): run out to the edge it
+        # looked cut off - open floor and a row of columns running off the map (ug_sheet8 2026-12-09). The chasm still
+        # crosses all the floor, so the rock at the hall's ends seals the way round as the edge did.
+        half = breadth * .5 + 480 if delving == 'dwarf' else breadth * 1.05     # the hall's half-width / a cave's reach
+        cap = 0.0 if delving == 'dwarf' else breadth * 1.05                      # beyond its end (flat / a cave)
+        reach = []
+        for sgn in (-1, 1):
+            dx_, dy_ = sgn * math.cos(heading), sgn * math.sin(heading)
+            far = length * .42
+            for size, d_, p_, side in ((ex, dx_, mid[0], abs(math.sin(heading))), (ey, dy_, mid[1], abs(math.cos(heading)))):
+                lo, hi = RIFT_END_MARGIN + half * side, size - RIFT_END_MARGIN - half * side
+                if d_ > 1e-6:
+                    far = min(far, (hi - p_) / d_ - cap)
+                elif d_ < -1e-6:
+                    far = min(far, (lo - p_) / d_ - cap)
+            reach.append(max(far, breadth))
+        lip = [(mid[0] + f * reach[f > 0] * math.cos(heading), mid[1] + f * reach[f > 0] * math.sin(heading))
                for f in (-1, -.5, 0, .5, 1)]
         if delving == 'dwarf':
             # Dwarrowdelf: a straight-walled hall along both lips, its roof held up by rows of great columns
@@ -938,7 +955,13 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     ox, oy = -dy_ * off * side, dx_ * off * side
                     colonnades.append(((lip[0][0] + ox, lip[0][1] + oy), (lip[-1][0] + ox, lip[-1][1] + oy)))
         else:
-            for cavern in _cave_chain(lip, rrng, small=breadth * .75, big=breadth * 1.05, step=breadth * .8):
+            # (the chain as long as it once ran is still drawn on the rift's dice, unused, so the chasm after it keeps
+            # its shape: a shorter chain spent fewer and moved the chasm across a hall - seed 5080, 2v3: 4 single ways)
+            whole = [(mid[0] + f * length * .42 * math.cos(heading), mid[1] + f * length * .42 * math.sin(heading))
+                     for f in (-1, -.5, 0, .5, 1)]
+            _cave_chain(whole, rrng, small=breadth * .75, big=breadth * 1.05, step=breadth * .8)
+            for cavern in _cave_chain(lip, random.Random(seed + 9503), small=breadth * .75, big=breadth * 1.05,
+                                      step=breadth * .8):
                 draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
         for crack in _crack(mid, heading, length, breadth, rrng)[:1]:
             cdraw2.polygon([(px / CELL + border, py / CELL + border) for px, py in crack], fill=255)
