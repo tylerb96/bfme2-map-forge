@@ -45,6 +45,8 @@ ABYSS_DEPTH = 300.0
 THIN_WATER = 60.0          # a bridge whose water doesn't reach this far past its sides, along most of it, spans a slot
 RIFT_DEPTH = 450.0         # a Dwarrowdelf's rift
 RIFT_END_MARGIN = 320.0   # a rift's hall or caves end this far inside the map's edge
+CITY_DENSE = .5           # a dwarf city's chance of its full grid (5 x 5) / all its spokes (2 a share)
+CITY_INNER_RING = .4      # ... of a ring street round its great hall
 FALL_INTO_DARK = 160.0     # falls off the abyss's lip end in mid-air, over the black depths
 DARK_BELOW = 90.0          # the abyss's walls are black from this far under the floor down (owner: "black like it descends forever")
 
@@ -758,11 +760,18 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         # streets and spokes), so every share gets the same streets.
         chambers.append((_blob(center, great * .8, rng, .12, 32), 'great'))
         span = reach * .62
+        # How built-up the city is, by chance (roadmap P1.U4, "streets less busy"; ug renders 2026-12-09: twelve spokes
+        # and a ring hugging the great hall cut the middle into slivers and little blocks; a 5 x 5 grid filled half a
+        # map with empty streets). Its own dice, the same for every share.
+        crng = random.Random(seed + 9197)
+        dense_grid = crng.random() < CITY_DENSE
+        inner_ring = crng.random() < CITY_INNER_RING
+        all_spokes = crng.random() < CITY_DENSE
         if n in (2, 4):
             turn = (angle_of[0] if symmetric else rng.uniform(0, math.pi)) + math.pi / 4
             ca, sa = math.cos(turn), math.sin(turn)
             to_map = lambda u, v: (center[0] + u * ca - v * sa, center[1] + u * sa + v * ca)    # noqa: E731
-            steps = [-span, -span / 2, 0.0, span / 2, span]
+            steps = [-span, -span / 2, 0.0, span / 2, span] if dense_grid else [-span, 0.0, span]
             grng = random.Random(seed + 9195)          # a free map's streets: some fallen in, some askew
             for v in steps:
                 for line in (([to_map(-span, v), to_map(span, v)]), ([to_map(v, -span), to_map(v, span)])):
@@ -777,13 +786,15 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     if (i_ + j_) % 2 == 0 and (u or v):
                         chambers.append((_blob(to_map(u, v), 190, rng, .12, 20), 'guard'))
         else:
-            for rr in (great * 1.15, span):
+            for rr in ((great * 1.35, span) if inner_ring else (span,)):
                 tunnels.append(([(center[0] + rr * math.cos(k / 64 * math.tau), center[1] + rr * math.sin(k / 64 * math.tau))
                                  for k in range(65)], tunnel_w * .7))
             srng = random.Random(seed + 9190)
             for k in range(2 * n):
                 if own and srng.random() < .4 * free:
                     continue                                  # a street fallen in
+                if k % 2 and not all_spokes:
+                    continue                                  # (only the streets out towards the bases)
                 a0 = angle_of[0] + math.pi * k / n
                 p0 = (center[0] + great * .7 * math.cos(a0), center[1] + great * .7 * math.sin(a0))
                 p1 = (center[0] + span * math.cos(a0), center[1] + span * math.sin(a0))
