@@ -68,7 +68,8 @@ seat as it lies, and taken away only where it can't sit anywhere near (a flat sl
 and livestock by a hamlet, a dock with its boats and nets where a hamlet meets the water, an orc camp out in
 the wilds, a battlefield's barricades and fallen beside a road between the sides, ruins under a cliff -
 each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town
-docks by the Long Lake, orc camps in Mordor). The Settlements and Ruins sliders set how many. A scene
+docks by the Long Lake, orc camps in Mordor). A famous place (the Green Dragon, Farmer Maggot's farm) never comes with a scene; Maggot's and
+Longbottom's farms stand, very rarely, as landmarks. The Settlements and Ruins sliders set how many. A scene
 never brings along the pieces a map-maker built the land itself from (whole mountains, cliff faces, great
 gates, a few models that draw broken), so it can't leave a block of rock standing on open grass. A dwarf scene with great walls or columns stands only at the foot of a mountainside or crag, where such halls are cut; and no scene brings an outpost or signal fire of its own - capturable buildings come only from the sites you set.
 
@@ -196,7 +197,8 @@ outposts were added.
 
 Exact counts per creep lair type (Warg, Cave troll, Spider, Barrow-wight, Fire-drake,
 Goblin...) and per capturable site type (Outpost, Inn, Signal fire, ShipWright). Leave a
-box blank for *Random* (the region's own creatures, at a stock-map density), or type a
+box blank for *Random* (the region's own creatures first - wights near the Shire, spiders in Mirkwood - with others
+among them, at a stock-map density), or type a
 number; 0 means none. A map holds up to 10 sites in all: ask for more and it takes 10, leaving out from the kinds you asked for most, and says so. Left to Random, a map gets as many lairs as
 suit its size, up to **Max lairs** (16 unless you change it) - sometimes fewer: lairs fill in
 round the map where they fit, they never reshape it.
@@ -321,8 +323,8 @@ players meet there, over ground worth holding.
   every base; the kinds are a mix, by chance.
 - *0*: anywhere on usable ground, near or far.
 
-**Capturable sites** - outposts, inns and signal fires, the same way as lairs. Ports go
-wherever the lake shore is.
+**Capturable sites** - outposts, inns and signal fires, the same way as lairs. Two of a kind stand well apart
+where the map has room (not two inns side by side). Ports go wherever the lake shore is.
 
 Lowering the dials makes a map look more natural and play less evenly; the app only warns
 about uneven territory when you asked for a balanced map.
@@ -378,8 +380,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   and stops at its edge rather than running through its houses and tents. It goes round a cliff, not up it, and
   no shrub, tuft of grass or loose rock is left standing on it.
 - **Landmarks.** Now and then a map has a landmark where the land suits it: a tower on a high rise, a mill on a
-  stream by a hamlet, a lighthouse on a shore, a dragon's lair in a northern cliff, a shipwreck on the coast, great
-  bones in a wasteland. A landmark stands on level ground, never half buried in a slope. The famous places are very rare - most maps of their region never see one.
+  stream by a hamlet, a lighthouse on a lake's open shore (not a marsh or a pond), a dragon's lair in a northern cliff, a shipwreck on the coast, great
+  bones in a wasteland (a dragon's bones only in dragon country). A landmark stands on level ground, never half
+  buried in a slope, and never twice on one map; a hamlet's water mill stands on its water, a couple to a map at most. The famous places are very rare - most maps of their region never see one.
 - **Islands and islets.** Islands come in many shapes - headlands, inlets, long or crescent isles - and the open sea may
   hold a few small islets without a base: one with a capturable site, a lair, a nest of lairs, or level ground for another
   fortress. You reach them by ship (or a sandbar on island chains); on fair maps every side is as near one as the others.
@@ -396,7 +399,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 | *Rivers & lakes* | Rivers or streams, plus lakes for every player (ponds in each share of the map, or one in the middle). The water hangs together the way it does in nature: a lake may sit on a river's course, or a stream may flow from it down to the river; now and then one is a lone mountain tarn. |
 | *Great lake* | One big lake: round a central hill or plateau as a moat (the hill an island, a causeway facing each base), in a crater's floor, or in the middle of open country. |
 | *Scattered pools* | Many small ponds. |
-| *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. Its edge wanders and the ground eases down into it, no sheer bank. |
+| *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. Open meres in one stretch, reed beds with a few pools in the next. Its edge wanders and the ground eases down into it, no sheer bank. |
 
 How deep water behaves in the game: water more than 6 deep blocks armies; less can be
 waded. Lakes and rivers are deep bank to bank - only a narrow shelf along the shore can be

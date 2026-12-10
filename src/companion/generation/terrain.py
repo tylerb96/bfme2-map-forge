@@ -2047,6 +2047,7 @@ def _carve_channel(t, line, width_, depth, seed, folded=False):
 
 
 MARSH_BANK = .22
+MARSH_OPEN = .45         # how much a marsh's share of open water swings from stretch to stretch
 
 
 def _marsh(t, seed, rng):
@@ -2060,9 +2061,16 @@ def _marsh(t, seed, rng):
     # map's edges - a near-rectangular marsh (eye review 2026-12-09, FAULTS T-8)
     low = 1 - smoothstep(low_cut - 5, low_cut + 25, t.z + 45 * fbm(t.x, t.y, scale=380, seed=seed + 93, octaves=3))
     where = smoothstep(-.2, .25, fbm(t.sx, t.sy, scale=1100, seed=seed + 91, octaves=2))
-    mask = smoothstep(.12, .4, low * where * smoothstep(START_BLEND, START_BLEND + 500, t.start_dist))
+    # Kept off the bases by a wandering line, never nearer than before: a plain distance from each start drew the
+    # marsh's edge as arcs of circles round them (open-lands review 2026-12-10, rohan_3v3_geo90)
+    off_base = t.start_dist - 220 * np.clip(fbm(t.sx, t.sy, scale=420, seed=seed + 95, octaves=2) + .45, 0, 1.2)
+    mask = smoothstep(.12, .4, low * where * smoothstep(START_BLEND, START_BLEND + 500, off_base))
     pools = fbm(t.x, t.y, scale=rng.uniform(110, 170), seed=seed + 92, octaves=3)
-    target = np.where(pools > .05, L - 1.0 - 1.6 * smoothstep(.05, .45, pools), L + .8 + 2.5 * smoothstep(-.4, .05, -pools))
+    # Open meres in one stretch, reed beds with a few small pools in the next: one threshold drew the same fine lace
+    # of islets over every marsh (MARSH_OPEN: how far the water's share swings)
+    cut = .05 - MARSH_OPEN * fbm(t.sx, t.sy, scale=520, seed=seed + 94, octaves=2)
+    target = np.where(pools > cut, L - 1.0 - 1.6 * smoothstep(cut, cut + .4, pools),
+                      L + .8 + 2.5 * smoothstep(-.4, .05, cut - .05 - pools))
     sunk = t.z * (1 - mask) + np.maximum(target, L - FORD_DEPTH + .4) * mask
     if (mask > .05).any():
         # ...and its bank eases down: the ground sinks at most MARSH_BANK per unit in from the marsh's edge (it fell

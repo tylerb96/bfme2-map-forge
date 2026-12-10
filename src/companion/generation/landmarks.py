@@ -42,6 +42,7 @@ LANDMARKS = [
     ('UmbarHouse02', 'regional', {'harad': 1.0}, 'shore_hamlet', 90),
     ('ElvenCivilianFarm04', 'regional', {'lothlorien': 1.0, 'mirkwood': .3}, 'fields', 120),
 ]
+OPEN_WATER = 100.0     # a shore landmark's water: this far from dry land somewhere near it
 FAMOUS_ODDS = .02      # a map of the right region, all famous ones together
 REGIONAL_ODDS = .35    # a map, all regional ones together (then only if it has the spot)
 
@@ -104,6 +105,13 @@ def _spot(kind, t, places, rng, taken, radius, fits=None):
         mask = base & dry & (t.slope < .2) & (d_fresh > 20) & (d_fresh < 80)
         if kind == 'shore_hamlet':
             mask &= near_home
+        else:
+            # A lighthouse or a boat shed looks out over open water, not a marsh's pools or a pond (eye review
+            # 2026-12-10: a lighthouse on a Gondor marsh's lace): near water OPEN_WATER from any dry land.
+            open_ = fresh & (distance_to(dry) * CELL > OPEN_WATER)
+            if not open_.any():
+                return None
+            mask &= distance_to(open_) * CELL < OPEN_WATER + 120
     elif kind == 'sea_shore':
         if sea is None or not sea.any():
             return None
@@ -169,11 +177,12 @@ def place(m, t, weights, places, seed):
     rng = random.Random(seed + 8801)
     # what is already there keeps its room: buildings their footprint, small things a little
     taken = [(o['x'], o['y'], 90.0 if _structure(o['template']) else 30.0) for o in m.objects()]
+    present = {o['template'] for o in m.objects()}      # one of each: no second mill or tower beside a hamlet's own
     out = []
     for tier, odds in (('famous', FAMOUS_ODDS), ('regional', REGIONAL_ODDS)):
         pool = []
         for tpl, tr, regions, kind, radius in LANDMARKS:
-            if tr != tier or not _installed([tpl]):
+            if tr != tier or tpl in present or not _installed([tpl]):
                 continue
             w = sum(share * regions.get(region, 0.0) for region, share in weights.items())
             if w > 0:

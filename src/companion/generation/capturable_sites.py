@@ -35,6 +35,10 @@ MIN_TOTAL_SITES = 0
 MAX_TOTAL_SITES = 10  # smaller than lairs' 15 - these are rarer on real maps
 
 SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag distance (~145) plus footprint
+# Two of one kind side by side (two inns 300 apart) read as a copy, not a place: the official and community maps
+# keep them 600+ apart bar a pair or two in ~150 maps; ours had a pair under 600 on 31 of 92 review maps
+# (2026-12-10). Preferred, not required - a crowded map still gets all its sites.
+SAME_KIND_APART = 600.0
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
 
 
@@ -284,7 +288,7 @@ def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(
         items, starts, candidates_fn, place_fn, min_separation,
         get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups, apart=SAME_KIND_APART)
 
 
 fairness_report = fair_placement.fairness_report

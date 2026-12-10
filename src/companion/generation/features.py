@@ -196,6 +196,7 @@ def _ambience_member(rng, name):
     return member(rng, name)
 
 
+MILLS_MAX = 2          # water mills on one map, each by its hamlet's water
 ONE_PER_VILLAGE = re.compile(r'mill|tower|watch|temple|church|chapel|keep', re.I)
 
 def _installed_roads(names):
@@ -367,6 +368,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
 
     corridor = t.corridor_dist
     near_water = t.water_dist
+    mills = [0]
 
     for _ in range(counts.get('settlement', 0)):
         chosen = kit_for('settlement')
@@ -434,10 +436,16 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             a, rr = rng.random() * math.tau, rng.uniform(60, 240)
             b.put(_ambience_member(rng, _pick(rng, animals)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'HamletAnimals', radius=8)
         mill = _installed([spec.get('mill')]) if spec.get('mill') else []
-        if mill and near_water[t.cell(x0, y0)] < 700:
-            for k in range(20):
-                a, rr = rng.random() * math.tau, rng.uniform(260, 420)
-                if b.put(mill[0], x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Hamlet', radius=70):
+        # A water mill stands on the water (it was put 260-420 off in any direction from a hamlet within 700 of
+        # water: four on one Shire map, one up a hillside - eye review 2026-12-10), and not at every hamlet.
+        if mill and mills[0] < MILLS_MAX and near_water[t.cell(x0, y0)] < 450:
+            for k in range(40):
+                a, rr = rng.random() * math.tau, rng.uniform(200, 450)
+                mx, my = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
+                if not (0 <= mx < t.extent[0] and 0 <= my < t.extent[1]) or not 25 < near_water[t.cell(mx, my)] < 110:
+                    continue
+                if b.put(mill[0], mx, my, 'Hamlet', radius=70):
+                    mills[0] += 1
                     break
         if spec.get('fields'):
             _fields(t, rng, x0, y0, blocked, field_mask, b, kit)
@@ -864,7 +872,7 @@ LANDMARKS = {
     'ettenmoors': (['ElvenRuinSnowy03', 'GiantSkull01'], ['GiantSkull02', 'DwarvishRuinSnow05']),
     'harad': (['Easterling_Tower'], ['Easterling_Banner2', 'Urn01', 'OsgiliathRubble02', 'DragonBones']),
     'rhun': (['Easterling_Tower'], ['Easterling_Banner', 'Easterling_Banner4', 'Urn02']),
-    'shire': (['ShireMill'], ['ShireParty01', 'ShireFood01', 'Shiresign01', 'Barrel']),
+    'shire': (['TowerHills_TowerA', 'TowerHills_TowerC'], ['ShireParty01', 'ShireFood01', 'Shiresign01', 'Barrel']),   # the White Towers' hills, not a water mill on a summit
     'neutral': (['OsgiliathStatue02', 'HarlindonRuin03'], ['HarlindonRuin09', 'OsgiliathRubble02', 'Urn01']),
 }
 
