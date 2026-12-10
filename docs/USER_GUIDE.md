@@ -70,7 +70,7 @@ the wilds, a battlefield's barricades and fallen beside a road between the sides
 each taken as a map-maker composed it, from the region's own kind (Shire farmsteads in the Shire, Lake-town
 docks by the Long Lake, orc camps in Mordor). The Settlements and Ruins sliders set how many. A scene
 never brings along the pieces a map-maker built the land itself from (whole mountains, cliff faces, great
-gates, a few models that draw broken), so it can't leave a block of rock standing on open grass.
+gates, a few models that draw broken), so it can't leave a block of rock standing on open grass. A dwarf scene with great walls or columns stands only at the foot of a mountainside or crag, where such halls are cut; and no scene brings an outpost or signal fire of its own - capturable buildings come only from the sites you set.
 
 The map shown is the game's own War of the Ring board, read from your BFME2 install. If
 the game can't be read, a simple drawn map of the regions stands in for it.

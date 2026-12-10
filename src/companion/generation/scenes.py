@@ -40,13 +40,26 @@ YARD = 800.0             # no scene this near a base
 # dry hollow: local/scratch/life/close33.png)
 WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_water', re.I)
 
+# Pieces built to stand against a mountainside - the Blue Mountains' and Erebor's intact wall slabs (100 long, 104
+# tall, open underneath) and great columns (228 tall): a scene holding one goes only where rock or a steep rise
+# stands within BACKED_REACH of it (scene review 2026-12-09: 5 of 7 dwarven samples set them alone on open ground,
+# local/scratch/review/scenes; O-14's lone column). Elsewhere another scene is chosen.
+BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'BlueMtnCol', 'EreborColumn01'}
+BACKED_REACH = 150.0
+BACKED_RISE = 40.0
+
 
 def _library():
     from companion.biomes.asset_rules import scene_fits
     from companion.biomes.scene_library import SCENES
+    from mapworkshop.mapkit.sites import FLAG, LAIRS, LINKED
+    # A capturable building (an outpost, a signal fire...) is a site: placed and counted by the site planner, never
+    # as a scene's prop (69 scenes held one; 80 maps of 2026-12-09 had 14 outposts and 9 signal fires no plan made)
+    playable = set(LINKED) | set(LAIRS) | {FLAG}
     by = defaultdict(list)
     for kind, culture, weight, radius, items in SCENES:
-        if scene_fits(items):       # no pieces that need the terrain of the map they came from (asset_rules)
+        if scene_fits(items) and not any(it[0] in playable for it in items):
+            # (no pieces that need the terrain of the map they came from: asset_rules)
             by[(kind, culture)].append((weight, radius, items))
     return by
 
@@ -79,6 +92,19 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
     taken = [(x, y, r) for x, y, r in objectives] + [(x, y, YARD) for x, y in starts]
     placed, report = [], defaultdict(int)
     h, w = t.z.shape
+    backdrop = []                   # rock or a steep rise near (BACKED), worked out the first time it's wanted
+
+    def backed(px, py):
+        if not backdrop:
+            from companion.generation.terrain import CELL, distance_to
+            steep = t.slope > .9
+            if getattr(t, 'rock', None) is not None:
+                steep = steep | t.rock
+            backdrop.append(distance_to(steep) * CELL < BACKED_REACH if steep.any() else np.zeros(t.z.shape, bool))
+        if not backdrop[0][t.cell(px, py)]:
+            return False
+        (rs, cs), d = t.window(px, py, BACKED_REACH)       # ...and it rises behind: a hillside, not a gully
+        return float(t.z[rs, cs][d < BACKED_REACH].max()) - float(t.z[t.cell(px, py)]) >= BACKED_RISE
 
     def spot_ok(kind, x, y):
         r, c = t.cell(x, y)
@@ -118,6 +144,8 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
                 seats.append(0.0)
                 continue
             if t.water[r, c] or t.slope[r, c] > .4 or abs(t.z[r, c] - z0) > 22:
+                return None
+            if tpl in BACKED and not backed(px, py):
                 return None
             if solid and (blocked[r, c] or t.corridor_dist[r, c] < CORRIDOR_HALF * .9):
                 return None
