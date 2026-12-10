@@ -36,10 +36,34 @@ def _nudged(t, tpl, x, y, angle, scale, occupied):
     return None
 
 
-def seat_rocks(m, t, objs=None):
+# Pieces cleared off the painted path: the shrubs, grass and loose rocks the vegetation pass set down before the
+# trails were drawn (features.roads_and_trails runs after it; placement audit 2026-12-09: 9 on 10 maps, rushes and
+# drifts on a path). Trees keep off every route already (t.track).
+PATH_CLEAR = .5
+LOOSE_LAYERS = {'ForestEdgeShrubs', 'Understory', 'Rushes', 'MeadowDrifts', 'MarshShrubs', 'MarshFerns', 'GroundCover',
+                'MarshRocks', 'BankStones', 'Scree', 'SteepScree', 'BoulderGroups', 'Deadwood'}
+
+
+def clear_paths(t, objs):
+    """Shrubs, grass and loose rocks standing on the painted path taken away. Returns (the rest, how many went)."""
+    paint = getattr(t, 'paint_track', None)
+    if paint is None:
+        return objs, 0
+    keep = []
+    for o in objs:
+        layer = next((v for k, _, v in o.get('properties') or () if k == 'objectLayer'), '')
+        loose = layer in LOOSE_LAYERS or (layer.startswith('Habitat_') and o.get('template') in ROCK_SHAPES)
+        if loose and paint[t.cell(o['x'], o['y'])] > PATH_CLEAR:      # (a habitat's beasts may stand on a path)
+            continue
+        keep.append(o)
+    return keep, len(objs) - len(keep)
+
+
+def seat_rocks(m, t, objs=None, dirty=False):
     """Every rock sat on the final ground (asset_rules.seat_rock): sunk where an edge would hang, turned or moved a
     little where that finds it a seat, removed where it has none. Returns (sunk, moved, removed). `objs`: the map's
-    objects as just read (one read of the object list costs ~0.7 s on a big map: roadmap P1.C2)."""
+    objects as just read (one read of the object list costs ~0.7 s on a big map: roadmap P1.C2); `dirty`: that list
+    differs from the map's already, so it is written back even if no rock moves."""
     keep, sunk, turned, removed = [], 0, 0, 0
     occupied = None
     objs = objs if objs is not None else m.objects()
@@ -73,6 +97,6 @@ def seat_rocks(m, t, objs=None):
             o['z'] = min(float(o.get('z') or 0.0), z)
             sunk += 1
         keep.append(o)
-    if sunk or turned or removed:
+    if sunk or turned or removed or dirty:
         m.set_objects(keep)
     return sunk, turned, removed

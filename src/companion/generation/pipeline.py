@@ -1140,7 +1140,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         soft |= field_mask
         forest = vegetation.forest_field(t, eco, hard, seed)
         labels = texturing.paint(m, t, eco, forest, worn, seed, field_mask=field_mask)
-        veg = vegetation.populate(m, t, eco, forest, hard, soft, lair_points, seed)
+        from companion.generation import scenes as _scenes
+        veg = vegetation.populate(m, t, eco, forest, hard, soft, lair_points, seed, dark=_scenes.darkness(shares))
 
     # Where the computer players may build new fortresses: markers only, after every other object.
     if options.ai_expansion and not below:
@@ -1201,7 +1202,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         objs = m.objects()                # as written (a swapped twin's scale as the map stores it)
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
     from companion.generation import finish
-    feature_report['rocks_seated'] = finish.seat_rocks(m, t, objs)
+    objs, feature_report['paths_cleared'] = finish.clear_paths(t, objs)
+    feature_report['rocks_seated'] = finish.seat_rocks(m, t, objs, dirty=bool(feature_report['paths_cleared']))
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     feature_report['waterform'] = 'cave' if below else waterform

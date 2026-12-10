@@ -57,7 +57,7 @@ fortress and the AI's first buildings their room.
 
 Every kind of ground has its own things in it, as on the official and the best community maps: rocks
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
-the woods, dead trees and old bones out on the plains, spruces and snowy rocks in the north, rock clumps and
+the woods, dead trees on the plains (old bones too, in the dark lands), spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
 snow; where the ground has none it is the same thing without the snow. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
@@ -375,7 +375,8 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
   village's houses all differ. Nothing grows or grazes inside a house or a wall: the green, the clutter and the
   beasts keep to the ground round the buildings, and off the paths. A path comes up to a village, a camp or a ruin
-  and stops at its edge rather than running through its houses and tents.
+  and stops at its edge rather than running through its houses and tents. It goes round a cliff, not up it, and
+  no shrub, tuft of grass or loose rock is left standing on it.
 - **Landmarks.** Now and then a map has a landmark where the land suits it: a tower on a high rise, a mill on a
   stream by a hamlet, a lighthouse on a shore, a dragon's lair in a northern cliff, a shipwreck on the coast, great
   bones in a wasteland. A landmark stands on level ground, never half buried in a slope. The famous places are very rare - most maps of their region never see one.

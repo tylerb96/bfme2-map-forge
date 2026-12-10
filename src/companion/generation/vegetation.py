@@ -57,6 +57,7 @@ MARSH_DEAD_TREES = [('TreeDead01', 1.0), ('TreeDead02', 1.0), ('TreeDead05', 1.0
                     ('GenericDeadTree', 1.0)]
 MARSH_SNAGS = [('TreeDead03', 1.0), ('TreeDead04', 1.0)]        # NO_COLLIDE props: outside the tree budget
 MARSH_ROCKS = [('DarkRockGrey02', 1.0), ('DarkRockGrey07', 1.0)]
+REMAINS = ('Bones', 'Skeleton', 'GiantSkull')    # remains in a habitat kit: dark lands only (populate's `dark`)
 KIT_SHARE = .5       # habitat kits at half their density on the maps they come from (the rest is dressed already)
 KIT_MOST = 40        # any one kit object at most this often a map
 ANIMAL_CAP = 30      # wandering animals from the kits, all told (each is a moving unit)
@@ -256,7 +257,7 @@ def _sample_cells(rng_np, weight, n):
             zip(rows, cols, rng_np.uniform(-5, 5, n), rng_np.uniform(-5, 5, n))]
 
 
-def populate(m, t, eco, forest, hard, soft, lairs, seed):
+def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
     """Place everything; returns {layer: count} plus buffer usage."""
     rng = random.Random(seed + 300)
     rng_np = np.random.default_rng(seed + 300)
@@ -501,6 +502,11 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed):
             share = KIT_SHARE * (.5 if name in OPEN_HABITATS else 1.0)
             if role == 'rock' and name in ('cliff', 'cliff_foot'):
                 share *= .5        # the grown land has more cliffs: rocks 2-3x the designed maps' (decor_compare.py)
+            if template.startswith(REMAINS):
+                # Bones only where a story calls for them - battlefields, lairs, dark lands - never as filler (owner
+                # 2026-12-02); the kits, mined from the maps, scattered them over Gondor's and Lorien's meadows too
+                # (story check 2026-12-09: 9-34 a map). Out on the plains by how dark the land is (scenes.darkness).
+                share *= dark
             n = min(KIT_MOST, int(per_km2 * km2 * share + rng.random()))
             if role == 'animal':
                 # Animals bring a place to life even where its habitat is small (forests are 2-4% of most maps,

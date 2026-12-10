@@ -68,8 +68,13 @@ def _library():
     return by
 
 
+def darkness(shares):
+    """How dark the land is, 0 (the Shire, Gondor) to 1 (Mordor, Isengard), by the regions' shares."""
+    return sum(w * EVIL.get(r, 0) for r, w in shares.items())
+
+
 def _kind_weights(shares, civil, has_shore):
-    evil = sum(w * EVIL.get(r, 0) for r, w in shares.items())
+    evil = darkness(shares)
     return {'village': .18 * (.3 + civil), 'farmstead': .16 * (.2 + civil), 'dock': .1 * civil if has_shore else 0.0,
             'orc camp': .16 * (.15 + evil), 'battlefield': .14, 'ruin': .2, 'other': .12}
 

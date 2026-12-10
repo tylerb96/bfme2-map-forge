@@ -633,6 +633,7 @@ def _fields(t, rng, x0, y0, blocked, field_mask, b, kit):
 # Roads and trails ------------------------------------------------------------------------------
 
 ROAD_SEGMENT, TRAIL_SEGMENT = 115.0, 60.0
+TRACK_STEEP = 1.0       # a road or trail decal stops where the ground is steeper than this
 
 
 def _road_pairs(m, template, line, t, name, layer, step, skip=None):
@@ -648,6 +649,8 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
             continue
         if skip is not None and (skip[ra] or skip[rb]):
             continue
+        if max(t.slope[ra], t.slope[rb], t.slope[t.cell((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)]) > TRACK_STEEP:
+            continue            # no footprints or ruts draped down a cliff face (placement audit 2026-12-09)
         if math.dist(a, b) < 5:
             continue
         k += 1
@@ -800,7 +803,9 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     if anchors and lines:
         zc = t.z[::terrain_module.STRIDE, ::terrain_module.STRIDE]
         dy, dx = np.gradient(zc, CELL * terrain_module.STRIDE)
-        cost = 1 + 8 * np.hypot(dx, dy) + 80 * t.deep[::terrain_module.STRIDE, ::terrain_module.STRIDE]
+        steep = np.hypot(dx, dy)
+        # a path goes round a cliff, not up it (placement audit 2026-12-09: footprints on slopes up to 3.9)
+        cost = 1 + 8 * steep + 300 * (steep > TRACK_STEEP) + 80 * t.deep[::terrain_module.STRIDE, ::terrain_module.STRIDE]
         # A path wanders like the roads do (terrain._corridors): on flat ground a
         # plain slope cost ran it ruler-straight to the village or site.
         from mapworkshop.mapkit.earth import fbm
