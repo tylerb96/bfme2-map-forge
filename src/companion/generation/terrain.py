@@ -2195,8 +2195,19 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
         d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * a_ + phase) * unequal + ripple)
     elif kind == 'twin':
         off = radius * shape_rng.uniform(.55, .75)
-        d1 = np.hypot(u + off, v) / (radius * .72)
-        d2 = np.hypot(u - off, v) / (radius * shape_rng.uniform(.5, .66))
+        r2 = radius * shape_rng.uniform(.5, .66)
+        # Each pool an uneven oval of its own, as 'round' (two plain circles on a neck read as a stamped figure
+        # eight - open-lands review 2026-12-10, eriador_1v1); own dice, so the lake's other draws stay as they were.
+        lr = random.Random(shape_seed + 11)
+
+        def pool(cu, rad):
+            e, lean = lr.uniform(1.15, 1.5), lr.uniform(0, math.pi)
+            pu, pv = (u - cu) * math.cos(lean) + v * math.sin(lean), -(u - cu) * math.sin(lean) + v * math.cos(lean)
+            a_ = np.arctan2(pv, pu)
+            swell = 1 + .1 * np.sin(2 * a_ + lr.uniform(0, math.tau)) + .07 * np.sin(3 * a_ + lr.uniform(0, math.tau))
+            return np.hypot(pu / e ** .5, pv * e ** .5) / (rad * swell)
+        d1 = pool(-off, radius * .72)
+        d2 = pool(off, r2)
         neck = np.hypot(u / (off * 1.1), v / (radius * .22))
         d = np.minimum(np.minimum(d1, d2), neck)
     elif kind == 'crescent':
