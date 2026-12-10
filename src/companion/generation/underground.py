@@ -377,6 +377,127 @@ def descent_starts(center, radius, teams, up, seed):
     return out
 
 
+EXPANSION_COUNTS = ((0, .05), (1, .25), (2, .5), (3, .2))   # expansion caverns a base's share
+EXPANSION_R = (560.0, 820.0)        # their radius wanted (a base's hall: START_HALL)
+EXPANSION_MIN = 420.0               # smaller than this where they'd stand: not dug
+
+
+def expansion_caverns(chambers, tunnels, starts, center, hall_r, extent, seed, symmetric, tunnel_w, wander, free=0.0):
+    """Expansion caverns (owner 2026-12-10: "players need room for farms and buildings and being stuck to the starting
+    number for the whole game seems to me to be losing out on some dynamic gameplay"; tunnels aren't building ground):
+    big open caves in every base's share, worth taking - one tucked beside the base, safe to settle, one out on the
+    way to the middle, contested. Dug after the plan is fitted to the rock, where there is room: each wanted spot is
+    tried in many places in the base's own share (its frame facing the middle) and dug where it stands widest, kept
+    a wall from every hall and room but free to run into other caves, guard rooms and mine workings. A fair map tries the same spots for every base and
+    takes the one widest for all of them; a Balanced one gives every base the same number, each in its own places;
+    Natural and Wild draw each base its own. Returns [(centre, radius, base)]. Own dice (seed + 9800)."""
+    from shapely.geometry import Point as _P, Polygon as _Poly
+    from shapely.ops import unary_union as _union
+    from companion.generation import delve_plan as _dp
+    ex, ey = extent
+    n = len(starts)
+    halls, rooms = [], []
+    for outline, kind in chambers:
+        try:
+            poly = _Poly(outline).buffer(0)
+        except Exception:
+            continue
+        # (guard rooms and mine workings on the way may be swallowed: one bigger cave)
+        (halls if kind in ('start', 'great') else rooms if kind not in ('cave', 'guard', 'mine') else []).append(poly)
+    hall_shape = _union(halls) if halls else None
+    room_shape = _union(rooms) if rooms else None
+    dug = []                                   # (centre, radius) of the expansion caverns so far
+    made = []                                  # (centre, radius, base)
+
+    def room_at(c, r):
+        r = min(r, min(c[0], c[1], ex - c[0], ey - c[1]) - _dp.WALL)      # a wall of rock at the map's edge too
+        q = _P(c)
+        if hall_shape is not None:
+            r = min(r, (-1.0 if hall_shape.contains(q) else hall_shape.distance(q)) - _dp.WALL * .5)
+        if room_shape is not None:
+            r = min(r, (-1.0 if room_shape.contains(q) else room_shape.distance(q)) - _dp.WALL * .4)
+        for p_, rp in dug:
+            r = min(r, math.dist(c, p_) - rp - _dp.WALL * .4)
+        return r
+
+    frames = [(starts[i], math.atan2(center[1] - starts[i][1], center[0] - starts[i][0]), math.dist(starts[i], center))
+              for i in range(n)]
+
+    def spot(i, where, side, t, u, r):
+        si, inward, reach = frames[i]
+        if where == 'beside':
+            a = inward + side * math.radians(45 + 105 * t)
+            d = hall_r + r * .7 + 100 + 900 * u
+        else:
+            a = inward + math.radians(-45 + 90 * t)
+            d = max(reach * (.3 + .45 * u), hall_r + r * .7 + 120)
+        return (si[0] + d * math.cos(a), si[1] + d * math.sin(a))
+
+    def share(i, c):
+        """How much nearer base i the spot is than any other base (negative: in another's share)."""
+        mine = math.dist(c, starts[i])
+        return min((math.dist(c, starts[j]) for j in range(n) if j != i), default=mine + 1) - mine
+
+    def score(i, where, tr, r):
+        c = spot(i, where, *tr, r)
+        return room_at(c, r) if share(i, c) > -200 else -1.0
+
+    plans = []
+    for i in range(1 if symmetric else n):
+        g = random.Random(seed + 9800 + (0 if symmetric else 37 * i))
+        count = g.choices([c for c, _ in EXPANSION_COUNTS], weights=[w for _, w in EXPANSION_COUNTS])[0]
+        if free < .3:
+            count = random.Random(seed + 9800).choices([c for c, _ in EXPANSION_COUNTS],
+                                                       weights=[w for _, w in EXPANSION_COUNTS])[0]
+        first = g.choice(('beside', 'forward'))
+        wants = []
+        for k in range(count):
+            where = first if k == 0 else (('forward' if first == 'beside' else 'beside') if k == 1
+                                          else g.choice(('beside', 'forward')))
+            tries = [(g.choice((-1, 1)), g.random(), g.random()) for _ in range(30 if not symmetric else 60)]
+            wants.append((where, g.uniform(*EXPANSION_R), tries, g.random() < .5, random.Random(g.random())))
+        plans.append(wants)
+    for k in range(max(len(p_) for p_ in plans) if plans else 0):
+        bases = range(n) if symmetric else [i for i in range(n) if k < len(plans[i])]
+        other = {'beside': 'forward', 'forward': 'beside'}
+
+        def choose(where, r, tries, rate):
+            """The widest of the tries for the wanted kind - or, where none has room, for the other kind."""
+            for w in (where, other[where]):
+                best = max(tries, key=lambda tr: rate(w, tr))
+                if rate(w, best) >= EXPANSION_MIN:
+                    return w, best
+            return where, best
+        if symmetric:
+            where, r, tries, to_mid, g2 = plans[0][k]
+            where, best = choose(where, r, tries, lambda w, tr: min(score(i, w, tr, r) for i in bases))
+            picks = {i: (where, r, best, to_mid, g2) for i in bases}
+        else:
+            picks = {}
+            for i in bases:
+                where, r, tries, to_mid, g2 = plans[i][k]
+                where, best = choose(where, r, tries, lambda w, tr: score(i, w, tr, r))
+                picks[i] = (where, r, best, to_mid, g2)
+        fits = {i: (room_at(spot(i, p_[0], *p_[2], p_[1]), p_[1]) if share(i, spot(i, p_[0], *p_[2], p_[1])) > -200
+                    else -1.0) for i, p_ in picks.items()}
+        if symmetric:
+            equal = min(fits.values()) if fits else -1.0      # a fair map: every base the same cavern, or none does
+            fits = {i: equal for i in fits}
+        for i, (where, r, tr, to_mid, g2) in picks.items():
+            c = spot(i, where, *tr, r)
+            fit = fits[i]
+            if fit < EXPANSION_MIN:
+                continue
+            g3 = random.Random(g2.random())
+            chambers.append((_blob(c, fit, g3, .22, 30, raw=True), 'cave'))
+            dug.append((c, fit))
+            made.append((c, fit, i))
+            tunnels.append((_wander(starts[i], c, g3, wander * .7), tunnel_w * g3.uniform(.85, 1.0)))
+            if where == 'forward' and to_mid:
+                tunnels.append((_wander(c, center, g3, wander * .8), tunnel_w * g3.uniform(.75, .95)))
+    return made
+
+
 def choose_layout(seed):
     """The delving's whole plan for a seed (build draws the same)."""
     return FORCE_LAYOUT or odds.draw('cave_plan', LAYOUTS, [.24, .2, .2, .2, .16], random.Random(seed + 940))
@@ -932,12 +1053,16 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     chambers[:], dropped, moves = delve_plan.fit_rooms(chambers, starts, widths, (ex, ey), prng, mirrored=symmetric)
     tunnels[:] = delve_plan.drop_dead_ends(tunnels, chambers, dropped)          # a room not dug: no tunnel to it
     tunnels[:] = delve_plan.follow_moves(tunnels, moves)                        # a room moved: its tunnel follows
+    expansion_from = len(tunnels)
+    expansion = expansion_caverns(chambers, tunnels, starts, center, hall_r, (ex, ey), seed, symmetric, tunnel_w, wander,
+                                  free)
+    expansion_to = len(tunnels)
     if not symmetric:
         routable = [k for k in list(range(layout_from)) + ring_links + list(range(layout_end, len(tunnels)))
                     if tunnels[k] is not None and tunnels[k][1] != 150.0
                     and math.dist(tunnels[k][0][0], tunnels[k][0][-1]) > 1]
         # the ways between neighbours (ring links, the battle caverns' passages) stay their own ways: two lanes, not one
-        distinct = set(ring_links) | set(range(battle_from, battle_to))
+        distinct = set(ring_links) | set(range(battle_from, battle_to)) | set(range(expansion_from, expansion_to))
         branches = {k for k in routable if (k < layout_from and math.dist(tunnels[k][0][-1], center) > 60)
                     or side_from <= k < battle_from}
         tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct,
@@ -1478,6 +1603,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.below = True
     t.abyss = abyss
     t.chambers = chambers
+    t.expansion = expansion           # (centre, radius, base): the expansion caverns (pipeline gives each something)
     t.variant = variant
     t.delving = delving
     t.falls = falls

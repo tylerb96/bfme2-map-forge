@@ -166,6 +166,24 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
     return placed
 
 
+def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=None):
+    """An Outpost in each underground expansion cavern (underground.expansion_caverns) that holds no lair or site
+    yet - each one ground worth taking. Returns [(kind, x, y, base), ...]."""
+    placed = []
+    for k, ((cx, cy), r, i) in enumerate(caverns):
+        if any(math.dist((x, y), (cx, cy)) < r for x, y in list(held) + [(x, y) for _, x, y, _ in placed]):
+            continue
+
+        def inside(x, y, _c=(cx, cy), _r=r):
+            return math.dist((x, y), _c) < _r * .6 and accept(x, y)
+        here, _ = place_sites_fair_retrying(
+            m, [(cx, cy)], {'Outpost': 1}, width, height, border, rivers=(),
+            lair_positions=list(held) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 43 * k,
+            fairness=100, accept=inside, clear_from_starts=0.0, local_band=r)
+        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+    return placed
+
+
 TOWER = 'RuinedTower'          # a neutral tower to garrison (GARRISONABLE_UNTIL_DESTROYED, CAN_ATTACK); Tournament Hills
 
 

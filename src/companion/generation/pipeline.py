@@ -1030,6 +1030,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             placed_sites = placed_sites + capturable_sites.pass_towers(
                 m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
             capturable_sites.pass_barricades(m, t, pocket_here, seed)    # (round 2: cover beside each pass)
+    if below and getattr(t, 'expansion', None):
+        # An expansion cavern with nothing in it gets an Outpost to take (owner 2026-12-10: "more areas that players
+        # and teams can 'conquest' and build in to make taking areas of the map valuable")
+        placed_sites = placed_sites + capturable_sites.cavern_outposts(
+            m, t, t.expansion, width, height, border, accept,
+            held=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6990)
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
