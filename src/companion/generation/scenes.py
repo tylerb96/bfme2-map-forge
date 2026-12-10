@@ -41,10 +41,14 @@ YARD = 800.0             # no scene this near a base
 WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_water', re.I)
 
 # Pieces built to stand against a mountainside - the Blue Mountains' and Erebor's intact wall slabs (100 long, 104
-# tall, open underneath) and great columns (228 tall): a scene holding one goes only where rock or a steep rise
-# stands within BACKED_REACH of it (scene review 2026-12-09: 5 of 7 dwarven samples set them alone on open ground,
-# local/scratch/review/scenes; O-14's lone column). Elsewhere another scene is chosen.
-BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'BlueMtnCol', 'EreborColumn01'}
+# tall, open underneath), their corners and niches, great columns (228 tall) and flights of steps (200 long, leading
+# up to nothing on flat ground): a scene holding one goes only where rock or a steep rise stands within BACKED_REACH
+# of it (scene review 2026-12-09: 5 of 7 dwarven samples set them alone on open ground, local/scratch/review/scenes;
+# steps and niches in the second sample, review/scenes2; O-14's lone column). Elsewhere another scene is chosen.
+# Broken walls (BlueMtnWallDamage*) and rubble stay free: a ruin may stand anywhere.
+BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'BlueMtnCol', 'EreborColumn01',
+          'BlueMtnCorner2', 'EreborCorner01', 'EreborCorner02', 'BlueMtnNiche', 'EreborNiche01',
+          'BlueMtnStep', 'EreborStep'}
 BACKED_REACH = 150.0
 BACKED_RISE = 40.0
 
