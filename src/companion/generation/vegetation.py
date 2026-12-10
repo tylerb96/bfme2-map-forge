@@ -57,6 +57,8 @@ MARSH_DEAD_TREES = [('TreeDead01', 1.0), ('TreeDead02', 1.0), ('TreeDead05', 1.0
                     ('GenericDeadTree', 1.0)]
 MARSH_SNAGS = [('TreeDead03', 1.0), ('TreeDead04', 1.0)]        # NO_COLLIDE props: outside the tree budget
 MARSH_ROCKS = [('DarkRockGrey02', 1.0), ('DarkRockGrey07', 1.0)]
+WATER_BIRDS = ('Duck', 'Swan', 'Egret', 'Heron')   # a critter herd of these only near water ...
+WATER_BIRD_REACH = 150.0                         # ... this near
 REMAINS = ('Bones', 'Skeleton', 'GiantSkull')    # remains in a habitat kit: dark lands only (populate's `dark`)
 KIT_SHARE = .5       # habitat kits at half their density on the maps they come from (the rest is dressed already)
 KIT_MOST = 40        # any one kit object at most this often a map
@@ -559,6 +561,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             if any(math.hypot(x - a, y - b) < 700 for a, b in spots):
                 continue
             animal = _weighted(rng, lists['critters'])
+            if animal.startswith(WATER_BIRDS) and (t.water_dist is None or t.water_dist[int(r), int(c)] > WATER_BIRD_REACH):
+                continue            # ducks by the water, not up on a dry moor (story check 2026-12-09: 2.5 km from any)
             added = 0
             for _ in range(rng.randint(1, 4)):
                 a, d = rng.random() * math.tau, abs(rng.gauss(0, 35))
