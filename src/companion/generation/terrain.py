@@ -2211,10 +2211,19 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
         neck = np.hypot(u / (off * 1.1), v / (radius * .22))
         d = np.minimum(np.minimum(d1, d2), neck)
     elif kind == 'crescent':
-        d1 = np.hypot(u, v) / radius
         off = radius * shape_rng.uniform(.45, .65)
-        d2 = np.hypot(u - off, v) / (radius * shape_rng.uniform(.7, .85))
-        d = np.maximum(d1, 2 - d2)
+        r2 = radius * shape_rng.uniform(.7, .85)
+        # The lake and the bite out of it uneven ovals, not circles (a C of two plain arcs read as stamped - fresh
+        # open-lands set 2026-12-10, gondor_2v2v2_geo90); own dice, so the lake's other draws stay as they were.
+        lr = random.Random(shape_seed + 13)
+
+        def oval(cu, rad):
+            e, lean = lr.uniform(1.1, 1.35), lr.uniform(0, math.pi)
+            pu, pv = (u - cu) * math.cos(lean) + v * math.sin(lean), -(u - cu) * math.sin(lean) + v * math.cos(lean)
+            a_ = np.arctan2(pv, pu)
+            swell = 1 + .09 * np.sin(2 * a_ + lr.uniform(0, math.tau)) + .07 * np.sin(3 * a_ + lr.uniform(0, math.tau))
+            return np.hypot(pu / e ** .5, pv * e ** .5) / (rad * swell)
+        d = np.maximum(oval(0.0, radius), 2 - oval(off, r2))
     elif kind == 'branched':
         d = np.hypot(u, v) / (radius * .7)
         for _ in range(shape_rng.randint(2, 3)):

@@ -50,6 +50,9 @@ BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'Blu
           'BlueMtnCorner2', 'EreborCorner01', 'EreborCorner02', 'BlueMtnNiche', 'EreborNiche01',
           'BlueMtnStep', 'EreborStep'}
 BACKED_REACH = 150.0
+DARK_STONE = re.compile(r'^(DolG|MinasMorgul|MMBMM|BaradDur|Morgul)', re.I)    # a dark lord's masonry
+DARK_MASONRY = .3       # how dark the land must be (scenes.darkness) for an evil scene built of it
+BY_WATER = {'LB_LightHouse', 'LBBoatRepairShack', 'ShireMill'}     # pieces that only stand by water
 FAMOUS_ELSEWHERE = {'ShireGreenDragon'}     # famous places no landmark places either: never from a scene
 BACKED_RISE = 40.0
 
@@ -67,6 +70,10 @@ def _library():
     playable |= {tpl for tpl, tier, *_ in LANDMARKS if tier == 'famous'} | FAMOUS_ELSEWHERE
     by = defaultdict(list)
     for kind, culture, weight, radius, items in SCENES:
+        # A lighthouse, boat shed or water mill only in a scene tied to the water (a dock, or pieces standing in it):
+        # a Shire ruin scene stood a lighthouse inland under a cliff (fresh open-lands set, 2026-12-10)
+        if kind != 'dock' and any(it[0] in BY_WATER for it in items) and not any(it[6] for it in items):
+            continue
         if scene_fits(items) and not any(it[0] in playable for it in items):
             # (no pieces that need the terrain of the map they came from: asset_rules)
             by[(kind, culture)].append((weight, radius, items))
@@ -173,6 +180,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
     from companion.generation.landmarks import LANDMARKS
     dragons = next(regions for tpl, _, regions, *_ in LANDMARKS if tpl == 'DragonBones')
     dragon_land = sum(w * dragons.get(r, 0.0) for r, w in shares.items())
+    dark = darkness(shares)
     used = set()
     for _ in range(n * 4):
         if len(placed) >= n:
@@ -189,6 +197,9 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
         weight, radius, items = pick
         if any(it[0] == 'DragonBones' for it in items) and rng.random() >= dragon_land:
             continue        # a dragon's bones only in dragon country (a generic hamlet scene put them in Rohan)
+        if culture == 'evil' and dark < DARK_MASONRY and any(DARK_STONE.match(it[0]) for it in items):
+            continue        # a Dol Guldur or Morgul fortress only in dark lands (one stood in the Shire: a little
+                            # Fornost in the blend let in an evil scene)
         mask = shore if kind == 'dock' else ~blocked
         for _try in range(160):
             r = rng.randrange(t.border + 20, h - t.border - 20)
