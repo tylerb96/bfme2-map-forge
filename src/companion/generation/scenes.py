@@ -173,15 +173,20 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
     from companion.generation.landmarks import LANDMARKS
     dragons = next(regions for tpl, _, regions, *_ in LANDMARKS if tpl == 'DragonBones')
     dragon_land = sum(w * dragons.get(r, 0.0) for r, w in shares.items())
+    used = set()
     for _ in range(n * 4):
         if len(placed) >= n:
             break
         kind = rng.choices(kinds, weights=[weights[k] for k in kinds])[0]
         culture = _culture(rng, shares)
-        options = lib.get((kind, culture)) or lib.get((kind, 'generic'))
+        # Never the same composition twice on a map while its group has others (a Rohan 1v1 had one catapult-and-
+        # ruin battlefield four times: the region holds 3 battlefields, 6 ruins), then the kind's generic ones.
+        options = [o for o in lib.get((kind, culture)) or () if id(o) not in used] or \
+            [o for o in lib.get((kind, 'generic')) or () if id(o) not in used]
         if not options:
             continue
-        weight, radius, items = rng.choices(options, weights=[o[0] for o in options])[0]
+        pick = rng.choices(options, weights=[o[0] for o in options])[0]
+        weight, radius, items = pick
         if any(it[0] == 'DragonBones' for it in items) and rng.random() >= dragon_land:
             continue        # a dragon's bones only in dragon country (a generic hamlet scene put them in Rohan)
         mask = shore if kind == 'dock' else ~blocked
@@ -208,6 +213,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
                            layer=f'Scene_{kind.replace(" ", "")}', extra=extra, z=z)
                 report['objects'] += 1
             placed.append((kind, x, y, radius))
+            used.add(id(pick))
             taken.append((x, y, radius + 60))
             report[kind] += 1
             break
