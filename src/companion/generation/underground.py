@@ -341,6 +341,11 @@ def place_bridges(m, t):
     return made
 
 
+DESCENT_SPINE = 110.0      # descent: half the width of the rock wall between the two sides
+DESCENT_SPINE_GAP = 150.0  # ... which stops at the front cavern below the top bases, or this far short of the great hall
+DESCENT_KEEP_OUTER = False   # descent: keep the outer enemies' link (a way behind the bases)
+
+
 def choose_form(seed, teams):
     """Where the two sides stand (owner 2026-12-03: "imagine a map where the teams are almost next to each other at the
     top and then the tunnels or hallways go down to a battle area towards the bottom"): facing each other across the
@@ -639,8 +644,27 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     from companion.generation import delve_plan as _dp
     team_at = {i: g for g, members in enumerate(_dp.team_groups(teams, n)) for i in members}
     rivals = lambda a_, b_: team_at[a_] != team_at[b_]                     # noqa: E731
+    descent_top = None
     if teams and any(len(m) > 1 for m in _dp.team_groups(teams, n)):
         pairs = [(a_, b_) for a_, b_ in pairs if rivals(a_, b_)]
+    if form == 'descent' and n > 2 and len(pairs) > 1:
+        # The two sides stand side by side along the top: a link between the nearest enemies ran along the top past
+        # the great hall, lake or battle below, so the fighting never went down there (owner 2026-12-10: "much shorter
+        # paths between teams and thus a lot of the map will not be used"). They meet down in the middle instead -
+        # every base has its own way down, and teammates' ways through their cavern.
+        ux_ = sum(p[0] for p in starts) / n - center[0]
+        uy_ = sum(p[1] for p in starts) / n - center[1]
+        up_ = math.atan2(uy_, ux_)
+
+        def _mid(pr):
+            ai = math.atan2(starts[pr[0]][1] - center[1], starts[pr[0]][0] - center[0])
+            aj = math.atan2(starts[pr[1]][1] - center[1], starts[pr[1]][0] - center[0])
+            return ai + math.remainder(aj - ai, 2 * math.pi) / 2
+        # (the outer pair's link is a line across the top too, behind the bases: neither is kept unless
+        # DESCENT_KEEP_OUTER - each base's own way down and the hub carry the war)
+        top = min(pairs, key=lambda pr: abs(math.remainder(_mid(pr) - up_, 2 * math.pi)))
+        pairs = [pr for pr in pairs if pr != top] if DESCENT_KEEP_OUTER else []
+        descent_top = set(top)
 
     def between(i, j):
         ai = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0])
@@ -851,26 +875,36 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     # gap the same one; elsewhere each gap draws its own. Own dice (seed + 9300).
     brng = random.Random(seed + 9300)
     battle_caves = []                     # (centre, radius): kept clear of pillars (below)
+    descent_cut = None                    # descent: how far from the middle the rock wall between the sides starts
     battle_from = len(tunnels)
-    if n > 1 and brng.random() < BATTLE_CAVERN_CHANCE:
+    # (descent: the battle below is certain - each side's outer way down to it is its second way to the fight)
+    if n > 1 and (brng.random() < BATTLE_CAVERN_CHANCE or descent_top):
         for k in range(n):
             i, j = order[k], order[(k + 1) % n]
             if not rivals(i, j):
                 continue                           # teammates share a cavern: the battles are between the sides
             g = random.Random(seed + 9301) if symmetric else random.Random(seed + 9301 + 17 * k)
-            if not symmetric and g.random() > .85:
+            if not symmetric and g.random() > .85 and not descent_top:
                 continue
             ai = math.atan2(starts[i][1] - center[1], starts[i][0] - center[0])
             aj = math.atan2(starts[j][1] - center[1], starts[j][0] - center[0])
             # between the two (two bases: on either side of the line between them, one each)
             mid = ai + math.remainder(aj - ai, 2 * math.pi) / 2 if n > 2 else ai + math.pi / 2 * (1 if k == 0 else -1)
             d = (math.dist(starts[i], center) + math.dist(starts[j], center)) / 2 * g.uniform(.55, .75)
+            top_pair = bool(descent_top) and {i, j} == descent_top
+            if top_pair:
+                # descent: the two sides' nearest bases meet not across the wall between them but down below it, in
+                # a cavern each reaches by its own way down - the front, with the great hall and the battle at the
+                # bottom as the other ways (owner 2026-12-10: the wagon wheel's sides met along the top)
+                d = (math.dist(starts[i], center) + math.dist(starts[j], center)) / 2 * g.uniform(.32, .45)
             c = (center[0] + d * math.cos(mid), center[1] + d * math.sin(mid))
             r = min(g.uniform(620, 900) * (1 if n <= 4 else .85), min(math.dist(c, s_) for s_ in starts) - hall_r - 140)
-            if r < 380:
+            if r < 380 and not (descent_top and r > 260):
                 continue
             chambers.append((_blob(c, r, g, .22, 30, raw=True), 'cave'))
             battle_caves.append((c, r))
+            if top_pair:
+                descent_cut = d + r * .45
             for s_ in (starts[i], starts[j]):
                 tunnels.append((_wander(s_, c, g, wander * .8), tunnel_w * g.uniform(.85, 1.0)))
     battle_to = len(tunnels)
@@ -1036,6 +1070,21 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     open_mask &= ~pillars
     for px_, py_, pr_ in solid:                     # the pillars left standing in a base's hall
         open_mask &= np.hypot(x - px_, y - py_) > pr_ * (1 + .25 * rough)
+    if descent_top:
+        # Descent: a wall of living rock between the two sides, from the top of the delving down to just above its
+        # middle, so the sides - side by side up there, a hall's wall apart - meet only below, in the great hall, the
+        # lake or the battle (owner 2026-12-10: the wagon wheel's sides met along the top and "a lot of the map will
+        # not be used"). Whatever the plan dug across it is left as rock; floor it cuts off is filled below.
+        i_, j_ = sorted(descent_top)
+        ai_ = math.atan2(starts[i_][1] - center[1], starts[i_][0] - center[0])
+        aj_ = math.atan2(starts[j_][1] - center[1], starts[j_][0] - center[0])
+        spine_a = ai_ + math.remainder(aj_ - ai_, 2 * math.pi) / 2
+        sx_, sy_ = math.cos(spine_a), math.sin(spine_a)
+        along_ = (x - center[0]) * sx_ + (y - center[1]) * sy_
+        bend_ = 160 * fbm(x, y, scale=520, seed=seed + 977, octaves=2)       # living rock, not a ruled line
+        across_ = np.abs(-(x - center[0]) * sy_ + (y - center[1]) * sx_ - bend_)
+        cut_ = descent_cut if descent_cut is not None else great * 1.25 + DESCENT_SPINE_GAP
+        open_mask &= ~((along_ > cut_) & (across_ < DESCENT_SPINE * (1 + .2 * rough)))
     # Nothing dug that no one can reach (owner 2026-12-03: "unreachable rooms"): floor cut off from every base is
     # left as rock.
     from companion.generation.fastflood import flood
