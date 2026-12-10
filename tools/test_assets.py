@@ -21,6 +21,19 @@ def named_templates(templates):
     return sorted(w for w in words if w.lower() in templates)
 
 
+def model_texture(A, name):
+    """Whether the game finds a model's texture: .dds first, then the name as written (a .tga), in
+    art/compiledtextures/<first two letters>/ then art/textures/ - never a .jpg or .png (OpenBFME textureloader.h, the
+    engine's model texture loader). Not found, the game draws it opaque magenta. (GameAssets.texture_key also takes a
+    .jpg: 29 Gondor town houses passed that way and stood hot pink in a village - owner 2026-12-10.)"""
+    n = name.replace(chr(92), '/').rsplit('/', 1)[-1].lower()
+    for cand in (n.rsplit('.', 1)[0] + '.dds', n):
+        for folder in ('art/compiledtextures/' + n[:2] + '/', 'art/textures/'):
+            if A.exists(folder + cand):
+                return True
+    return False
+
+
 def fault(A, mc, name):
     """Why `name` can't be drawn, or None."""
     info = A.template_model(name)
@@ -32,8 +45,8 @@ def fault(A, mc, name):
     loaded = mc.load(model)
     if not loaded:
         return f'model {model} does not load ({mc.unreadable.get(model, "missing file")})'
-    missing = sorted({q.get('texture') for q in loaded['parts'] if q.get('texture') and A.texture_key(q['texture']) is None})
-    if info.get('texture') and A.texture_key(info['texture']) is None:
+    missing = sorted({q.get('texture') for q in loaded['parts'] if q.get('texture') and not model_texture(A, q['texture'])})
+    if info.get('texture') and not model_texture(A, info['texture']):
         missing.append(info['texture'])
     return 'missing textures: ' + ', '.join(missing) if missing else None
 

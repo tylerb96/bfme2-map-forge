@@ -375,7 +375,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   horses in Rohan, goats in the hills), a village green of grass, flowers, hedges, fruit trees and a corn patch,
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
   crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
-  village's houses all differ. Nothing grows or grazes inside a house or a wall: the green, the clutter and the
+  village's houses all differ. Cottages, halls and huts stand loosely round their green; stone town houses and dwarf
+  halls are built to a plan - along a street, round a square they face, or in an even circle. Nothing the game can't
+  draw is ever placed (no missing-texture pink). Nothing grows or grazes inside a house or a wall: the green, the clutter and the
   beasts keep to the ground round the buildings, and off the paths. A path comes up to a village, a camp or a ruin
   and stops at its edge rather than running through its houses and tents. It goes round a cliff, not up it, and
   no shrub, tuft of grass or loose rock is left standing on it.

@@ -2192,7 +2192,11 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
         a_ = np.arctan2(v, u)
         unequal = 1 + lr.uniform(.35, .6) * np.cos(a_ + lr.uniform(0, math.tau))
         ripple = lr.uniform(.04, .08) * np.cos((k + 1) * a_ + lr.uniform(0, math.tau))
-        d = np.hypot(u, v) / radius / (1 + amp * np.cos(k * a_ + phase) * unequal + ripple)
+        # ...and the whole drawn out a little and fuller on one side: small even lobes on a circle still read as a
+        # round pond (fresh open-lands set 2026-12-10, shire_1v1: a lobed tarn of 360 beside a hamlet).
+        e_ = lr.uniform(1.15, 1.45)
+        fuller = 1 + lr.uniform(.1, .2) * np.cos(a_ - lr.uniform(0, math.tau))
+        d = np.hypot(u / e_ ** .5, v * e_ ** .5) / radius / ((1 + amp * np.cos(k * a_ + phase) * unequal + ripple) * fuller)
     elif kind == 'twin':
         off = radius * shape_rng.uniform(.55, .75)
         r2 = radius * shape_rng.uniform(.5, .66)
@@ -2241,6 +2245,13 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
         e = shape_rng.uniform(1.12, 1.4)
         a_ = np.arctan2(v, u)
         swell = 1 + .09 * np.sin(2 * a_ + shape_rng.uniform(0, math.tau)) + .06 * np.sin(3 * a_ + shape_rng.uniform(0, math.tau))
+        # ...and lopsided: fuller on one side, a shallow bay or flattened bank on another (a pond in a hamlet's
+        # field still read as a drawn circle - fresh open-lands set 2026-12-10, shire_1v1); own dice, so the lake's
+        # other draws stay as they were.
+        lr = random.Random(shape_seed + 17)
+        e *= lr.uniform(1.0, 1.25)
+        swell = swell * (1 + lr.uniform(.12, .22) * np.cos(a_ + lr.uniform(0, math.tau))) - lr.uniform(.06, .12) * np.exp(
+            -((np.angle(np.exp(1j * (a_ - lr.uniform(0, math.tau))))) / .5) ** 2)
         d = np.hypot(u / e ** .5, v * e ** .5) / (radius * swell)
     # A small pond gets a more broken shore than a big lake (relative to its size).
     detail = 1 + (.18 if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)

@@ -197,6 +197,49 @@ def _ambience_member(rng, name):
 
 
 MILLS_MAX = 2          # water mills on one map, each by its hamlet's water
+# Stone town houses and halls are built to a plan, not dropped round a green at odd angles (owner 2026-12-10: "No
+# human would design that for buildings that large to not have some sort of pattern or design"): a hamlet of them is
+# a street with a row each side, a square they face, or an even circus round its green - by chance. Cottages, halls,
+# huts and smials keep their loose ring.
+FORMAL_HOUSES = re.compile(r'^(GondorBuilding|DwarvenBuilding|DaleBuilding|LBhouses_)')
+FORMAL_PLANS = (('street', .45), ('square', .35), ('circus', .2))
+
+
+def _formal_spots(rng, n, x0, y0):
+    """Where a planned hamlet's n houses stand and which way each faces: [(x, y, angle)] (angle as the loose ring's:
+    towards the street or square)."""
+    plan = rng.choices([p for p, _ in FORMAL_PLANS], weights=[w for _, w in FORMAL_PLANS])[0]
+    gap = rng.uniform(115, 135)
+    spots = []
+    if plan == 'street':
+        axis = rng.random() * math.pi
+        ux, uy, nx, ny = math.cos(axis), math.sin(axis), -math.sin(axis), math.cos(axis)
+        half = rng.uniform(95, 115)                              # street's middle to a house's centre
+        for side, count in ((1, (n + 1) // 2), (-1, n // 2)):
+            for k in range(count):
+                along = (k - (count - 1) / 2) * gap
+                hx, hy = x0 + along * ux + side * half * nx, y0 + along * uy + side * half * ny
+                spots.append((hx, hy, math.atan2(-side * ny, -side * nx)))
+    elif plan == 'square':
+        turn = rng.random() * math.pi / 2
+        h = rng.uniform(140, 165)
+        first = rng.randrange(4)
+        per = [0] * 4
+        for k in range(n):
+            per[(first + k) % 4] += 1
+        for side in range(4):
+            a = turn + side * math.pi / 2
+            ox, oy, tx, ty = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
+            for k in range(per[side]):
+                along = (k - (per[side] - 1) / 2) * gap
+                spots.append((x0 + h * ox + along * tx, y0 + h * oy + along * ty, a + math.pi))
+    else:
+        r = rng.uniform(150, 185)
+        a0 = rng.random() * math.tau
+        for k in range(n):
+            a = a0 + k * math.tau / n
+            spots.append((x0 + r * math.cos(a), y0 + r * math.sin(a), a + math.pi))
+    return spots
 ONE_PER_VILLAGE = re.compile(r'mill|tower|watch|temple|church|chapel|keep', re.I)
 
 def _installed_roads(names):
@@ -395,12 +438,22 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         used_here = set()        # (owner 2026-12-02: no identical cottages side by side)
         used_once = set()        # a mill, a windmill, a tower: one to a village (two windmills stood side by side)
         a0 = rng.random() * math.tau
-        for k in range(n_houses * 3):
+        planned = None
+        if any(FORMAL_HOUSES.match(h) for h in houses):
+            # a few plans tried (each its own layout, turn and size); the one with the most spots free is built
+            def free(sp):
+                return sum(1 for hx, hy, _ in sp if 80 < hx < t.extent[0] - 80 and 80 < hy < t.extent[1] - 80
+                           and not blocked[t.cell(hx, hy)] and t.slope[t.cell(hx, hy)] <= .45 and not t.water[t.cell(hx, hy)])
+            planned = max((_formal_spots(rng, n_houses, x0, y0) for _ in range(4)), key=free)
+        for k in range(len(planned) if planned else n_houses * 3):
             if b.count >= n_houses:
                 break
-            a = a0 + k * (math.tau / n_houses) + rng.uniform(-.3, .3)
-            rr = rng.uniform(110, 200)
-            hx, hy = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
+            if planned:
+                hx, hy, face = planned[k]
+            else:
+                a = a0 + k * (math.tau / n_houses) + rng.uniform(-.3, .3)
+                rr = rng.uniform(110, 200)
+                hx, hy = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
             fresh = [h for h in houses if h not in used_here]           # neighbours differ while the pool lasts
             pick = _pick(rng, fresh or houses)
             used_here.add(pick)
@@ -408,7 +461,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
                 pick = _pick(rng, [h for h in houses if not ONE_PER_VILLAGE.search(h)] or houses)
             if ONE_PER_VILLAGE.search(pick):
                 used_once.add(pick)
-            b.put(pick, hx, hy, 'Hamlet', radius=55, angle=math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.25, .25))
+            b.put(pick, hx, hy, 'Hamlet', radius=55,
+                  angle=face if planned else math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.25, .25))
         if b.count < 2:
             continue
         houses_placed = b.count

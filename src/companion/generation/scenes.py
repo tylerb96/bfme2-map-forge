@@ -57,8 +57,94 @@ FAMOUS_ELSEWHERE = {'ShireGreenDragon'}     # famous places no landmark places e
 BACKED_RISE = 40.0
 
 
+# Large formal buildings - Gondor's stone town houses, Dale's and Lake-town's halls, Minas Tirith's wall houses - are
+# built to a plan: along one street grid, round a square, or as a terrace bending with its street. A scene that set
+# them at loose angles read as dropped at random (owner 2026-12-10: "No human would design that for buildings that
+# large to not have some sort of pattern or design"). Such a scene has its buildings turned onto its main grid when
+# each turns FORMAL_TURN or less and none then runs into a neighbour, else it isn't used. Ruins, camps, battlefields,
+# tents, smials and huts keep their loose angles (fallen or pitched, not planned).
+FORMAL = re.compile(r'^(GondorBuildingGeneral|GondorBuildingGenericNew|DaleBuilding|LBhouses_|MinisWallBuilding)', re.I)
+FORMAL_KINDS = ('village', 'other', 'farmstead', 'dock')
+FORMAL_TRUE = math.radians(12)      # this near one grid (mod 90) is laid out already
+FORMAL_TURN = math.radians(35)
+_QUARTER = math.pi / 2
+
+
+def _off_grid(a, axis):
+    return (a - axis + _QUARTER / 2) % _QUARTER - _QUARTER / 2
+
+
+def _grid(angles, weights):
+    c = sum(w * math.cos(4 * a) for a, w in zip(angles, weights))
+    s = sum(w * math.sin(4 * a) for a, w in zip(angles, weights))
+    return math.atan2(s, c) / 4
+
+
+def _footing(it, angle):
+    from shapely import affinity
+    from shapely.geometry import box
+    from companion.biomes.asset_rules import FOOTPRINT
+    x0, y0, x1, y1, _ = FOOTPRINT[it[0]]
+    k = it[4]
+    return affinity.translate(affinity.rotate(box(x0 * k, y0 * k, x1 * k, y1 * k), angle, origin=(0, 0), use_radians=True),
+                              it[1], it[2])
+
+
+def _terrace(pieces, touch=15.0):
+    """Buildings joined in one chain, each touching a neighbour it lines up with (a row bending with its street)."""
+    feet = [_footing(it, it[3]) for it in pieces]
+    n = len(pieces)
+    link = {i: [j for j in range(n) if j != i and feet[i].distance(feet[j]) <= touch
+                and abs(_off_grid(pieces[i][3], pieces[j][3])) <= FORMAL_TRUE * 1.5] for i in range(n)}
+    seen, todo = {0}, [0]
+    while todo:
+        for j in link[todo.pop()]:
+            if j not in seen:
+                seen.add(j)
+                todo.append(j)
+    return len(seen) == n
+
+
+def _planned(kind, items):
+    """The scene with its formal buildings laid out to a plan (as it was, or turned onto its grid), or None."""
+    from companion.biomes.asset_rules import FOOTPRINT
+    if kind not in FORMAL_KINDS:
+        return items
+    formal = [i for i, it in enumerate(items) if FORMAL.match(it[0]) and it[0] in FOOTPRINT]
+    if len(formal) < 2:
+        return items
+    ang = [items[i][3] for i in formal]
+    wts = [(FOOTPRINT[items[i][0]][2] - FOOTPRINT[items[i][0]][0]) * (FOOTPRINT[items[i][0]][3] - FOOTPRINT[items[i][0]][1])
+           * items[i][4] ** 2 for i in formal]
+    axis = _grid(ang, wts)
+    off = [_off_grid(a, axis) for a in ang]
+    if max(abs(d) for d in off) <= FORMAL_TRUE:
+        return items                                            # one street grid
+    if len(formal) >= 3:
+        cx = sum(items[i][1] for i in formal) / len(formal)
+        cy = sum(items[i][2] for i in formal) / len(formal)
+        rel = [items[i][3] - math.atan2(items[i][2] - cy, items[i][1] - cx) for i in formal]
+        if max(abs(_off_grid(r, _grid(rel, wts))) for r in rel) <= FORMAL_TRUE:
+            return items                                        # round a square
+    if _terrace([items[i] for i in formal]):
+        return items
+    if max(abs(d) for d in off) > FORMAL_TURN:
+        return None
+    out = list(items)
+    for i, d in zip(formal, off):
+        out[i] = (out[i][0], out[i][1], out[i][2], round(out[i][3] - d, 3)) + tuple(out[i][4:])
+    for i in formal:
+        for j in range(len(out)):
+            if j != i and out[j][0] in FOOTPRINT:
+                after = _footing(out[i], out[i][3]).intersection(_footing(out[j], out[j][3])).area
+                before = _footing(items[i], items[i][3]).intersection(_footing(items[j], items[j][3])).area
+                if after > before + 1.0:
+                    return None                                 # turned, it would run into a neighbour
+    return tuple(out)
+
+
 def _library():
-    from companion.biomes.asset_rules import scene_fits
+    from companion.biomes.asset_rules import STRIP_FROM_SCENES, scene_fits
     from companion.biomes.scene_library import SCENES
     from mapworkshop.mapkit.sites import FLAG, LAIRS, LINKED
     # A capturable building (an outpost, a signal fire...) is a site: placed and counted by the site planner, never
@@ -70,13 +156,18 @@ def _library():
     playable |= {tpl for tpl, tier, *_ in LANDMARKS if tier == 'famous'} | FAMOUS_ELSEWHERE
     by = defaultdict(list)
     for kind, culture, weight, radius, items in SCENES:
+        items = tuple(it for it in items if it[0] not in STRIP_FROM_SCENES)    # (a prop the game can't draw)
+        if not items:
+            continue
         # A lighthouse, boat shed or water mill only in a scene tied to the water (a dock, or pieces standing in it):
         # a Shire ruin scene stood a lighthouse inland under a cliff (fresh open-lands set, 2026-12-10)
         if kind != 'dock' and any(it[0] in BY_WATER for it in items) and not any(it[6] for it in items):
             continue
         if scene_fits(items) and not any(it[0] in playable for it in items):
             # (no pieces that need the terrain of the map they came from: asset_rules)
-            by[(kind, culture)].append((weight, radius, items))
+            items = _planned(kind, items)
+            if items is not None:
+                by[(kind, culture)].append((weight, radius, items))
     return by
 
 

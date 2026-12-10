@@ -181,13 +181,60 @@ BROKEN = {
     'Flag01': 'its texture pg03.tga is not in the game files (a magenta flag)',
     'RuinStone01': 'its texture bib.tga is not in the game files',
     'MordorBaseDefenceFoundation': 'its model obbfoundationx is not in the game files',
+    # A model's texture is looked for as .dds, then as named (.tga) - never .jpg or .png (the engine's model texture
+    # loader; OpenBFME textureloader.h), and a texture not found draws opaque magenta. The 2026-12-07 audit took a
+    # .jpg as found; these hot pink Gondor houses stood in a Rohan village (owner 2026-12-10). Found by
+    # local/scratch/tex_scan.py, every catalogued template's textures resolved the game's way.
+    'CINE_MUBanner_HighRes': 'its texture cinmrdbnr02.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral10': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral14': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral15': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral15NoFireD1': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral22': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral25': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral26': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral33': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral34': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral35': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral36': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral37': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral41': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral42': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral49': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral50': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral54': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral57': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral58': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral60': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral63': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral64': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral65': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral66': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral68': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral69': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral72': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'GondorBuildingGeneral73': 'its texture gbgen01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MU_Banner01_W': 'its texture cinmrdbnr02.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolBridgeB': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolGateDoor': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolTowerC': 'its texture cu02.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolTowerC_Prop': 'its texture cu02.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolWallA': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolWallD': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolWallE': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolWallJ': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
+    'MordorCirithUngolWallN': 'its texture cu01.tga is in the game files only as .jpg/.png (a model takes .dds or .tga): magenta',
 }
 NOT_IN_SCENES.update(BROKEN)
+
+# Of those, props a scene stands without (a banner on a pole): left out of the scene, the scene kept - a Mordor
+# banner stood in 21 orc camps and battlefields.
+STRIP_FROM_SCENES = {'MU_Banner01_W', 'CINE_MUBanner_HighRes'}
 
 
 def scene_fits(items):
     """A scene may be set down on open ground: none of its pieces needs a setting the open ground can't give."""
-    return not any(it[0] in NOT_IN_SCENES for it in items)
+    return not any(it[0] in NOT_IN_SCENES and it[0] not in STRIP_FROM_SCENES for it in items)
 
 
 # Snow is part of some models (snow on a rock's top, a spruce's boughs, a ruin's ledges). Such a thing reads as wrong
