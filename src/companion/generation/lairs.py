@@ -85,8 +85,11 @@ def resolve_counts(requested: dict, profile, player_count: int, width: int, heig
 def candidate_grid(width, height, border, spacing, inset):
     """Grid of candidate points in map units, inset from the playable
     border, for spread() to choose evenly-covering lair sites from."""
+    # (width and height are the playable size - the heightmap adds the border round it - so the far edges are
+    # inset like the near ones; taking the border off again kept every lair and site out of a strip 600 deeper
+    # along two edges of every map: FAULTS O-33)
     lo = inset
-    hi_x, hi_y = (width - 2 * border) * 10 - inset, (height - 2 * border) * 10 - inset
+    hi_x, hi_y = width * 10 - inset, height * 10 - inset
     xs = range(int(lo), int(hi_x), int(spacing))
     ys = range(int(lo), int(hi_y), int(spacing))
     return [(x, y) for x in xs for y in ys]
