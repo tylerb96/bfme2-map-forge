@@ -108,8 +108,14 @@ def main():
                   'Random' in page.inner_text('#canvas-hint') and not page.is_visible('#coverage'),
                   page.inner_text('#canvas-hint'))
 
-            # Symmetry presets and sliders ------------------------------------------------
-            page.click('.tab[data-tab="players"]')
+            # Symmetry presets, live radar, Match HUD and sliders --------------------------
+            page.click('#hud-players button[data-p="6"]')
+            check('Match HUD player strip updates player count immediately',
+                  page.input_value('#player-count') == '6', page.input_value('#player-count'))
+            page.click('#hud-players button[data-p="4"]')
+            page.click('.tab[data-tab="balance"]')
+            check('Balance tab renders the live SVG Symmetry Radar',
+                  page.eval_on_selector('#sym-radar-box svg polygon', 'el => !!el'))
             page.click('#sym-presets .chip >> text=Wild')
             vals = [page.input_value(f'#sym-{k}') for k in ('terrain', 'bases', 'lairs', 'sites')]
             check('the Wild preset sets all four symmetry dials to 10', vals == ['10'] * 4, str(vals))
@@ -123,11 +129,25 @@ def main():
                   str(page.get_attribute('.seg[data-name="look"] button.on', 'data-value')))
             page.click('#sym-presets .chip >> text=Balanced')
 
+            # Collapsible Map Sculptor + clickable remove-override pills -------------------
+            page.click('.tab[data-tab="terrain"]')
+            page.click('.seg[data-name="landform"] button[data-value="crater"]')
+            check('setting a non-Auto option shows a clickable remove-override pill',
+                  page.is_visible('#override-bar') and 'Crater' in page.inner_text('#override-bar'),
+                  page.inner_text('#override-bar') if page.is_visible('#override-bar') else 'hidden')
+            page.click('#override-bar .ov-pill button >> nth=0')
+            check('clicking X on an override pill resets that setting back to Auto',
+                  page.get_attribute('.seg[data-name="landform"] button.on', 'data-value') == 'auto')
+            page.click('#sculptor-toggle')
+            check('Sculptor toggle collapses and re-expands the drawer',
+                  page.eval_on_selector('#sculptor-drawer', 'el => el.classList.contains("collapsed")'))
+            page.click('#sculptor-toggle')
+
             # Random preset: draws landscape/world/symmetry from a secret spot, keeping players & teams ------
-            page.click('.tab[data-tab="players"]')
+            page.click('.tab[data-tab="balance"]')
             page.eval_on_selector('#player-count', 'el => { el.value = "6"; el.dispatchEvent(new Event("input")); }')
             page.click('.seg[data-name="layout"] button[data-value="team"]')
-            page.fill('#team-sizes', '3,3')
+            page.fill('#team-sizes', '4,2')
             def drawn():
                 page.click('#preset-chips .chip >> text=Random')
                 page.wait_for_timeout(200)
@@ -136,11 +156,11 @@ def main():
                     document.querySelector('#farm-min').value, randomMode])''')
             draws = {drawn() for _ in range(4)}
             kept_lobby = page.evaluate('''() => [document.querySelector('#player-count').value, state.layout,
-                document.querySelector('#team-sizes').value]''')
+                document.querySelector('#team-sizes').value, document.querySelector('#hud-team-pill').textContent.trim()]''')
             check('Random preset draws the settings afresh, from a secret spot',
                   len(draws) >= 3 and all(d.endswith('true]') for d in draws), str(list(draws)[:2]))
             check('Random preset preserves player count and team vs FFA settings',
-                  kept_lobby == ['6', 'team', '3,3'], str(kept_lobby))
+                  kept_lobby == ['6', 'team', '4,2', '4 v 2'], str(kept_lobby))
             page.click('#preset-chips .chip >> text=Reset all')
             page.click('#region-chips .chip >> text=Rohan')
 
@@ -148,7 +168,7 @@ def main():
             page.click('.tab[data-tab="world"]')
             page.click('.seg[data-name="realm"] button >> text=Underground halls')
             check('Underground shows the caverns row', page.is_visible('#cave-row'))
-            page.click('.tab[data-tab="land"]')
+            page.click('.tab[data-tab="water"]')
             inactive = page.eval_on_selector_all('.surface-only', 'els => els.filter(e => e.classList.contains("inactive")).length')
             disabled = page.is_disabled('.seg[data-name="water"] button >> nth=1')
             check('Underground greys out the surface settings', inactive >= 8 and disabled, f'{inactive} inactive')
@@ -156,8 +176,10 @@ def main():
             page.click('.seg[data-name="realm"] button >> text=Surface')
             check('Surface hides the caverns row and frees the settings', not page.is_visible('#cave-row') and
                   page.eval_on_selector_all('.surface-only.inactive', 'els => els.length') == 0)
+            page.click('.tab[data-tab="terrain"]')
+            page.wait_for_timeout(220)
             if shots:
-                page.screenshot(path=str(shots / 'settings.png'), full_page=True)
+                page.screenshot(path=str(shots / 'war_table.png'))
 
             # Presets reset the landscape ----------------------------------------------------
             page.click('#preset-chips .chip >> text=Lake & ports')
@@ -167,19 +189,10 @@ def main():
             check('a preset clears the previous preset\'s landscape', lake_water == 'lakes' and duel_water == 'auto',
                   f'{lake_water} then {duel_water}')
 
-            # Your own presets: save, change everything, load back, delete ------------------
+            # Your own presets: inline save, change everything, load back, overwrite, delete --
             def set_range(sel, value):
                 page.eval_on_selector(sel, '(el, v) => { el.value = v; el.dispatchEvent(new Event("input")); }', str(value))
 
-            answers = []          # what the next prompt/confirm dialogs answer
-
-            def on_dialog(d):
-                answer = answers.pop(0) if answers else None
-                if answer is None:
-                    d.dismiss()
-                else:
-                    d.accept(answer) if d.type == 'prompt' else d.accept()
-            page.on('dialog', on_dialog)
             snapshot = '''() => {
                 const out = {};
                 document.querySelectorAll('.seg').forEach((s) => { if (s.dataset.name !== 'pick') out[s.dataset.name] = state[s.dataset.name]; });
@@ -188,7 +201,7 @@ def main():
                 document.querySelectorAll('.counter input').forEach((i) => { out['count ' + i.dataset.type] = i.value; });
                 out.place = JSON.stringify([spot, points, closed, randomMode]);
                 return out; }'''
-            page.click('.tab[data-tab="advanced"]')
+            page.click('.tab[data-tab="objectives"]')
             page.fill('#seed-input', '777')
             page.fill('#camera-height', '800')
             set_range('#player-count', 6)
@@ -200,7 +213,7 @@ def main():
                     setSeg(name, opts[opts.length - 1]);
                 });
                 setSeg('landform', 'ridges'); setSeg('realm', 'surface'); setSeg('layout', 'team'); }''')
-            page.click('.tab[data-tab="players"]')
+            page.click('.tab[data-tab="balance"]')
             page.fill('#team-sizes', '3,3')
             check('help for the smaller side: hidden for even teams', page.is_hidden('#underdog-row'))
             page.fill('#team-sizes', '4,2')
@@ -216,16 +229,18 @@ def main():
             page.fill('#lair-inputs input >> nth=0', '2')
             page.fill('#site-inputs input >> nth=0', '1')
             saved = page.evaluate(snapshot)
-            answers[:] = ['Test ridges']
             page.click('#save-preset')
+            page.wait_for_selector('#preset-save-bar:not(.hidden)', timeout=5000)
+            page.fill('#preset-name-input', 'Test ridges')
+            page.click('#preset-save-confirm')
             page.wait_for_selector('#user-presets .up-load[data-name="Test ridges"]', timeout=10000)
             stored = json.loads((home / 'presets.json').read_text(encoding='utf-8')) if (home / 'presets.json').exists() else {}
             kept = stored.get('Test ridges', {}).get('settings', {})
-            check('Save as preset keeps the settings in presets.json, without the spot or seed',
+            check('Save recipe keeps the settings in presets.json, without the spot or seed',
                   kept.get('player_count') == 6 and kept.get('landform') == 'ridges' and kept.get('forest') == 30
                   and kept.get('farm_min') == 3 and 'polygon' not in kept and 'seed' not in kept, str(kept)[:200])
             page.click('#preset-chips .chip >> text=Lake & ports')
-            page.click('.tab[data-tab="players"]')
+            page.click('.tab[data-tab="balance"]')
             page.click('#sym-presets .chip >> text=Wild')
             set_range('#player-count', 2)
             page.click('.seg[data-name="layout"] button[data-value="ffa"]')
@@ -233,36 +248,36 @@ def main():
             page.select_option('#farm-min', '6')
             page.fill('#lair-inputs input >> nth=0', '')
             page.fill('#site-inputs input >> nth=0', '')
-            page.click('.tab[data-tab="advanced"]')
             page.fill('#camera-height', '')
             changed = page.evaluate(snapshot)
             page.click('#user-presets .up-load[data-name="Test ridges"]')
             loaded = page.evaluate(snapshot)
             diff = {k: (saved[k], loaded.get(k)) for k in saved if k != 'place' and saved[k] != loaded.get(k)}
-            check('loading your preset restores every setting exactly',
+            check('loading your recipe restores every setting exactly',
                   changed != saved and not diff, str(diff)[:300])
-            check('loading your preset leaves the spot and the seed alone',
+            check('loading your recipe leaves the spot and the seed alone',
                   loaded['place'] == saved['place'] and loaded['seed-input'] == '777' and page.is_enabled('#create-btn'))
-            answers[:] = ['Test ridges', True]              # same name: asked, then confirmed
             set_range('#player-count', 5)
             page.click('#save-preset')
+            page.fill('#preset-name-input', 'Test ridges')
+            overwrite_lbl = page.inner_text('#preset-save-confirm').strip()
+            page.click('#preset-save-confirm')
             page.wait_for_function('() => userPresets.some((p) => p.name === "Test ridges" && p.settings.player_count === 5)',
                                    timeout=10000)
-            check('saving under an existing name asks, then replaces it',
-                  len(page.query_selector_all('#user-presets .user-preset')) == 1 and not answers)
-            answers[:] = [True]
+            check('saving under an existing name labels Overwrite and replaces it',
+                  overwrite_lbl == 'Overwrite' and len(page.query_selector_all('#user-presets .user-preset')) == 1, overwrite_lbl)
             page.click('#user-presets .up-del[data-name="Test ridges"]')
             page.wait_for_function('() => !document.querySelector("#user-presets .user-preset")', timeout=10000)
             listed = page.evaluate("() => fetch('/api/presets').then(r => r.json())")
             stored = json.loads((home / 'presets.json').read_text(encoding='utf-8'))
-            check('× deletes your preset (after asking)', listed == [] and stored == {}, f'{listed} {stored}')
+            check('× deletes your recipe cleanly', listed == [] and stored == {}, f'{listed} {stored}')
             page.fill('#camera-height', '')
             page.click('#preset-chips .chip >> text=Reset all')
             page.click('#preset-chips .chip >> text=1v1 duel')
 
             # Every help tip opens with its text and closes ------------------------------------
             bad_tips = []
-            for tab in ('players', 'land', 'world', 'objectives', 'advanced'):
+            for tab in ('terrain', 'water', 'world', 'balance', 'objectives'):
                 page.click(f'.tab[data-tab="{tab}"]')
                 for btn in page.query_selector_all('.tip'):
                     if not btn.is_visible():
@@ -303,8 +318,8 @@ def main():
                 return sent[-1] if sent else {}
 
             wrong = []
-            segs = {'players': ['map_size', 'look'], 'land': ['landform', 'landmass', 'rock', 'relief', 'water'],
-                    'world': ['atmosphere', 'roads', 'realm', 'cave']}
+            segs = {'terrain': ['landform', 'rock', 'relief'], 'water': ['landmass', 'water', 'map_size'],
+                    'world': ['atmosphere', 'roads', 'realm', 'cave'], 'balance': ['look']}
             for tab, names in segs.items():
                 for name in names:
                     for value in page.eval_on_selector_all(f'.seg[data-name="{name}"] button', 'bs => bs.map(b => b.dataset.value)'):
@@ -320,7 +335,7 @@ def main():
             check('every option of every setting is sent as chosen', not wrong, '; '.join(wrong[:4]))
 
             wrong = []
-            page.click('.tab[data-tab="players"]')
+            page.click('.tab[data-tab="balance"]')
             for value in range(2, 9):
                 set_range('#player-count', value)
                 if forge_body().get('player_count') != value:
@@ -340,7 +355,7 @@ def main():
                     set_range(f'#sym-{key}', value)
                     if forge_body().get(field) != value:
                         wrong.append(f'{field} {value}')
-            page.click('.tab[data-tab="land"]')
+            page.click('.tab[data-tab="terrain"]')
             for value, expect in ((-1, None), (0, 0), (40, 40), (100, 100)):
                 set_range('#forest', value)
                 if forge_body().get('forest') != expect:
@@ -361,7 +376,6 @@ def main():
                 wrong.append(f'counts sent {body.get("lair_requests")} {body.get("site_requests")}')
             page.fill('#lair-inputs input >> nth=0', '')
             page.fill('#site-inputs input >> nth=0', '')
-            page.click('.tab[data-tab="advanced"]')
             page.fill('#seed-input', '4242')
             page.fill('#camera-height', '900')
             body = forge_body()
@@ -369,7 +383,7 @@ def main():
                 wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
-            page.click('.tab[data-tab="players"]')
+            page.click('.tab[data-tab="balance"]')
             if forge_body().get('geography') != 50:
                 wrong.append(f'geography default {forge_body().get("geography")}')
             page.fill('#geography', '30')
@@ -397,7 +411,7 @@ def main():
             # Forge a map --------------------------------------------------------------------
             page.click('.tab[data-tab="world"]')       # the random spot may be under Moria
             page.click('.seg[data-name="realm"] button[data-value="surface"]')
-            page.click('.tab[data-tab="land"]')
+            page.click('.tab[data-tab="water"]')
             page.click('.seg[data-name="water"] button >> text=Great lake')
             page.click('#create-btn')
             page.wait_for_function("() => document.querySelector('#result-tags').textContent.includes('players')",
@@ -414,21 +428,39 @@ def main():
             mine = page.eval_on_selector_all('#user-presets .up-load', 'els => els.map(e => e.dataset.name)')
             check('a forge is kept as "Last forge": the first preset chip, not among your own',
                   first_chip == 'last-forge-chip' and 'Last forge' not in mine, f'{first_chip} {mine}')
-            check('workspace switches to Forged Map with session count badge',
+            check('workspace switches to Forged Maps Studio with session count badge',
                   page.is_visible('#result-pane') and not page.is_visible('#forge-workspace')
                   and page.inner_text('#nav-result-count').strip() == '1',
                   page.inner_text('#nav-result-count'))
             check('the preview loads', page.eval_on_selector('#view-preview', 'i => i.complete && i.naturalWidth > 0'))
-            check('the facts list lairs and farms', page.inner_text('#lair-list').strip() != '' and
-                  len(page.query_selector_all('#farm-bars .bar')) == 2)
-            check('battlefield intel scorecard and draw-budget gauges render',
+            check('battlefield intel scorecard and farm bars render on Tactical Balance',
                   len(page.query_selector_all('#intel-strip .intel-tile')) == 4
+                  and len(page.query_selector_all('#farm-bars .bar')) == 2)
+            page.click('.dtab[data-dtab="contents"]')
+            check('Contents & Budget tab shows lairs and draw-limit gauges',
+                  page.inner_text('#lair-list').strip() != ''
                   and len(page.query_selector_all('#budget-bars .budget-row')) == 2)
-            # The plan: small enough to see whole, details on hover, enlarge ------------------
+            page.click('.dtab[data-dtab="balance"]')
+            # The plan: small enough to see whole, tactical ruler, details on hover, enlarge ---
             frame_px = page.eval_on_selector('.viewer-frame', 'e => e.getBoundingClientRect().width')
             check('the plan fits comfortably on screen (about half the old size)', frame_px <= 0.55 * 1000 + 2,
                   f'{frame_px:.0f}px wide')
             page.wait_for_function('() => current && current.markers && current.markers.length > 0', timeout=15000)
+
+            # Interactive Tactical Distance & March-Time Ruler
+            page.click('#measure-btn')
+            box = page.eval_on_selector('#viewer-frame', 'e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
+            page.mouse.move(box[0] + box[2] * 0.25, box[1] + box[3] * 0.25)
+            page.mouse.down()
+            page.mouse.move(box[0] + box[2] * 0.75, box[1] + box[3] * 0.75, steps=6)
+            page.mouse.up()
+            page.wait_for_timeout(150)
+            ruler_txt = page.inner_text('#ruler-readout') if page.is_visible('#ruler-readout') else ''
+            check('Plan Measure ruler computes distance and infantry/cavalry march times',
+                  'infantry' in ruler_txt and 'cavalry' in ruler_txt, ruler_txt)
+            if shots:
+                page.screenshot(path=str(shots / 'result_ruler.png'))
+            page.click('#measure-btn')
 
             def hover(img_sel, kind):
                 spot = page.evaluate('''([sel, kind]) => {
@@ -466,6 +498,7 @@ def main():
             page.click('#overlay-bar .ovl[data-overlay=""]')
             check('Plan only brings the plan back and hides the key',
                   'preview.png' in page.eval_on_selector('#view-preview', 'i => i.src') and not page.is_visible('#overlay-key'))
+            page.wait_for_timeout(180)
             if shots:
                 page.screenshot(path=str(shots / 'result.png'), full_page=True)
 
@@ -533,11 +566,13 @@ def main():
             share_zip = home / 'shared.zip'
             shutil.copy(path, share_zip)
 
-            # Your maps: import what a friend sent, edit, forge again from it --------------
+            # Unified Full-Window Map Library: browse, import, edit, bulk organize, trash ----
             page.click('#maps-btn')
-            page.wait_for_selector('#maps-list button', timeout=15000)
-            listed = page.eval_on_selector_all('#maps-list button', 'bs => bs.map(b => b.dataset.folder)')
-            check('Your maps lists the maps in the Maps folder', sample is None or sample.name in listed, str(listed))
+            page.wait_for_selector('#library-pane:not(.hidden)', timeout=10000)
+            if sample is not None:
+                page.wait_for_selector('#maps-list .lib-card', timeout=15000)
+            listed = page.eval_on_selector_all('#maps-list .lib-card', 'cs => cs.map(c => c.dataset.folder)')
+            check('Map Library lists the maps in the Maps folder', sample is None or sample.name in listed, str(listed))
             page.set_input_files('#maps-import', str(share_zip))
             page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Installed')",
                                    timeout=30000)
@@ -546,7 +581,7 @@ def main():
                   list((maps_dir / folder).glob('*_art.tga')), folder)
             page.wait_for_selector('#md-save', timeout=15000)
             if shots:
-                page.screenshot(path=str(shots / 'your_maps.png'))
+                page.screenshot(path=str(shots / 'library_browse.png'))
             page.fill('#md-camera', '720')
             page.select_option('#md-falling', 'snow')
             page.click('#md-save')
@@ -558,60 +593,67 @@ def main():
             seed = d['settings']['seed'] if d.get('settings') else None
             page.click('#md-use')
             page.wait_for_timeout(500)
-            check('Use these settings loads the map into the forge (its seed, the panel closed)',
-                  seed is not None and page.input_value('#seed-input') == str(seed) and not page.is_visible('#maps'),
+            check('Load into War Table restores the map settings and switches back to Forge',
+                  seed is not None and page.input_value('#seed-input') == str(seed) and not page.is_visible('#library-pane'),
                   f"seed {seed} vs {page.input_value('#seed-input')}")
             page.eval_on_selector('#seed-input', 'e => { e.value = ""; }')
 
-            # The map manager: several maps at a time (this test's own Maps folder) ------------
+            # Multi-select bulk organizer inside Unified Map Library -------------------------
             page.click('#maps-btn')
             page.click('#manage-btn')
-            page.wait_for_selector('#manage-list label', timeout=15000)
+            page.wait_for_selector('#lib-bulk:not(.hidden)', timeout=10000)
             page.click('#mg-all')
-            n_all = len(page.query_selector_all('#manage-list label.on'))
+            n_all = len(page.query_selector_all('#maps-list .lib-card.checked'))
             page.click('#mg-none')
-            check('Manage maps lists every map, Select all / None pick them all and none',
-                  n_all >= 1 and n_all == len(page.query_selector_all('#manage-list label'))
-                  and not page.query_selector_all('#manage-list label.on'), f'{n_all}')
-            page.check(f'#manage-list label[data-folder="{folder}"] input')
+            check('Multi-select lists every map, Select all / None pick them all and none',
+                  n_all >= 1 and n_all == len(page.query_selector_all('#maps-list .lib-card'))
+                  and not page.query_selector_all('#maps-list .lib-card.checked'), f'{n_all}')
+            page.check(f'#maps-list .lib-card[data-folder="{folder}"] .lib-card-check')
             page.fill('#mg-prefix', '[T] ')
+            check('Typing a prefix shows a live Before -> After preview',
+                  page.is_visible('#prefix-preview') and f'[T] {folder}' in page.inner_text('#prefix-preview'),
+                  page.inner_text('#prefix-preview') if page.is_visible('#prefix-preview') else 'hidden')
+            if shots:
+                page.screenshot(path=str(shots / 'library_bulk.png'))
             page.click('#mg-prefix-add')
-            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Added the prefix')",
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Added the prefix')",
                                    timeout=15000)
             pre = f'[T] {folder}'
-            if shots:
-                page.screenshot(path=str(shots / 'manage.png'))
             check('Add prefix renames the folder and its map file', (maps_dir / pre / f'{pre}.map').is_file(),
                   str(sorted(p_.name for p_ in maps_dir.iterdir())))
             page.wait_for_function(f"() => document.querySelector('#mg-name').value === {pre!r}", timeout=15000)
             check('picking one map puts its name in the rename box', page.input_value('#mg-name') == pre, page.input_value('#mg-name'))
             page.fill('#mg-name', 'Renamed by test')
             page.click('#mg-rename')
-            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Renamed')",
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Renamed')",
                                    timeout=15000)
             check('Rename gives the map a new name (folder, file)', (maps_dir / 'Renamed by test' / 'Renamed by test.map').is_file())
             with page.expect_download(timeout=60000) as dl:
                 page.click('#mg-export')
             names = zipfile.ZipFile(dl.value.path()).namelist()
             check('Export saves the selected maps as one zip', 'Renamed by test/Renamed by test.map' in names, str(names))
-            page.evaluate("() => { window._confirm = window.confirm; window.confirm = () => true; }")   # (yes to the question)
             page.click('#mg-delete')
-            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('trash')", timeout=15000)
+            page.wait_for_selector('#mg-delete-confirm:not(.hidden)', timeout=5000)
+            page.click('#mg-delete-yes')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('trash')", timeout=15000)
             gone = not (maps_dir / 'Renamed by test').exists()
-            page.click('#mg-trash summary')
+            page.click('#trash-toggle')
+            page.wait_for_selector('#mg-trash:not(.hidden)', timeout=5000)
             page.click('#mg-trash-list button')
-            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Restored')",
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Restored')",
                                    timeout=15000)
-            check('Delete moves a map to the trash, and Restore brings it back',
+            check('Delete moves a map to the 30-day Trash Vault, and Restore brings it back',
                   gone and (maps_dir / 'Renamed by test' / 'Renamed by test.map').is_file())
-            page.set_input_files('#mg-import', [str(share_zip)])
-            page.wait_for_function("() => document.querySelector('#manage-status').textContent.includes('Installed')",
+            page.click('#trash-close')
+            page.set_input_files('#maps-import', [str(share_zip)])
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Installed')",
                                    timeout=30000)
-            check('Import takes one or more zips', (maps_dir / folder).is_dir(), page.inner_text('#manage-status'))
+            check('Import takes one or more zips', (maps_dir / folder).is_dir(), page.inner_text('#maps-status'))
             page.keyboard.press('Escape')
-            check('Esc closes the map manager', not page.is_visible('#manage'))
-            page.evaluate("() => { window.confirm = window._confirm; }")
-            page.click('#maps-close')
+            check('First Esc exits Multi-select mode inside Map Library',
+                  not page.eval_on_selector('#library-pane', 'e => e.classList.contains("multi-mode")'))
+            page.keyboard.press('Escape')
+            check('Second Esc returns from Map Library to the War Table', not page.is_visible('#library-pane'))
 
             # Name dice and New seed -----------------------------------------------------
             page.click('#nav-result')
@@ -652,13 +694,23 @@ def main():
             page.wait_for_timeout(500)
             check('the arrow keys page through the maps',
                   page.inner_text('#history-pos').lower().startswith('2 of'), page.inner_text('#history-pos'))
-            page.click('#compare-btn')
-            page.wait_for_selector('#compare-modal:not(.hidden)', timeout=5000)
+            page.click('#rmode-gallery-btn')
+            page.wait_for_selector('#rmode-gallery.active #gallery-grid .gal-card', timeout=5000)
+            page.wait_for_timeout(200)
             if shots:
-                page.screenshot(path=str(shots / 'compare.png'))
-            check('Compare opens two forged maps side by side and Esc closes it',
+                page.screenshot(path=str(shots / 'result_gallery.png'))
+            check('Gallery Grid shows every forged map in the session for quick triage',
+                  len(page.query_selector_all('#gallery-grid .gal-card')) >= 3)
+            page.click('#compare-btn')
+            page.wait_for_selector('#rmode-compare.active #compare-body .cmp-col', timeout=5000)
+            page.wait_for_timeout(200)
+            if shots:
+                page.screenshot(path=str(shots / 'result_compare.png'))
+            check('Compare 2 Arena opens two forged maps side by side and Esc returns to Inspect',
                   len(page.query_selector_all('#compare-body .cmp-col')) == 2)
             page.keyboard.press('Escape')
+            check('Esc returns from Compare 2 to Inspect mode',
+                  page.eval_on_selector('#rmode-inspect', 'e => e.classList.contains("active")'))
             before_drop = len(page.query_selector_all('#history button'))
             page.keyboard.press('Delete')
             page.wait_for_function(f"() => document.querySelectorAll('#history button').length === {before_drop - 1}", timeout=10000)

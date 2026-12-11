@@ -7,8 +7,9 @@
 <title>BFME2 Map Forge {{ version }}</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body class="mode-forge">
+<body class="room-forge">
 <div class="app-shell">
+  <!-- ==================== TOP COMMAND BAR ==================== -->
   <header class="topbar">
     <div class="brand">
       <div class="emblem">
@@ -19,40 +20,42 @@
           <h1>Map Forge</h1>
           <span id="app-version" class="version" title="The installed version">v{{ version }}</span>
         </div>
-        <p>Skirmish Cartography for Middle-earth</p>
+        <p>Middle-earth Skirmish Cartography</p>
       </div>
     </div>
 
-    <nav class="workspace-nav" aria-label="Workspace view">
-      <button type="button" id="nav-forge" class="ws-tab active" data-ws="forge">
-        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 11.5h11M4 11.5V9.5c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2M6 7.5V4.5l4-2v5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span>Forge Studio</span>
-      </button>
-      <button type="button" id="nav-result" class="ws-tab" data-ws="result" disabled title="Forge a map first to inspect it here">
+    <nav class="room-nav" aria-label="Main workspaces">
+      <button type="button" id="nav-forge" class="room-tab active" data-room="forge">
         <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2 3.5l4-1.5 4 1.5 4-1.5v10.5l-4 1.5-4-1.5-4 1.5V3.5zM6 2v10.5M10 3.5V14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
         </svg>
-        <span>Forged Map</span>
-        <span id="nav-result-count" class="ws-badge hidden">0</span>
+        <span>War Table</span>
+      </button>
+      <button type="button" id="nav-result" class="room-tab" data-room="result" disabled title="Forge a map first to inspect it here">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2.5 11.5h11M4 11.5V9.5c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2M6.5 7.5V4l3.5-1.8v5.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Forged Maps</span>
+        <span id="nav-result-count" class="room-badge hidden">0</span>
+      </button>
+      <button type="button" id="maps-btn" class="room-tab" data-room="library" title="Browse, edit, organize, import, or export maps in your BFME2 Maps folder">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+        </svg>
+        <span>Map Library</span>
+        <span id="nav-lib-count" class="room-badge hidden">0</span>
       </button>
     </nav>
 
     <div class="topbar-right">
       <span id="status-pill" class="pill"><i class="status-dot" aria-hidden="true"></i><span id="status-pill-text">Checking game&hellip;</span></span>
-      <button id="maps-btn" class="ghost nav-btn" title="Browse, edit, organize, import, or export maps in your BFME2 Maps folder">
-        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
-        </svg>
-        <span>Your maps</span>
-      </button>
-      <button id="guide-btn" class="ghost nav-btn" title="How everything works">
+      <button id="guide-btn" class="ghost nav-btn" title="User guide">
         <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3 2.5h4.2c1 0 1.8.8 1.8 1.8V13.5c-.7-.5-1.5-.8-2.4-.8H3V2.5zm10 0H8.8c-1 0-1.8.8-1.8 1.8V13.5c.7-.5 1.5-.8 2.4-.8H13V2.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
         </svg>
         <span>Guide</span>
       </button>
+      <button id="keys-btn" class="ghost nav-btn icon-only" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
       <button id="settings-btn" class="ghost nav-btn" title="Settings">
         <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/>
@@ -63,7 +66,7 @@
     </div>
   </header>
 
-  <!-- A newer release: filled in by app.js's update check -->
+  <!-- Update banner -->
   <div id="update-bar" class="update-bar hidden" role="status">
     <span class="update-gem" aria-hidden="true">&#9670;</span>
     <span id="update-text"></span>
@@ -86,30 +89,42 @@
     <div id="setup-status" class="muted"></div>
   </section>
 
-  <!-- Global floating toast (anchored just below top bar so it never blocks controls) -->
+  <!-- Global floating toast -->
   <div id="action-status" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <main class="workspace">
-    <!-- ==================== WORKSPACE 1: FORGE STUDIO ==================== -->
-    <div id="forge-workspace" class="forge-studio">
-      <!-- Left: War Table Map Board -->
-      <section class="panel war-table">
-        <div class="panel-head table-head">
-          <div class="panel-title">
-            <span class="step-crest" aria-hidden="true">I</span>
-            <div>
-              <h2>Choose the Land</h2>
-              <p class="muted">Pick a point or trace an area on Middle-earth &mdash; land, woods, water, and creatures follow.</p>
+  <main class="stage-root">
+    <!-- ==================== ROOM 1: THE WAR TABLE (FORGE) ==================== -->
+    <section id="forge-workspace" class="room war-room">
+      <div class="war-left">
+        <!-- Living Interactive Middle-earth Map Stage -->
+        <div class="board-stage">
+          <div class="board-hud-top">
+            <div class="pick-row hud-glass">
+              <div class="seg pick-mode" data-name="pick" data-options="point:Pick a spot,area:Draw an area"></div>
+              <button type="button" class="tip" aria-label="What is this?" data-tip="Pick a spot: the map is drawn from that point. Draw an area: from a random point inside your outline.">?</button>
+            </div>
+            <div id="board-hover" class="board-hover hidden" aria-hidden="true"></div>
+            <div class="canvas-tools hud-glass">
+              <button id="random-spot" class="tool tool-accent" title="Forge from a random spot - kept secret until the result, a new one for every map (R)">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+                  <circle cx="5.5" cy="5.5" r="1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1" fill="currentColor"/>
+                  <circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1" fill="currentColor"/>
+                  <circle cx="10.5" cy="10.5" r="1" fill="currentColor"/>
+                </svg>
+                <span>Random spot</span>
+              </button>
+              <button id="undo-point" class="tool" title="Remove the last point (Backspace)">Undo</button>
+              <button id="close-shape" class="tool" title="Close the shape (Enter)">Close</button>
+              <button id="clear-polygon" class="tool" title="Start over (Esc)">Clear</button>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button id="zoom-out" class="tool icon-tool" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
+              <button id="zoom-reset" class="tool" title="Reset board zoom (0)">1&times;</button>
+              <button id="zoom-in" class="tool icon-tool" title="Zoom in (+)" aria-label="Zoom in">+</button>
             </div>
           </div>
-          <div class="pick-row">
-            <button type="button" class="tip" aria-label="What is this?" data-tip="Pick a spot: the map is drawn from that point. Draw an area: from a random point inside your outline.">?</button>
-            <div class="seg pick-mode" data-name="pick" data-options="point:Pick a spot,area:Draw an area"></div>
-          </div>
-        </div>
 
-        <div class="table-stage">
-          <div class="canvas-holder">
+          <div class="canvas-frame-area">
             <div class="canvas-wrap loading" id="canvas-wrap">
               <i class="corner tl" aria-hidden="true"></i>
               <i class="corner tr" aria-hidden="true"></i>
@@ -117,123 +132,276 @@
               <i class="corner br" aria-hidden="true"></i>
               <div class="canvas-loading" id="canvas-loading">
                 <div class="spinner small-spin"></div>
-                <span>Unrolling the map of Middle-earth&hellip;</span>
+                <span>Unrolling the War of the Ring board&hellip;</span>
               </div>
               <canvas id="map-canvas" width="1000" height="800"></canvas>
-              <div id="board-hover" class="board-hover hidden" aria-hidden="true"></div>
-              <div class="canvas-tools">
-                <button id="random-spot" class="tool tool-accent" title="Forge from a random spot - kept secret until the result, a new one for every map (R)">
-                  <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
-                    <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/>
-                    <circle cx="5.5" cy="5.5" r="1" fill="currentColor"/>
-                    <circle cx="10.5" cy="5.5" r="1" fill="currentColor"/>
-                    <circle cx="8" cy="8" r="1" fill="currentColor"/>
-                    <circle cx="5.5" cy="10.5" r="1" fill="currentColor"/>
-                    <circle cx="10.5" cy="10.5" r="1" fill="currentColor"/>
-                  </svg>
-                  <span>Random spot</span>
-                </button>
-                <button id="undo-point" class="tool" title="Remove the last point (Backspace)">Undo</button>
-                <button id="close-shape" class="tool" title="Close the shape (Enter)">Close shape</button>
-                <button id="clear-polygon" class="tool" title="Start over (Esc)">Clear</button>
-              </div>
-              <div id="canvas-hint" class="canvas-hint">Click anywhere to choose the spot the map is drawn from</div>
+              <div id="canvas-hint" class="canvas-hint">Click anywhere on Middle-earth to drop a beacon</div>
             </div>
           </div>
 
-          <div class="table-footer">
-            <div class="regions">
-              <div class="section-row">
-                <span class="label">Quick pick <button type="button" class="tip" aria-label="What is this?" data-tip="Jump to a region&#x27;s heart. The map takes its land, trees, water and creatures from the spot.">?</button></span>
-              </div>
+          <!-- Region Quick-Jump + Active Spot Cartography Readout -->
+          <div class="board-tray">
+            <div class="tray-realms">
+              <span class="label">Realms <button type="button" class="tip" aria-label="What is this?" data-tip="Jump straight to a region's heart. Hover a realm to highlight it on Middle-earth.">?</button></span>
               <div id="region-chips" class="chips region-chips"></div>
             </div>
-
             <div id="coverage" class="coverage hidden">
-              <div class="coverage-top">
-                <div class="label">This shape covers</div>
+              <div class="coverage-row">
+                <div class="coverage-left">
+                  <span class="label">This spot is</span>
+                  <div id="coverage-legend" class="legend"></div>
+                </div>
                 <div id="whats-here" class="whats-here"></div>
               </div>
               <div id="coverage-bar" class="stack-bar"></div>
-              <div id="coverage-legend" class="legend"></div>
               <p id="region-lore" class="region-lore hidden"></p>
             </div>
           </div>
         </div>
-      </section>
 
-      <!-- Right: Forge Inspector (Fixed Header + Scrollable Controls + Sticky Forge Footer) -->
-      <section class="panel inspector">
-        <div class="inspector-top">
-          <div class="panel-head compact-head">
-            <div class="panel-title">
-              <span class="step-crest" aria-hidden="true">II</span>
-              <div>
-                <h2>Shape the Map</h2>
-                <p class="muted">Everything defaults to <em>Auto</em> so the region decides. Override only what you care about.</p>
-              </div>
+        <!-- Floating Match & Forge Command Dock (Always 1 click away) -->
+        <div class="match-dock">
+          <div class="dock-group">
+            <span class="dock-lbl">Players</span>
+            <div class="player-strip" id="hud-players" role="group" aria-label="Player count">
+              <button type="button" data-p="2">2</button>
+              <button type="button" data-p="3">3</button>
+              <button type="button" data-p="4" class="on">4</button>
+              <button type="button" data-p="5">5</button>
+              <button type="button" data-p="6">6</button>
+              <button type="button" data-p="7">7</button>
+              <button type="button" data-p="8">8</button>
             </div>
-            <div id="override-pill" class="override-pill hidden" title="Settings changed from Auto / default"></div>
           </div>
 
-          <div class="presets-dock">
+          <div class="dock-group">
+            <span class="dock-lbl">Mode</span>
+            <div class="seg compact-seg" data-name="layout" data-options="ffa:FFA,team:Teams"></div>
+            <button type="button" id="hud-team-pill" class="chip on hidden" title="Click to adjust team sizes in Balance">2 v 2</button>
+          </div>
+
+          <div class="dock-group">
+            <span class="dock-lbl">Fairness</span>
+            <div class="chips compact-chips" id="hud-sym-chips">
+              <button type="button" class="chip" data-sym="90">Mirror</button>
+              <button type="button" class="chip on" data-sym="60">Balanced</button>
+              <button type="button" class="chip" data-sym="40">Natural</button>
+              <button type="button" class="chip" data-sym="10">Wild</button>
+            </div>
+          </div>
+
+          <div class="dock-spacer"></div>
+
+          <div class="dock-forge">
+            <button type="button" id="sculptor-toggle" class="ghost small-btn" title="Show or hide the Map Sculptor panel">
+              <span>Sculptor</span>
+              <span id="override-pill" class="mini-count hidden">0</span>
+            </button>
+            <div class="stepper" title="How many maps to forge in parallel (1-10)">
+              <span class="var-lbl">Maps <button type="button" class="tip" aria-label="What is this?" data-tip="Forge 1 to 10 maps in parallel side by side. With Random spot, each comes from its own place; with a seed, map k uses seed + k.">?</button></span>
+              <button type="button" id="var-dec" class="step-btn" aria-label="Fewer maps">&minus;</button>
+              <input type="number" id="variations" min="1" max="10" value="1">
+              <button type="button" id="var-inc" class="step-btn" aria-label="More maps">+</button>
+            </div>
+            <button id="create-btn" class="primary forge-cta" disabled>
+              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.5 11.5h11M4 11.5V9.5c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2M6.5 7.5V4l3.5-1.8v5.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Forge map</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Collapsible Visual Map Sculptor -->
+      <aside id="sculptor-drawer" class="sculptor" aria-label="Map Sculptor">
+        <div class="sculptor-head">
+          <div class="sculptor-title-row">
+            <div>
+              <h2>Map Sculptor</h2>
+              <p id="ready-note" class="muted small">Click Middle-earth or pick a realm to begin.</p>
+            </div>
+            <div class="inline-tight">
+              <button type="button" id="sculptor-random" class="chip chip-random" data-preset="random" title="Randomize landscape, symmetry, atmosphere & spot — keeps your player count and team setup!">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/>
+                  <circle cx="5.5" cy="5.5" r="1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/>
+                </svg>
+                <span>Random</span>
+              </button>
+              <button type="button" id="sculptor-reset" class="ghost small-btn" data-preset="reset" title="Reset all settings back to Auto / defaults">Reset</button>
+            </div>
+          </div>
+
+          <!-- Presets & Saved Recipes -->
+          <div class="recipes-box">
             <div class="preset-line">
-              <span class="label">Presets <button type="button" class="tip" aria-label="What is this?" data-tip="Ready-made setups. Each starts the landscape from scratch; players and symmetry stay unless it sets them. Random draws symmetry, land, water, weather, forests and farm sites from a secret random spot, while keeping your player count and team setup.">?</button></span>
+              <span class="label">Recipes <button type="button" class="tip" aria-label="What is this?" data-tip="Ready-made setups. Random draws symmetry, land, water, weather, forests and farm sites from a secret random spot, while keeping your player count and team setup.">?</button></span>
               <div class="chips" id="preset-chips">
                 <button class="chip" data-preset="duel">1v1 duel</button>
-                <button class="chip" data-preset="ffa4">4-way free-for-all</button>
+                <button class="chip" data-preset="ffa4">4-way FFA</button>
                 <button class="chip" data-preset="teams">2v2 teams</button>
                 <button class="chip" data-preset="lake">Lake &amp; ports</button>
-                <button class="chip" data-preset="highlands">Highland passes</button>
+                <button class="chip" data-preset="highlands">Highlands</button>
                 <button class="chip" data-preset="delve">Moria delving</button>
-                <button class="chip chip-random" data-preset="random" title="Randomize landscape, symmetry, atmosphere and spot while keeping your player count and team setup">Random</button>
+                <button class="chip chip-random" data-preset="random" title="Randomize landscape, symmetry, atmosphere & spot while keeping player count and team setup">Random</button>
                 <button class="chip chip-reset" data-preset="reset">Reset all</button>
               </div>
             </div>
             <div class="preset-line user-preset-line">
-              <span class="label sub">Saved <button type="button" class="tip" aria-label="What is this?" data-tip="Save as preset keeps every setting on the tabs below under a name you choose - players, teams, symmetry, land, world, objectives, camera height - but not the spot or the seed. Click one of yours to load it (the spot and seed stay as they are); × deletes it. They're kept in presets.json in the app's settings folder.">?</button></span>
+              <span class="label">Saved <button type="button" class="tip" aria-label="What is this?" data-tip="Save every current setting as a named recipe (spot and seed stay separate). Stored in presets.json.">?</button></span>
               <div class="chips" id="user-presets"></div>
+            </div>
+            <div id="preset-save-bar" class="inline-save hidden">
+              <input type="text" id="preset-name-input" maxlength="40" placeholder="Recipe name (e.g. Alpine 2v2)&hellip;">
+              <button type="button" id="preset-save-confirm" class="primary small-btn">Save</button>
+              <button type="button" id="preset-save-cancel" class="ghost small-btn">Cancel</button>
             </div>
           </div>
 
-          <nav class="tabs inspector-tabs" role="tablist">
-            <button class="tab active" data-tab="players"><span>Players</span><i class="tab-dot hidden" data-dot="players"></i></button>
-            <button class="tab" data-tab="land"><span>Land</span><i class="tab-dot hidden" data-dot="land"></i></button>
+          <!-- Active Override Pills (click any X to revert that single setting to Auto!) -->
+          <div id="override-bar" class="override-bar hidden"></div>
+
+          <!-- 5 Balanced Studio Tabs -->
+          <nav class="tabs sculptor-tabs" role="tablist">
+            <button class="tab active" data-tab="terrain"><span>Terrain</span><i class="tab-dot hidden" data-dot="terrain"></i></button>
+            <button class="tab" data-tab="water"><span>Water &amp; Sea</span><i class="tab-dot hidden" data-dot="water"></i></button>
             <button class="tab" data-tab="world"><span>World</span><i class="tab-dot hidden" data-dot="world"></i></button>
+            <button class="tab" data-tab="balance"><span>Balance</span><i class="tab-dot hidden" data-dot="balance"></i></button>
             <button class="tab" data-tab="objectives"><span>Objectives</span><i class="tab-dot hidden" data-dot="objectives"></i></button>
-            <button class="tab" data-tab="advanced"><span>Advanced</span><i class="tab-dot hidden" data-dot="advanced"></i></button>
           </nav>
         </div>
 
-        <div class="inspector-body">
-          <!-- PLAYERS TAB -->
-          <div class="tab-panel active" data-panel="players">
+        <div class="sculptor-body">
+          <!-- TAB 1: TERRAIN -->
+          <div class="tab-panel active" data-panel="terrain">
+            <div class="tab-action-row">
+              <span class="muted small">Big terrain silhouette, impassable cliffs, relief, and woods.</span>
+              <div class="inline-tight">
+                <button type="button" id="roll-land-btn" class="ghost small-btn">Roll terrain</button>
+                <button type="button" id="reset-land-btn" class="ghost small-btn">All Auto</button>
+              </div>
+            </div>
+            <p class="callout underground-note hidden">Underground halls are carved from rock: surface terrain settings pause while Realm is set to Underground halls.</p>
+
+            <div class="group-card">
+              <div class="field surface-only">
+                <div class="field-label"><span>Landform <button type="button" class="tip" aria-label="What is this?" data-tip="The map's big shape - hill, crater, canyon, ridges, dunes... Auto picks one that suits the region.">?</button></span></div>
+                <div class="seg visual-grid cols-3" data-name="landform" data-icons="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
+                <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
+              </div>
+            </div>
+
+            <div class="group-card">
+              <div class="field surface-only">
+                <div class="field-label"><span>Impassable rock <button type="button" class="tip" aria-label="What is this?" data-tip="Mountain rock no army can cross, shaping the map into rooms and passes. Roads always cut a pass through.">?</button></span></div>
+                <div class="seg" data-name="rock" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
+              </div>
+              <div class="field surface-only">
+                <div class="field-label"><span>Relief <button type="button" class="tip" aria-label="What is this?" data-tip="How rough the ground is, from Flat to Mountainous. Doesn't change the landform.">?</button></span></div>
+                <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
+              </div>
+              <div class="field surface-only">
+                <div class="field-label"><span>Forest cover <button type="button" class="tip" aria-label="What is this?" data-tip="Share of open land under woods. Far left is Auto. The game draws ~1,200 trees at most.">?</button></span><output id="forest-out">Auto</output></div>
+                <input type="range" id="forest" min="-1" max="100" value="-1">
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: WATER & SEA -->
+          <div class="tab-panel" data-panel="water">
+            <p class="callout underground-note hidden">Underground halls ignore surface coastlines and rivers (choose Chasms or Underground lake in World).</p>
+
+            <div class="group-card">
+              <div class="field surface-only">
+                <div class="field-label"><span>Land and sea <button type="button" class="tip" aria-label="What is this?" data-tip="Continent, island realm, inland sea, islands (naval), island chain (sandbars), coast, isthmus, or bay. Auto leans on the Geography dial.">?</button></span></div>
+                <div class="seg visual-grid cols-3" data-name="landmass" data-icons="landmass" data-options="auto:Auto,continent:Continent,island_realm:Island realm,inland_sea:Inland sea,islands:Islands,island_chain:Island chain,coast:Coast,isthmus:Isthmus,bay:Bay"></div>
+              </div>
+            </div>
+
+            <div class="group-card">
+              <div class="field surface-only">
+                <div class="field-label"><span>Water character <button type="button" class="tip" aria-label="What is this?" data-tip="Streams are wadeable. Deep rivers are crossed at fords. Lakes and Great lake support Ports.">?</button></span></div>
+                <div class="seg visual-grid cols-3" data-name="water" data-icons="water" data-options="auto:Auto,none:Dry,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
+              </div>
+            </div>
+
+            <div class="group-card">
+              <div class="field">
+                <div class="field-label"><span>Map size <button type="button" class="tip" aria-label="What is this?" data-tip="Auto suits the player count. Small 400, Medium 500, Large 600, Huge 720 cells. Raised if needed to seat everyone.">?</button></span></div>
+                <div class="seg" data-name="map_size" data-options="auto:Auto,small:Small,medium:Medium,large:Large,huge:Huge"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: WORLD -->
+          <div class="tab-panel" data-panel="world">
+            <div class="tab-action-row">
+              <span class="muted small">Surface or subterranean delving, skies, roads, and settlements.</span>
+              <div class="inline-tight">
+                <button type="button" id="roll-world-btn" class="ghost small-btn">Roll world</button>
+                <button type="button" id="reset-world-btn" class="ghost small-btn">All Auto</button>
+              </div>
+            </div>
+
+            <div class="group-card">
+              <div class="field">
+                <div class="field-label"><span>Realm <button type="button" class="tip" aria-label="What is this?" data-tip="Surface, or Moria-style underground halls. Auto may go underground under Moria or Erebor.">?</button></span></div>
+                <div class="seg" data-name="realm" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
+              </div>
+              <div class="field" id="cave-row">
+                <div class="field-label"><span>Caverns <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms crossed by rock bridges, an Underground lake, or plain Halls.">?</button></span></div>
+                <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
+                <p class="help" id="cave-help">Used when the map goes underground.</p>
+              </div>
+            </div>
+
+            <p class="callout underground-note hidden">Underground halls have no weather, surface roads, hamlets, or surface ruins.</p>
+
+            <div class="group-card">
+              <div class="field surface-only">
+                <div class="field-label"><span>Atmosphere <button type="button" class="tip" aria-label="What is this?" data-tip="Weather and lighting. Shadow of Mordor uses Mordor's red, copper, or ashen sun.">?</button></span></div>
+                <div class="seg visual-grid cols-3" data-name="atmosphere" data-icons="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
+              </div>
+              <div class="field surface-only">
+                <div class="field-label"><span>Roads <button type="button" class="tip" aria-label="What is this?" data-tip="Built roads, footpaths, or none. Graded passable routes still link every base.">?</button></span></div>
+                <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
+              </div>
+            </div>
+
             <div class="group-card">
               <div class="split-2">
-                <div class="field">
-                  <div class="field-label">
-                    <span>Players <button type="button" class="tip" aria-label="What is this?" data-tip="How many players the map seats (2-8). Map size and the number of lairs follow it.">?</button></span>
-                    <output id="players-out" class="big-out">4</output>
-                  </div>
-                  <input type="range" id="player-count" min="2" max="8" value="4">
-                  <div class="range-ticks" aria-hidden="true"><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+                <div class="field surface-only">
+                  <div class="field-label"><span>Settlements <button type="button" class="tip" aria-label="What is this?" data-tip="Hamlets with fields and camps vs the region's usual amount (100%).">?</button></span><output id="settlements-out">100%</output></div>
+                  <input type="range" id="settlements" min="0" max="300" value="100" step="10">
                 </div>
-                <div class="field">
-                  <div class="field-label">
-                    <span>Layout <button type="button" class="tip" aria-label="What is this?" data-tip="Free-for-all: everyone for themselves. Teams: allies start side by side.">?</button></span>
-                  </div>
-                  <div class="seg" data-name="layout" data-options="ffa:Free-for-all,team:Teams"></div>
+                <div class="field surface-only">
+                  <div class="field-label"><span>Ruins &amp; lore <button type="button" class="tip" aria-label="What is this?" data-tip="Ruins, monuments, battlefields, and central landmark vs usual (100%).">?</button></span><output id="ruins-out">100%</output></div>
+                  <input type="range" id="ruins" min="0" max="300" value="100" step="10">
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: BALANCE & TEAMS -->
+          <div class="tab-panel" data-panel="balance">
+            <div class="group-card">
+              <div class="field">
+                <div class="field-label">
+                  <span>Players <button type="button" class="tip" aria-label="What is this?" data-tip="How many players the map seats (2-8). Also controllable directly from the bottom Match HUD.">?</button></span>
+                  <output id="players-out" class="big-out">4</output>
+                </div>
+                <input type="range" id="player-count" min="2" max="8" value="4">
               </div>
 
               <div class="team-drawer hidden" id="team-row">
                 <div class="field">
-                  <div class="field-label"><span>Team sizes <button type="button" class="tip" aria-label="What is this?" data-tip="Players per team, e.g. 2,2 or 3,3 or 2,2,2. Equal teams get mirrored land. Uneven teams (3,5: a few people against more AI) can&#x27;t be mirrored - instead the smaller side gets a defensible pocket walled by mountains with a few narrow passes, the more so the higher the Terrain dial.">?</button></span></div>
+                  <div class="field-label"><span>Team sizes <button type="button" class="tip" aria-label="What is this?" data-tip="Players per team (e.g. 2,2 or 3,3 or 3,5). Uneven teams give the smaller side a walled mountain pocket with passes.">?</button></span></div>
                   <div class="chips" id="team-presets"></div>
-                  <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 2,2,2">
+                  <input type="text" id="team-sizes" value="2,2" placeholder="e.g. 2,2 or 3,3 or 3,5">
                 </div>
                 <div class="field hidden" id="underdog-row">
-                  <div class="field-label"><span>Help for the smaller side <button type="button" class="tip" aria-label="What is this?" data-tip="Uneven teams only (3,5 or 2,2,3...). Some: every base of the smaller side gets an Outpost on its own ground. Lots: two Outposts each, and a ruined tower beside each pass into their pocket for them to garrison. Auto: no extra help (as before).">?</button></span></div>
+                  <div class="field-label"><span>Help for the smaller side <button type="button" class="tip" aria-label="What is this?" data-tip="Uneven teams only: Some adds an Outpost per smaller-side base; Lots adds two Outposts each plus ruined towers guarding each pocket pass.">?</button></span></div>
                   <select id="underdog">
                     <option value="auto" selected>Auto</option>
                     <option value="none">None</option>
@@ -245,34 +413,41 @@
             </div>
 
             <div class="group-card">
-              <div class="field sym-header-field">
-                <div class="field-label">
-                  <span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below. Mirror match 90: every share an exact turned copy, for competitive play. Balanced 60: natural land, each share its own, kept fair by balance checks - the same kinds of lairs and sites for everyone. Natural 40: freer, kinds mixed by chance. Wild 10: anything goes - bases, rock and centrepiece all over the place.">?</button></span>
+              <div class="sym-radar-layout">
+                <div class="sym-radar-panel">
+                  <div id="sym-radar-box"></div>
                   <span id="sym-mode-tag" class="mini-tag">Balanced</span>
                 </div>
-                <div class="chips" id="sym-presets">
-                  <button type="button" class="chip" data-sym="90">Mirror match</button>
-                  <button type="button" class="chip on" data-sym="60">Balanced</button>
-                  <button type="button" class="chip" data-sym="40">Natural</button>
-                  <button type="button" class="chip" data-sym="10">Wild</button>
+                <div class="sym-presets-col">
+                  <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Mirror match (90): exact rotated copies. Balanced (60): natural terrain kept fair by checks. Natural (40): freer. Wild (10): anything goes.">?</button></span></div>
+                  <div class="chips" id="sym-presets">
+                    <button type="button" class="chip" data-sym="90">Mirror match</button>
+                    <button type="button" class="chip on" data-sym="60">Balanced</button>
+                    <button type="button" class="chip" data-sym="40">Natural</button>
+                    <button type="button" class="chip" data-sym="10">Wild</button>
+                  </div>
+                  <div class="field" style="margin-top:.55rem">
+                    <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On mirrored maps (Terrain 85+): exact copies vs each share dressed uniquely while playing identically.">?</button></span></div>
+                    <div class="seg" data-name="look" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
+                  </div>
                 </div>
               </div>
 
-              <div class="dial-grid">
+              <div class="dial-grid" style="margin-top:.65rem">
                 <div class="field sym-field">
-                  <div class="field-label"><span>Terrain <button type="button" class="tip" aria-label="What is this?" data-tip="How alike each player&#x27;s land is. 90 and up: identical, turned. From ~85 the rock, rivers, lakes and coasts are exact copies for every share, and 3, 5, 6, 7 or 8-player maps get a ring of mountains so every share is equal. Below: each share its own shapes, the lower the freer - bases, rock and the centrepiece wander off the ring - kept fair by the balance checks from ~55 up; an outnumbered side gets a walled pocket from ~10 up, tighter the higher. Low: natural land, its centrepiece off-centre.">?</button></span><output id="sym-terrain-out">60</output></div>
+                  <div class="field-label"><span>Terrain <button type="button" class="tip" aria-label="What is this?" data-tip="90+: exact mirrored shares. 55-84: organic land kept fair by balance checks. Lower: freer and off-center.">?</button></span><output id="sym-terrain-out">60</output></div>
                   <input type="range" id="sym-terrain" min="0" max="100" value="60">
                 </div>
                 <div class="field sym-field">
-                  <div class="field-label"><span>Fortress positions <button type="button" class="tip" aria-label="What is this?" data-tip="90 and up: the bases stand on a perfect ring. Lower: scattered more and more - always with room for each base and its farms.">?</button></span><output id="sym-bases-out">60</output></div>
+                  <div class="field-label"><span>Fortress positions <button type="button" class="tip" aria-label="What is this?" data-tip="90+: perfect ring. Lower: scattered more naturally while keeping room for farms.">?</button></span><output id="sym-bases-out">60</output></div>
                   <input type="range" id="sym-bases" min="0" max="100" value="60">
                 </div>
                 <div class="field sym-field">
-                  <div class="field-label"><span>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="90 and up: every base gets the same lairs in the same spots. 55-89: the same kinds of lairs for every base, at similar distances. Lower: balanced by distance, kinds mixed by chance. 0: anywhere.">?</button></span><output id="sym-lairs-out">60</output></div>
+                  <div class="field-label"><span>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="90+: identical positions. 55-89: matching kinds at fair distances. Lower: mixed by chance.">?</button></span><output id="sym-lairs-out">60</output></div>
                   <input type="range" id="sym-lairs" min="0" max="100" value="60">
                 </div>
                 <div class="field sym-field">
-                  <div class="field-label"><span>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Outposts, inns and signal fires - the same way as lairs. Ports follow the lake shore.">?</button></span><output id="sym-sites-out">60</output></div>
+                  <div class="field-label"><span>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Outposts, inns, and signal fires balanced like lairs. Ports follow deep lake/sea shores.">?</button></span><output id="sym-sites-out">60</output></div>
                   <input type="range" id="sym-sites" min="0" max="100" value="60">
                 </div>
               </div>
@@ -280,124 +455,19 @@
 
             <div class="group-card">
               <div class="field" id="geography-field">
-                <div class="field-label"><span>Geography <button type="button" class="tip" aria-label="What is this?" data-tip="How much Auto listens to the land around your spot. 100: the spot decides the odds - a spot on the coast is very likely a coastal map, one in the Harad sands very unlikely an island, the high ranges snowy and rugged. 0: the spot doesn&#x27;t matter - every kind of map as likely anywhere. 50 (the default): the spot flavours the map - a coastal spot leans to coasts - but every kind of map turns up anywhere, for variety. Anything you pick yourself is always used. Not part of the Symmetry presets.">?</button></span><output id="geography-out">50</output></div>
+                <div class="field-label"><span>Geography fidelity <button type="button" class="tip" aria-label="What is this?" data-tip="How strongly Auto follows the Middle-earth geography around your spot (coasts, mountains, deserts). 50 gives variety with regional flavor; 100 sticks tightly to the spot.">?</button></span><output id="geography-out">50</output></div>
                 <input type="range" id="geography" min="0" max="100" value="50">
-                <div class="range-ends" aria-hidden="true"><span>Any kind anywhere</span><span>Spot flavours odds</span><span>True to spot</span></div>
-              </div>
-
-              <div class="split-2">
-                <div class="field">
-                  <div class="field-label"><span>Look <button type="button" class="tip" aria-label="What is this?" data-tip="On a mirrored map (Terrain 85+). Mirrored: every share an exact turned copy. Varied: each share dressed its own way - a crag where another has a butte, its own pond shape and river bends, its own woods - with the same room, routes and water to play on. Auto: Varied unless Terrain is 90 or more.">?</button></span></div>
-                  <div class="seg" data-name="look" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
-                </div>
-                <div class="field">
-                  <div class="field-label"><span>Map size <button type="button" class="tip" aria-label="What is this?" data-tip="Auto suits the player count. Small, Medium, Large, Huge: 400, 500, 600, 720 cells. Raised for you if too small to seat everyone. About a third of 1v1s, two-team games and 3-5 player free-for-alls are rectangles, up to 1.4 times longer one way like the official ones, with the same area as the square.">?</button></span></div>
-                  <div class="seg" data-name="map_size" data-options="auto:Auto,small:Small,medium:Medium,large:Large,huge:Huge"></div>
-                </div>
+                <div class="range-ends" aria-hidden="true"><span>Any map anywhere</span><span>Balanced flavor</span><span>True to spot</span></div>
               </div>
             </div>
           </div>
 
-          <!-- LAND TAB -->
-          <div class="tab-panel" data-panel="land">
-            <div class="tab-action-row">
-              <span class="muted small">Shape the terrain, coasts, water, rock, and woods.</span>
-              <div class="inline-tight">
-                <button type="button" id="roll-land-btn" class="ghost small-btn" title="Roll random Land settings without touching Players, Spot, or World">Roll land</button>
-                <button type="button" id="reset-land-btn" class="ghost small-btn" title="Put all Land settings back to Auto">All Auto</button>
-              </div>
-            </div>
-            <p class="callout underground-note hidden">Underground halls are carved from rock: these surface settings don't apply while Realm is set to Underground halls.</p>
-
-            <div class="group-card">
-              <div class="field surface-only">
-                <div class="field-label"><span>Landform <button type="button" class="tip" aria-label="What is this?" data-tip="The map&#x27;s big shape - a hill, crater, canyon, ridges, dunes... Auto picks one that suits the region.">?</button></span></div>
-                <div class="seg grid-choices cols-4" data-name="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
-                <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
-              </div>
-            </div>
-
-            <div class="group-card">
-              <div class="field surface-only">
-                <div class="field-label"><span>Land and sea <button type="button" class="tip" aria-label="What is this?" data-tip="Continent: land to every edge. Island realm: one great island ringed by sea, a shore behind every base. Inland sea: a sea in the middle with an island in it. Islands: every team (or player) on its own island across deep water - armies cross by ship from the port each island gets; the AI rarely does. Island chain: the islands joined by sandbars an army can wade. Coast: the sea at every side's back, headlands and bays along the shore. Isthmus: seas between the sides, the land a narrow neck armies funnel across. Bay: a long cliff-sided inlet between every two sides; the land goes round its head. Sea maps get a port near every base. Auto: mostly continents, now and then a sea map.">?</button></span></div>
-                <div class="seg grid-choices cols-3" data-name="landmass" data-options="auto:Auto,continent:Continent,island_realm:Island realm,inland_sea:Inland sea,islands:Islands,island_chain:Island chain,coast:Coast,isthmus:Isthmus,bay:Bay"></div>
-              </div>
-              <div class="field surface-only">
-                <div class="field-label"><span>Water <button type="button" class="tip" aria-label="What is this?" data-tip="Streams can be waded. Rivers are deep, crossed at fords where the roads meet them. Lakes are deep except along the shore. Great lake: one big lake (round a central hill as a moat, or in a crater). Ports only on lakes.">?</button></span></div>
-                <div class="seg grid-choices cols-3" data-name="water" data-options="auto:Auto,none:None,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
-              </div>
-            </div>
-
-            <div class="group-card">
-              <div class="field surface-only">
-                <div class="field-label"><span>Impassable rock <button type="button" class="tip" aria-label="What is this?" data-tip="Mountain rock no army can cross, shaping the map into rooms and passes as the official maps do: spurs from the edge between the bases, outcrops round the middle, a broken inner ring, a dividing ridge with gaps, or a ragged mountain border. Auto: each map draws its own (some stay open). Roads always cut a pass through.">?</button></span></div>
-                <div class="seg" data-name="rock" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
-              </div>
-              <div class="field surface-only">
-                <div class="field-label"><span>Relief <button type="button" class="tip" aria-label="What is this?" data-tip="How rough the ground is, from Flat to Mountainous. It doesn&#x27;t change the landform.">?</button></span></div>
-                <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
-              </div>
-              <div class="field surface-only">
-                <div class="field-label"><span>Forest <button type="button" class="tip" aria-label="What is this?" data-tip="Share of open land under woods. Far left is Auto (the region decides). The game draws ~1,200 trees at most, so past ~50% the woods spread wider with trees further apart.">?</button></span><output id="forest-out">Auto</output></div>
-                <input type="range" id="forest" min="-1" max="100" value="-1">
-              </div>
-            </div>
-          </div>
-
-          <!-- WORLD TAB -->
-          <div class="tab-panel" data-panel="world">
-            <div class="tab-action-row">
-              <span class="muted small">Choose surface or underground realm, weather, roads, and settlements.</span>
-              <div class="inline-tight">
-                <button type="button" id="roll-world-btn" class="ghost small-btn" title="Roll random atmosphere, roads, and scenery">Roll world</button>
-                <button type="button" id="reset-world-btn" class="ghost small-btn" title="Put all World settings back to Auto / 100%">All Auto</button>
-              </div>
-            </div>
-            <div class="group-card">
-              <div class="field">
-                <div class="field-label"><span>Realm <button type="button" class="tip" aria-label="What is this?" data-tip="Surface, or Moria-style underground halls. Auto may go underground under Moria (rarely Erebor).">?</button></span></div>
-                <div class="seg" data-name="realm" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
-              </div>
-              <div class="field" id="cave-row">
-                <div class="field-label"><span>Caverns <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms (cracks crossed by rock bridges), an Underground lake, or plain Halls.">?</button></span></div>
-                <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
-                <p class="help" id="cave-help">Used when the map goes underground.</p>
-              </div>
-            </div>
-
-            <p class="callout underground-note hidden">Underground halls have no weather, roads, hamlets or surface ruins: the settings below don't apply.</p>
-
-            <div class="group-card">
-              <div class="field surface-only">
-                <div class="field-label"><span>Atmosphere <button type="button" class="tip" aria-label="What is this?" data-tip="Weather and light. Shadow of Mordor: one of Mordor&#x27;s red or ashen suns.">?</button></span></div>
-                <div class="seg grid-choices cols-4" data-name="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
-              </div>
-              <div class="field surface-only">
-                <div class="field-label"><span>Roads <button type="button" class="tip" aria-label="What is this?" data-tip="How the routes between bases look: built roads, footpaths, or none. Armies can travel them either way.">?</button></span></div>
-                <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
-              </div>
-            </div>
-
-            <div class="group-card">
-              <div class="split-2">
-                <div class="field surface-only">
-                  <div class="field-label"><span>Settlements &amp; camps <button type="button" class="tip" aria-label="What is this?" data-tip="Hamlets with fields, and camps - against the region&#x27;s usual number (100%). 0 means none. Where the map is full, fewer are placed (the result lists how many).">?</button></span><output id="settlements-out">100%</output></div>
-                  <input type="range" id="settlements" min="0" max="300" value="100" step="10">
-                </div>
-                <div class="field surface-only">
-                  <div class="field-label"><span>Ruins &amp; monuments <button type="button" class="tip" aria-label="What is this?" data-tip="Ruins, monuments, old battlefields and the central landmark, against the region&#x27;s usual number. 0 means none.">?</button></span><output id="ruins-out">100%</output></div>
-                  <input type="range" id="ruins" min="0" max="300" value="100" step="10">
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- OBJECTIVES TAB -->
+          <!-- TAB 5: OBJECTIVES, SEED & CAMERA -->
           <div class="tab-panel" data-panel="objectives">
             <div class="group-card">
               <div class="split-2">
                 <div class="field">
-                  <div class="field-label"><span>Farm sites per base <button type="button" class="tip" aria-label="What is this?" data-tip="The computer players build farms only on these marked sites, so fewer means a weaker AI economy (you build where you like). Each base gets this many, plus two where they fit (at most 10). Fewer also lets the land crowd in closer - tighter, rockier maps. Random: drawn from the seed - usually 4-8, now and then as few as 1 or as many as 10.">?</button></span></div>
+                  <div class="field-label"><span>Farm sites / base <button type="button" class="tip" aria-label="What is this?" data-tip="Minimum marked farm sites per base for AI players (default 6 yields ~11). Lower lets rock crowd in tighter.">?</button></span></div>
                   <select id="farm-min">
                     <option value="random">Random</option>
                     <option value="1">1 (minimum)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
@@ -406,7 +476,7 @@
                   </select>
                 </div>
                 <div class="field">
-                  <div class="field-label"><span>AI fortress sites <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible markers that show the computer players where a new fortress fits - flat, open ground near each base, off the main routes (the game's ExpansionLocatorTemplate; you never see them). The computer players otherwise rarely build a second fortress. New and still being tested in games: turn it off if the computer players behave oddly.">?</button></span></div>
+                  <div class="field-label"><span>AI fortress sites <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible ExpansionLocator markers showing the AI where a second fortress fits.">?</button></span></div>
                   <select id="ai-expansion">
                     <option value="on" selected>On</option>
                     <option value="off">Off</option>
@@ -417,18 +487,17 @@
 
             <div class="group-card">
               <div class="subhead-row">
-                <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per lair type. Blank is random (as many as suit the map, up to Max lairs), 0 is none. Counts you type are honoured: what doesn't fit the usual places is squeezed in, never within reach of a base or another lair's guards.">?</button></h3>
+                <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per type. Blank = Random up to Max lairs; 0 = None.">?</button></h3>
                 <span class="muted small">Blank = Random &middot; 0 = None</span>
               </div>
               <div id="lair-inputs" class="counter-grid"></div>
-
               <div class="split-3 nested-row">
                 <div class="field">
-                  <div class="field-label"><span>Max lairs <button type="button" class="tip" aria-label="What is this?" data-tip="The most lairs a map gets when their counts are left blank (it may get fewer - lairs fill in round the map, they never reshape it). Counts you type aren't limited by this.">?</button></span></div>
+                  <div class="field-label"><span>Max lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Cap on Auto lairs (explicit typed counts aren't capped by this).">?</button></span></div>
                   <input type="number" id="max-lairs" min="0" max="40" step="1" value="16">
                 </div>
                 <div class="field">
-                  <div class="field-label"><span>Lair nests <button type="button" class="tip" aria-label="What is this?" data-tip="A nest is 2-5 lairs of one kind packed together (3 most often) - a harder fight for a bigger reward. Auto: something special, most maps have none, a few have one or more. A number: that many nests, made wherever they can grow from the map's lairs.">?</button></span></div>
+                  <div class="field-label"><span>Lair nests <button type="button" class="tip" aria-label="What is this?" data-tip="2-5 lairs of one creature clustered together for a harder fight and bigger reward.">?</button></span></div>
                   <select id="nests">
                     <option value="auto" selected>Auto</option>
                     <option value="0">None</option><option value="1">1</option><option value="2">2</option>
@@ -436,7 +505,7 @@
                   </select>
                 </div>
                 <div class="field">
-                  <div class="field-label"><span>Max nests <button type="button" class="tip" aria-label="What is this?" data-tip="The most nests Auto may make on one map. Each more nest is rarer than the last.">?</button></span></div>
+                  <div class="field-label"><span>Max nests <button type="button" class="tip" aria-label="What is this?" data-tip="Most nests Auto may create on one map.">?</button></span></div>
                   <select id="max-nests">
                     <option value="0">0</option><option value="1">1</option><option value="2">2</option>
                     <option value="3">3</option><option value="4" selected>4</option>
@@ -447,231 +516,369 @@
 
             <div class="group-card">
               <div class="subhead-row">
-                <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type. Blank is random, 0 is none. Ports need a lake.">?</button></h3>
+                <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type (max 10 total). Ports require deep water.">?</button></h3>
                 <span class="muted small">Max 10 total</span>
               </div>
               <div id="site-inputs" class="counter-grid"></div>
             </div>
-          </div>
 
-          <!-- ADVANCED TAB -->
-          <div class="tab-panel" data-panel="advanced">
             <div class="group-card">
               <div class="split-2">
                 <div class="field">
-                  <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="The same seed with the same settings and spot gives the same map. Blank: a new map every time.">?</button></span></div>
+                  <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="Same seed + settings + spot builds the exact same map again.">?</button></span></div>
                   <div class="inline">
-                    <input type="number" id="seed-input" placeholder="Random each time">
-                    <button id="dice-btn" class="ghost" title="Pick a random seed">Roll</button>
+                    <input type="number" id="seed-input" placeholder="Random">
+                    <button id="dice-btn" class="ghost small-btn" title="Pick a random seed">Roll</button>
                   </div>
                 </div>
                 <div class="field">
-                  <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Empty: 650, as the community maps use. Stock maps use 300.">?</button></span></div>
+                  <div class="field-label"><span>Camera height <button type="button" class="tip" aria-label="What is this?" data-tip="Max in-game zoom-out height. Community: 650, Stock: 300.">?</button></span></div>
                   <input type="number" id="camera-height" min="200" max="2000" step="20" placeholder="650">
-                  <p class="help">Community maps: 650 &middot; Stock maps: 300</p>
+                  <div class="cam-chips">
+                    <button type="button" class="chip small-chip" data-cam="300">300 Stock</button>
+                    <button type="button" class="chip small-chip" data-cam="650">650 Std</button>
+                    <button type="button" class="chip small-chip" data-cam="900">900 Wide</button>
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </aside>
+    </section>
 
-            <div class="group-card">
-              <div class="label">Active overrides</div>
-              <div id="override-summary" class="override-summary muted small">Everything is on Auto / default &mdash; the region leads.</div>
-            </div>
+    <!-- ==================== ROOM 2: FORGED MAPS STUDIO ==================== -->
+    <section id="result-pane" class="room result-studio hidden">
+      <!-- Studio Mode & Triage Top Bar -->
+      <div class="studio-bar">
+        <div class="studio-bar-left">
+          <button type="button" id="back-to-forge" class="ghost small-btn back-btn">&larr; War Table</button>
+          <div class="studio-modes" role="tablist" aria-label="Review mode">
+            <button type="button" class="smode active" data-rmode="inspect">Inspect</button>
+            <button type="button" class="smode" data-rmode="gallery" id="rmode-gallery-btn">Gallery <span id="gallery-count" class="mini-count">0</span></button>
+            <button type="button" class="smode" data-rmode="compare" id="compare-btn" disabled title="Forge 2 or more maps to compare side by side">Compare 2</button>
           </div>
         </div>
 
-        <!-- Sticky Forge Bar -->
-        <div class="forge-bar">
-          <div class="forge-status">
-            <div id="ready-note" class="ready-note">Click a spot on the map, or pick a region, to begin.</div>
-          </div>
-          <div class="forge-controls">
-            <label class="variations">
-              <span class="var-lbl">Maps <button type="button" class="tip" aria-label="What is this?" data-tip="How many maps to forge from these settings, 1-10. Several are made side by side - as many at once as your PC's cores and free memory allow - so a set takes far less time than one after another. Page through them in the strip below the result. With Random spot, each comes from its own place; with a seed typed in, map k uses seed + k.">?</button></span>
-              <input type="number" id="variations" min="1" max="10" value="1">
-            </label>
-            <button id="create-btn" class="primary forge-cta" disabled>
-              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M2.5 11.5h11M4 11.5V9.5c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2M6.5 7.5V4l3.5-1.8v5.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <span>Forge map</span>
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- ==================== WORKSPACE 2: RESULT STUDIO ==================== -->
-    <section id="result-pane" class="panel result result-studio hidden">
-      <div class="result-top">
-        <div class="result-identity">
-          <div class="result-title-line">
-            <button type="button" id="back-to-forge" class="ghost small-btn back-btn" title="Return to Forge Studio to adjust settings">&larr; Forge setup</button>
-            <span class="step-crest small-crest" aria-hidden="true">III</span>
-            <h2 id="result-title"></h2>
-            <button type="button" id="star-btn" class="ghost small-btn star-btn" title="Star this map as a session favorite">&#9734; Keep</button>
-          </div>
-          <div id="result-tags" class="tags"></div>
-          <p id="result-description" class="result-description hidden"></p>
-        </div>
-
-        <div class="result-command">
-          <div class="name-row">
-            <label for="map-name" class="label">Lobby name <button type="button" class="tip" aria-label="What is this?" data-tip="The name in the skirmish map list. New name rolls one in the tongue of the map&#x27;s land.">?</button></label>
-            <div class="inline">
-              <input type="text" id="map-name" maxlength="48" placeholder="Name shown in the skirmish map list">
-              <button id="name-dice" class="ghost small-btn" title="A new random name in the tongue of this map's land">New name</button>
-            </div>
-          </div>
-          <div class="actions">
-            <button id="save-btn" class="primary">Install into BFME2</button>
-            <button id="run-btn">Install &amp; launch</button>
-            <button id="export-btn" title="Save the map as a .zip to send to the other players before an online game (they Import it in Your maps), so the game doesn't have to transfer it">Export</button>
-            <span class="action-sep" aria-hidden="true"></span>
-            <button id="reroll-btn">New seed</button>
-            <button id="keep-seed-btn" class="ghost">Keep this seed</button>
-            <button id="discard-btn" class="ghost danger discard-btn" title="Discard this forged map and step to the next (Delete key)">
-              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M3.5 4.5h9M6 4.5V3.2c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7v1.3M5 4.5l.6 8.3c0 .4.4.7.8.7h3.2c.4 0 .8-.3.8-.7L11 4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <span>Discard</span>
-              <kbd class="kbd">Del</kbd>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="result-grid">
-        <div class="viewer">
-          <div class="viewer-bar">
-            <nav class="tabs small">
-              <button class="vtab active" data-view="preview">Plan</button>
-              <button class="vtab" data-view="minimap">Lobby minimap</button>
-              <button class="vtab" data-view="origin">Where it's from</button>
-              <button class="vtab" data-view="3d" title="Look around the map in 3D, with the game's own ground textures">3D</button>
-              <button class="vtab" data-view="game" title="Pictures of the map as the game engine draws it - made in the background after Forge">Game view</button>
-              <button id="enlarge-btn" class="ghost enlarge" title="Open the plan nearly full screen (or click the plan)">&#x2922; Enlarge</button>
-            </nav>
-          </div>
-
-          <div class="viewer-center">
-            <div class="viewer-frame">
-              <i class="corner tl" aria-hidden="true"></i>
-              <i class="corner tr" aria-hidden="true"></i>
-              <i class="corner bl" aria-hidden="true"></i>
-              <i class="corner br" aria-hidden="true"></i>
-              <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
-              <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
-              <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
-              <div id="view-3d" class="view view3d" aria-label="The map in 3D">
-                <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
-                <div class="view3d-tools">
-                  <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
-                  <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
-                  <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
-                </div>
-              </div>
-              <div id="view-game" class="view gameview" aria-label="The map as the game draws it">
-                <div id="game-status" class="view3d-status">Open the tab to see the map as the game draws it.</div>
-                <div class="game-stage">
-                  <img id="game-main" class="game-main hidden" alt="The map as the game engine draws it">
-                  <button type="button" id="game-prev" class="game-step hidden" aria-label="Previous picture" title="Previous picture (Left arrow)">&#8249;</button>
-                  <button type="button" id="game-next" class="game-step hidden" aria-label="Next picture" title="Next picture (Right arrow)">&#8250;</button>
-                </div>
-                <div id="game-caption" class="game-caption hidden"></div>
-                <div id="game-thumbs" class="game-thumbs"></div>
-              </div>
-            </div>
-
-            <div class="viewer-foot">
-              <div class="overlay-bar" id="overlay-bar" role="group" aria-label="Show an overlay on the plan">
-                <span class="muted small">Overlay:</span>
-                <button type="button" class="ghost ovl active" data-overlay="" title="The plan as drawn">Plan only</button>
-                <button type="button" class="ghost ovl" data-overlay="buildable" title="Where buildings and farms can stand: level ground">Buildable</button>
-                <button type="button" class="ghost ovl" data-overlay="walkable" title="Where armies can go: cliffs, rock and deep water in red, fords in pale blue">Walkable</button>
-                <button type="button" class="ghost ovl" data-overlay="elevation" title="Height: low to high, with contour lines">Elevation</button>
-                <button type="button" class="ghost ovl" data-overlay="water" title="Shallow water armies wade, deep water only ships cross">Water depth</button>
-              </div>
-              <div class="legend key hidden" id="overlay-key"></div>
-              <div class="plan-meta-row" id="plan-meta-row">
-                <div class="legend key" id="plan-key">
-                  <span><i class="k farm"></i>AI farm site</span>
-                  <span><i class="k lair"></i>Lair</span>
-                  <span><i class="k site"></i>Capturable site</span>
-                  <span><i class="k place"></i>Settlement / ruin</span>
-                </div>
-                <span class="help hover-hint">Hover over the plan for details</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="facts">
-          <!-- Battlefield Intelligence Scorecard -->
-          <div id="intel-strip" class="intel-strip"></div>
-
-          <div class="facts-top-grid">
-            <div class="fact-card">
-              <div class="label">Region mix</div>
-              <div id="mix-bar" class="stack-bar"></div>
-              <div id="mix-legend" class="legend"></div>
-            </div>
-            <div class="fact-card">
-              <div class="label">Playability</div>
-              <div id="badges" class="badges"></div>
-            </div>
-          </div>
-
-          <div class="fact-card">
-            <div class="card-subhead">
-              <span class="label">AI farm sites per base</span>
-              <span id="farm-summary" class="muted small"></span>
-            </div>
-            <div id="farm-bars" class="farm-bars"></div>
-            <div id="base-intel" class="base-intel hidden"></div>
-          </div>
-
-          <div class="fact-grid">
-            <div class="fact-card"><div class="label">Lairs</div><ul id="lair-list" class="plain"></ul></div>
-            <div class="fact-card"><div class="label">Capturable sites</div><ul id="site-list" class="plain"></ul></div>
-            <div class="fact-card"><div class="label">Features</div><ul id="feature-list" class="plain"></ul></div>
-            <div class="fact-card">
-              <div class="label">Life &amp; draw budget</div>
-              <div id="budget-bars" class="budget-bars"></div>
-              <ul id="life-list" class="plain"></ul>
-            </div>
-          </div>
-
-          <ul id="result-warnings" class="warnings"></ul>
-
-          <details class="raw fact-card">
-            <summary>All details</summary>
-            <ul id="result-stats"></ul>
-          </details>
-        </div>
-      </div>
-
-      <div class="history-wrap hidden" id="history-wrap">
-        <div class="history-head">
-          <span class="label">This session</span>
-          <span id="history-pos" class="muted small"></span>
-          <div class="history-nav">
+        <div class="studio-bar-right">
+          <div class="session-pager hidden" id="session-pager">
             <button type="button" id="hist-prev" class="ghost small-btn" title="Previous map (Left arrow)">&#9664;</button>
+            <span id="history-pos" class="muted small"></span>
             <button type="button" id="hist-next" class="ghost small-btn" title="Next map (Right arrow)">&#9654;</button>
           </div>
-          <div class="history-actions">
-            <button type="button" id="compare-btn" class="ghost small-btn" title="Compare two forged maps side by side">Compare</button>
-            <button type="button" id="discard-others-btn" class="ghost small-btn danger" title="Discard all unstarred maps (or every map except the current one)">Discard others</button>
-          </div>
-          <span class="muted small history-hint">&larr; &rarr; step &middot; Del discard</span>
+          <button type="button" id="reroll-btn" class="ghost small-btn" title="Forge another map from the same settings with a fresh seed">New seed</button>
+          <button type="button" id="discard-others-btn" class="ghost small-btn danger hidden" title="Discard all unstarred maps (or every map except the current one)">Discard others</button>
         </div>
-        <div id="history" class="history"></div>
+      </div>
+
+      <!-- SUB-VIEW A: SINGLE MAP DEEP INSPECT -->
+      <div id="rmode-inspect" class="rmode-pane active">
+        <div class="result-grid">
+          <!-- Left: Interactive Inspection Theater -->
+          <div class="viewer">
+            <div class="viewer-bar">
+              <nav class="tabs small">
+                <button class="vtab active" data-view="preview">Plan</button>
+                <button class="vtab" data-view="minimap">Lobby minimap</button>
+                <button class="vtab" data-view="origin">Origin</button>
+                <button class="vtab" data-view="3d" title="Explore the terrain in interactive 3D">3D</button>
+                <button class="vtab" data-view="game" title="Pictures from the OpenBFME engine">Game view</button>
+                <div class="viewer-tools-right">
+                  <button type="button" id="measure-btn" class="ghost small-btn" title="Click and drag on the plan to measure game units and march time (M)">Measure</button>
+                  <button id="enlarge-btn" class="ghost small-btn enlarge" title="Open the plan nearly full screen">&#x2922; Enlarge</button>
+                </div>
+              </nav>
+            </div>
+
+            <div class="viewer-center">
+              <div class="viewer-frame" id="viewer-frame">
+                <i class="corner tl" aria-hidden="true"></i>
+                <i class="corner tr" aria-hidden="true"></i>
+                <i class="corner bl" aria-hidden="true"></i>
+                <i class="corner br" aria-hidden="true"></i>
+                <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
+                <canvas id="plan-overlay-canvas" class="plan-overlay-canvas" aria-hidden="true"></canvas>
+                <div id="ruler-readout" class="ruler-readout hidden"></div>
+                <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
+                <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
+                <div id="view-3d" class="view view3d" aria-label="The map in 3D">
+                  <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
+                  <div class="view3d-tools">
+                    <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
+                    <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
+                    <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
+                  </div>
+                </div>
+                <div id="view-game" class="view gameview" aria-label="The map as the game draws it">
+                  <div id="game-status" class="view3d-status">Open the tab to see the map as the game draws it.</div>
+                  <div class="game-stage">
+                    <img id="game-main" class="game-main hidden" alt="The map as the game engine draws it">
+                    <button type="button" id="game-prev" class="game-step hidden" aria-label="Previous picture">&#8249;</button>
+                    <button type="button" id="game-next" class="game-step hidden" aria-label="Next picture">&#8250;</button>
+                  </div>
+                  <div id="game-caption" class="game-caption hidden"></div>
+                  <div id="game-thumbs" class="game-thumbs"></div>
+                </div>
+              </div>
+
+              <div class="viewer-foot">
+                <div class="overlay-bar" id="overlay-bar" role="group" aria-label="Show an overlay on the plan">
+                  <span class="muted small">Layer:</span>
+                  <button type="button" class="ghost ovl active" data-overlay="">Plan only</button>
+                  <button type="button" class="ghost ovl" data-overlay="buildable">Buildable</button>
+                  <button type="button" class="ghost ovl" data-overlay="walkable">Walkable</button>
+                  <button type="button" class="ghost ovl" data-overlay="elevation">Elevation</button>
+                  <button type="button" class="ghost ovl" data-overlay="water">Water depth</button>
+                </div>
+                <div class="legend key hidden" id="overlay-key"></div>
+                <div class="plan-meta-row" id="plan-meta-row">
+                  <div class="legend key" id="plan-key">
+                    <span><i class="k farm"></i>AI farm</span>
+                    <span><i class="k lair"></i>Lair</span>
+                    <span><i class="k site"></i>Site</span>
+                    <span><i class="k place"></i>Settlement / ruin</span>
+                  </div>
+                  <span class="help hover-hint">Hover for details &middot; M to measure</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Tactical Dossier -->
+          <div class="dossier">
+            <div class="dossier-hero">
+              <div class="dossier-title-row">
+                <h2 id="result-title"></h2>
+                <button type="button" id="star-btn" class="ghost small-btn star-btn" title="Keep as session favorite (K)">&#9734; Keep</button>
+                <button type="button" id="discard-btn" class="ghost small-btn danger discard-btn" title="Discard this map and advance to the next (Delete)">
+                  <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3.5 4.5h9M6 4.5V3.2c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7v1.3M5 4.5l.6 8.3c0 .4.4.7.8.7h3.2c.4 0 .8-.3.8-.7L11 4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>Discard</span>
+                  <kbd class="kbd">Del</kbd>
+                </button>
+              </div>
+              <div id="result-tags" class="tags"></div>
+              <p id="result-description" class="result-description hidden"></p>
+
+              <div class="dossier-action-strip">
+                <div class="name-inline">
+                  <input type="text" id="map-name" maxlength="48" placeholder="Lobby map name">
+                  <button id="name-dice" class="ghost small-btn" title="Roll a new name in the tongue of this land">New name</button>
+                </div>
+                <div class="actions">
+                  <button id="save-btn" class="primary">Install into BFME2</button>
+                  <button id="run-btn">Install &amp; launch</button>
+                  <button id="export-btn" title="Save as .zip to share before an online game">Export</button>
+                  <button id="keep-seed-btn" class="ghost" title="Copy this seed into the War Table">Keep seed</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4-Tile Battlefield Intelligence Scorecard -->
+            <div id="intel-strip" class="intel-strip"></div>
+
+            <!-- Dossier Sub-tabs -->
+            <nav class="tabs dossier-tabs" role="tablist">
+              <button type="button" class="dtab active" data-dtab="balance">Tactical Balance</button>
+              <button type="button" class="dtab" data-dtab="contents">Contents &amp; Budget</button>
+              <button type="button" class="dtab" data-dtab="log">Generator Log <span id="warn-badge" class="warn-dot hidden">!</span></button>
+            </nav>
+
+            <div class="dossier-body">
+              <div class="dpanel active" data-dpanel="balance">
+                <div class="facts-top-grid">
+                  <div class="fact-card">
+                    <div class="label">Region mix</div>
+                    <div id="mix-bar" class="stack-bar"></div>
+                    <div id="mix-legend" class="legend"></div>
+                  </div>
+                  <div class="fact-card">
+                    <div class="label">Playability checks</div>
+                    <div id="badges" class="badges"></div>
+                  </div>
+                </div>
+
+                <div class="fact-card">
+                  <div class="card-subhead">
+                    <span class="label">AI farm sites &amp; base fairness</span>
+                    <span id="farm-summary" class="muted small"></span>
+                  </div>
+                  <div id="farm-bars" class="farm-bars"></div>
+                  <div id="base-table" class="base-table"></div>
+                </div>
+              </div>
+
+              <div class="dpanel" data-dpanel="contents">
+                <div class="fact-grid">
+                  <div class="fact-card"><div class="label">Creep lairs</div><ul id="lair-list" class="plain"></ul></div>
+                  <div class="fact-card"><div class="label">Capturable sites</div><ul id="site-list" class="plain"></ul></div>
+                  <div class="fact-card"><div class="label">Land &amp; features</div><ul id="feature-list" class="plain"></ul></div>
+                  <div class="fact-card">
+                    <div class="label">Life &amp; draw budget</div>
+                    <div id="budget-bars" class="budget-bars"></div>
+                    <ul id="life-list" class="plain"></ul>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dpanel" data-dpanel="log">
+                <ul id="result-warnings" class="warnings"></ul>
+                <div class="fact-card">
+                  <div class="label">All details</div>
+                  <ul id="result-stats" class="stats-log"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Bottom Session Filmstrip -->
+        <div class="history-wrap hidden" id="history-wrap">
+          <div id="history" class="history"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW B: MULTI-MAP GALLERY & QUICK TRIAGE -->
+      <div id="rmode-gallery" class="rmode-pane">
+        <div class="gallery-bar">
+          <div class="filter-pills" id="gallery-filter">
+            <button type="button" class="fpill on" data-gfilter="all">All maps</button>
+            <button type="button" class="fpill" data-gfilter="starred">&#9733; Kept only</button>
+          </div>
+          <span class="muted small">Click a map to inspect in full, star favorites, or discard unwanted drafts right from the grid.</span>
+        </div>
+        <div id="gallery-grid" class="gallery-grid"></div>
+      </div>
+
+      <!-- SUB-VIEW C: SIDE-BY-SIDE COMPARE ARENA -->
+      <div id="rmode-compare" class="rmode-pane">
+        <div id="compare-body" class="compare-body"></div>
+      </div>
+    </section>
+
+    <!-- ==================== ROOM 3: UNIFIED MAP LIBRARY ==================== -->
+    <section id="library-pane" class="room library-room hidden" aria-label="Map Library">
+      <div id="lib-dropzone" class="lib-dropzone hidden">
+        <div class="drop-box">
+          <strong>Drop .zip map(s) to install into BFME2</strong>
+          <span class="muted">Single exported maps or multi-map packs are both supported.</span>
+        </div>
+      </div>
+
+      <div class="lib-topbar">
+        <div class="lib-bar-left">
+          <input type="search" id="maps-filter" placeholder="Search installed maps&hellip;">
+          <div class="filter-pills" id="maps-kind-filter">
+            <button type="button" class="fpill on" data-kind="all">All</button>
+            <button type="button" class="fpill" data-kind="forged">Map Forge</button>
+            <button type="button" class="fpill" data-kind="other">Other</button>
+          </div>
+          <select id="maps-sort" class="sort-select" title="Sort installed maps">
+            <option value="newest">Newest</option>
+            <option value="name">Name A&ndash;Z</option>
+            <option value="oldest">Oldest</option>
+          </select>
+        </div>
+
+        <div class="lib-bar-right">
+          <button type="button" id="manage-btn" class="ghost small-btn" title="Select multiple maps to prefix, export as a pack, or move to trash">Multi-select</button>
+          <span class="sel-strip hidden" id="sel-strip">
+            <button type="button" id="mg-all" class="ghost small-btn">Select all</button>
+            <button type="button" id="mg-none" class="ghost small-btn">None</button>
+            <span id="mg-count" class="count-pill">0 selected</span>
+          </span>
+          <label class="primary button-like small-btn" title="Install one or more .zip map files (or drag and drop anywhere here)">
+            <span>Import .zip(s)</span>
+            <input type="file" id="maps-import" accept=".zip" multiple hidden>
+          </label>
+          <button type="button" id="trash-toggle" class="ghost small-btn" title="View recently deleted maps (restorable for 30 days)">
+            Trash <span id="mg-trash-count" class="muted"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="lib-body">
+        <div class="lib-grid-wrap">
+          <div id="maps-list" class="lib-grid"></div>
+        </div>
+
+        <aside class="lib-inspector" id="lib-inspector">
+          <!-- Single Map Browse & Edit View -->
+          <div id="map-detail" class="map-detail">
+            <div class="empty-detail muted">
+              <strong>Select a map on the left</strong>
+              <p>Inspect its minimap, tweak camera height or falling weather, rename it, export a .zip for friends, or load its recipe back into the War Table.</p>
+              <p class="small">Tip: Drag &amp; drop any .zip map or pack straight onto this window to install it, or tick any card's checkbox to organize multiple maps at once.</p>
+            </div>
+          </div>
+
+          <!-- Bulk Multi-Select Inspector -->
+          <div id="lib-bulk" class="lib-bulk hidden">
+            <div class="mg-card">
+              <div class="label">Lobby prefix organizer <button type="button" class="tip" aria-label="What is this?" data-tip="Adds or removes a prefix on every selected map's folder, file, and lobby name so your maps sort together in BFME2.">?</button></div>
+              <input type="text" id="mg-prefix" placeholder="e.g. [MF] " maxlength="40">
+              <div class="prefix-quick" id="prefix-quick">
+                <button type="button" class="chip small-chip" data-prefix="[MF] ">[MF] </button>
+                <button type="button" class="chip small-chip" data-prefix="[2v2] ">[2v2] </button>
+                <button type="button" class="chip small-chip" data-prefix="[Fav] ">[Fav] </button>
+              </div>
+              <div id="prefix-preview" class="prefix-preview hidden"></div>
+              <div class="mg-btn-pair">
+                <button id="mg-prefix-add" class="primary small-btn">Add prefix</button>
+                <button id="mg-prefix-remove" class="ghost small-btn">Remove prefix</button>
+              </div>
+            </div>
+
+            <div class="mg-card">
+              <div class="label">Share &amp; clean up</div>
+              <div class="mg-stack">
+                <button id="mg-export" class="ghost small-btn">Export selected as one .zip&hellip;</button>
+                <button id="mg-delete" class="ghost small-btn danger">Move selected to trash&hellip;</button>
+              </div>
+              <div id="mg-delete-confirm" class="confirm-strip hidden">
+                <span id="mg-delete-msg" class="small"></span>
+                <div class="mg-btn-pair">
+                  <button type="button" id="mg-delete-yes" class="danger small-btn">Yes, move to trash</button>
+                  <button type="button" id="mg-delete-no" class="ghost small-btn">Cancel</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="mg-card" id="mg-single-card">
+              <div class="label">Selected single map</div>
+              <div class="mg-card-row">
+                <input type="text" id="mg-name" placeholder="Pick 1 map to rename" maxlength="120">
+                <button id="mg-rename" class="ghost small-btn">Rename</button>
+              </div>
+              <div class="mg-btn-pair">
+                <button id="mg-view" class="ghost small-btn">Inspect &amp; edit</button>
+                <button id="mg-use" class="ghost small-btn">Load into Forge</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trash Vault Panel -->
+          <div id="mg-trash" class="trash-pane hidden">
+            <div class="trash-head">
+              <strong>Recently deleted</strong>
+              <button type="button" id="trash-close" class="ghost small-btn">Done</button>
+            </div>
+            <p class="muted small">Deleted maps wait safely in Map Forge's folder for 30 days before clearing.</p>
+            <div id="mg-trash-list" class="trash-list"></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="lib-footer">
+        <div id="maps-status" class="maps-status"></div>
+        <span id="lib-foot-hint" class="muted small">Drag &amp; drop .zip files anywhere to install</span>
       </div>
     </section>
   </main>
 </div>
 
-<!-- Backdrop for slide-over drawer & modals -->
+<!-- Backdrop scrim -->
 <div id="scrim" class="scrim hidden" aria-hidden="true"></div>
 
 <!-- Settings drawer -->
@@ -702,7 +909,7 @@
     <div class="group-card">
       <div class="field">
         <label class="check"><input type="checkbox" id="set-auto-update"> <span>Install updates automatically</span></label>
-        <p class="help">Off: a new version is only offered &mdash; click <b>Update now</b> when you like, or ignore it and keep this one. On: it installs and restarts by itself after a short countdown (you can cancel). Either way it needs internet and only asks GitHub for the latest version.</p>
+        <p class="help">Off: a new version is only offered &mdash; click <b>Update now</b> when you like. On: installs and restarts after a cancellable countdown.</p>
       </div>
     </div>
   </div>
@@ -712,15 +919,16 @@
   </div>
 </aside>
 
-<!-- Working overlay -->
+<!-- Live Anvil Forging Overlay -->
 <div id="busy" class="busy hidden">
   <div class="busy-box">
     <i class="corner tl" aria-hidden="true"></i>
     <i class="corner tr" aria-hidden="true"></i>
     <i class="corner bl" aria-hidden="true"></i>
     <i class="corner br" aria-hidden="true"></i>
-    <div class="busy-emblem">
+    <div class="busy-anvil">
       <div class="spinner"></div>
+      <img src="/static/icon.png" alt="" class="busy-icon">
     </div>
     <div id="busy-count" class="busy-count hidden"></div>
     <div id="busy-stage">Raising the land&hellip;</div>
@@ -728,18 +936,6 @@
     <div id="busy-hint" class="muted small">Usually 10&ndash;40 seconds a map</div>
     <button type="button" id="busy-stop" class="ghost hidden">Stop after this map</button>
   </div>
-</div>
-
-<!-- Side-by-side Map Comparison modal -->
-<div id="compare-modal" class="guide compare-modal hidden" role="dialog" aria-label="Compare forged maps">
-  <div class="guide-bar">
-    <div class="modal-title-wrap">
-      <strong>Compare Forged Maps</strong>
-      <span class="muted small">Pick any two maps from this session to weigh them side by side</span>
-    </div>
-    <button id="compare-close" class="ghost small-btn">Close</button>
-  </div>
-  <div id="compare-body" class="compare-body"></div>
 </div>
 
 <!-- Enlarged plan modal -->
@@ -752,121 +948,36 @@
   <div class="map-modal-body"><img id="modal-preview" alt="The plan, enlarged"></div>
 </div>
 
-<!-- Your maps (Map Library: Browse & Edit) -->
-<div id="maps" class="guide maps hidden" role="dialog" aria-label="Your maps">
+<!-- Keyboard Shortcuts Cheat Sheet -->
+<div id="shortcuts-modal" class="shortcuts-modal hidden" role="dialog" aria-label="Keyboard shortcuts">
   <div class="guide-bar">
-    <div class="modal-title-wrap">
-      <strong>Your maps</strong>
-      <span id="maps-count" class="count-pill hidden"></span>
-    </div>
-    <span class="maps-tools">
-      <label class="ghost button-like" title="Install a map a friend sent you (the .zip from Export)">Import a map (.zip)
-        <input type="file" id="maps-import" accept=".zip" hidden></label>
-      <button id="manage-btn" class="primary small-btn" title="Organize, rename, prefix, export or delete many custom maps at once">Manage maps</button>
-      <button id="maps-close" class="ghost small-btn">Close</button>
-    </span>
+    <strong>Keyboard Shortcuts</strong>
+    <button id="shortcuts-close" class="ghost small-btn">Close</button>
   </div>
-  <div class="maps-body">
-    <div class="maps-sidebar">
-      <div class="maps-sidebar-controls">
-        <input type="search" id="maps-filter" placeholder="Search installed maps&hellip;">
-        <div class="filter-bar">
-          <div class="filter-pills" id="maps-kind-filter">
-            <button type="button" class="fpill on" data-kind="all">All</button>
-            <button type="button" class="fpill" data-kind="forged">Map Forge</button>
-            <button type="button" class="fpill" data-kind="other">Other</button>
-          </div>
-          <select id="maps-sort" class="sort-select" title="Sort maps">
-            <option value="newest">Newest</option>
-            <option value="name">Name A&ndash;Z</option>
-            <option value="oldest">Oldest</option>
-          </select>
-        </div>
-      </div>
-      <div id="maps-list" class="maps-list"></div>
+  <div class="shortcuts-grid">
+    <div class="sc-sec">
+      <div class="label">War Table</div>
+      <ul>
+        <li><kbd>R</kbd><span>Pick a secret random spot</span></li>
+        <li><kbd>Backspace</kbd><span>Undo point / clear pin</span></li>
+        <li><kbd>Enter</kbd><span>Close drawn area</span></li>
+        <li><kbd>Esc</kbd><span>Clear spot or close panel</span></li>
+        <li><kbd>Wheel</kbd><span>Zoom Middle-earth board</span></li>
+        <li><kbd>Right-drag</kbd><span>Pan zoomed board</span></li>
+      </ul>
     </div>
-    <div id="map-detail" class="map-detail">
-      <div class="empty-detail muted">Pick a map on the left to inspect its preview, edit camera height or weather, export it for friends, or load its forge settings.</div>
+    <div class="sc-sec">
+      <div class="label">Forged Maps Studio</div>
+      <ul>
+        <li><kbd>&larr; / &rarr;</kbd><span>Step through forged maps</span></li>
+        <li><kbd>Del</kbd><span>Quick discard current map</span></li>
+        <li><kbd>K</kbd><span>Star / keep favorite</span></li>
+        <li><kbd>M</kbd><span>Toggle tactical distance ruler</span></li>
+        <li><kbd>1 &ndash; 5</kbd><span>Switch Plan overlays</span></li>
+        <li><kbd>F11</kbd><span>Toggle fullscreen window</span></li>
+      </ul>
     </div>
   </div>
-  <div id="maps-status" class="maps-status muted"></div>
-</div>
-
-<!-- Manage maps (Unified Bulk Organizer with docked action inspector) -->
-<div id="manage" class="guide manage hidden" role="dialog" aria-label="Manage maps">
-  <div class="guide-bar">
-    <div class="modal-title-wrap">
-      <strong>Manage maps</strong>
-      <span id="mg-count" class="count-pill">0 selected</span>
-    </div>
-    <span class="maps-tools">
-      <label class="ghost button-like small-btn" title="Install maps from one or more .zip files (a single map, or a pack of many)">Import .zip(s)&hellip;
-        <input type="file" id="mg-import" accept=".zip" multiple hidden></label>
-      <button id="manage-close" class="ghost small-btn">Close</button>
-    </span>
-  </div>
-
-  <div class="manage-shell">
-    <div class="manage-main">
-      <div class="manage-subbar">
-        <input type="search" id="manage-filter" placeholder="Filter by name&hellip;">
-        <div class="filter-pills" id="manage-kind-filter">
-          <button type="button" class="fpill on" data-kind="all">All</button>
-          <button type="button" class="fpill" data-kind="forged">Map Forge</button>
-          <button type="button" class="fpill" data-kind="other">Other</button>
-        </div>
-        <div class="sel-actions">
-          <button id="mg-all" class="ghost small-btn">Select all</button>
-          <button id="mg-none" class="ghost small-btn">None</button>
-        </div>
-      </div>
-      <div id="manage-list" class="manage-list"></div>
-    </div>
-
-    <aside class="manage-inspector" aria-label="Map actions">
-      <div class="mg-card" id="mg-single-card">
-        <div class="label">Single map</div>
-        <div class="mg-card-row">
-          <input type="text" id="mg-name" placeholder="Pick one map to rename" maxlength="120">
-          <button id="mg-rename" class="primary small-btn" title="Rename the one selected map (folder, file and lobby name)">Rename</button>
-        </div>
-        <div class="mg-btn-pair">
-          <button id="mg-view" class="ghost small-btn" title="Open the one selected map in Your maps">View details</button>
-          <button id="mg-use" class="ghost small-btn" title="Load how the one selected map was forged into the forge">Use settings</button>
-        </div>
-      </div>
-
-      <div class="mg-card" id="mg-prefix-card">
-        <div class="label">Lobby prefix <button type="button" class="tip" aria-label="What is this?" data-tip="A prefix goes in front of the map's name - its folder, its file and the name the lobby shows - so your maps sort together. Add puts it on every selected map that hasn't got it; Remove takes it off the ones that have.">?</button></div>
-        <input type="text" id="mg-prefix" placeholder="e.g. [MF] " maxlength="40">
-        <div class="prefix-quick" id="prefix-quick">
-          <button type="button" class="chip small-chip" data-prefix="[MF] ">[MF] </button>
-          <button type="button" class="chip small-chip" data-prefix="[2v2] ">[2v2] </button>
-          <button type="button" class="chip small-chip" data-prefix="[Fav] ">[Fav] </button>
-        </div>
-        <div class="mg-btn-pair">
-          <button id="mg-prefix-add" class="ghost small-btn">Add prefix</button>
-          <button id="mg-prefix-remove" class="ghost small-btn">Remove prefix</button>
-        </div>
-      </div>
-
-      <div class="mg-card" id="mg-batch-card">
-        <div class="label">Share &amp; clean up</div>
-        <div class="mg-stack">
-          <button id="mg-export" class="ghost small-btn" title="Save the selected maps as one .zip to send to friends">Export selected (.zip)&hellip;</button>
-          <button id="mg-delete" class="ghost small-btn danger" title="Move the selected maps to Map Forge's trash (restorable for 30 days)">Move selected to trash&hellip;</button>
-        </div>
-      </div>
-
-      <details id="mg-trash" class="mg-trash">
-        <summary>Recently deleted <span id="mg-trash-count" class="muted small"></span></summary>
-        <p class="muted small">Deleted maps wait here for 30 days, then go for good. They are kept in Map Forge's own folder, not the game's.</p>
-        <div id="mg-trash-list"></div>
-      </details>
-    </aside>
-  </div>
-
-  <div id="manage-status" class="maps-status muted"></div>
 </div>
 
 <!-- User guide modal -->
@@ -875,6 +986,7 @@
   <iframe id="guide-frame" title="Guide"></iframe>
 </div>
 
+<script src="/static/icons.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

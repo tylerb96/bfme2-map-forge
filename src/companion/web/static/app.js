@@ -1,4 +1,6 @@
-// Map Forge GUI. Points are normalised [0,1] map-space, y south->north (canvas y flipped).
+// BFME2 Map Forge 1.0 Studio Frontend
+// 3-room desktop experience: War Table (Forge), Forged Maps Studio (Inspect /
+// Gallery / Compare + Tactical Ruler), and Unified Map Library (Browse / Bulk / Trash).
 const $ = (id) => document.getElementById(id);
 const canvas = $('map-canvas');
 const ctx = canvas.getContext('2d');
@@ -6,18 +8,31 @@ const mapImage = new Image();
 
 let points = [];
 let closed = false;
-let spot = null;             // single-point mode: the chosen [x, y]
+let spot = null;              // single-point mode: chosen [x, y]
 let regions = [];
 let hoverFirst = false;
-let current = null;          // the result being shown
-const history = [];          // results generated this session
-const starredIds = new Set(); // session favorites (project_id)
-// Random mode: the spot stays hidden until the result - each map of a
-// Forge draws its own, so ten maps come from ten places.
+let hoveredRegionId = null;   // hovered Quick-pick realm highlighted live on board
+let current = null;           // active forged result
+const history = [];           // forged maps this session
+const starredIds = new Set(); // kept favorites in session
 let randomMode = false;
-let stopRequested = false;   // "Stop after this map" during a run of variations
-const state = {};            // segmented-control values
-let activeWorkspace = 'forge';
+let stopRequested = false;
+const state = {};             // segmented-control values
+let activeRoom = 'forge';     // 'forge' | 'result' | 'library'
+let activeResultMode = 'inspect'; // 'inspect' | 'gallery' | 'compare'
+
+// War Table pan & zoom state
+let viewZoom = 1;
+let viewPanX = 0;             // normalized [0..1] top-left viewport offset
+let viewPanY = 0;
+let panDrag = null;
+
+// Tactical Plan Ruler & Player Spotlight state
+let measureMode = false;
+let rulerStart = null;        // [u, v] in 0..1 plan space
+let rulerEnd = null;
+let rulerDragging = false;
+let spotlightBaseIdx = null;  // 0-based player index hovered in farm/base table
 
 const LANDFORM_HELP = {
   auto: "The map's big shape. Auto picks one that suits the region.",
@@ -36,7 +51,6 @@ const LANDFORM_HELP = {
   dunes: 'Long parallel waves of wind-built sand ridges.',
 };
 
-// Plain-word display labels for lair, site & feature keys (falls back gracefully for future backend additions).
 const COUNTER_LABELS = {
   WargLair: 'Warg',
   CaveTrollLair: 'Cave troll',
@@ -54,69 +68,64 @@ const COUNTER_LABELS = {
 };
 
 const FEATURE_LABELS = {
-  settlement: 'Hamlets',
-  camp: 'Camps',
-  ruin: 'Ruins',
-  monument: 'Monuments',
-  landmark: 'Landmark',
-  battlefield: 'Battlefields',
-  paths_cleared: 'Paths cleared',
-  farm_min: 'Farm floor',
-  houses: 'Houses',
-  rivers: 'Rivers',
-  streams: 'Streams',
-  lakes: 'Lakes',
-  braideds: 'Braided rivers',
-  road: 'Road',
-  'road pieces': 'Road segments',
-  'trail pieces': 'Trail segments',
-  'terrain set pieces': 'Terrain set pieces',
-  pocket: 'Pocket passes',
-  bridges: 'Bridges',
-  trees: 'Trees',
-  shrubs: 'Shrubs',
-  'ambient sounds': 'Ambient sounds',
-  crows: 'Crow flocks',
+  settlement: 'Hamlets', camp: 'Camps', ruin: 'Ruins', monument: 'Monuments',
+  landmark: 'Landmark', battlefield: 'Battlefields', paths_cleared: 'Paths cleared',
+  farm_min: 'Farm floor', houses: 'Houses', rivers: 'Rivers', streams: 'Streams',
+  lakes: 'Lakes', braideds: 'Braided rivers', road: 'Road', 'road pieces': 'Road segments',
+  'trail pieces': 'Trail segments', 'terrain set pieces': 'Terrain set pieces',
+  pocket: 'Pocket passes', bridges: 'Bridges', trees: 'Trees', shrubs: 'Shrubs',
+  'ambient sounds': 'Ambient sounds', crows: 'Crow flocks',
 };
 
 const HEAVY_LAIRS = new Set(['CaveTrollLair', 'CaveTrollLairSnow', 'FireDrakeLair', 'BarrowWightLair']);
 const PLAYER_COLORS = ['#d9534f', '#4a90d9', '#5cb85c', '#e8c230', '#a864d4', '#48b8b8', '#e68a38', '#e8e4d8'];
 const SYM_NAMES = { 90: 'Mirror match', 60: 'Balanced', 40: 'Natural', 10: 'Wild' };
 
-// --------------------------------------------------------------- workspace switcher & scrim
-function setWorkspace(mode) {
-  if (mode === 'result' && !current && !history.length) mode = 'forge';
-  activeWorkspace = mode;
-  const onResult = mode === 'result';
-  $('forge-workspace').classList.toggle('hidden', onResult);
-  $('result-pane').classList.toggle('hidden', !onResult);
-  $('nav-forge').classList.toggle('active', !onResult);
-  $('nav-result').classList.toggle('active', onResult);
-  document.body.classList.toggle('mode-forge', !onResult);
-  document.body.classList.toggle('mode-result', onResult);
-  if (!onResult) {
-    view3d?.handle?.hide();
-    redraw();
-  } else if ($('view-3d').classList.contains('active')) {
-    open3d();
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// =============================================================== 1. ROOM NAVIGATION & OVERLAYS
+function setRoom(room) {
+  if (room === 'result' && !current && !history.length) room = 'forge';
+  activeRoom = room;
+  $('forge-workspace').classList.toggle('hidden', room !== 'forge');
+  $('result-pane').classList.toggle('hidden', room !== 'result');
+  $('library-pane').classList.toggle('hidden', room !== 'library');
+
+  $('nav-forge').classList.toggle('active', room === 'forge');
+  $('nav-result').classList.toggle('active', room === 'result');
+  $('maps-btn').classList.toggle('active', room === 'library');
+  document.body.className = `room-${room}`;
+
+  if (room !== 'result') view3d?.handle?.hide();
+  else if (activeResultMode === 'inspect' && $('view-3d').classList.contains('active')) open3d();
+
+  if (room === 'forge') redraw();
+  if (room === 'library') {
+    hideToast();
+    loadMaps(multiMode ? null : mapShown, true);
+    loadTrash();
   }
 }
 
-function updateWorkspaceNav() {
+function updateRoomNav() {
   const n = history.length;
-  const btn = $('nav-result');
-  const badge = $('nav-result-count');
-  btn.disabled = n === 0 && !current;
-  btn.title = n ? `Inspect your forged map${n > 1 ? 's' : ''}` : 'Forge a map first to inspect it here';
-  badge.textContent = String(n);
-  badge.classList.toggle('hidden', n === 0);
+  $('nav-result').disabled = n === 0 && !current;
+  $('nav-result-count').textContent = String(n);
+  $('nav-result-count').classList.toggle('hidden', n === 0);
+  $('gallery-count').textContent = String(n);
+  $('compare-btn').disabled = n < 2;
+  $('session-pager').classList.toggle('hidden', n < 2 || activeResultMode !== 'inspect');
+  $('discard-others-btn').classList.toggle('hidden', n < 2);
 }
 
-$('nav-forge').onclick = () => setWorkspace('forge');
-$('nav-result').onclick = () => setWorkspace('result');
-$('back-to-forge').onclick = () => setWorkspace('forge');
+$('nav-forge').onclick = () => setRoom('forge');
+$('nav-result').onclick = () => setRoom('result');
+$('maps-btn').onclick = () => setRoom('library');
+$('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['manage', 'maps', 'compare-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -133,14 +142,13 @@ function closeOverlay(id) {
 }
 $('scrim').onclick = () => {
   for (const id of OVERLAY_IDS) {
-    if (!$(id).classList.contains('hidden')) {
-      closeOverlay(id);
-      return;
-    }
+    if (!$(id).classList.contains('hidden')) { closeOverlay(id); return; }
   }
 };
+$('keys-btn').onclick = () => openOverlay('shortcuts-modal');
+$('shortcuts-close').onclick = () => closeOverlay('shortcuts-modal');
 
-// --------------------------------------------------------------- drawing
+// =============================================================== 2. WAR TABLE CANVAS (PAN / ZOOM / BEACON)
 const SPOT = 0.004;
 function spotPolygon([x, y]) {
   const dy = SPOT * (canvas.width / canvas.height);
@@ -153,6 +161,43 @@ function setSpot(p) {
   shapeChanged();
 }
 
+function clampPan() {
+  const maxOffset = Math.max(0, 1 - 1 / viewZoom);
+  viewPanX = Math.max(0, Math.min(maxOffset, viewPanX));
+  viewPanY = Math.max(0, Math.min(maxOffset, viewPanY));
+}
+function setZoom(next, focusU = 0.5, focusV = 0.5) {
+  const prev = viewZoom;
+  viewZoom = Math.max(1, Math.min(2.6, next));
+  if (viewZoom <= 1.01) { viewZoom = 1; viewPanX = 0; viewPanY = 0; }
+  else {
+    const worldX = viewPanX + focusU / prev;
+    const worldY = viewPanY + focusV / prev;
+    viewPanX = worldX - focusU / viewZoom;
+    viewPanY = worldY - focusV / viewZoom;
+    clampPan();
+  }
+  $('zoom-reset').textContent = viewZoom === 1 ? '1×' : `${viewZoom.toFixed(1)}×`;
+  redraw();
+}
+$('zoom-in').onclick = () => setZoom(viewZoom * 1.3);
+$('zoom-out').onclick = () => setZoom(viewZoom / 1.3);
+$('zoom-reset').onclick = () => setZoom(1);
+
+// Transform between normalised board [0..1] (y south->north) and canvas pixel coordinates
+function toCanvas([x, y]) {
+  const sy = 1 - y;
+  return [(x - viewPanX) * viewZoom * canvas.width, (sy - viewPanY) * viewZoom * canvas.height];
+}
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  const u = (event.clientX - rect.left) / rect.width;
+  const v = (event.clientY - rect.top) / rect.height;
+  const x = viewPanX + u / viewZoom;
+  const sy = viewPanY + v / viewZoom;
+  return [Math.max(0.005, Math.min(0.995, x)), Math.max(0.005, Math.min(0.995, 1 - sy))];
+}
+
 function randomPoint() {
   const r = regions[Math.floor(Math.random() * regions.length)];
   const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * 0.9 * r.radius;
@@ -163,7 +208,7 @@ async function drawRandomSpot() {
   try {
     const r = await fetch('/api/random-spot');
     if (r.ok) return (await r.json()).point;
-  } catch (e) { /* fall back below */ }
+  } catch (e) { /* offline fallback */ }
   return randomPoint();
 }
 function randomSpot() {
@@ -175,25 +220,49 @@ function randomSpot() {
 }
 function leaveRandom() { randomMode = false; }
 
-function toCanvas([x, y]) { return [x * canvas.width, (1 - y) * canvas.height]; }
-
 function redraw() { drawMap(); drawRandomBadge(); }
 function drawMap() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (mapImage.complete && mapImage.naturalWidth) ctx.drawImage(mapImage, 0, 0, canvas.width, canvas.height);
+  if (mapImage.complete && mapImage.naturalWidth) {
+    const sx = viewPanX * mapImage.naturalWidth;
+    const sy = viewPanY * mapImage.naturalHeight;
+    const sw = mapImage.naturalWidth / viewZoom;
+    const sh = mapImage.naturalHeight / viewZoom;
+    ctx.drawImage(mapImage, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  }
+
+  // Highlight hovered Quick-Pick realm right on Middle-earth!
+  if (hoveredRegionId && !randomMode) {
+    const r = regions.find((x) => x.id === hoveredRegionId);
+    if (r) {
+      const [rx, ry] = toCanvas(r.center);
+      const rad = Math.max(24, r.radius * canvas.width * viewZoom * 0.62);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(rx, ry, rad, 0, 2 * Math.PI);
+      ctx.fillStyle = 'rgba(240, 199, 90, 0.16)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(248, 228, 168, 0.9)';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   if (spot) {
     const [px, py] = toCanvas(spot);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(px, py, 16, 0, 2 * Math.PI);
-    ctx.fillStyle = 'rgba(235, 178, 72, 0.24)';
+    ctx.arc(px, py, 20, 0, 2 * Math.PI);
+    ctx.fillStyle = 'rgba(235, 178, 72, 0.22)';
     ctx.fill();
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = 'rgba(247, 226, 164, 0.85)';
     ctx.stroke();
 
-    ctx.shadowColor = 'rgba(0,0,0,.7)';
-    ctx.shadowBlur = 10;
+    ctx.shadowColor = 'rgba(0,0,0,.75)';
+    ctx.shadowBlur = 12;
     const grad = ctx.createLinearGradient(px - 10, py - 38, px + 10, py - 8);
     grad.addColorStop(0, '#fae4a2');
     grad.addColorStop(0.55, '#d9a43e');
@@ -214,12 +283,13 @@ function drawMap() {
     ctx.fillStyle = '#241809';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(px, py - 26, 2, 0, 2 * Math.PI);
-    ctx.fillStyle = '#f29d38';
+    ctx.arc(px, py - 26, 2.1, 0, 2 * Math.PI);
+    ctx.fillStyle = '#f49f3a';
     ctx.fill();
     ctx.restore();
     return;
   }
+
   if (!points.length) return;
   ctx.save();
   ctx.lineWidth = 3;
@@ -246,15 +316,11 @@ function drawMap() {
   ctx.restore();
 }
 
-function canvasPoint(event) {
-  const rect = canvas.getBoundingClientRect();
-  return [(event.clientX - rect.left) / rect.width, 1 - (event.clientY - rect.top) / rect.height];
-}
-
 function nearFirst([x, y]) {
   if (points.length < 3) return false;
-  const [fx, fy] = points[0];
-  return Math.hypot((x - fx) * canvas.width, (y - fy) * canvas.height) < 16;
+  const [px, py] = toCanvas([x, y]);
+  const [fx, fy] = toCanvas(points[0]);
+  return Math.hypot(px - fx, py - fy) < 16;
 }
 
 function nearestRegionAt([x, y]) {
@@ -269,17 +335,32 @@ function nearestRegionAt([x, y]) {
   return best ? best.r : null;
 }
 
-canvas.addEventListener('click', (event) => {
-  leaveRandom();
-  if (state.pick === 'point') { markRegionChip(null); setSpot(canvasPoint(event)); return; }
-  if (closed) return;
-  const p = canvasPoint(event);
-  if (nearFirst(p)) { closeShape(); return; }
-  points.push(p);
-  shapeChanged();
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const u = (e.clientX - rect.left) / rect.width;
+  const v = (e.clientY - rect.top) / rect.height;
+  setZoom(viewZoom * (e.deltaY < 0 ? 1.18 : 1 / 1.18), u, v);
+}, { passive: false });
+
+canvas.addEventListener('pointerdown', (e) => {
+  if ((e.button === 2 || e.button === 1) && viewZoom > 1) {
+    panDrag = { x: e.clientX, y: e.clientY, px: viewPanX, py: viewPanY };
+    $('canvas-wrap').classList.add('panning');
+    canvas.setPointerCapture(e.pointerId);
+  }
 });
-canvas.addEventListener('mousemove', (event) => {
-  const pt = canvasPoint(event);
+canvas.addEventListener('pointermove', (e) => {
+  if (panDrag) {
+    const rect = canvas.getBoundingClientRect();
+    viewPanX = panDrag.px - (e.clientX - panDrag.x) / (rect.width * viewZoom);
+    viewPanY = panDrag.py - (e.clientY - panDrag.y) / (rect.height * viewZoom);
+    clampPan();
+    redraw();
+    return;
+  }
+  const pt = canvasPoint(e);
   const h = !closed && nearFirst(pt);
   if (h !== hoverFirst) { hoverFirst = h; redraw(); }
   const badge = $('board-hover');
@@ -289,58 +370,39 @@ canvas.addEventListener('mousemove', (event) => {
     badge.classList.remove('hidden');
   }
 });
-canvas.addEventListener('mouseleave', () => {
-  $('board-hover')?.classList.add('hidden');
+const endPan = () => { panDrag = null; $('canvas-wrap').classList.remove('panning'); };
+canvas.addEventListener('pointerup', endPan);
+canvas.addEventListener('pointercancel', endPan);
+canvas.addEventListener('mouseleave', () => { endPan(); $('board-hover')?.classList.add('hidden'); });
+
+canvas.addEventListener('click', (event) => {
+  if (event.button !== 0) return;
+  leaveRandom();
+  if (state.pick === 'point') { markRegionChip(null); setSpot(canvasPoint(event)); return; }
+  if (closed) return;
+  const p = canvasPoint(event);
+  if (nearFirst(p)) { closeShape(); return; }
+  points.push(p);
+  shapeChanged();
 });
 
-function closeShape() {
-  if (points.length < 3) return;
-  closed = true;
-  shapeChanged();
-}
+function closeShape() { if (points.length < 3) return; closed = true; shapeChanged(); }
 function clearShape() { points = []; closed = false; spot = null; leaveRandom(); markRegionChip(null); shapeChanged(); }
-function undoPoint() {
-  if (spot) { clearShape(); return; }
-  if (closed) closed = false; else points.pop();
-  shapeChanged();
-}
+function undoPoint() { if (spot) { clearShape(); return; } if (closed) closed = false; else points.pop(); shapeChanged(); }
 
 $('clear-polygon').onclick = clearShape;
 $('random-spot').onclick = randomSpot;
 $('undo-point').onclick = undoPoint;
 $('close-shape').onclick = closeShape;
 
-document.addEventListener('keydown', (e) => {
-  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
-  if (typing) return;
-  for (const id of ['manage', 'maps', 'compare-modal', 'guide', 'settings']) {
-    if (!$(id).classList.contains('hidden')) {
-      if (e.key === 'Escape') closeOverlay(id);
-      return;
-    }
-  }
-  if (activeWorkspace === 'result') {
-    if (!$('map-modal').classList.contains('hidden')) return;
-    if (e.key === 'Delete' && current) {
-      e.preventDefault();
-      discardProject(current);
-    }
-    return;
-  }
-  if (e.key === 'Enter' && !closed && points.length >= 3) closeShape();
-  else if (e.key === 'Backspace') { e.preventDefault(); undoPoint(); }
-  else if (e.key === 'r' || e.key === 'R') randomSpot();
-  else if (e.key === 'Escape') clearShape();
-});
-
 let coverageTimer = null;
 const isReady = () => randomMode || (closed && points.length >= 3);
 function drawRandomBadge() {
   if (!randomMode) return;
   ctx.save();
-  ctx.fillStyle = 'rgba(12, 10, 8, .62)';
+  ctx.fillStyle = 'rgba(12, 10, 8, .64)';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = 'rgba(231, 194, 104, .35)';
+  ctx.strokeStyle = 'rgba(231, 194, 104, .38)';
   ctx.lineWidth = 2;
   ctx.strokeRect(canvas.width / 2 - 280, canvas.height / 2 - 74, 560, 140);
   ctx.font = '600 54px Georgia, serif';
@@ -352,6 +414,7 @@ function drawRandomBadge() {
   ctx.fillText('a spot is drawn when you forge - a new one for every map', canvas.width / 2, canvas.height / 2 + 36);
   ctx.restore();
 }
+
 function shapeChanged() {
   redraw();
   const ready = isReady();
@@ -360,12 +423,12 @@ function shapeChanged() {
   $('close-shape').classList.toggle('hidden', pointMode);
   $('close-shape').disabled = closed || points.length < 3;
   $('undo-point').disabled = !points.length;
-  $('canvas-hint').textContent = randomMode ? 'Random spot - drawn when you forge. Click the map or a region to choose instead.'
-    : spot ? 'Map will be drawn from this spot - click elsewhere to move it'
-    : pointMode ? 'Click anywhere to choose the spot the map is drawn from'
-      : closed ? `Shape closed - ${points.length} points`
-        : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click the first point or press Enter to close`
-          : 'Click to place points · click the first point or press Enter to close';
+  $('canvas-hint').textContent = randomMode ? 'Random spot - drawn when you forge. Click Middle-earth or a realm to choose instead.'
+    : spot ? 'Beacon set - click elsewhere to move it (scroll wheel to zoom)'
+    : pointMode ? 'Click anywhere on Middle-earth to choose a spot (scroll wheel to zoom)'
+      : closed ? `Area closed (${points.length} points)`
+        : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click first point or press Enter to close`
+          : 'Click to place area corners · click first point or press Enter to close';
   updateReadyNote();
   clearTimeout(coverageTimer);
   if (ready && !randomMode) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
@@ -373,7 +436,6 @@ function shapeChanged() {
 
 function updateReadyNote() {
   const ready = isReady();
-  const pointMode = state.pick === 'point';
   const n = $('player-count') ? $('player-count').value : '4';
   const sym = $('sym-mode-tag') ? $('sym-mode-tag').textContent : 'Balanced';
   const modeTxt = state.layout === 'team' ? `Teams (${$('team-sizes').value})` : 'FFA';
@@ -383,9 +445,7 @@ function updateReadyNote() {
     const lead = lastMix.length ? lastMix[0].name : (spot ? 'Chosen spot' : 'Drawn area');
     $('ready-note').textContent = `Ready · ${lead} · ${n}p ${modeTxt} · ${sym}`;
   } else {
-    $('ready-note').textContent = pointMode
-      ? 'Click a spot on the map, or pick a region, to begin.'
-      : 'Draw a shape or pick a region to begin.';
+    $('ready-note').textContent = 'Click Middle-earth or pick a realm to begin.';
   }
 }
 
@@ -417,18 +477,14 @@ async function updateCoverage() {
     } else {
       renderMix(mix, 'coverage-bar', 'coverage-legend');
       const lead = regions.find((r) => r.id === mix[0].id);
-      if (loreEl && lead && lead.lore) {
-        loreEl.textContent = lead.lore;
-        loreEl.classList.remove('hidden');
-      } else if (loreEl) {
-        loreEl.classList.add('hidden');
-      }
+      if (loreEl && lead && lead.lore) { loreEl.textContent = lead.lore; loreEl.classList.remove('hidden'); }
+      else if (loreEl) loreEl.classList.add('hidden');
     }
     $('coverage').querySelector('.label').textContent = spot ? 'This spot is' : 'This shape covers';
     showWhatsHere();
     updateReadyNote();
     $('coverage').classList.remove('hidden');
-  } catch (_) { /* coverage is a nicety */ }
+  } catch (_) {}
 }
 
 async function showWhatsHere() {
@@ -450,7 +506,6 @@ function renderMix(mix, barId, legendId) {
     .map((r) => `<span><i class="sw" style="background:${r.color}"></i><b>${r.name}</b> ${Math.round(r.share * 100)}%</span>`).join('');
 }
 
-// --------------------------------------------------------------- regions
 function regionPolygon(r) {
   const rad = r.radius * 0.5, out = [];
   for (let k = 0; k < 12; k++) {
@@ -476,7 +531,7 @@ function pickRegion(id) {
   shapeChanged();
 }
 
-// --------------------------------------------------------------- controls
+// =============================================================== 3. MATCH HUD & VISUAL SCULPTOR
 function paintRange(input) {
   const min = parseFloat(input.min || '0');
   const max = parseFloat(input.max || '100');
@@ -488,23 +543,30 @@ function paintRange(input) {
 function buildSegs() {
   document.querySelectorAll('.seg').forEach((seg) => {
     const name = seg.dataset.name;
+    const iconGroup = seg.dataset.icons;
     const opts = seg.dataset.options.split(',').map((o) => o.split(':'));
     seg.innerHTML = '';
     opts.forEach(([value, label]) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = label;
       b.dataset.value = value;
+      const ico = iconGroup && window.ForgeIcons ? window.ForgeIcons.iconFor(iconGroup, value) : '';
+      b.innerHTML = ico ? `${ico}<span>${escapeHtml(label)}</span>` : escapeHtml(label);
       b.onclick = () => setSeg(name, value);
       seg.appendChild(b);
     });
     setSeg(name, opts[0][0]);
   });
 }
+
 function setSeg(name, value) {
   state[name] = value;
   document.querySelectorAll(`.seg[data-name="${name}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.value === value));
-  if (name === 'layout') { $('team-row').classList.toggle('hidden', value !== 'team'); syncTeams(); }
+  if (name === 'layout') {
+    $('team-row').classList.toggle('hidden', value !== 'team');
+    $('hud-team-pill').classList.toggle('hidden', value !== 'team');
+    syncTeams();
+  }
   if (name === 'landform') $('landform-help').textContent = LANDFORM_HELP[value] || LANDFORM_HELP.auto;
   if (name === 'realm') syncRealm();
   if (name === 'pick' && typeof shapeChanged === 'function' && canvas) {
@@ -520,7 +582,8 @@ function bindRange(id, outId, fmt) {
   const update = () => {
     out.textContent = fmt(parseInt(input.value, 10));
     paintRange(input);
-    syncSymChips();
+    if (id === 'player-count') syncHudPlayers();
+    syncSymVisuals();
     syncOverrides();
   };
   input.addEventListener('input', update);
@@ -529,24 +592,45 @@ function bindRange(id, outId, fmt) {
 }
 
 const SYM = ['terrain', 'bases', 'lairs', 'sites'];
-function syncSymChips() {
+function syncSymVisuals() {
   if (!$('sym-terrain')) return;
   const vals = SYM.map((k) => parseInt($(`sym-${k}`).value, 10));
   const same = vals.every((v) => v === vals[0]);
   const preset = same && SYM_NAMES[vals[0]] ? vals[0] : null;
-  document.querySelectorAll('#sym-presets .chip').forEach((c) => {
+  document.querySelectorAll('#sym-presets .chip, #hud-sym-chips .chip').forEach((c) => {
     c.classList.toggle('on', preset !== null && parseInt(c.dataset.sym, 10) === preset);
   });
   const tag = $('sym-mode-tag');
   if (tag) tag.textContent = preset !== null ? SYM_NAMES[preset] : 'Custom';
+  const radar = $('sym-radar-box');
+  if (radar && window.ForgeIcons) radar.innerHTML = window.ForgeIcons.symmetryRadar(vals[0], vals[1], vals[2], vals[3]);
 }
+
+function syncHudPlayers() {
+  const n = String($('player-count').value);
+  document.querySelectorAll('#hud-players button').forEach((b) => b.classList.toggle('on', b.dataset.p === n));
+}
+document.querySelectorAll('#hud-players button').forEach((b) => {
+  b.onclick = () => {
+    $('player-count').value = b.dataset.p;
+    refreshPlayers();
+    syncTeams();
+  };
+});
+
+$('hud-team-pill').onclick = () => {
+  $('sculptor-drawer').classList.remove('collapsed');
+  document.querySelector('.tab[data-tab="balance"]').click();
+};
+$('sculptor-toggle').onclick = () => {
+  $('sculptor-drawer').classList.toggle('collapsed');
+  setTimeout(redraw, 200);
+};
 
 const refreshPlayers = bindRange('player-count', 'players-out', (v) => v);
 const refreshSym = SYM.map((k) => bindRange(`sym-${k}`, `sym-${k}-out`, (v) => v));
-function setSymmetry(v) {
-  SYM.forEach((k, i) => { $(`sym-${k}`).value = v; refreshSym[i](); });
-}
-document.querySelectorAll('#sym-presets .chip').forEach((c) => {
+function setSymmetry(v) { SYM.forEach((k, i) => { $(`sym-${k}`).value = v; refreshSym[i](); }); }
+document.querySelectorAll('#sym-presets .chip, #hud-sym-chips .chip').forEach((c) => {
   c.onclick = () => {
     setSymmetry(parseInt(c.dataset.sym, 10));
     setSeg('look', c.dataset.sym === '90' ? 'mirrored' : 'auto');
@@ -558,77 +642,107 @@ const refreshSettlements = bindRange('settlements', 'settlements-out', (v) => `$
 const refreshRuins = bindRange('ruins', 'ruins-out', (v) => `${v}%`);
 $('player-count').addEventListener('input', syncTeams);
 
+// Quick camera chips
+document.querySelectorAll('.cam-chips .chip').forEach((c) => {
+  c.onclick = () => { $('camera-height').value = c.dataset.cam; syncOverrides(); };
+});
+
+// Batch stepper
+function updateForgeLabel() {
+  const n = Math.max(1, Math.min(10, parseInt($('variations').value, 10) || 1));
+  const span = $('create-btn').querySelector('span');
+  if (span) span.textContent = n > 1 ? `Forge ${n} maps` : 'Forge map';
+}
+$('var-dec').onclick = () => { $('variations').value = Math.max(1, (parseInt($('variations').value, 10) || 1) - 1); updateForgeLabel(); };
+$('var-inc').onclick = () => { $('variations').value = Math.min(10, (parseInt($('variations').value, 10) || 1) + 1); updateForgeLabel(); };
+$('variations').addEventListener('input', updateForgeLabel);
+$('variations').addEventListener('change', updateForgeLabel);
+
+// Clickable active overrides bar (click X on any pill to revert ONLY that setting!)
 function segLabel(name) {
   const on = document.querySelector(`.seg[data-name="${name}"] button.on`);
-  return on ? on.textContent : state[name];
+  return on ? on.textContent.trim() : state[name];
 }
 function syncOverrides() {
-  if (!$('override-pill')) return;
-  const tabs = { players: [], land: [], world: [], objectives: [], advanced: [] };
-  const pCount = parseInt($('player-count').value, 10);
-  if (pCount !== 4) tabs.players.push(['Players', `${pCount}`]);
-  if (state.layout === 'team') tabs.players.push(['Teams', $('team-sizes').value || 'Teams']);
-  if ($('underdog') && !$('underdog-row').classList.contains('hidden') && $('underdog').value !== 'auto') {
-    tabs.players.push(['Smaller side', $('underdog').value]);
+  if (!$('override-bar')) return;
+  const tabs = { terrain: [], water: [], world: [], balance: [], objectives: [] };
+  const pills = [];
+  const push = (tab, label, val, resetFn) => {
+    tabs[tab].push(label);
+    pills.push({ label, val, resetFn });
+  };
+
+  if (state.realm !== 'underground') {
+    if (state.landform && state.landform !== 'auto') push('terrain', 'Landform', segLabel('landform'), () => setSeg('landform', 'auto'));
+    if (state.rock && state.rock !== 'auto') push('terrain', 'Rock', segLabel('rock'), () => setSeg('rock', 'auto'));
+    if (state.relief && state.relief !== 'auto') push('terrain', 'Relief', segLabel('relief'), () => setSeg('relief', 'auto'));
+    const f = parseInt($('forest').value, 10);
+    if (f >= 0) push('terrain', 'Forest', `${f}%`, () => { $('forest').value = -1; refreshForest(); });
+
+    if (state.landmass && state.landmass !== 'auto') push('water', 'Land & sea', segLabel('landmass'), () => setSeg('landmass', 'auto'));
+    if (state.water && state.water !== 'auto') push('water', 'Water', segLabel('water'), () => setSeg('water', 'auto'));
   }
+  if (state.map_size && state.map_size !== 'auto') push('water', 'Size', segLabel('map_size'), () => setSeg('map_size', 'auto'));
+
+  if (state.realm && state.realm !== 'auto') push('world', 'Realm', segLabel('realm'), () => setSeg('realm', 'auto'));
+  if (state.realm !== 'surface' && state.cave && state.cave !== 'auto') push('world', 'Caverns', segLabel('cave'), () => setSeg('cave', 'auto'));
+  if (state.realm !== 'underground') {
+    if (state.atmosphere && state.atmosphere !== 'auto') push('world', 'Sky', segLabel('atmosphere'), () => setSeg('atmosphere', 'auto'));
+    if (state.roads && state.roads !== 'auto') push('world', 'Roads', segLabel('roads'), () => setSeg('roads', 'auto'));
+    const st = parseInt($('settlements').value, 10);
+    if (st !== 100) push('world', 'Settlements', `${st}%`, () => { $('settlements').value = 100; refreshSettlements(); });
+    const ru = parseInt($('ruins').value, 10);
+    if (ru !== 100) push('world', 'Ruins', `${ru}%`, () => { $('ruins').value = 100; refreshRuins(); });
+  }
+
   const symVals = SYM.map((k) => parseInt($(`sym-${k}`).value, 10));
   if (symVals.some((v) => v !== 60)) {
     const mode = $('sym-mode-tag')?.textContent || 'Custom';
-    tabs.players.push(['Symmetry', mode === 'Custom' ? symVals.join('/') : mode]);
+    push('balance', 'Symmetry', mode === 'Custom' ? symVals.join('/') : mode, () => { setSymmetry(60); setSeg('look', 'auto'); });
   }
+  if (state.look && state.look !== 'auto') push('balance', 'Look', segLabel('look'), () => setSeg('look', 'auto'));
   const geo = parseInt($('geography').value, 10);
-  if (geo !== 50) tabs.players.push(['Geography', `${geo}`]);
-  if (state.look && state.look !== 'auto') tabs.players.push(['Look', segLabel('look')]);
-  if (state.map_size && state.map_size !== 'auto') tabs.players.push(['Size', segLabel('map_size')]);
-
-  if (state.realm !== 'underground') {
-    if (state.landform && state.landform !== 'auto') tabs.land.push(['Landform', segLabel('landform')]);
-    if (state.landmass && state.landmass !== 'auto') tabs.land.push(['Land & sea', segLabel('landmass')]);
-    if (state.water && state.water !== 'auto') tabs.land.push(['Water', segLabel('water')]);
-    if (state.rock && state.rock !== 'auto') tabs.land.push(['Rock', segLabel('rock')]);
-    if (state.relief && state.relief !== 'auto') tabs.land.push(['Relief', segLabel('relief')]);
-    const f = parseInt($('forest').value, 10);
-    if (f >= 0) tabs.land.push(['Forest', `${f}%`]);
+  if (geo !== 50) push('balance', 'Geography', `${geo}`, () => { $('geography').value = 50; refreshGeography(); });
+  if ($('underdog') && !$('underdog-row').classList.contains('hidden') && $('underdog').value !== 'auto') {
+    push('balance', 'Smaller side', $('underdog').value, () => { $('underdog').value = 'auto'; syncOverrides(); });
   }
 
-  if (state.realm && state.realm !== 'auto') tabs.world.push(['Realm', segLabel('realm')]);
-  if (state.cave && state.cave !== 'auto') tabs.world.push(['Caverns', segLabel('cave')]);
-  if (state.realm !== 'underground') {
-    if (state.atmosphere && state.atmosphere !== 'auto') tabs.world.push(['Atmosphere', segLabel('atmosphere')]);
-    if (state.roads && state.roads !== 'auto') tabs.world.push(['Roads', segLabel('roads')]);
-    const st = parseInt($('settlements').value, 10);
-    if (st !== 100) tabs.world.push(['Settlements', `${st}%`]);
-    const ru = parseInt($('ruins').value, 10);
-    if (ru !== 100) tabs.world.push(['Ruins', `${ru}%`]);
-  }
-
-  if ($('farm-min').value !== '6') tabs.objectives.push(['Farm sites', $('farm-min').value]);
-  if ($('ai-expansion').value !== 'on') tabs.objectives.push(['AI fortresses', 'Off']);
-  if ($('max-lairs').value !== '16' && $('max-lairs').value !== '') tabs.objectives.push(['Max lairs', $('max-lairs').value]);
-  if ($('nests').value !== 'auto') tabs.objectives.push(['Lair nests', $('nests').value]);
-  if ($('max-nests').value !== '4') tabs.objectives.push(['Max nests', $('max-nests').value]);
+  if ($('farm-min').value !== '6') push('objectives', 'Farms', $('farm-min').value, () => { $('farm-min').value = '6'; syncOverrides(); });
+  if ($('ai-expansion').value !== 'on') push('objectives', 'AI fortresses', 'Off', () => { $('ai-expansion').value = 'on'; syncOverrides(); });
+  if ($('max-lairs').value !== '16' && $('max-lairs').value !== '') push('objectives', 'Max lairs', $('max-lairs').value, () => { $('max-lairs').value = '16'; syncOverrides(); });
+  if ($('nests').value !== 'auto') push('objectives', 'Nests', $('nests').value, () => { $('nests').value = 'auto'; syncOverrides(); });
+  if ($('max-nests').value !== '4') push('objectives', 'Max nests', $('max-nests').value, () => { $('max-nests').value = '4'; syncOverrides(); });
   const lairC = Object.keys(collectCounts('lair-inputs')).length;
   const siteC = Object.keys(collectCounts('site-inputs')).length;
-  if (lairC) tabs.objectives.push(['Lair counts', `${lairC} set`]);
-  if (siteC) tabs.objectives.push(['Site counts', `${siteC} set`]);
+  if (lairC) push('objectives', 'Lair counts', `${lairC} set`, () => { document.querySelectorAll('#lair-inputs input').forEach((i) => { i.value = ''; }); syncOverrides(); });
+  if (siteC) push('objectives', 'Site counts', `${siteC} set`, () => { document.querySelectorAll('#site-inputs input').forEach((i) => { i.value = ''; }); syncOverrides(); });
+  if ($('seed-input').value.trim()) push('objectives', 'Seed', $('seed-input').value.trim(), () => { $('seed-input').value = ''; syncOverrides(); });
+  if ($('camera-height').value.trim()) push('objectives', 'Camera', $('camera-height').value.trim(), () => { $('camera-height').value = ''; syncOverrides(); });
 
-  if ($('seed-input').value.trim()) tabs.advanced.push(['Seed', $('seed-input').value.trim()]);
-  if ($('camera-height').value.trim()) tabs.advanced.push(['Camera', $('camera-height').value.trim()]);
-
-  const all = [];
   Object.entries(tabs).forEach(([tab, items]) => {
     const dot = document.querySelector(`.tab-dot[data-dot="${tab}"]`);
     if (dot) dot.classList.toggle('hidden', items.length === 0);
-    all.push(...items);
   });
-  const pill = $('override-pill');
-  pill.classList.toggle('hidden', all.length === 0);
-  if (all.length) pill.textContent = `${all.length} custom setting${all.length === 1 ? '' : 's'}`;
-  const summary = $('override-summary');
-  if (summary) {
-    summary.innerHTML = all.length
-      ? all.map(([k, v]) => `<span class="ov-chip">${escapeHtml(k)}: <b>${escapeHtml(v)}</b></span>`).join('')
-      : 'Everything is on Auto / default &mdash; the region leads.';
+
+  const badge = $('override-pill');
+  badge.textContent = String(pills.length);
+  badge.classList.toggle('hidden', pills.length === 0);
+
+  const bar = $('override-bar');
+  bar.classList.toggle('hidden', pills.length === 0);
+  bar.innerHTML = '';
+  pills.slice(0, 8).forEach((p) => {
+    const el = document.createElement('span');
+    el.className = 'ov-pill';
+    el.innerHTML = `<span>${escapeHtml(p.label)}: <b>${escapeHtml(p.val)}</b></span><button type="button" aria-label="Reset ${escapeHtml(p.label)} to Auto" title="Reset to Auto">×</button>`;
+    el.querySelector('button').onclick = () => p.resetFn();
+    bar.appendChild(el);
+  });
+  if (pills.length > 8) {
+    const more = document.createElement('span');
+    more.className = 'ov-pill';
+    more.textContent = `+${pills.length - 8} more`;
+    bar.appendChild(more);
   }
   updateReadyNote();
 }
@@ -637,14 +751,6 @@ function syncOverrides() {
   const el = $(id);
   if (el) { el.addEventListener('change', syncOverrides); el.addEventListener('input', syncOverrides); }
 });
-
-function updateForgeLabel() {
-  const n = Math.max(1, Math.min(10, parseInt($('variations').value, 10) || 1));
-  const span = $('create-btn').querySelector('span');
-  if (span) span.textContent = n > 1 ? `Forge ${n} maps` : 'Forge map';
-}
-$('variations').addEventListener('input', updateForgeLabel);
-$('variations').addEventListener('change', updateForgeLabel);
 
 // Targeted per-tab shuffle & reset helpers
 function rollSegs(names) {
@@ -656,13 +762,13 @@ function rollSegs(names) {
 }
 $('roll-land-btn').onclick = () => {
   if (state.realm === 'underground') setSeg('realm', 'surface');
-  rollSegs(['landform', 'landmass', 'water', 'rock', 'relief']);
+  rollSegs(['landform', 'rock', 'relief']);
   $('forest').value = Math.random() < .3 ? -1 : Math.floor(Math.random() * 101);
   refreshForest();
   syncOverrides();
 };
 $('reset-land-btn').onclick = () => {
-  ['landform', 'landmass', 'water', 'rock', 'relief'].forEach((n) => setSeg(n, 'auto'));
+  ['landform', 'rock', 'relief'].forEach((n) => setSeg(n, 'auto'));
   $('forest').value = -1; refreshForest();
   syncOverrides();
 };
@@ -691,19 +797,26 @@ function teamOptions(n) {
   if (n >= 5 && n % 2 === 1) out.push(`${Math.ceil(n / 2)},${Math.floor(n / 2)}`);
   return [...new Set(out)];
 }
+function syncHudTeamPill() {
+  $('hud-team-pill').textContent = $('team-sizes').value.split(',').map((s) => s.trim()).filter(Boolean).join(' v ') || 'Teams';
+}
 function syncTeams() {
   const n = parseInt($('player-count').value, 10);
   const opts = teamOptions(n);
   const sum = $('team-sizes').value.split(',').map((s) => parseInt(s, 10) || 0).reduce((a, b) => a + b, 0);
   if (sum !== n && opts.length) $('team-sizes').value = opts[0];
+  syncHudTeamPill();
   $('team-presets').innerHTML = opts.map((o) => `<button type="button" class="chip" data-teams="${o}">${o.split(',').join(' v ')}</button>`).join('');
   $('team-presets').querySelectorAll('.chip').forEach((c) => {
-    c.onclick = () => { $('team-sizes').value = c.dataset.teams; syncUnderdog(); syncOverrides(); };
+    c.onclick = () => { $('team-sizes').value = c.dataset.teams; syncHudTeamPill(); syncUnderdog(); syncOverrides(); };
   });
   syncUnderdog();
   syncOverrides();
 }
-$('team-sizes').addEventListener('input', () => syncUnderdog());
+$('team-sizes').addEventListener('input', () => {
+  syncHudTeamPill();
+  syncUnderdog();
+});
 function syncUnderdog() {
   const teamRow = $('team-row');
   const sizes = $('team-sizes').value.split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
@@ -739,10 +852,9 @@ function collectCounts(containerId) {
   document.querySelectorAll(`#${containerId} input`).forEach((i) => { if (i.value !== '') out[i.dataset.type] = parseInt(i.value, 10); });
   return out;
 }
-
 $('dice-btn').onclick = () => { $('seed-input').value = Math.floor(Math.random() * 2 ** 31); syncOverrides(); };
 
-// --------------------------------------------------------------- presets
+// =============================================================== 4. PRESETS & INLINE SAVE
 const PRESETS = {
   duel: { players: 2, layout: 'ffa', map_size: 'small' },
   ffa4: { players: 4, layout: 'ffa', map_size: 'auto' },
@@ -774,8 +886,9 @@ function resetAll() {
   syncTeams();
   syncOverrides();
 }
+
 // Random: draws landscape, symmetry, weather, forests, scenery, farm sites and
-// a secret random spot, while KEEPING the player count and team vs FFA setup!
+// a secret random spot, while ALWAYS KEEPING player count and team vs FFA setup!
 function randomizeAll() {
   const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
   const roll = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
@@ -791,6 +904,7 @@ function randomizeAll() {
     syncTeams();
     if (keepTeams) $('team-sizes').value = keepTeams;
     $('underdog').value = keepUnderdog;
+    syncHudTeamPill();
     syncUnderdog();
   }
 
@@ -810,46 +924,43 @@ function randomizeAll() {
   syncOverrides();
   randomSpot();
 }
-document.querySelectorAll('#preset-chips .chip').forEach((chip) => {
-  chip.onclick = () => {
-    const name = chip.dataset.preset;
-    if (name === 'reset') { resetAll(); return; }
-    if (name === 'random') {
-      randomizeAll();
-      chip.classList.add('on');
-      setTimeout(() => chip.classList.remove('on'), 600);
-      toast('World & landscape randomized (your player count & team setup were kept) - Forge when ready!');
-      return;
-    }
-    const p = PRESETS[name];
-    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
-      const first = document.querySelector(`.seg[data-name="${n}"] button`);
-      if (first) setSeg(n, first.dataset.value);
-    });
-    $('forest').value = -1; refreshForest();
-    $('settlements').value = 100; refreshSettlements();
-    $('ruins').value = 100; refreshRuins();
-    if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
-    ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSeg(k, p[k]); });
-    if (p.teams) { $('team-sizes').value = p.teams; syncUnderdog(); }
-    if (p.region && !closed) pickRegion(p.region);
-    syncOverrides();
-    chip.classList.add('on');
-    setTimeout(() => chip.classList.remove('on'), 600);
-  };
+
+function applyBuiltInPreset(name, chip) {
+  if (name === 'reset') { resetAll(); return; }
+  if (name === 'random') {
+    randomizeAll();
+    if (chip) { chip.classList.add('on'); setTimeout(() => chip.classList.remove('on'), 550); }
+    toast('World & landscape randomized (your player count & team setup were kept) - Forge when ready!');
+    return;
+  }
+  const p = PRESETS[name];
+  if (!p) return;
+  ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    const first = document.querySelector(`.seg[data-name="${n}"] button`);
+    if (first) setSeg(n, first.dataset.value);
+  });
+  $('forest').value = -1; refreshForest();
+  $('settlements').value = 100; refreshSettlements();
+  $('ruins').value = 100; refreshRuins();
+  if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
+  ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSeg(k, p[k]); });
+  if (p.teams) { $('team-sizes').value = p.teams; syncHudTeamPill(); syncUnderdog(); }
+  if (p.region && !closed) pickRegion(p.region);
+  syncOverrides();
+  if (chip) { chip.classList.add('on'); setTimeout(() => chip.classList.remove('on'), 550); }
+}
+
+document.querySelectorAll('#preset-chips .chip, #sculptor-random, #sculptor-reset').forEach((chip) => {
+  chip.onclick = () => applyBuiltInPreset(chip.dataset.preset, chip);
 });
 
 let userPresets = [];
-function presetSettings() {
-  const s = requestBody();
-  delete s.polygon; delete s.seed;
-  return s;
-}
+function presetSettings() { const s = requestBody(); delete s.polygon; delete s.seed; return s; }
 async function loadUserPresets() {
   try {
     const res = await fetch('/api/presets');
     if (res.ok) userPresets = await res.json();
-  } catch (_) { /* the built-in presets still work */ }
+  } catch (_) {}
   renderUserPresets();
 }
 const LAST_FORGE = 'Last forge';
@@ -861,12 +972,12 @@ function renderLastForge() {
     chip = document.createElement('button');
     chip.type = 'button'; chip.id = 'last-forge-chip'; chip.className = 'chip last-forge';
     chip.textContent = LAST_FORGE;
-    chip.title = 'The settings of your most recent Forge (the spot and seed stay as they are)';
+    chip.title = 'The settings of your most recent Forge (spot and seed stay as they are)';
     chip.onclick = () => {
       const p = userPresets.find((x) => x.name === LAST_FORGE);
       if (!p) return;
       applySettings(p.settings);
-      toast('Last forge loaded - the spot and seed are as they were.');
+      toast('Last forge loaded - spot and seed stay as they were.');
     };
     $('preset-chips').prepend(chip);
   }
@@ -880,48 +991,68 @@ function renderUserPresets() {
   renderLastForge();
   $('user-presets').innerHTML = userPresets.filter((p) => p.name !== LAST_FORGE).map((p) => {
     const n = escapeHtml(p.name);
-    return `<span class="chip user-preset"><button type="button" class="up-load" data-name="${n}" title="Load these settings (the spot and seed stay)">${n}</button>`
+    return `<span class="chip user-preset"><button type="button" class="up-load" data-name="${n}" title="Load these settings (spot and seed stay)">${n}</button>`
       + `<button type="button" class="up-del" data-name="${n}" aria-label="Delete preset ${n}" title="Delete this preset">×</button></span>`;
-  }).join('') + '<button type="button" class="chip add" id="save-preset">+ Save as preset…</button>';
+  }).join('') + '<button type="button" class="chip add" id="save-preset">+ Save recipe</button>';
 }
 async function errorText(res) {
   let m = await res.text();
-  try { m = JSON.parse(m).detail || m; } catch (_) { /* plain text */ }
+  try { m = JSON.parse(m).detail || m; } catch (_) {}
   return m;
 }
-async function savePreset() {
-  const name = (prompt('Name this preset (up to 40 characters):') || '').trim();
-  if (!name) return;
-  if (name.length > 40 || /[/\\:*?"<>|]/.test(name)) { alert('A preset name is up to 40 characters, without / \\ : * ? " < > |'); return; }
-  if (userPresets.some((p) => p.name === name) && !confirm(`You already have a preset called "${name}". Replace it with the current settings?`)) return;
+function openPresetSaveBar() {
+  $('preset-save-bar').classList.remove('hidden');
+  $('preset-name-input').value = '';
+  $('preset-save-confirm').textContent = 'Save';
+  $('preset-name-input').focus();
+}
+function closePresetSaveBar() { $('preset-save-bar').classList.add('hidden'); }
+$('preset-name-input').addEventListener('input', () => {
+  const name = $('preset-name-input').value.trim();
+  const existed = name && userPresets.some((p) => p.name === name);
+  $('preset-save-confirm').textContent = existed ? 'Overwrite' : 'Save';
+});
+async function commitPresetSave() {
+  const name = $('preset-name-input').value.trim();
+  if (!name) { toast('Type a recipe name first.', true); return; }
+  if (name.length > 40 || /[/\\:*?"<>|]/.test(name)) { toast('Recipe name: up to 40 chars, no / \\ : * ? " < > |', true); return; }
+  const existed = userPresets.some((p) => p.name === name);
   const res = await fetch(`/api/presets/${encodeURIComponent(name)}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: presetSettings() }) });
-  if (!res.ok) { alert(`Couldn't save the preset: ${await errorText(res)}`); return; }
+  if (!res.ok) { toast(`Couldn't save preset: ${await errorText(res)}`, true); return; }
+  closePresetSaveBar();
   await loadUserPresets();
-  toast(`Preset "${name}" saved.`);
+  toast(existed ? `Updated recipe "${name}".` : `Saved recipe "${name}".`);
 }
+$('preset-save-confirm').onclick = commitPresetSave;
+$('preset-save-cancel').onclick = closePresetSaveBar;
+$('preset-name-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); commitPresetSave(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closePresetSaveBar(); }
+});
+
 async function deletePreset(name) {
-  if (!confirm(`Delete your preset "${name}"?`)) return;
   const res = await fetch(`/api/presets/${encodeURIComponent(name)}`, { method: 'DELETE' });
-  if (!res.ok && res.status !== 404) { alert(`Couldn't delete the preset: ${await errorText(res)}`); return; }
+  if (!res.ok && res.status !== 404) { toast(`Couldn't delete preset: ${await errorText(res)}`, true); return; }
   await loadUserPresets();
+  toast(`Deleted recipe "${name}".`);
 }
 $('user-presets').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  if (btn.id === 'save-preset') { savePreset(); return; }
+  if (btn.id === 'save-preset') { openPresetSaveBar(); return; }
   const p = userPresets.find((x) => x.name === btn.dataset.name);
   if (btn.classList.contains('up-del')) { deletePreset(btn.dataset.name); return; }
   if (!p) return;
   applySettings(p.settings);
   const chip = btn.closest('.chip');
   chip.classList.add('on');
-  setTimeout(() => chip.classList.remove('on'), 600);
-  toast(`Preset "${p.name}" loaded - the spot and seed are as they were.`);
+  setTimeout(() => chip.classList.remove('on'), 550);
+  toast(`Recipe "${p.name}" loaded - spot and seed stay as they were.`);
 });
 loadUserPresets();
 
-// --------------------------------------------------------------- generate
+// =============================================================== 5. FORGING ENGINE & LIVE ANVIL
 const STAGES = ['Raising the land…', 'Cutting rivers and fords…', 'Marking farm sites for the AI…', 'Settling lairs and outposts…',
   'Building hamlets and ruins…', 'Growing the woods…', 'Painting the ground…', 'Filling the air with birdsong…', 'Checking every base can reach the others…'];
 let stageTimer = null;
@@ -944,7 +1075,7 @@ function renderBusyMaps(maps, workers) {
   const done = maps.filter((m) => m.state === 'done').length;
   $('busy-count').textContent = `${done} of ${maps.length} forged`;
   $('busy-hint').textContent = `${workers} at a time - usually 20–60 seconds a map side by side`;
-  if (!stopRequested && !$('busy-stop').dataset.stopping) $('busy-stop').textContent = 'Stop - finish the maps under way';
+  if (!stopRequested) $('busy-stop').textContent = 'Stop - finish the maps under way';
   if (box.children.length !== maps.length) {
     box.innerHTML = maps.map((_, k) => `<div class="bm-row"><span class="bm-name">Map ${k + 1}</span>`
       + '<div class="bm-bar"><i></i></div><span class="bm-stage"></span></div>').join('');
@@ -1019,22 +1150,20 @@ async function create(seedOverride, count) {
       busyCount(k + 1, total);
       const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!response.ok) {
-        let msg = await response.text();
-        try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
-        toast('Generation failed: ' + msg, true);
+        toast('Generation failed: ' + await errorText(response), true);
         break;
       }
       const result = await response.json();
       if (!made.length) rememberLastForge(lastSettings);
       made.push(result);
       history.splice(made.length - 1, 0, result);
-      if (made.length === 1) show(result); else renderHistory();
+      if (made.length === 1) { setResultMode('inspect'); show(result); }
+      else renderHistory();
     }
   } finally {
     busy(false);
     $('create-btn').disabled = !isReady();
   }
-  if (made.length > 1) toast(`${made.length} maps forged - page through them below (or Compare side by side).`);
 }
 
 let batchId = null;
@@ -1048,15 +1177,9 @@ async function createSeveral(seedOverride, total, made, lastSettings) {
   }
   busyCount(0, total);
   const response = await fetch('/api/generate/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: bodies }) });
-  if (!response.ok) {
-    let msg = await response.text();
-    try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* plain text */ }
-    toast('Generation failed: ' + msg, true);
-    return;
-  }
+  if (!response.ok) { toast('Generation failed: ' + await errorText(response), true); return; }
   const started = await response.json();
   batchId = started.batch_id;
-  toast(`Forging ${total} maps, ${started.workers} at a time.`);
   let seen = 0, errors = 0, shownAt = 0;
   for (;;) {
     await new Promise((r) => setTimeout(r, 1000));
@@ -1067,7 +1190,8 @@ async function createSeveral(seedOverride, total, made, lastSettings) {
       if (!made.length) rememberLastForge(lastSettings);
       made.push(result);
       history.splice(made.length - 1, 0, result);
-      if (made.length === 1) show(result); else renderHistory();
+      if (made.length === 1) { setResultMode('inspect'); show(result); }
+      else renderHistory();
     }
     if (st.errors.length > errors) { toast('A map failed: ' + st.errors[st.errors.length - 1], true); errors = st.errors.length; }
     if (st.maps) renderBusyMaps(st.maps, st.workers);
@@ -1078,7 +1202,10 @@ async function createSeveral(seedOverride, total, made, lastSettings) {
     if (st.left === 0) break;
   }
   batchId = null;
-  if (made.length > 1) toast(`${made.length} maps forged - page through them below, or click Compare.`);
+  if (made.length > 1) {
+    renderGallery();
+    toast(`${made.length} maps forged — inspect below, switch to Gallery to triage all at once, or Compare 2!`);
+  }
 }
 $('create-btn').onclick = () => create();
 $('reroll-btn').onclick = () => create(null, 1);
@@ -1087,13 +1214,36 @@ $('keep-seed-btn').onclick = () => {
   if (!current) return;
   $('seed-input').value = current.seed;
   syncOverrides();
-  toast(`Seed ${current.seed} kept - the next Forge with the same settings and shape gives this map again.`);
+  toast(`Seed ${current.seed} copied to Objectives & Seed — forging with the same spot & settings rebuilds this map.`);
 };
 
-function showResultPane() {
-  updateWorkspaceNav();
-  setWorkspace('result');
+// =============================================================== 6. FORGED MAPS STUDIO (INSPECT / GALLERY / COMPARE / RULER)
+function setResultMode(mode) {
+  if (mode === 'compare' && history.length < 2) mode = 'inspect';
+  activeResultMode = mode;
+  document.querySelectorAll('.smode').forEach((b) => b.classList.toggle('active', b.dataset.rmode === mode));
+  $('rmode-inspect').classList.toggle('active', mode === 'inspect');
+  $('rmode-gallery').classList.toggle('active', mode === 'gallery');
+  $('rmode-compare').classList.toggle('active', mode === 'compare');
+  updateRoomNav();
+  if (mode !== 'inspect') view3d?.handle?.hide();
+  else if ($('view-3d').classList.contains('active')) open3d();
+  if (mode === 'gallery') renderGallery();
+  if (mode === 'compare') {
+    const cur = Math.max(0, history.indexOf(current));
+    cmpPair = [cur, (cur + 1) % history.length];
+    renderCompare();
+  }
 }
+document.querySelectorAll('.smode').forEach((b) => { b.onclick = () => setResultMode(b.dataset.rmode); });
+
+// Dossier sub-tabs
+document.querySelectorAll('.dtab').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('.dtab').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.dpanel').forEach((p) => p.classList.toggle('active', p.dataset.dpanel === b.dataset.dtab));
+  };
+});
 
 const pretty = (s) => FEATURE_LABELS[s] || COUNTER_LABELS[s] || s.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
 function listItems(obj, empty) {
@@ -1102,64 +1252,82 @@ function listItems(obj, empty) {
   return entries.map(([k, v]) => `<li><span>${escapeHtml(pretty(k))}</span><b>${escapeHtml(v)}</b></li>`).join('');
 }
 
-// --------------------------------------------------------------- Battlefield Intelligence Analysis
-function parseMarkerIntel(result) {
+// Parse per-base distances and compute world-unit scale directly from /markers
+function analyzeMarkers(result) {
   const markers = result.markers || [];
-  const enemyDists = [];
-  const lairDists = [];
+  const bases = [];
   let fords = 0;
   for (const m of markers) {
-    if (m.kind === 'base' && m.detail) {
-      const em = m.detail.match(/nearest enemy fortress ([\d,]+)/);
-      if (em) enemyDists.push(parseInt(em[1].replace(/,/g, ''), 10));
-      const lm = m.detail.match(/nearest lair ([\d,]+)/);
-      if (lm) lairDists.push(parseInt(lm[1].replace(/,/g, ''), 10));
+    if (m.kind === 'base') {
+      const em = (m.detail || '').match(/nearest enemy fortress ([\d,]+)/);
+      const lm = (m.detail || '').match(/nearest lair ([\d,]+)/);
+      const fm = (m.detail || '').match(/(\d+)\s+AI farm/);
+      bases.push({
+        at: m.at,
+        name: m.name,
+        farms: fm ? parseInt(fm[1], 10) : null,
+        enemyDist: em ? parseInt(em[1].replace(/,/g, ''), 10) : null,
+        lairDist: lm ? parseInt(lm[1].replace(/,/g, ''), 10) : null,
+      });
     } else if (m.kind === 'ford') {
       fords += 1;
     }
   }
-  return { enemyDists, lairDists, fords };
+  // Calibrate world dimensions (units) from the closest pair of bases + preview aspect
+  let worldW = 5000, worldH = 5000;
+  const img = $('view-preview');
+  const aspect = (img && img.naturalWidth && img.naturalHeight) ? img.naturalWidth / img.naturalHeight : 1;
+  if (bases.length >= 2 && bases[0].enemyDist) {
+    let bestNorm = Infinity;
+    for (let j = 1; j < bases.length; j++) {
+      const du = (bases[j].at[0] - bases[0].at[0]) * aspect;
+      const dv = bases[j].at[1] - bases[0].at[1];
+      bestNorm = Math.min(bestNorm, Math.hypot(du, dv));
+    }
+    if (bestNorm > 0.05 && Number.isFinite(bestNorm)) {
+      worldH = bases[0].enemyDist / bestNorm;
+      worldW = worldH * aspect;
+    }
+  }
+  return { bases, fords, worldW, worldH };
 }
 
 function renderIntel(result) {
   const s = result.summary;
-  const { enemyDists, lairDists, fords } = parseMarkerIntel(result);
+  const info = analyzeMarkers(result);
+  result._intel = info;
+  const enemyDists = info.bases.map((b) => b.enemyDist).filter((x) => x !== null);
+  const lairDists = info.bases.map((b) => b.lairDist).filter((x) => x !== null);
 
-  // 1. Match Tempo / Spacing
   let tempoVal = s.landmass === 'islands' ? 'Naval Isles' : 'Standard';
   let tempoSub = s.realm === 'underground' ? 'Delving halls' : `${s.players} fortresses`;
   if (enemyDists.length) {
-    const minD = Math.min(...enemyDists);
-    const maxD = Math.max(...enemyDists);
+    const minD = Math.min(...enemyDists), maxD = Math.max(...enemyDists);
     tempoVal = minD < 2500 ? 'Fast Skirmish' : minD < 3600 ? 'Balanced Front' : 'Long March';
-    tempoSub = minD === maxD ? `${minD.toLocaleString()} u apart` : `${minD.toLocaleString()}–${maxD.toLocaleString()} u apart`;
+    tempoSub = minD === maxD ? `${minD.toLocaleString()} u (~${Math.round(minD / 60)}s foot)` : `${minD.toLocaleString()}–${maxD.toLocaleString()} u`;
   }
 
-  // 2. AI Economy
   const farms = s.farms_per_base || [];
   const fMin = farms.length ? Math.min(...farms) : 0;
   const fMax = farms.length ? Math.max(...farms) : 0;
   const fAvg = farms.length ? (farms.reduce((a, b) => a + b, 0) / farms.length) : 0;
   const ecoGrade = fMin >= 10 ? 'Abundant' : fMin >= 8 ? 'Rich' : fMin >= 6 ? 'Balanced' : 'Lean';
-  const ecoSub = fMin === fMax ? `${fMin} farms / base` : `${fMin}–${fMax} farms (avg ${fAvg.toFixed(1)})`;
+  const ecoSub = fMin === fMax ? `${fMin} farms / base` : `${fMin}–${fMax} (avg ${fAvg.toFixed(1)})`;
 
-  // 3. Creep Economy
   const totalLairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
   const heavyLairs = Object.entries(s.lairs || {}).reduce((a, [k, v]) => a + (HEAVY_LAIRS.has(k) ? v : 0), 0);
-  let creepSub = totalLairs ? `${heavyLairs} heavy · ${totalLairs - heavyLairs} light` : 'No neutral creeps';
-  if (lairDists.length) {
-    creepSub = `Nearest ${Math.min(...lairDists).toLocaleString()} u · ${heavyLairs} heavy`;
-  }
+  const creepSub = lairDists.length
+    ? `Nearest ${Math.min(...lairDists).toLocaleString()} u · ${heavyLairs} heavy`
+    : (totalLairs ? `${heavyLairs} heavy · ${totalLairs - heavyLairs} light` : 'No neutral creeps');
 
-  // 4. Control & Crossings
   const totalSites = Object.values(s.sites || {}).reduce((a, b) => a + b, 0);
   const ports = (s.sites || {}).ShipWright || 0;
   const ctrlBits = [];
   if (ports) ctrlBits.push(`${ports} port${ports > 1 ? 's' : ''}`);
-  if (fords) ctrlBits.push(`${fords} ford${fords > 1 ? 's' : ''}`);
+  if (info.fords) ctrlBits.push(`${info.fords} ford${info.fords > 1 ? 's' : ''}`);
   if (s.pocket) ctrlBits.push(`${s.pocket} pass${s.pocket > 1 ? 'es' : ''}`);
   if (!ctrlBits.length && s.lakes) ctrlBits.push(`${s.lakes} lake${s.lakes > 1 ? 's' : ''}`);
-  if (!ctrlBits.length) ctrlBits.push('Open land routes');
+  if (!ctrlBits.length) ctrlBits.push('Open routes');
 
   $('intel-strip').innerHTML = `
     <div class="intel-tile"><span class="intel-k">Match tempo</span><span class="intel-v">${escapeHtml(tempoVal)}</span><span class="intel-sub">${escapeHtml(tempoSub)}</span></div>
@@ -1167,22 +1335,144 @@ function renderIntel(result) {
     <div class="intel-tile"><span class="intel-k">Creep lairs</span><span class="intel-v">${totalLairs} lair${totalLairs === 1 ? '' : 's'}</span><span class="intel-sub">${escapeHtml(creepSub)}</span></div>
     <div class="intel-tile"><span class="intel-k">Map control</span><span class="intel-v">${totalSites} site${totalSites === 1 ? '' : 's'}</span><span class="intel-sub">${escapeHtml(ctrlBits.join(' · '))}</span></div>`;
 
-  // Per-base spacing note under farm chart
-  const baseBox = $('base-intel');
-  if (baseBox) {
-    const bits = [];
-    if (enemyDists.length) {
-      const spread = Math.max(...enemyDists) - Math.min(...enemyDists);
-      bits.push(`<span>Closest enemy: <b>${Math.min(...enemyDists).toLocaleString()} u</b>${spread > 80 ? ` (spread ${spread.toLocaleString()} u)` : ' (even)'}</span>`);
-    }
-    if (lairDists.length) {
-      bits.push(`<span>Nearest lair: <b>${Math.min(...lairDists).toLocaleString()}–${Math.max(...lairDists).toLocaleString()} u</b></span>`);
-    }
-    if (fords) bits.push(`<span>River fords: <b>${fords}</b></span>`);
-    baseBox.innerHTML = bits.join('');
-    baseBox.classList.toggle('hidden', !bits.length);
+  // Per-base tactical fairness table (hover any row to spotlight that fortress on the Plan!)
+  const table = $('base-table');
+  if (table && info.bases.length) {
+    table.innerHTML = '<div class="base-row head"><span>Base</span><span>Farms</span><span>Nearest lair</span><span>Nearest enemy</span></div>'
+      + info.bases.map((b, i) => {
+        const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+        const f = farms[i] ?? b.farms ?? '—';
+        const ld = b.lairDist !== null ? `${b.lairDist.toLocaleString()} u` : '—';
+        const ed = b.enemyDist !== null ? `${b.enemyDist.toLocaleString()} u` : '—';
+        return `<div class="base-row" data-base="${i}" title="Hover to spotlight Player ${i + 1}'s fortress on the plan">`
+          + `<span><span class="p-dot" style="background:${col};margin-right:5px"></span>Player ${i + 1}</span>`
+          + `<b>${f}</b><span>${ld}</span><span>${ed}</span></div>`;
+      }).join('');
+    table.querySelectorAll('.base-row[data-base]').forEach((row) => {
+      const idx = parseInt(row.dataset.base, 10);
+      row.onmouseenter = () => { spotlightBaseIdx = idx; drawPlanOverlay(); };
+      row.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+    });
+  } else if (table) {
+    table.innerHTML = '';
   }
 }
+
+// Interactive Tactical Plan Overlay Canvas (Ruler + Player Fortress Spotlight)
+function planImgBox() {
+  const frame = $('viewer-frame').getBoundingClientRect();
+  const img = $('view-preview');
+  if (!frame.width || !img.naturalWidth || !img.naturalHeight) return { x: 0, y: 0, w: frame.width, h: frame.height };
+  const imgR = img.naturalWidth / img.naturalHeight;
+  const frmR = frame.width / frame.height;
+  let w = frame.width, h = frame.height, x = 0, y = 0;
+  if (imgR > frmR) { h = frame.width / imgR; y = (frame.height - h) / 2; }
+  else { w = frame.height * imgR; x = (frame.width - w) / 2; }
+  return { x, y, w, h };
+}
+
+function drawPlanOverlay() {
+  const ov = $('plan-overlay-canvas');
+  const frame = $('viewer-frame');
+  if (!ov || !frame || !$('view-preview').classList.contains('active')) return;
+  const w = Math.round(frame.clientWidth), h = Math.round(frame.clientHeight);
+  if (!w || !h) return;
+  if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; }
+  const c = ov.getContext('2d');
+  c.clearRect(0, 0, w, h);
+  const box = planImgBox();
+
+  // 1. Player Fortress Spotlight
+  if (spotlightBaseIdx !== null && current && current._intel && current._intel.bases[spotlightBaseIdx]) {
+    const b = current._intel.bases[spotlightBaseIdx];
+    const px = box.x + b.at[0] * box.w;
+    const py = box.y + b.at[1] * box.h;
+    const col = PLAYER_COLORS[spotlightBaseIdx % PLAYER_COLORS.length];
+    c.save();
+    c.beginPath();
+    c.arc(px, py, 24, 0, 2 * Math.PI);
+    c.fillStyle = 'rgba(248, 228, 168, 0.2)';
+    c.fill();
+    c.lineWidth = 2.5;
+    c.strokeStyle = '#f8e4a8';
+    c.stroke();
+    c.beginPath();
+    c.arc(px, py, 32, 0, 2 * Math.PI);
+    c.setLineDash([5, 4]);
+    c.strokeStyle = col;
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
+  }
+
+  // 2. Tactical Distance Ruler
+  if (rulerStart && rulerEnd) {
+    const x1 = box.x + rulerStart[0] * box.w, y1 = box.y + rulerStart[1] * box.h;
+    const x2 = box.x + rulerEnd[0] * box.w, y2 = box.y + rulerEnd[1] * box.h;
+    c.save();
+    c.strokeStyle = 'rgba(15, 11, 7, 0.75)';
+    c.lineWidth = 5;
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+
+    c.strokeStyle = '#f8e4a8';
+    c.lineWidth = 2.2;
+    c.setLineDash([7, 5]);
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    c.setLineDash([]);
+
+    [[x1, y1], [x2, y2]].forEach(([px, py]) => {
+      c.beginPath();
+      c.arc(px, py, 5.5, 0, 2 * Math.PI);
+      c.fillStyle = '#f49f3a';
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = '#1b1409';
+      c.stroke();
+    });
+    c.restore();
+
+    const intel = current?._intel || { worldW: 5000, worldH: 5000 };
+    const dist = Math.round(Math.hypot((rulerEnd[0] - rulerStart[0]) * intel.worldW, (rulerEnd[1] - rulerStart[1]) * intel.worldH));
+    const footS = Math.round(dist / 60);
+    const cavS = Math.round(dist / 100);
+    $('ruler-readout').textContent = `${dist.toLocaleString()} u · ~${footS}s infantry · ~${cavS}s cavalry`;
+    $('ruler-readout').classList.remove('hidden');
+  } else {
+    $('ruler-readout').classList.add('hidden');
+  }
+}
+
+function toggleMeasure(force) {
+  measureMode = force !== undefined ? force : !measureMode;
+  $('measure-btn').classList.toggle('on', measureMode);
+  $('viewer-frame').classList.toggle('measuring', measureMode);
+  if (!measureMode) { rulerStart = null; rulerEnd = null; rulerDragging = false; drawPlanOverlay(); }
+  else toast('Ruler active: drag anywhere on the Plan to measure distance & march time (press M to exit).');
+}
+$('measure-btn').onclick = () => toggleMeasure();
+
+function planUv(event) {
+  const frame = $('viewer-frame').getBoundingClientRect();
+  const box = planImgBox();
+  return [
+    Math.max(0, Math.min(1, (event.clientX - frame.left - box.x) / Math.max(1, box.w))),
+    Math.max(0, Math.min(1, (event.clientY - frame.top - box.y) / Math.max(1, box.h))),
+  ];
+}
+$('plan-overlay-canvas').addEventListener('pointerdown', (e) => {
+  if (!measureMode) return;
+  rulerDragging = true;
+  rulerStart = planUv(e);
+  rulerEnd = rulerStart;
+  $('plan-overlay-canvas').setPointerCapture(e.pointerId);
+  drawPlanOverlay();
+});
+$('plan-overlay-canvas').addEventListener('pointermove', (e) => {
+  if (!measureMode || !rulerDragging) return;
+  rulerEnd = planUv(e);
+  drawPlanOverlay();
+});
+$('plan-overlay-canvas').addEventListener('pointerup', () => { rulerDragging = false; });
 
 function updateStarButton() {
   const btn = $('star-btn');
@@ -1197,13 +1487,18 @@ $('star-btn').onclick = () => {
   if (starredIds.has(id)) starredIds.delete(id); else starredIds.add(id);
   updateStarButton();
   renderHistory();
+  if (activeResultMode === 'gallery') renderGallery();
 };
 
-function show(result, keepScroll) {
+function show(result) {
   current = result;
   const s = result.summary;
-  showResultPane();
+  updateRoomNav();
+  setRoom('result');
   hideToast();
+  rulerStart = null; rulerEnd = null; spotlightBaseIdx = null;
+  drawPlanOverlay();
+
   $('result-title').textContent = result.title;
   updateStarButton();
   $('result-description').textContent = result.description || '';
@@ -1218,15 +1513,15 @@ function show(result, keepScroll) {
   $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
 
   const bust = `?${Date.now()}`;
-  $('view-preview').src = result.preview_url + bust;
+  $('view-preview').onload = () => { if (result === current) { renderIntel(result); drawPlanOverlay(); } };
   setOverlay('');
   loadMarkers(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
   if (view3d && view3d.id !== result.project_id) close3d();
-  if ($('view-3d').classList.contains('active')) open3d();
+  if (activeResultMode === 'inspect' && $('view-3d').classList.contains('active')) open3d();
   gameView.result = result;
-  if ($('view-game').classList.contains('active')) openGame();
+  if (activeResultMode === 'inspect' && $('view-game').classList.contains('active')) openGame();
 
   renderIntel(result);
   renderMix(s.regions, 'mix-bar', 'mix-legend');
@@ -1243,23 +1538,25 @@ function show(result, keepScroll) {
   const farms = s.farms_per_base || [];
   const maxFarms = Math.max(12, ...farms);
   const fAvg = farms.length ? (farms.reduce((a, b) => a + b, 0) / farms.length).toFixed(1) : '0';
-  $('farm-summary').textContent = `Avg ${fAvg} / base (stock maps ~9)`;
+  $('farm-summary').textContent = `Avg ${fAvg} / base (stock ~9) · hover a base to spotlight`;
   $('farm-bars').innerHTML = farms.map((n, i) => {
     const pct = Math.max(10, Math.round((n / maxFarms) * 100));
     const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
-    return `<div class="bar ${n < 7 ? 'low' : ''}" title="Player ${i + 1}: ${n} AI farm sites">`
+    return `<div class="bar ${n < 7 ? 'low' : ''}" data-base="${i}" title="Player ${i + 1}: ${n} AI farm sites">`
       + `<span class="bar-val">${n}</span>`
       + `<div class="bar-track"><i style="height:${pct}%"></i></div>`
       + `<span class="bar-lbl"><span class="p-dot" style="background:${col}"></span>P${i + 1}</span></div>`;
   }).join('');
+  $('farm-bars').querySelectorAll('.bar[data-base]').forEach((bar) => {
+    const idx = parseInt(bar.dataset.base, 10);
+    bar.onmouseenter = () => { spotlightBaseIdx = idx; drawPlanOverlay(); };
+    bar.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+  });
 
   $('lair-list').innerHTML = listItems(s.lairs, 'None');
   $('site-list').innerHTML = listItems(s.sites, 'None');
   const feats = { ...s.features };
-  Object.entries(s.planned || {}).forEach(([k, want]) => {
-    const got = feats[k] || 0;
-    if (want > got) feats[k] = `${got} of ${want}`;
-  });
+  Object.entries(s.planned || {}).forEach(([k, want]) => { const got = feats[k] || 0; if (want > got) feats[k] = `${got} of ${want}`; });
   if (s.houses) feats.houses = s.houses;
   s.water.forEach((w) => { feats[w.kind + 's'] = (feats[w.kind + 's'] || 0) + 1; });
   if (s.lakes) feats.lakes = s.lakes;
@@ -1268,59 +1565,50 @@ function show(result, keepScroll) {
   if (s.set_pieces) feats['terrain set pieces'] = s.set_pieces;
   $('feature-list').innerHTML = listItems(feats, 'None');
 
-  // Engine draw-limit gauges for trees (1,200) and shrubs (2,000)
   const treePct = Math.min(100, Math.round(((s.trees || 0) / 1200) * 100));
   const shrubPct = Math.min(100, Math.round(((s.shrubs || 0) / 2000) * 100));
   $('budget-bars').innerHTML = `
-    <div class="budget-row"><div class="budget-head"><span>Trees</span><b>${(s.trees || 0).toLocaleString()} / 1,200</b></div>
-      <div class="budget-track"><i style="width:${treePct}%"></i></div></div>
-    <div class="budget-row"><div class="budget-head"><span>Shrubs</span><b>${(s.shrubs || 0).toLocaleString()} / 2,000</b></div>
-      <div class="budget-track shrub"><i style="width:${shrubPct}%"></i></div></div>`;
+    <div class="budget-row"><div class="budget-head"><span>Trees</span><b>${(s.trees || 0).toLocaleString()} / 1,200</b></div><div class="budget-track"><i style="width:${treePct}%"></i></div></div>
+    <div class="budget-row"><div class="budget-head"><span>Shrubs</span><b>${(s.shrubs || 0).toLocaleString()} / 2,000</b></div><div class="budget-track shrub"><i style="width:${shrubPct}%"></i></div></div>`;
 
   $('life-list').innerHTML = listItems({ 'ambient sounds': s.sounds, crows: s.crows }, 'Quiet');
   if (s.sound_bed) $('life-list').innerHTML += `<li><span>Sound bed</span><b>${escapeHtml(pretty(s.sound_bed.replace('AmbStream_', '')))}</b></li>`;
 
   $('result-warnings').innerHTML = result.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+  $('warn-badge').classList.toggle('hidden', result.warnings.length === 0);
   $('result-stats').innerHTML = result.stats.map((x) => `<li>${escapeHtml(x)}</li>`).join('');
   renderHistory();
-  if (!keepScroll && window.innerWidth <= 1120) $('result-pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-// --------------------------------------------------------------- Quick Discard & Session History
 async function discardProject(target, silent) {
   if (!target) return false;
   const idx = history.indexOf(target);
   try {
     const res = await fetch(`/api/projects/${target.project_id}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404) {
-      if (!silent) toast('Error: ' + await res.text(), true);
-      return false;
-    }
-  } catch (e) {
-    if (!silent) toast('Could not discard map.', true);
-    return false;
-  }
+    if (!res.ok && res.status !== 404) { if (!silent) toast('Error: ' + await res.text(), true); return false; }
+  } catch (_) { if (!silent) toast('Could not discard map.', true); return false; }
   starredIds.delete(target.project_id);
   if (idx >= 0) history.splice(idx, 1);
   if (target === current) {
     if (history.length) {
-      const next = history[Math.min(idx >= 0 ? idx : 0, history.length - 1)];
-      show(next, true);
+      show(history[Math.min(idx >= 0 ? idx : 0, history.length - 1)]);
     } else {
       current = null;
-      updateWorkspaceNav();
-      setWorkspace('forge');
+      updateRoomNav();
+      setRoom('forge');
     }
   } else {
     renderHistory();
   }
+  if (activeResultMode === 'gallery') renderGallery();
+  if (activeResultMode === 'compare') {
+    if (history.length < 2) setResultMode('inspect'); else renderCompare();
+  }
   if (!silent) toast(`Discarded "${target.title}".`);
-  if (!$('compare-modal').classList.contains('hidden')) renderCompare();
   return true;
 }
 
 $('discard-btn').onclick = () => discardProject(current);
-
 $('discard-others-btn').onclick = async () => {
   if (history.length < 2) return;
   const hasStars = history.some((r) => starredIds.has(r.project_id));
@@ -1331,7 +1619,7 @@ $('discard-others-btn').onclick = async () => {
 };
 
 function renderHistory() {
-  updateWorkspaceNav();
+  updateRoomNav();
   $('history-wrap').classList.toggle('hidden', history.length < 2);
   $('history').innerHTML = '';
   history.forEach((r) => {
@@ -1345,15 +1633,12 @@ function renderHistory() {
     const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : '';
     const sub = [lead, s.landform && s.landform !== 'open' ? s.landform : '', s.farms_per_base ? `${Math.min(...s.farms_per_base)}f` : ''].filter(Boolean).join(' · ');
     b.innerHTML = `<img src="${r.preview_url}" alt=""><div class="hist-meta"><span class="hist-title">${star}${escapeHtml(r.title)}</span><span class="hist-sub">${escapeHtml(sub)}</span></div>`;
-    b.onclick = () => show(r, true);
+    b.onclick = () => { setResultMode('inspect'); show(r); };
 
-    // Quick discard X (uses span[role=button] so #history button stays 1:1 with maps)
     const x = document.createElement('span');
     x.className = 'hist-x';
-    x.setAttribute('role', 'button');
-    x.setAttribute('tabindex', '0');
-    x.setAttribute('aria-label', `Discard ${r.title}`);
-    x.title = 'Quick discard this map';
+    x.setAttribute('role', 'button'); x.setAttribute('tabindex', '0');
+    x.setAttribute('aria-label', `Discard ${r.title}`); x.title = 'Quick discard';
     x.textContent = '×';
     x.onclick = (e) => { e.stopPropagation(); discardProject(r); };
     x.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); discardProject(r); } };
@@ -1375,38 +1660,97 @@ function renderHistory() {
 
 function stepHistory(d) {
   const i = history.indexOf(current) + d;
-  if (i >= 0 && i < history.length) show(history[i], true);
+  if (i >= 0 && i < history.length) show(history[i]);
 }
 $('hist-prev').onclick = () => stepHistory(-1);
 $('hist-next').onclick = () => stepHistory(1);
-document.addEventListener('keydown', (e) => {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-  if ($('result-pane').classList.contains('hidden') || !$('map-modal').classList.contains('hidden')
-      || !$('maps').classList.contains('hidden') || !$('manage').classList.contains('hidden')
-      || !$('compare-modal').classList.contains('hidden')) return;
-  if (e.key === 'ArrowLeft') stepHistory(-1);
-  else if (e.key === 'ArrowRight') stepHistory(1);
-});
 
-// --------------------------------------------------------------- Side-by-side Map Compare
+// Multi-map Gallery Grid
+let galleryFilter = 'all';
+document.querySelectorAll('#gallery-filter .fpill').forEach((b) => {
+  b.onclick = () => {
+    galleryFilter = b.dataset.gfilter;
+    document.querySelectorAll('#gallery-filter .fpill').forEach((x) => x.classList.toggle('on', x === b));
+    renderGallery();
+  };
+});
+function renderGallery() {
+  const grid = $('gallery-grid');
+  const items = galleryFilter === 'starred' ? history.filter((r) => starredIds.has(r.project_id)) : history;
+  grid.innerHTML = '';
+  if (!items.length) {
+    grid.innerHTML = '<p class="muted" style="padding:1rem">No maps match this filter yet.</p>';
+    return;
+  }
+  const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+  items.forEach((r) => {
+    const s = r.summary;
+    const star = starredIds.has(r.project_id);
+    const farms = s.farms_per_base || [];
+    const fTxt = farms.length ? `${Math.min(...farms)}${Math.min(...farms) === Math.max(...farms) ? '' : '–' + Math.max(...farms)} farms` : '';
+    const lairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
+    const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : 'Wilds';
+    const card = document.createElement('div');
+    card.className = 'gal-card' + (star ? ' starred' : '');
+    card.innerHTML = `
+      <div class="gal-img-wrap" title="Inspect ${escapeHtml(r.title)}">
+        <img src="${r.preview_url}" alt="${escapeHtml(r.title)}">
+        <div class="gal-top-badges">
+          <span class="tag">${escapeHtml(lead)}</span>
+          <span class="badge ${s.connected ? 'ok' : 'bad'}">${s.connected ? 'Playable' : 'Cut off'}</span>
+        </div>
+      </div>
+      <div class="gal-body">
+        <div class="gal-head"><strong>${escapeHtml(r.title)}</strong><span class="muted small">${s.players}p</span></div>
+        <div class="gal-meta"><span>${escapeHtml(cap(s.landform))}</span><span>${escapeHtml(fTxt)}</span><span>${lairs} lairs</span></div>
+        <div class="gal-actions">
+          <button type="button" class="ghost small-btn star-btn ${star ? 'starred' : ''}">${star ? '★ Kept' : '☆ Keep'}</button>
+          <button type="button" class="primary small-btn gal-open">Inspect</button>
+          <button type="button" class="ghost small-btn gal-inst">Install</button>
+          <button type="button" class="ghost small-btn danger gal-drop" title="Discard">&times;</button>
+        </div>
+      </div>`;
+    card.querySelector('.gal-img-wrap').onclick = () => { setResultMode('inspect'); show(r); };
+    card.querySelector('.gal-open').onclick = () => { setResultMode('inspect'); show(r); };
+    card.querySelector('.star-btn').onclick = () => {
+      if (starredIds.has(r.project_id)) starredIds.delete(r.project_id); else starredIds.add(r.project_id);
+      updateStarButton(); renderHistory(); renderGallery();
+    };
+    card.querySelector('.gal-inst').onclick = async () => {
+      const resp = await fetch(`/api/projects/${r.project_id}/save`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
+      const text = await resp.text();
+      toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
+    };
+    card.querySelector('.gal-drop').onclick = () => discardProject(r);
+    grid.appendChild(card);
+  });
+}
+
+// Side-by-side Compare Arena
 let cmpPair = [0, 1];
 function renderCompare() {
-  if (history.length < 2) { closeOverlay('compare-modal'); return; }
+  if (history.length < 2) { setResultMode('inspect'); return; }
   cmpPair = [Math.min(cmpPair[0], history.length - 1), Math.min(cmpPair[1], history.length - 1)];
   if (cmpPair[0] === cmpPair[1]) cmpPair[1] = (cmpPair[0] + 1) % history.length;
+  const rA = history[cmpPair[0]], rB = history[cmpPair[1]];
+  const avgF = (r) => { const f = r.summary.farms_per_base || []; return f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0; };
+  const farmA = avgF(rA), farmB = avgF(rB);
+  const sprA = rA.summary.territory_spread, sprB = rB.summary.territory_spread;
   const body = $('compare-body');
   body.innerHTML = '';
+  const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   cmpPair.forEach((idx, slot) => {
     const r = history[idx];
     const s = r.summary;
     const farms = s.farms_per_base || [];
-    const fMin = farms.length ? Math.min(...farms) : 0;
-    const fMax = farms.length ? Math.max(...farms) : 0;
+    const fMin = farms.length ? Math.min(...farms) : 0, fMax = farms.length ? Math.max(...farms) : 0;
     const fTxt = !farms.length ? '—' : (fMin === fMax ? `${fMin} / base` : `${fMin}–${fMax} / base`);
+    const farmWin = (slot === 0 && farmA > farmB) || (slot === 1 && farmB > farmA);
+    const sprWin = sprA != null && sprB != null && ((slot === 0 && sprA < sprB) || (slot === 1 && sprB < sprA));
     const lairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
     const sites = Object.values(s.sites || {}).reduce((a, b) => a + b, 0);
     const lead = (s.regions && s.regions[0]) ? `${s.regions[0].name} ${Math.round(s.regions[0].share * 100)}%` : 'The wilds';
-    const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
     const wf = s.waterform === 'auto' ? (s.lakes ? 'Lakes' : 'Standard') : cap(s.waterform);
     const starred = starredIds.has(r.project_id);
     const col = document.createElement('div');
@@ -1416,20 +1760,21 @@ function renderCompare() {
         <select class="cmp-pick">${history.map((h, k) => `<option value="${k}" ${k === idx ? 'selected' : ''}>${starredIds.has(h.project_id) ? '★ ' : ''}${escapeHtml(h.title)}</option>`).join('')}</select>
         <button type="button" class="ghost small-btn star-btn ${starred ? 'starred' : ''}">${starred ? '★ Kept' : '☆ Keep'}</button>
       </div>
-      <img class="cmp-img" src="${r.preview_url}" alt="${escapeHtml(r.title)}" title="Click to inspect this map">
+      <img class="cmp-img" src="${r.preview_url}" alt="${escapeHtml(r.title)}" title="Click to inspect">
       <div class="cmp-stats">
         <div class="cmp-stat"><span>Region</span><b>${escapeHtml(lead)}</b></div>
         <div class="cmp-stat"><span>Landform &amp; water</span><b>${escapeHtml(cap(s.landform))} · ${escapeHtml(wf)}</b></div>
-        <div class="cmp-stat"><span>AI farm sites</span><b>${escapeHtml(fTxt)}</b></div>
-        <div class="cmp-stat"><span>Lairs &amp; sites</span><b>${lairs} lairs · ${sites} sites</b></div>
+        <div class="cmp-stat ${farmWin ? 'win' : ''}"><span>AI farm sites</span><b>${escapeHtml(fTxt)}</b></div>
+        <div class="cmp-stat ${sprWin ? 'win' : ''}"><span>Lairs, sites &amp; balance</span><b>${lairs} lairs · ${sites} sites${s.territory_spread != null ? ` · ±${Math.round(s.territory_spread * 100)}%` : ''}</b></div>
       </div>
       <div class="badges">
         <span class="badge ${s.connected ? 'ok' : 'bad'}">${s.connected ? 'Bases connected' : 'Bases cut off'}</span>
         ${s.territory_spread !== null && s.territory_spread !== undefined ? `<span class="badge ${s.territory_spread <= 0.15 ? 'ok' : 'warn'}">Territory ±${Math.round(s.territory_spread * 100)}%</span>` : ''}
       </div>
-      ${r.description ? `<p class="result-description" style="margin:0">${escapeHtml(r.description)}</p>` : ''}
+      ${r.description ? `<p class="result-description">${escapeHtml(r.description)}</p>` : ''}
       <div class="cmp-actions">
         <button type="button" class="primary small-btn cmp-open">Inspect map</button>
+        <button type="button" class="ghost small-btn cmp-inst">Install into BFME2</button>
         <button type="button" class="ghost small-btn danger cmp-drop">Discard</button>
       </div>`;
     col.querySelector('.cmp-pick').onchange = (e) => { cmpPair[slot] = parseInt(e.target.value, 10); renderCompare(); };
@@ -1437,22 +1782,20 @@ function renderCompare() {
       if (starredIds.has(r.project_id)) starredIds.delete(r.project_id); else starredIds.add(r.project_id);
       updateStarButton(); renderHistory(); renderCompare();
     };
-    col.querySelector('.cmp-img').onclick = () => { show(r, true); closeOverlay('compare-modal'); };
-    col.querySelector('.cmp-open').onclick = () => { show(r, true); closeOverlay('compare-modal'); };
+    col.querySelector('.cmp-img').onclick = () => { setResultMode('inspect'); show(r); };
+    col.querySelector('.cmp-open').onclick = () => { setResultMode('inspect'); show(r); };
+    col.querySelector('.cmp-inst').onclick = async () => {
+      const resp = await fetch(`/api/projects/${r.project_id}/save`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
+      const text = await resp.text();
+      toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
+    };
     col.querySelector('.cmp-drop').onclick = () => discardProject(r);
     body.appendChild(col);
   });
 }
-$('compare-btn').onclick = () => {
-  if (history.length < 2) return;
-  const cur = Math.max(0, history.indexOf(current));
-  cmpPair = [cur, (cur + 1) % history.length];
-  renderCompare();
-  openOverlay('compare-modal');
-};
-$('compare-close').onclick = () => closeOverlay('compare-modal');
 
-// --------------------------------------------------------------- viewer tabs, 3D & game view
+// =============================================================== 7. VIEWER TABS, 3D, GAME VIEW, ACTIONS
 document.querySelectorAll('.vtab').forEach((t) => {
   t.onclick = () => {
     document.querySelectorAll('.vtab').forEach((x) => x.classList.toggle('active', x === t));
@@ -1464,9 +1807,13 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('plan-meta-row').classList.toggle('hidden', t.dataset.view !== 'preview');
     $('overlay-bar').classList.toggle('hidden', t.dataset.view !== 'preview');
     $('overlay-key').classList.toggle('hidden', t.dataset.view !== 'preview' || !overlayShown);
+    $('measure-btn').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('plan-overlay-canvas').classList.toggle('hidden', t.dataset.view !== 'preview');
+    if (t.dataset.view !== 'preview' && measureMode) toggleMeasure(false);
     $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
     if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
     if (t.dataset.view === 'game') openGame();
+    if (t.dataset.view === 'preview') drawPlanOverlay();
   };
 });
 
@@ -1534,10 +1881,7 @@ async function openGame() {
     if (gameView.shown) $('game-caption').textContent = captionOf(gameView.shown);
   }
 }
-function captionOf(shot) {
-  if (!shot) return '';
-  return shot.name.startsWith('base') ? `${shot.caption} - the fortress stands here once a game starts` : shot.caption;
-}
+function captionOf(shot) { return !shot ? '' : (shot.name.startsWith('base') ? `${shot.caption} - the fortress stands here once a game starts` : shot.caption); }
 function stepShot(by) {
   const thumbs = [...$('game-thumbs').querySelectorAll('img')];
   if (!thumbs.length) return;
@@ -1546,12 +1890,6 @@ function stepShot(by) {
 }
 $('game-prev').onclick = () => stepShot(-1);
 $('game-next').onclick = () => stepShot(1);
-document.addEventListener('keydown', (e) => {
-  if (!$('game-main') || $('game-main').classList.contains('hidden') || !$('game-main').offsetParent) return;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-  if (e.key === 'ArrowLeft') { stepShot(-1); e.preventDefault(); }
-  if (e.key === 'ArrowRight') { stepShot(1); e.preventDefault(); }
-});
 function showShot(id, shot, started) {
   gameView.shown = shot;
   const several = $('game-thumbs').querySelectorAll('img').length > 1;
@@ -1588,9 +1926,8 @@ async function open3d() {
     if (view3d?.id !== id) { handle.dispose(); return; }
     view3d = { id, handle, seconds: (performance.now() - started) / 1000 };
     status.classList.add('hidden');
-    const pick = $('view3d-base');
-    pick.innerHTML = '<option value="">Go to base...</option>' +
-      handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
+    $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
+      + handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
     if (!$('view-3d').classList.contains('active')) handle.hide();
   } catch (error) {
     if (view3d?.id !== id) return;
@@ -1613,28 +1950,18 @@ $('view3d-full').onclick = () => {
   document.body.classList.toggle('view3d-full', full);
   view3d?.handle?.canvas?.focus();
 };
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && $('view-3d').classList.contains('full')) $('view3d-full').click();
-});
 
 let toastTimer = null;
-function hideToast() {
-  clearTimeout(toastTimer);
-  $('action-status').classList.add('hidden');
-}
+function hideToast() { clearTimeout(toastTimer); $('action-status').classList.add('hidden'); }
 function toast(text, isError, persist) {
   clearTimeout(toastTimer);
   const el = $('action-status');
   el.textContent = text;
   el.classList.toggle('err', !!isError);
   el.classList.remove('hidden');
-  if (!isError && !persist && text) {
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 5500);
-  }
+  if (!isError && !persist && text) toastTimer = setTimeout(() => el.classList.add('hidden'), 5200);
 }
-$('action-status').addEventListener('click', (e) => {
-  if (!e.target.closest('button, a')) hideToast();
-});
+$('action-status').addEventListener('click', (e) => { if (!e.target.closest('button, a')) hideToast(); });
 
 async function projectAction(path, method, pending, body) {
   if (!current) return false;
@@ -1663,12 +1990,12 @@ $('export-btn').onclick = async () => {
     if (out.error) { toast('Export failed: ' + out.error, true); return; }
     toast('', false, true);
     const el = $('action-status');
-    el.innerHTML = `Saved to <b>${escapeHtml(out.path)}</b> - send it to the other players to Import (Your maps) before you play online, so the game never has to transfer it. <button type="button" class="ghost small-btn" id="show-export">Show in folder</button>`;
+    el.innerHTML = `Saved to <b>${escapeHtml(out.path)}</b> - send it to the other players to Import in Map Library before playing online. <button type="button" class="ghost small-btn" id="show-export">Show in folder</button>`;
     $('show-export').onclick = () => api.show_in_folder(out.path);
     return;
   }
   window.location.href = `/api/projects/${current.project_id}/download${name ? `?name=${encodeURIComponent(name)}` : ''}`;
-  toast("Exported - the .zip is in your browser's Downloads folder. Send it to the other players to Import (Your maps) before you play online, so the game never has to transfer it.", false, true);
+  toast("Exported - the .zip is in your browser's Downloads folder. Send it to friends to drag-and-drop into Map Library.", false, true);
 };
 $('name-dice').onclick = async () => {
   if (!current) return;
@@ -1677,221 +2004,58 @@ $('name-dice').onclick = async () => {
 };
 $('map-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('save-btn').click(); });
 
-// --------------------------------------------------------------- settings & setup
-$('settings-btn').onclick = async () => {
-  const s = await (await fetch('/api/settings')).json();
-  const st = await (await fetch('/api/status')).json();
-  $('set-game').value = s.game_dir_override || '';
-  $('set-game').placeholder = st.game_dir || 'Detected automatically';
-  $('set-maps').value = s.user_maps_override || '';
-  $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
-  $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
-  $('set-camera').value = s.camera_height || '';
-  $('set-auto-update').checked = s.auto_install === true;
-  openOverlay('settings');
-};
-$('settings-close').onclick = () => closeOverlay('settings');
-$('guide-btn').onclick = () => {
-  if (!$('guide-frame').src) $('guide-frame').src = '/guide';
-  openOverlay('guide');
-};
-$('guide-close').onclick = () => closeOverlay('guide');
-$('settings-save').onclick = async () => {
-  const body = {
-    game_dir_override: $('set-game').value.trim() || null,
-    user_maps_override: $('set-maps').value.trim() || null,
-    camera_height: parseFloat($('set-camera').value) || null,
-    auto_install: $('set-auto-update').checked,
-  };
-  const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
-  if (res.ok) { $('camera-height').value = body.camera_height || ''; syncOverrides(); refreshStatus(); }
-};
-
-$('setup-btn').onclick = async () => {
-  const path = $('setup-path').value.trim();
-  if (!path) { $('setup-status').textContent = 'Enter the BFME2 install folder first.'; return; }
-  $('setup-status').textContent = 'Reading the game data - this can take a minute the first time…';
-  const response = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_dir: path }) });
-  $('setup-status').textContent = await response.text();
-  if (response.ok) setTimeout(() => location.reload(), 1200);
-};
-
-function shortMapsPath(dir) {
-  if (!dir) return 'Maps';
-  const parts = String(dir).replace(/\\/g, '/').split('/').filter(Boolean);
-  if (parts.length <= 2) return parts.join('\\');
-  return '…\\' + parts.slice(-2).join('\\');
-}
-
-async function refreshStatus() {
-  const status = await (await fetch('/api/status')).json();
-  const pill = $('status-pill');
-  const txt = $('status-pill-text');
-  if (status.ready) {
-    txt.textContent = `Installs to ${shortMapsPath(status.user_maps_dir)}`;
-    pill.title = `Game: ${status.game_dir}\nMaps: ${status.user_maps_dir}`;
-    pill.className = 'pill ok';
-  } else {
-    txt.textContent = status.game_dir_error || 'Game not found';
-    pill.title = status.game_dir_error || '';
-    pill.className = 'pill bad';
-  }
-  $('setup-pane').classList.toggle('hidden', !!status.ready);
-  if (status.game_dir) $('setup-path').value = status.game_dir;
-  return status;
-}
-
-async function init() {
-  buildSegs();
-  syncTeams();
-  syncSymChips();
-  shapeChanged();
-  syncOverrides();
-  updateForgeLabel();
-  updateWorkspaceNav();
-  const status = await refreshStatus();
-  if (status.camera_height) { $('camera-height').value = status.camera_height; syncOverrides(); }
-
-  const [types, regionList] = await Promise.all([
-    fetch('/api/types').then((r) => r.json()),
-    fetch('/api/regions').then((r) => r.json()),
-  ]);
-  buildCounters('lair-inputs', types.lairs);
-  buildCounters('site-inputs', types.sites);
-  regions = regionList;
-  $('region-chips').innerHTML = regions.map((r) =>
-    `<button type="button" class="chip" data-id="${r.id}" title="${(r.lore || '').replace(/"/g, '&quot;')}"><i class="dot" style="background:${r.color}"></i>${r.name}</button>`).join('');
-  $('region-chips').querySelectorAll('.chip').forEach((c) => { c.onclick = () => pickRegion(c.dataset.id); });
-
-  mapImage.onload = () => {
-    canvas.height = Math.round(canvas.width * mapImage.naturalHeight / mapImage.naturalWidth);
-    $('canvas-wrap').classList.remove('loading');
-    redraw();
-  };
-  mapImage.onerror = () => { $('canvas-wrap').classList.remove('loading'); };
-  mapImage.src = '/api/schematic.png?' + Date.now();
-}
-
-init();
-
-// --------------------------------------------------------------- updates
-const UPDATE_COUNTDOWN = 10;
-let updateTimer = null;
-
-async function checkForUpdate() {
-  let u;
-  try {
-    const res = await fetch('/api/update');
-    if (!res.ok) return;
-    u = await res.json();
-  } catch (e) { return; }
-  if (!u || !u.available) return;
-  $('update-notes').href = u.notes_url || u.releases_url;
-  $('update-text').textContent = `Version ${u.version} is available (you have ${u.current}).`;
-  if (u.can_install) {
-    $('update-now').classList.remove('hidden');
-    $('update-now').onclick = installUpdate;
-  } else {
-    $('update-notes').textContent = "What's new - download";
-  }
-  $('update-dismiss').onclick = () => { cancelUpdateCountdown(); $('update-bar').classList.add('hidden'); };
-  $('update-cancel').onclick = () => {
-    cancelUpdateCountdown();
-    $('update-text').textContent = `Version ${u.version} is available. Automatic update cancelled for now.`;
-  };
-  $('update-bar').classList.remove('hidden');
-  if (u.can_install && u.auto_install) startUpdateCountdown(u.version);
-}
-
-function startUpdateCountdown(version) {
-  let left = UPDATE_COUNTDOWN;
-  const tick = () => {
-    $('update-text').textContent = `Version ${version} is available - updating in ${left} s; Map Forge will restart.`;
-    if (left <= 0) {
-      if (!$('busy').classList.contains('hidden')) { updateTimer = setTimeout(tick, 2000); return; }
-      cancelUpdateCountdown();
-      installUpdate();
+// =============================================================== 8. GLOBAL KEYBOARD SHORTCUTS
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (typing) return;
+  if (e.key === 'Escape') {
+    if ($('view-3d').classList.contains('full')) { $('view3d-full').click(); return; }
+    for (const id of OVERLAY_IDS) {
+      if (!$(id).classList.contains('hidden')) { closeOverlay(id); return; }
+    }
+    if (activeRoom === 'result' && measureMode) { toggleMeasure(false); return; }
+    if (activeRoom === 'result' && activeResultMode !== 'inspect') { setResultMode('inspect'); return; }
+    if (activeRoom === 'library') {
+      if (!$('mg-trash').classList.contains('hidden')) { toggleTrash(false); return; }
+      if (multiMode) { setMultiMode(false); return; }
+      setRoom('forge');
       return;
     }
-    left -= 1;
-    updateTimer = setTimeout(tick, 1000);
-  };
-  $('update-cancel').classList.remove('hidden');
-  tick();
-}
-
-function cancelUpdateCountdown() {
-  clearTimeout(updateTimer);
-  updateTimer = null;
-  $('update-cancel').classList.add('hidden');
-}
-
-async function installUpdate() {
-  cancelUpdateCountdown();
-  const bar = $('update-bar');
-  $('update-now').disabled = true;
-  bar.classList.remove('err');
-  $('update-text').textContent = 'Downloading the update… Map Forge will close and restart when it is installed.';
-  try {
-    const res = await fetch('/api/update/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    let text = await res.text();
-    try { text = JSON.parse(text).detail || text; } catch (e) { /* plain text */ }
-    $('update-text').textContent = res.ok ? text : 'Update failed: ' + text;
-    bar.classList.toggle('err', !res.ok);
-    if (!res.ok) $('update-now').disabled = false;
-  } catch (e) {
-    $('update-text').textContent = 'Update failed: could not reach the app.';
-    bar.classList.add('err');
-    $('update-now').disabled = false;
+    if (activeRoom === 'forge') { clearShape(); return; }
   }
-}
-checkForUpdate();
+  if (e.key === '?') { openOverlay('shortcuts-modal'); return; }
+  if (OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'))) return;
 
-// --------------------------------------------------------------- help tips
-(function helpTips() {
-  let pop = $('tip-pop');
-  if (!pop) {
-    pop = document.createElement('div');
-    pop.id = 'tip-pop';
-    pop.className = 'tip-pop hidden';
-    pop.setAttribute('role', 'tooltip');
-    document.body.appendChild(pop);
+  if (activeRoom === 'forge') {
+    if (e.key === 'Enter' && !closed && points.length >= 3) closeShape();
+    else if (e.key === 'Backspace') { e.preventDefault(); undoPoint(); }
+    else if (e.key === 'r' || e.key === 'R') randomSpot();
+    else if (e.key === '+' || e.key === '=') setZoom(viewZoom * 1.25);
+    else if (e.key === '-') setZoom(viewZoom / 1.25);
+    else if (e.key === '0') setZoom(1);
+    return;
   }
-  let owner = null;
-  function hide() { pop.classList.add('hidden'); if (owner) owner.classList.remove('on'); owner = null; }
-  function place() {
-    if (!owner) return;
-    const r = owner.getBoundingClientRect();
-    const w = pop.offsetWidth;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
-    let top = r.bottom + 8;
-    if (top + pop.offsetHeight > window.innerHeight - 8) top = r.top - pop.offsetHeight - 8;
-    pop.style.left = `${left + window.scrollX}px`;
-    pop.style.top = `${top + window.scrollY}px`;
-  }
-  function showTip(btn) {
-    if (owner === btn) { hide(); return; }
-    hide();
-    owner = btn;
-    btn.classList.add('on');
-    pop.textContent = btn.dataset.tip;
-    pop.classList.remove('hidden');
-    place();
-  }
-  document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.tip');
-    if (btn) { e.preventDefault(); e.stopPropagation(); showTip(btn); return; }
-    if (!e.target.closest('#tip-pop')) hide();
-  }, true);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && owner) { hide(); e.stopImmediatePropagation(); e.preventDefault(); }
-  }, true);
-  window.addEventListener('resize', hide);
-  document.addEventListener('scroll', place, true);
-}());
 
-// --------------------------------------------------------------- plan: hover details and enlarge
+  if (activeRoom === 'result') {
+    if ($('game-main') && !$('game-main').classList.contains('hidden') && $('game-main').offsetParent) {
+      if (e.key === 'ArrowLeft') { stepShot(-1); e.preventDefault(); return; }
+      if (e.key === 'ArrowRight') { stepShot(1); e.preventDefault(); return; }
+    }
+    if (activeResultMode === 'inspect') {
+      if (e.key === 'ArrowLeft') stepHistory(-1);
+      else if (e.key === 'ArrowRight') stepHistory(1);
+      else if (e.key === 'Delete' && current) { e.preventDefault(); discardProject(current); }
+      else if (e.key === 'k' || e.key === 'K') $('star-btn').click();
+      else if ((e.key === 'm' || e.key === 'M') && $('view-preview').classList.contains('active')) toggleMeasure();
+      else if (['1', '2', '3', '4', '5'].includes(e.key) && $('view-preview').classList.contains('active')) {
+        const kinds = ['', 'buildable', 'walkable', 'elevation', 'water'];
+        setOverlay(kinds[parseInt(e.key, 10) - 1]);
+      }
+    }
+  }
+});
+
+// =============================================================== 9. PLAN HOVER DETAILS, OVERLAYS & ENLARGE
 const mapTip = document.createElement('div');
 mapTip.className = 'map-tip hidden';
 document.body.appendChild(mapTip);
@@ -1899,17 +2063,11 @@ const HIT_PX = { base: 16, lair: 11, site: 11, place: 11, ford: 9, farm: 7 };
 const PRIORITY = { base: 0, lair: 1, site: 2, place: 3, ford: 4, farm: 5 };
 
 async function loadMarkers(result) {
-  if (result.markers) {
-    if (result === current) renderIntel(result);
-    return;
-  }
+  if (result.markers) { if (result === current) renderIntel(result); return; }
   try {
     const res = await fetch(`/api/projects/${result.project_id}/markers`);
-    if (res.ok) {
-      result.markers = await res.json();
-      if (result === current) renderIntel(result);
-    }
-  } catch (_) { /* hover details are a nicety */ }
+    if (res.ok) { result.markers = await res.json(); if (result === current) renderIntel(result); }
+  } catch (_) {}
 }
 
 function markerAt(img, event) {
@@ -1953,10 +2111,9 @@ function showMapTip(m, event) {
   mapTip.style.left = `${x}px`;
   mapTip.style.top = `${y}px`;
 }
-
 ['view-preview', 'modal-preview'].forEach((id) => {
   const img = $(id);
-  img.addEventListener('mousemove', (e) => showMapTip(markerAt(img, e), e));
+  img.addEventListener('mousemove', (e) => { if (!measureMode || id === 'modal-preview') showMapTip(markerAt(img, e), e); });
   img.addEventListener('mouseleave', () => mapTip.classList.add('hidden'));
 });
 
@@ -1980,35 +2137,26 @@ function setOverlay(kind) {
 }
 document.querySelectorAll('#overlay-bar .ovl').forEach((b) => { b.onclick = () => setOverlay(b.dataset.overlay); });
 
-function openPlan() {
-  if (!current) return;
-  $('modal-preview').src = $('view-preview').src;
-  openOverlay('map-modal');
-}
-function closePlan() { closeOverlay('map-modal'); }
+function openPlan() { if (!current) return; $('modal-preview').src = $('view-preview').src; openOverlay('map-modal'); }
 $('enlarge-btn').onclick = openPlan;
-$('view-preview').addEventListener('click', openPlan);
-$('map-modal-close').onclick = closePlan;
-$('map-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.classList.contains('map-modal-body')) closePlan(); });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('map-modal').classList.contains('hidden')) {
-    closePlan(); e.stopImmediatePropagation(); e.preventDefault();
-  }
-}, true);
+$('view-preview').addEventListener('click', () => { if (!measureMode) openPlan(); });
+$('map-modal-close').onclick = () => closeOverlay('map-modal');
+$('map-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.classList.contains('map-modal-body')) closeOverlay('map-modal'); });
 
-// --------------------------------------------------------------- Map Library (Your maps & Manage maps)
+// =============================================================== 10. UNIFIED FULL-WINDOW MAP LIBRARY
 let mapsCache = [];
 let mapShown = null;
 let mapsKindFilter = 'all';
-let manageKindFilter = 'all';
-let lastManageIndex = null;
+let multiMode = false;
+let trashOpen = false;
+const manageSel = new Set();
+let lastLibIdx = null;
+let mapsLoadSeq = 0;
+let mapDetailSeq = 0;
 
 function mapsStatus(text, isError) {
   $('maps-status').textContent = text || '';
   $('maps-status').style.color = isError ? '#eb9484' : '';
-}
-function escapeHtml(t) {
-  return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function shortDate(ts) {
   if (!ts) return '';
@@ -2024,25 +2172,42 @@ function recipeSummary(s) {
   if (s.seed !== null && s.seed !== undefined) bits.push(`Seed ${s.seed}`);
   return bits.join(' · ');
 }
-
-async function loadMaps(select, keepStatus) {
-  const res = await fetch('/api/maps');
-  mapsCache = res.ok ? await res.json() : [];
-  const cnt = $('maps-count');
-  if (cnt) {
-    cnt.textContent = `${mapsCache.length} map${mapsCache.length === 1 ? '' : 's'}`;
-    cnt.classList.toggle('hidden', mapsCache.length === 0);
-  }
-  renderMaps();
-  if (select && mapsCache.some((m) => m.folder === select)) {
-    showMap(select, keepStatus);
-  } else if (!select && mapShown && !mapsCache.some((m) => m.folder === mapShown)) {
-    mapShown = null;
-    $('map-detail').innerHTML = '<div class="empty-detail muted">Pick a map on the left to inspect its preview, edit camera height or weather, export it for friends, or load its forge settings.</div>';
-  }
+async function postJson(url, body) {
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
-function renderMaps() {
+function setMultiMode(on) {
+  multiMode = !!on;
+  if (!multiMode) manageSel.clear();
+  $('library-pane').classList.toggle('multi-mode', multiMode);
+  $('manage-btn').classList.toggle('primary', multiMode);
+  $('manage-btn').classList.toggle('ghost', !multiMode);
+  $('sel-strip').classList.toggle('hidden', !multiMode);
+  $('mg-delete-confirm').classList.add('hidden');
+  syncLibraryInspector();
+  renderMaps();
+}
+
+function toggleTrash(open) {
+  trashOpen = open !== undefined ? open : !trashOpen;
+  $('trash-toggle').classList.toggle('primary', trashOpen);
+  $('trash-toggle').classList.toggle('ghost', !trashOpen);
+  if (trashOpen) loadTrash();
+  syncLibraryInspector();
+}
+
+function syncLibraryInspector() {
+  $('mg-trash').classList.toggle('hidden', !trashOpen);
+  $('lib-bulk').classList.toggle('hidden', trashOpen || !multiMode);
+  $('map-detail').classList.toggle('hidden', trashOpen || multiMode);
+  updateBulkControls();
+}
+
+$('manage-btn').onclick = () => { trashOpen = false; setMultiMode(!multiMode); };
+$('trash-toggle').onclick = () => toggleTrash();
+$('trash-close').onclick = () => toggleTrash(false);
+
+function visibleLibraryMaps() {
   const q = $('maps-filter').value.trim().toLowerCase();
   const sort = $('maps-sort') ? $('maps-sort').value : 'newest';
   let list = mapsCache.filter((m) => {
@@ -2052,22 +2217,84 @@ function renderMaps() {
   });
   if (sort === 'name') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
   else if (sort === 'oldest') list = [...list].sort((a, b) => (a.modified || 0) - (b.modified || 0));
+  return list;
+}
 
-  $('maps-list').innerHTML = '';
-  list.forEach((m) => {
-    const b = document.createElement('button');
-    b.className = m.folder === mapShown ? 'on' : '';
-    b.dataset.folder = m.folder;
+async function loadMaps(select, keepStatus) {
+  const seq = ++mapsLoadSeq;
+  let loaded = [];
+  try {
+    const res = await fetch('/api/maps');
+    loaded = res.ok ? await res.json() : [];
+  } catch (_) { loaded = []; }
+  if (seq !== mapsLoadSeq) return;
+  mapsCache = loaded;
+  const badge = $('nav-lib-count');
+  badge.textContent = String(mapsCache.length);
+  badge.classList.toggle('hidden', mapsCache.length === 0);
+
+  const have = new Set(mapsCache.map((m) => m.folder));
+  [...manageSel].forEach((f) => { if (!have.has(f)) manageSel.delete(f); });
+  renderMaps();
+  if (!multiMode && !trashOpen && select && have.has(select)) {
+    showMap(select, keepStatus);
+  } else if (!select && mapShown && !have.has(mapShown)) {
+    mapShown = null;
+    $('map-detail').innerHTML = '<div class="empty-detail muted"><strong>Select a map on the left</strong><p>Inspect its minimap, tweak camera height or falling weather, rename it, export a .zip for friends, or load its recipe back into the War Table.</p></div>';
+  }
+  updateBulkControls();
+}
+
+function renderMaps() {
+  const list = visibleLibraryMaps();
+  const box = $('maps-list');
+  box.innerHTML = '';
+  list.forEach((m, idx) => {
+    const checked = manageSel.has(m.folder);
+    const active = !multiMode && m.folder === mapShown;
+    const card = document.createElement('div');
+    card.className = 'lib-card' + (active ? ' active' : '') + (checked ? ' checked' : '');
+    card.dataset.folder = m.folder;
     const dt = shortDate(m.modified);
-    b.innerHTML = `<img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
-      <div class="map-item-info">
-        <span class="map-item-title">${escapeHtml(m.title)}</span>
-        <span class="map-item-meta">${m.forged ? '<span class="forged-badge">Map Forge</span>' : '<span>Custom</span>'}${dt ? `<span>${escapeHtml(dt)}</span>` : ''}</span>
+    card.innerHTML = `
+      <input type="checkbox" class="lib-card-check" ${checked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.folder)}">
+      <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
+      <div class="lib-card-info">
+        <span class="lib-card-title" title="${escapeHtml(m.folder)}">${escapeHtml(m.title)}</span>
+        <span class="lib-card-meta">${m.forged ? '<span class="forged-badge">Map Forge</span>' : '<span>Custom</span>'}${dt ? `<span>${escapeHtml(dt)}</span>` : ''}</span>
       </div>`;
-    b.onclick = () => showMap(m.folder);
-    $('maps-list').appendChild(b);
+    const chk = card.querySelector('.lib-card-check');
+    chk.onclick = (e) => {
+      e.stopPropagation();
+      if (!multiMode) { multiMode = true; $('library-pane').classList.add('multi-mode'); $('manage-btn').classList.add('primary'); $('manage-btn').classList.remove('ghost'); $('sel-strip').classList.remove('hidden'); trashOpen = false; }
+      if (e.shiftKey && lastLibIdx !== null && lastLibIdx !== idx) {
+        const [a, b] = [Math.min(lastLibIdx, idx), Math.max(lastLibIdx, idx)];
+        for (let k = a; k <= b; k++) {
+          if (chk.checked) manageSel.add(list[k].folder); else manageSel.delete(list[k].folder);
+        }
+      } else {
+        if (chk.checked) manageSel.add(m.folder); else manageSel.delete(m.folder);
+      }
+      lastLibIdx = idx;
+      syncLibraryInspector();
+      renderMaps();
+    };
+    card.onclick = () => {
+      if (multiMode) {
+        if (manageSel.has(m.folder)) manageSel.delete(m.folder); else manageSel.add(m.folder);
+        lastLibIdx = idx;
+        syncLibraryInspector();
+        renderMaps();
+      } else {
+        trashOpen = false;
+        syncLibraryInspector();
+        showMap(m.folder);
+      }
+    };
+    box.appendChild(card);
   });
-  if (!list.length) $('maps-list').innerHTML = '<p class="muted small" style="padding:.6rem">No maps match this filter.</p>';
+  if (!list.length) box.innerHTML = '<p class="muted small" style="padding:1rem">No maps match this filter.</p>';
+  updateBulkControls();
 }
 
 document.querySelectorAll('#maps-kind-filter .fpill').forEach((btn) => {
@@ -2077,6 +2304,7 @@ document.querySelectorAll('#maps-kind-filter .fpill').forEach((btn) => {
     renderMaps();
   };
 });
+$('maps-filter').oninput = renderMaps;
 $('maps-sort').onchange = renderMaps;
 
 async function exportFolders(folders, onStatus) {
@@ -2101,71 +2329,84 @@ async function exportFolders(folders, onStatus) {
 }
 
 async function showMap(folder, keepStatus) {
+  const seq = ++mapDetailSeq;
   mapShown = folder;
   renderMaps();
-  if (!keepStatus) mapsStatus('');
+  if (!keepStatus && !multiMode) mapsStatus('');
   const res = await fetch(`/api/maps/${encodeURIComponent(folder)}`);
+  if (seq !== mapDetailSeq) return;
   if (!res.ok) { mapsStatus(await res.text(), true); return; }
   const d = await res.json();
+  if (seq !== mapDetailSeq) return;
   const weatherNames = { none: 'None', rain: 'Light rain', snow: 'Snow' };
   const rec = d.settings ? recipeSummary(d.settings) : '';
   $('map-detail').innerHTML = `
-    <div class="md-hero">
+    <div class="md-preview-box">
       <img src="/api/maps/${encodeURIComponent(d.folder)}/picture.png?${Date.now()}" alt="" onerror="this.style.display='none'">
-      <div class="md-hero-info">
-        <h3>${escapeHtml(d.title)}</h3>
-        <div class="md-facts">
-          <span class="tag">${d.players} players</span>
-          <span class="tag">${d.width} &times; ${d.height} cells</span>
-          <span class="tag">Folder: ${escapeHtml(d.folder)}</span>
-        </div>
-        ${rec ? `<div class="md-recipe"><span class="label" style="display:block;margin-bottom:.15rem">Forge recipe</span>${escapeHtml(rec)}</div>` : ''}
-        <div class="md-quick-actions">
-          ${d.settings ? '<button id="md-use" class="primary small-btn">Use these settings</button>' : ''}
-          <button id="md-export" class="ghost small-btn" title="Save as .zip to share with friends">Export .zip</button>
-          <button id="md-rename-btn" class="ghost small-btn" title="Rename this map folder and lobby name">Rename</button>
-          <button id="md-trash-btn" class="ghost small-btn danger" title="Move this map to Map Forge trash (restorable for 30 days)">Move to trash</button>
-        </div>
-        ${!d.settings ? '<p class="muted small" style="margin:0">Not made with Map Forge (or before maps remembered their settings), so there are no forge settings to load.</p>' : ''}
-      </div>
     </div>
-
+    <div class="md-title-edit">
+      <input type="text" id="md-rename-input" value="${escapeHtml(d.folder)}" maxlength="120" title="Folder and lobby map name">
+      <button type="button" id="md-rename-save" class="ghost small-btn">Rename</button>
+    </div>
+    <div class="md-facts">
+      <span class="tag">${d.players} players</span>
+      <span class="tag">${d.width} &times; ${d.height} cells</span>
+    </div>
+    ${rec ? `<div class="md-recipe"><span class="label">Forge recipe</span><span>${escapeHtml(rec)}</span><button id="md-use" class="primary small-btn">Load into War Table</button></div>`
+      : '<p class="muted small" style="margin:0">Not forged with Map Forge (or before settings were embedded).</p>'}
     <div class="md-edit-card">
       <div class="label">Edit installed map</div>
-      <div class="md-edit-grid">
-        <div class="field">
-          <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera can zoom out in game. Community maps use 650; stock maps 300.">?</button></span></div>
-          <input type="number" id="md-camera" min="200" max="2000" step="10" value="${d.camera_height || ''}" placeholder="game default">
-        </div>
-        <div class="field">
-          <div class="field-label"><span>Falling weather <button type="button" class="tip" aria-label="What is this?" data-tip="Rain or snow falling, or none. The light (a rainy map's dim light, say) was set when the map was forged and stays: to change it, use the map's settings and forge it again with another atmosphere.">?</button></span></div>
-          <select id="md-falling">${['none', 'rain', 'snow'].map((w) => `<option value="${w}" ${w === d.falling ? 'selected' : ''}>${weatherNames[w]}</option>`).join('')}</select>
+      <div class="field">
+        <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera zooms out in game. Community maps use 650; stock maps 300.">?</button></span></div>
+        <input type="number" id="md-camera" min="200" max="2000" step="10" value="${d.camera_height || ''}" placeholder="game default">
+        <div class="cam-chips">
+          <button type="button" class="chip small-chip md-cam-q" data-cam="300">300 Stock</button>
+          <button type="button" class="chip small-chip md-cam-q" data-cam="650">650 Std</button>
+          <button type="button" class="chip small-chip md-cam-q" data-cam="900">900 Wide</button>
         </div>
       </div>
-      <div class="inline">
-        <button id="md-save" class="primary small-btn">Save changes</button>
-        <span class="muted small">Changed a map you play online? Export and share it again so everyone has the same copy.</span>
+      <div class="field">
+        <div class="field-label"><span>Falling weather <button type="button" class="tip" aria-label="What is this?" data-tip="Rain or snow falling, or none. Lighting stays as forged.">?</button></span></div>
+        <select id="md-falling">${['none', 'rain', 'snow'].map((w) => `<option value="${w}" ${w === d.falling ? 'selected' : ''}>${weatherNames[w]}</option>`).join('')}</select>
+      </div>
+      <button id="md-save" class="primary small-btn">Save changes</button>
+    </div>
+    <div class="md-quick-actions">
+      <button id="md-export" class="ghost small-btn">Export .zip</button>
+      <button id="md-trash-btn" class="ghost small-btn danger">Move to trash</button>
+    </div>
+    <div id="md-trash-confirm" class="confirm-strip hidden">
+      <span class="small">Move "${escapeHtml(d.folder)}" to Map Forge's 30-day trash?</span>
+      <div class="mg-btn-pair">
+        <button type="button" id="md-trash-yes" class="danger small-btn">Move to trash</button>
+        <button type="button" id="md-trash-no" class="ghost small-btn">Cancel</button>
       </div>
     </div>`;
+
+  $('map-detail').querySelectorAll('.md-cam-q').forEach((c) => {
+    c.onclick = () => { $('md-camera').value = c.dataset.cam; };
+  });
   $('md-save').onclick = () => saveMap(d);
   if (d.settings) $('md-use').onclick = () => useSettings(d.settings);
   $('md-export').onclick = () => exportFolders([d.folder], mapsStatus);
-  $('md-rename-btn').onclick = async () => {
-    const next = (prompt('New map name (folder and lobby name):', d.folder) || '').trim();
-    if (!next || next === d.folder) return;
+  $('md-rename-save').onclick = async () => {
+    const next = $('md-rename-input').value.trim();
+    if (!next || next === d.folder) { mapsStatus('Edit the name box first.', true); return; }
     const r = await postJson(`/api/maps/${encodeURIComponent(d.folder)}/rename`, { name: next });
     if (!r.ok) { mapsStatus(await errorText(r), true); return; }
     const out = await r.json();
     mapsStatus(`Renamed "${d.folder}" to "${out.folder}".`);
     loadMaps(out.folder, true);
   };
-  $('md-trash-btn').onclick = async () => {
-    if (!confirm(`Move "${d.folder}" to Map Forge's trash? You can restore it from Manage maps -> Recently deleted for 30 days.`)) return;
+  $('md-trash-btn').onclick = () => $('md-trash-confirm').classList.remove('hidden');
+  $('md-trash-no').onclick = () => $('md-trash-confirm').classList.add('hidden');
+  $('md-trash-yes').onclick = async () => {
     const r = await postJson('/api/maps/batch/delete', { folders: [d.folder] });
     if (!r.ok) { mapsStatus(await errorText(r), true); return; }
     mapShown = null;
-    mapsStatus(`Moved "${d.folder}" to trash.`);
+    mapsStatus(`Moved "${d.folder}" to trash (open Trash to restore).`);
     loadMaps(null, true);
+    loadTrash();
   };
 }
 
@@ -2181,13 +2422,164 @@ async function saveMap(d) {
   showMap(d.folder, true);
 }
 
+// Bulk selection controls + live Prefix Before -> After preview
+function updateBulkControls() {
+  const n = manageSel.size;
+  $('mg-count').textContent = `${n} selected`;
+  ['mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { if ($(id)) $(id).disabled = n !== 1; });
+  const [one] = manageSel;
+  if ($('mg-name') && document.activeElement !== $('mg-name')) $('mg-name').value = n === 1 ? one : '';
+  ['mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { if ($(id)) $(id).disabled = n === 0; });
+  $('mg-single-card')?.classList.toggle('dim', n !== 1);
+  updatePrefixPreview();
+}
+
+function updatePrefixPreview() {
+  const box = $('prefix-preview');
+  if (!box) return;
+  const pre = $('mg-prefix').value;
+  const sel = [...manageSel];
+  if (!pre || !sel.length) { box.classList.add('hidden'); return; }
+  const rows = sel.slice(0, 3).map((name) => {
+    const next = name.startsWith(pre) ? name : pre + name;
+    return `<span>${escapeHtml(name)} &rarr; <b>${escapeHtml(next)}</b></span>`;
+  });
+  if (sel.length > 3) rows.push(`<span class="muted">+ ${sel.length - 3} more…</span>`);
+  box.innerHTML = rows.join('');
+  box.classList.remove('hidden');
+}
+
+$('mg-prefix').oninput = updatePrefixPreview;
+document.querySelectorAll('#prefix-quick .chip').forEach((c) => {
+  c.onclick = () => { $('mg-prefix').value = c.dataset.prefix; updatePrefixPreview(); $('mg-prefix').focus(); };
+});
+$('mg-all').onclick = () => { visibleLibraryMaps().forEach((m) => manageSel.add(m.folder)); renderMaps(); };
+$('mg-none').onclick = () => { manageSel.clear(); renderMaps(); };
+$('mg-view').onclick = () => { const [folder] = manageSel; setMultiMode(false); showMap(folder); };
+$('mg-rename').onclick = async () => {
+  const [folder] = manageSel;
+  const name = $('mg-name').value;
+  if (!name.trim() || name.trim() === folder) { mapsStatus('Type the new name first.', true); return; }
+  const res = await postJson(`/api/maps/${encodeURIComponent(folder)}/rename`, { name: name.trim() });
+  if (!res.ok) { mapsStatus(await errorText(res), true); return; }
+  const out = await res.json();
+  manageSel.clear(); manageSel.add(out.folder);
+  if (mapShown === folder) mapShown = out.folder;
+  mapsStatus(`Renamed "${folder}" to "${out.folder}".`);
+  loadMaps(null, true);
+};
+$('mg-use').onclick = async () => {
+  const [folder] = manageSel;
+  const res = await fetch(`/api/maps/${encodeURIComponent(folder)}`);
+  if (!res.ok) { mapsStatus(await errorText(res), true); return; }
+  const d = await res.json();
+  if (!d.settings) { mapsStatus(`"${folder}" has no embedded Map Forge settings.`, true); return; }
+  useSettings(d.settings);
+};
+async function managePrefix(remove) {
+  const text = $('mg-prefix').value;
+  if (!text.trim()) { mapsStatus('Type the prefix first.', true); return; }
+  const res = await postJson(`/api/maps/batch/prefix?remove=${remove}`, { folders: [...manageSel], prefix: text });
+  if (!res.ok) { mapsStatus(await errorText(res), true); return; }
+  const out = await res.json();
+  const n = Object.keys(out.renamed).length;
+  manageSel.clear(); Object.entries(out.renamed).forEach(([, nw]) => manageSel.add(nw));
+  mapsStatus(`${remove ? 'Removed the prefix from' : 'Added the prefix to'} ${n} map${n === 1 ? '' : 's'}.`
+    + (out.problems.length ? ` Not renamed: ${out.problems.join('; ')}` : ''), out.problems.length > 0);
+  loadMaps(null, true);
+}
+$('mg-prefix-add').onclick = () => managePrefix(false);
+$('mg-prefix-remove').onclick = () => managePrefix(true);
+$('mg-export').onclick = () => exportFolders([...manageSel], mapsStatus);
+$('mg-delete').onclick = () => {
+  const n = manageSel.size;
+  if (!n) return;
+  $('mg-delete-msg').textContent = `Move ${n} map${n === 1 ? '' : 's'} to Map Forge's 30-day trash?`;
+  $('mg-delete-confirm').classList.remove('hidden');
+};
+$('mg-delete-no').onclick = () => $('mg-delete-confirm').classList.add('hidden');
+$('mg-delete-yes').onclick = async () => {
+  const n = manageSel.size;
+  $('mg-delete-confirm').classList.add('hidden');
+  const res = await postJson('/api/maps/batch/delete', { folders: [...manageSel] });
+  if (!res.ok) { mapsStatus(await errorText(res), true); return; }
+  manageSel.clear();
+  mapsStatus(`Moved ${n} map${n === 1 ? '' : 's'} to trash - open Trash to restore.`);
+  loadMaps(null, true);
+  loadTrash();
+};
+
+async function loadTrash() {
+  try {
+    const res = await fetch('/api/maps-trash');
+    const items = res.ok ? await res.json() : [];
+    $('mg-trash-count').textContent = items.length ? `(${items.length})` : '';
+    const box = $('mg-trash-list');
+    box.innerHTML = items.length ? '' : '<p class="muted small">Trash is empty.</p>';
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'trash-row';
+      row.innerHTML = `<div class="trash-row-meta"><span>${escapeHtml(it.folder)}</span><span class="muted small">Deleted ${new Date(it.deleted * 1000).toLocaleDateString()}</span></div>
+        <button class="ghost small-btn">Restore</button>`;
+      row.querySelector('button').onclick = async () => {
+        const r = await fetch(`/api/maps-trash/${encodeURIComponent(it.id)}/restore`, { method: 'POST' });
+        if (!r.ok) { mapsStatus(await errorText(r), true); return; }
+        const { folder } = await r.json();
+        mapsStatus(`Restored "${folder}".`);
+        loadMaps(null, true);
+        loadTrash();
+      };
+      box.appendChild(row);
+    });
+  } catch (_) {}
+}
+
+async function importZipFiles(files) {
+  const got = [], problems = [];
+  for (const file of files) {
+    mapsStatus(`Installing ${file.name}…`);
+    let res = await fetch('/api/maps/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    if (res.status === 400) {
+      const m = await errorText(res);
+      if (/Already installed/i.test(m)) {
+        res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      } else { problems.push(`${file.name}: ${m}`); continue; }
+    }
+    if (!res.ok) { problems.push(`${file.name}: ${await errorText(res)}`); continue; }
+    const data = await res.json();
+    got.push(...(data.folders || [data.folder]));
+  }
+  mapsStatus((got.length ? `Installed "${got[0]}"` + (got.length > 1 ? ` and ${got.length - 1} more` : '') + ' into BFME2.' : '')
+    + (problems.length ? ` Not installed: ${problems.join('; ')}` : ''), problems.length > 0);
+  loadMaps(got[0] || null, true);
+}
+
+$('maps-import').onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (files.length) importZipFiles(files);
+};
+
+// Drag-and-drop .zip install anywhere over Map Library!
+let dragDepth = 0;
+const libPane = $('library-pane');
+libPane.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth += 1; $('lib-dropzone').classList.remove('hidden'); });
+libPane.addEventListener('dragover', (e) => { e.preventDefault(); });
+libPane.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('lib-dropzone').classList.add('hidden'); });
+libPane.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; $('lib-dropzone').classList.add('hidden');
+  const zips = [...(e.dataTransfer?.files || [])].filter((f) => f.name.toLowerCase().endsWith('.zip'));
+  if (!zips.length) { mapsStatus('Drop a .zip map file or map pack.', true); return; }
+  importZipFiles(zips);
+});
+
 function applySettings(s) {
   const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
   segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSeg(n, s[n]); });
   $('player-count').value = s.player_count; refreshPlayers();
   setSeg('layout', s.teams ? 'team' : 'ffa');
   if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();
-  const dial = (k, v) => { if (v !== null && v !== undefined) { $(`sym-${k}`).value = v; } };
+  const dial = (k, v) => { if (v !== null && v !== undefined) $(`sym-${k}`).value = v; };
   dial('terrain', s.terrain_symmetry ?? s.fairness); dial('bases', s.base_symmetry ?? s.fairness);
   dial('lairs', s.lair_symmetry ?? s.fairness); dial('sites', s.site_symmetry ?? s.fairness);
   refreshSym.forEach((f) => f());
@@ -2207,8 +2599,10 @@ function applySettings(s) {
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
   $('underdog').value = s.underdog || 'auto';
   syncTeams();
-  if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();
-  syncSymChips();
+  if (s.teams) $('team-sizes').value = s.teams.join(',');
+  syncHudTeamPill();
+  syncUnderdog();
+  syncSymVisuals();
   syncOverrides();
 }
 
@@ -2227,207 +2621,190 @@ function useSettings(s) {
     if (state.pick !== 'area') setSeg('pick', 'area');
     spot = null; points = poly.map((p) => [p[0], p[1]]); closed = true; shapeChanged();
   }
-  closeOverlay('maps');
-  closeOverlay('manage');
-  setWorkspace('forge');
-  toast(`Settings loaded - Forge makes this map again (seed ${s.seed}); clear the seed in Advanced for a new one like it.`);
+  setRoom('forge');
+  toast(`Settings loaded into War Table (seed ${s.seed}); clear the seed in Objectives for a fresh map like it.`);
 }
-$('maps-btn').onclick = () => { openOverlay('maps'); loadMaps(mapShown); };
 
-// --------------------------------------------------------------- Bulk Map Manager
-const manageSel = new Set();
-function manageStatus(text, isError) {
-  $('manage-status').textContent = text || '';
-  $('manage-status').style.color = isError ? '#eb9484' : '';
-}
-function manageVisible() {
-  const q = $('manage-filter').value.trim().toLowerCase();
-  return mapsCache.filter((m) => {
-    if (manageKindFilter === 'forged' && !m.forged) return false;
-    if (manageKindFilter === 'other' && m.forged) return false;
-    return !q || m.title.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q);
-  });
-}
-document.querySelectorAll('#manage-kind-filter .fpill').forEach((btn) => {
-  btn.onclick = () => {
-    manageKindFilter = btn.dataset.kind;
-    document.querySelectorAll('#manage-kind-filter .fpill').forEach((x) => x.classList.toggle('on', x === btn));
-    renderManage();
+// =============================================================== 11. SETTINGS, SETUP, UPDATES, TIPS, INIT
+$('settings-btn').onclick = async () => {
+  const s = await (await fetch('/api/settings')).json();
+  const st = await (await fetch('/api/status')).json();
+  $('set-game').value = s.game_dir_override || '';
+  $('set-game').placeholder = st.game_dir || 'Detected automatically';
+  $('set-maps').value = s.user_maps_override || '';
+  $('set-maps').placeholder = st.user_maps_dir || 'Detected automatically';
+  $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
+  $('set-camera').value = s.camera_height || '';
+  $('set-auto-update').checked = s.auto_install === true;
+  openOverlay('settings');
+};
+$('settings-close').onclick = () => closeOverlay('settings');
+$('guide-btn').onclick = () => { if (!$('guide-frame').src) $('guide-frame').src = '/guide'; openOverlay('guide'); };
+$('guide-close').onclick = () => closeOverlay('guide');
+$('settings-save').onclick = async () => {
+  const body = {
+    game_dir_override: $('set-game').value.trim() || null,
+    user_maps_override: $('set-maps').value.trim() || null,
+    camera_height: parseFloat($('set-camera').value) || null,
+    auto_install: $('set-auto-update').checked,
   };
-});
-document.querySelectorAll('#prefix-quick .chip').forEach((c) => {
-  c.onclick = () => { $('mg-prefix').value = c.dataset.prefix; $('mg-prefix').focus(); };
-});
+  const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
+  if (res.ok) { $('camera-height').value = body.camera_height || ''; syncOverrides(); refreshStatus(); }
+};
 
-function renderManage() {
-  const have = new Set(mapsCache.map((m) => m.folder));
-  [...manageSel].forEach((f) => { if (!have.has(f)) manageSel.delete(f); });
-  const list = manageVisible();
-  $('manage-list').innerHTML = '';
-  list.forEach((m, idx) => {
-    const row = document.createElement('label');
-    row.className = manageSel.has(m.folder) ? 'on' : '';
-    row.dataset.folder = m.folder;
-    row.innerHTML = `<input type="checkbox" ${manageSel.has(m.folder) ? 'checked' : ''}>
-      <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
-      <span class="name" title="${escapeHtml(m.folder)}">${escapeHtml(m.folder)}${m.forged ? '<br><span class="forged">Map Forge</span>' : ''}</span>`;
-    const box = row.querySelector('input');
-    box.onclick = (e) => {
-      if (e.shiftKey && lastManageIndex !== null && lastManageIndex !== idx) {
-        const [a, b] = [Math.min(lastManageIndex, idx), Math.max(lastManageIndex, idx)];
-        for (let k = a; k <= b; k++) {
-          if (box.checked) manageSel.add(list[k].folder); else manageSel.delete(list[k].folder);
-        }
-        renderManage();
-        return;
-      }
-      lastManageIndex = idx;
-    };
-    box.onchange = (e) => {
-      if (e.target.checked) manageSel.add(m.folder); else manageSel.delete(m.folder);
-      row.className = e.target.checked ? 'on' : '';
-      manageCount();
-    };
-    $('manage-list').appendChild(row);
-  });
-  if (!list.length) $('manage-list').innerHTML = '<p class="muted small">No maps match this filter.</p>';
-  manageCount();
+$('setup-btn').onclick = async () => {
+  const path = $('setup-path').value.trim();
+  if (!path) { $('setup-status').textContent = 'Enter the BFME2 install folder first.'; return; }
+  $('setup-status').textContent = 'Reading the game data - this can take a minute the first time…';
+  const response = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game_dir: path }) });
+  $('setup-status').textContent = await response.text();
+  if (response.ok) setTimeout(() => location.reload(), 1200);
+};
+
+function shortMapsPath(dir) {
+  if (!dir) return 'Maps';
+  const parts = String(dir).replace(/\\/g, '/').split('/').filter(Boolean);
+  return parts.length <= 2 ? parts.join('\\') : '…\\' + parts.slice(-2).join('\\');
+}
+async function refreshStatus() {
+  const status = await (await fetch('/api/status')).json();
+  const pill = $('status-pill');
+  const txt = $('status-pill-text');
+  if (status.ready) {
+    txt.textContent = `Installs to ${shortMapsPath(status.user_maps_dir)}`;
+    pill.title = `Game: ${status.game_dir}\nMaps: ${status.user_maps_dir}`;
+    pill.className = 'pill ok';
+  } else {
+    txt.textContent = status.game_dir_error || 'Game not found';
+    pill.title = status.game_dir_error || '';
+    pill.className = 'pill bad';
+  }
+  $('setup-pane').classList.toggle('hidden', !!status.ready);
+  if (status.game_dir) $('setup-path').value = status.game_dir;
+  return status;
 }
 
-function manageCount() {
-  const n = manageSel.size;
-  $('mg-count').textContent = `${n} selected`;
-  ['mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { $(id).disabled = n !== 1; });
-  const [one] = manageSel;
-  if (document.activeElement !== $('mg-name')) $('mg-name').value = n === 1 ? one : '';
-  ['mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { $(id).disabled = n === 0; });
-  $('mg-single-card')?.classList.toggle('dim', n !== 1);
-  $('mg-prefix-card')?.classList.toggle('dim', n === 0);
-  $('mg-batch-card')?.classList.toggle('dim', n === 0);
+const UPDATE_COUNTDOWN = 10;
+let updateTimer = null;
+async function checkForUpdate() {
+  let u;
+  try { const res = await fetch('/api/update'); if (!res.ok) return; u = await res.json(); } catch (_) { return; }
+  if (!u || !u.available) return;
+  $('update-notes').href = u.notes_url || u.releases_url;
+  $('update-text').textContent = `Version ${u.version} is available (you have ${u.current}).`;
+  if (u.can_install) { $('update-now').classList.remove('hidden'); $('update-now').onclick = installUpdate; }
+  else $('update-notes').textContent = "What's new - download";
+  $('update-dismiss').onclick = () => { cancelUpdateCountdown(); $('update-bar').classList.add('hidden'); };
+  $('update-cancel').onclick = () => { cancelUpdateCountdown(); $('update-text').textContent = `Version ${u.version} is available. Automatic update cancelled for now.`; };
+  $('update-bar').classList.remove('hidden');
+  if (u.can_install && u.auto_install) startUpdateCountdown(u.version);
 }
-async function reloadManage(keepStatus) {
-  const res = await fetch('/api/maps');
-  mapsCache = res.ok ? await res.json() : [];
-  renderManage();
-  renderMaps();
-  loadTrash();
-  if (!keepStatus) manageStatus('');
-}
-async function loadTrash() {
-  const res = await fetch('/api/maps-trash');
-  const items = res.ok ? await res.json() : [];
-  $('mg-trash-count').textContent = items.length ? `(${items.length})` : '';
-  $('mg-trash-list').innerHTML = items.length ? '' : '<p class="muted small">Nothing deleted.</p>';
-  items.forEach((it) => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<span>${escapeHtml(it.folder)}</span><span class="muted small">${new Date(it.deleted * 1000).toLocaleDateString()}</span>
-      <button class="ghost small-btn">Restore</button>`;
-    row.querySelector('button').onclick = async () => {
-      const r = await fetch(`/api/maps-trash/${encodeURIComponent(it.id)}/restore`, { method: 'POST' });
-      if (!r.ok) { manageStatus(await errorText(r), true); return; }
-      const { folder } = await r.json();
-      manageStatus(`Restored "${folder}".`);
-      reloadManage(true);
-    };
-    $('mg-trash-list').appendChild(row);
-  });
-}
-async function postJson(url, body) {
-  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-}
-$('manage-btn').onclick = () => { lastManageIndex = null; openOverlay('manage'); reloadManage(); };
-$('manage-close').onclick = () => closeOverlay('manage');
-$('manage-filter').oninput = renderManage;
-$('mg-all').onclick = () => { manageVisible().forEach((m) => manageSel.add(m.folder)); renderManage(); };
-$('mg-none').onclick = () => { manageSel.clear(); renderManage(); };
-$('mg-view').onclick = () => {
-  const [folder] = manageSel;
-  closeOverlay('manage');
-  openOverlay('maps');
-  loadMaps(folder);
-};
-$('mg-rename').onclick = async () => {
-  const [folder] = manageSel;
-  const name = $('mg-name').value;
-  if (!name.trim() || name.trim() === folder) { manageStatus('Type the new name in the box first.', true); return; }
-  const res = await postJson(`/api/maps/${encodeURIComponent(folder)}/rename`, { name: name.trim() });
-  if (!res.ok) { manageStatus(await errorText(res), true); return; }
-  const out = await res.json();
-  manageSel.clear(); manageSel.add(out.folder);
-  if (mapShown === folder) mapShown = out.folder;
-  manageStatus(`Renamed "${folder}" to "${out.folder}". Online, everyone needs the renamed copy.`);
-  reloadManage(true);
-};
-$('mg-use').onclick = async () => {
-  const [folder] = manageSel;
-  const res = await fetch(`/api/maps/${encodeURIComponent(folder)}`);
-  if (!res.ok) { manageStatus(await errorText(res), true); return; }
-  const d = await res.json();
-  if (!d.settings) { manageStatus(`"${folder}" wasn't made with Map Forge (or before maps remembered their settings) - no settings to load.`, true); return; }
-  closeOverlay('manage');
-  useSettings(d.settings);
-};
-async function managePrefix(remove) {
-  const text = $('mg-prefix').value;
-  if (!text.trim()) { manageStatus('Type the prefix first.', true); return; }
-  const res = await postJson(`/api/maps/batch/prefix?remove=${remove}`, { folders: [...manageSel], prefix: text });
-  if (!res.ok) { manageStatus(await errorText(res), true); return; }
-  const out = await res.json();
-  const n = Object.keys(out.renamed).length;
-  manageSel.clear(); Object.entries(out.renamed).forEach(([, nw]) => manageSel.add(nw));
-  manageStatus(`${remove ? 'Removed the prefix from' : 'Added the prefix to'} ${n} map${n === 1 ? '' : 's'}.` +
-    (out.problems.length ? ` Not renamed: ${out.problems.join('; ')}` : ''), out.problems.length > 0);
-  reloadManage(true);
-}
-$('mg-prefix-add').onclick = () => managePrefix(false);
-$('mg-prefix-remove').onclick = () => managePrefix(true);
-$('mg-delete').onclick = async () => {
-  const n = manageSel.size;
-  if (!confirm(`Move ${n} map${n === 1 ? '' : 's'} to Map Forge's trash? They leave the game's map list, and can be restored from "Recently deleted" for 30 days.`)) return;
-  const res = await postJson('/api/maps/batch/delete', { folders: [...manageSel] });
-  if (!res.ok) { manageStatus(await errorText(res), true); return; }
-  manageSel.clear();
-  manageStatus(`Moved ${n} map${n === 1 ? '' : 's'} to the trash - "Recently deleted" below brings them back.`);
-  reloadManage(true);
-};
-$('mg-export').onclick = () => exportFolders([...manageSel], manageStatus);
-$('mg-import').onchange = async (e) => {
-  const files = [...e.target.files];
-  e.target.value = '';
-  const got = [], problems = [];
-  for (const file of files) {
-    manageStatus(`Installing ${file.name}…`);
-    let res = await fetch('/api/maps/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-    if (res.status === 400) {
-      const m = await errorText(res);
-      if (/Already installed/.test(m) && confirm(`${file.name}: ${m} Replace with the copy in this file?`)) {
-        res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-      } else { problems.push(`${file.name}: ${m}`); continue; }
+function startUpdateCountdown(version) {
+  let left = UPDATE_COUNTDOWN;
+  const tick = () => {
+    $('update-text').textContent = `Version ${version} is available - updating in ${left} s; Map Forge will restart.`;
+    if (left <= 0) {
+      if (!$('busy').classList.contains('hidden')) { updateTimer = setTimeout(tick, 2000); return; }
+      cancelUpdateCountdown(); installUpdate(); return;
     }
-    if (!res.ok) { problems.push(`${file.name}: ${await errorText(res)}`); continue; }
-    got.push(...(await res.json()).folders);
+    left -= 1; updateTimer = setTimeout(tick, 1000);
+  };
+  $('update-cancel').classList.remove('hidden'); tick();
+}
+function cancelUpdateCountdown() { clearTimeout(updateTimer); updateTimer = null; $('update-cancel').classList.add('hidden'); }
+async function installUpdate() {
+  cancelUpdateCountdown();
+  const bar = $('update-bar');
+  $('update-now').disabled = true; bar.classList.remove('err');
+  $('update-text').textContent = 'Downloading the update… Map Forge will close and restart when it is installed.';
+  try {
+    const res = await fetch('/api/update/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const text = await errorText(res);
+    $('update-text').textContent = res.ok ? text : 'Update failed: ' + text;
+    bar.classList.toggle('err', !res.ok);
+    if (!res.ok) $('update-now').disabled = false;
+  } catch (_) {
+    $('update-text').textContent = 'Update failed: could not reach the app.';
+    bar.classList.add('err'); $('update-now').disabled = false;
   }
-  manageSel.clear(); got.forEach((f) => manageSel.add(f));
-  manageStatus((got.length ? `Installed ${got.length} map${got.length === 1 ? '' : 's'}.` : '') +
-    (problems.length ? ` Not installed: ${problems.join('; ')}` : ''), problems.length > 0);
-  reloadManage(true);
-};
-$('maps-close').onclick = () => closeOverlay('maps');
-$('maps-filter').oninput = renderMaps;
-$('maps-import').onchange = async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  mapsStatus(`Installing ${file.name}…`);
-  let res = await fetch('/api/maps/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-  let text = await res.text();
-  if (res.status === 400 && /already installed/.test(text) && confirm('A map with that folder name is already installed. Replace it with this one?')) {
-    res = await fetch('/api/maps/import?overwrite=true', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-    text = await res.text();
+}
+
+(function helpTips() {
+  let pop = $('tip-pop');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'tip-pop'; pop.className = 'tip-pop hidden'; pop.setAttribute('role', 'tooltip');
+    document.body.appendChild(pop);
   }
-  if (!res.ok) { let m = text; try { m = JSON.parse(m).detail || m; } catch (_) { /* text */ } mapsStatus(m, true); return; }
-  const { folder } = JSON.parse(text);
-  mapsStatus(`Installed "${folder}" - it's in the skirmish map list the next time the game scans its maps.`);
-  loadMaps(folder, true);
-};
+  let owner = null;
+  function hide() { pop.classList.add('hidden'); if (owner) owner.classList.remove('on'); owner = null; }
+  function place() {
+    if (!owner) return;
+    const r = owner.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    let top = r.bottom + 8;
+    if (top + pop.offsetHeight > window.innerHeight - 8) top = r.top - pop.offsetHeight - 8;
+    pop.style.left = `${left + window.scrollX}px`;
+    pop.style.top = `${top + window.scrollY}px`;
+  }
+  function showTip(btn) {
+    if (owner === btn) { hide(); return; }
+    hide(); owner = btn; btn.classList.add('on');
+    pop.textContent = btn.dataset.tip;
+    pop.classList.remove('hidden'); place();
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tip');
+    if (btn) { e.preventDefault(); e.stopPropagation(); showTip(btn); return; }
+    if (!e.target.closest('#tip-pop')) hide();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && owner) { hide(); e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+  window.addEventListener('resize', hide);
+  document.addEventListener('scroll', place, true);
+}());
+
+async function init() {
+  buildSegs();
+  syncTeams();
+  syncSymVisuals();
+  syncHudPlayers();
+  shapeChanged();
+  syncOverrides();
+  updateForgeLabel();
+  updateRoomNav();
+  const status = await refreshStatus();
+  if (status.camera_height) { $('camera-height').value = status.camera_height; syncOverrides(); }
+
+  const [types, regionList] = await Promise.all([
+    fetch('/api/types').then((r) => r.json()),
+    fetch('/api/regions').then((r) => r.json()),
+  ]);
+  buildCounters('lair-inputs', types.lairs);
+  buildCounters('site-inputs', types.sites);
+  regions = regionList;
+  $('region-chips').innerHTML = regions.map((r) =>
+    `<button type="button" class="chip" data-id="${r.id}" title="${(r.lore || '').replace(/"/g, '&quot;')}"><i class="dot" style="background:${r.color}"></i>${r.name}</button>`).join('');
+  $('region-chips').querySelectorAll('.chip').forEach((c) => {
+    c.onclick = () => pickRegion(c.dataset.id);
+    c.onmouseenter = () => { hoveredRegionId = c.dataset.id; redraw(); };
+    c.onmouseleave = () => { hoveredRegionId = null; redraw(); };
+  });
+
+  mapImage.onload = () => {
+    canvas.height = Math.round(canvas.width * mapImage.naturalHeight / mapImage.naturalWidth);
+    $('canvas-wrap').classList.remove('loading');
+    redraw();
+  };
+  mapImage.onerror = () => { $('canvas-wrap').classList.remove('loading'); };
+  mapImage.src = '/api/schematic.png?' + Date.now();
+
+  // Preload Map Library count quietly for the top bar badge
+  loadMaps(null, true);
+  checkForUpdate();
+}
+
+init();
