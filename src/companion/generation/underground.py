@@ -1739,8 +1739,15 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                 z, f = fall
                 falls.append(f)
 
+    # Floor levels and ramps (floor_levels): the floor and its walls lifted together
+    keep_ = deck | ((z < water_level + 1) if water_level is not None else np.zeros(z.shape, bool))
+    lift_, level_plan = floor_levels(x, y, starts, hall_r, expansion, battle_caves, center, great, keep_, falls, seed,
+                                     fair=not own or free < .3, form=form)
+    z = z + lift_
     t = Terrain(z=z, x=x, y=y, sx=x, sy=y, border=border, width=width, height=height, starts=list(starts),
                 start_level=FLOOR, water_level=water_level)
+    t.levels = level_plan
+    t.top_lift = float(lift_.max())
     t.start_dist = start_dist
     t.corridors = [line for line, _ in tunnels]
     t.fords = fords
@@ -1772,6 +1779,75 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     worn = (1 - smoothstep(30, 90, tunnel_core)) * walled
     t.track = worn * (smoothstep(400, 600, start_dist) * .7 + .3)
     return t
+
+
+# --- Floor levels (UG4; owner 2026-12-10: "using ramps to change heights between different sections"). Every delving
+# was one flat floor; the reference cave maps all have two to four levels. A plan by chance: flat; shelves (the bases'
+# halls raised); terraces (three steps: the hub, the galleries and expansion caverns, the bases' halls); a sunken middle (the
+# hub and battle caverns below everything else). Ramps run where a level's ground leaves it - the ways out of a hall,
+# into the hub - over 380-550, so armies walk them; the bases' halls level. Near water, bridges and falls the floor
+# keeps FLOOR (their heights are fitted to it); chasms go down from wherever the floor stands. Fair maps: every base the same; free ones (Natural, Wild) each its own rise.
+LEVEL_PLANS = (('flat', .3), ('shelves', .35), ('terraces', .2), ('sunken', .15))
+LEVEL_RISE = (40.0, 70.0)       # one level's rise
+LEVEL_RAMP = (380.0, 550.0)     # a ramp's length (its steepest ~1.5x rise / length)
+LEVEL_KEEP = 150.0              # the floor keeps FLOOR this close to water, chasms, bridges and falls (then ramps)
+FORCE_LEVELS = None             # tests: this plan
+LEVEL_WORDS = dict(shelves='raised bases', terraces='terraces', sunken='sunken middle')   # the realm line
+
+
+def floor_levels(x, y, starts, hall_r, expansion, battle_caves, center, great, keep, falls, seed, fair, form=None):
+    """The rise of the floor over FLOOR everywhere (0 = FLOOR): (lift, plan). `keep` = cells whose height must stay
+    (water, the abyss, bridge decks); `fair` = every base the same rise."""
+    rng = random.Random(seed + 9900)
+    kinds = [k for k, _ in LEVEL_PLANS]
+    weights = [w for _, w in LEVEL_PLANS]
+    if form == 'descent':
+        weights = [.15, .2, .25, .4]          # the descent: every way running down to the middle, more often
+    plan = FORCE_LEVELS if FORCE_LEVELS in kinds else odds.draw('ug_levels', kinds, weights, rng)
+    if plan == 'flat':
+        return np.zeros(x.shape), plan
+    rise = rng.uniform(*LEVEL_RISE)
+    ramp = rng.uniform(*LEVEL_RAMP)
+    n = len(starts)
+    base_rise = [rise] * n if fair else [rise * rng.uniform(.6, 1.25) for _ in range(n)]
+    if plan == 'shelves':
+        default, exp_rise = 0.0, 0.0
+    elif plan == 'terraces':                     # three steps: the middle, the galleries and caverns, the bases
+        rise *= .8
+        default, exp_rise = rise, rise
+        base_rise = [b * .8 + rise for b in base_rise]
+    else:                                        # sunken: everything but the middle a level up
+        default, exp_rise = rise, rise
+        base_rise = [max(b, rise) for b in base_rise]
+
+    down = ramp * max(1.0, max(default, exp_rise) / rise)     # the way down to the middle drops the whole height
+
+    def inside(cx, cy, r, length=ramp):
+        """1 within r of (cx, cy), falling to 0 over `length` beyond (a wobbly edge, not a drawn circle)."""
+        d = np.hypot(x - cx, y - cy) + 40 * gradient_noise(x, y, scale=300, seed=seed + 9901)
+        return 1 - smoothstep(r, r + length, d)
+
+    lift = np.full(x.shape, default)
+    for c, rr, _ in expansion or ():
+        if exp_rise != default:
+            w = inside(c[0], c[1], rr * .9)
+            lift = lift * (1 - w) + exp_rise * w
+    hub = inside(center[0], center[1], great, down)
+    for (bx, by), br in battle_caves:
+        hub = np.maximum(hub, inside(bx, by, br * .9, down))
+    lift *= 1 - hub
+    # bridges, water and falls keep their height (the chasms simply go down from wherever the floor stands)
+    near = distance_to(keep) * CELL if keep.any() else np.full(x.shape, np.inf)
+    for f in falls or ():
+        near = np.minimum(near, np.hypot(x - f['x'], y - f['y']) - 120)
+    held = smoothstep(LEVEL_KEEP, LEVEL_KEEP + ramp * max(1.0, max(base_rise) / rise), near)
+    # last, the bases' halls: level out past their farm rings (their pads are levelled to the ground round them - on
+    # a slope they cut steps into it), the ramps in the ways out
+    flat_r = max(hall_r, FARM_RINGS[-1][1] + 120.0)
+    for (sx, sy), b in zip(starts, base_rise):
+        w = inside(sx, sy, flat_r)
+        lift = lift * (1 - w) + b * w
+    return lift * held, plan
 
 
 def _open_share(open_, half):
@@ -1826,10 +1902,11 @@ def _crack(mid, angle, length, breadth, rng):
     return polys
 
 
-def camera_ground():
+def camera_ground(top_lift=0.0):
     """(cameraGroundMinHeight, cameraGroundMaxHeight) keeping the camera's
-    ground level on the hall floor, so walls never lift it."""
-    return FLOOR - 10.0, FLOOR + 25.0
+    ground level on the hall floor, so walls never lift it - up to the
+    highest floor level (floor_levels), so a raised shelf has its own."""
+    return FLOOR - 10.0, FLOOR + 25.0 + top_lift
 
 
 # Solid rock (the tops between halls) and the abyss's depths are pure black, as on every reference cave map (EA's Blue

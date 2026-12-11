@@ -1159,7 +1159,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                               bridges=bridges_made,
                               monument=1 if veg.get('GreatHallColumns') else 0,
                               realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')}"
-                                    + ''.join(f', {w}' for w in [underground.BASE_LAYOUT_WORDS.get(getattr(t, 'base_layout', None))] if w) + ')')
+                                    + ''.join(f', {w}' for w in [underground.BASE_LAYOUT_WORDS.get(getattr(t, 'base_layout', None)),
+                                                                 underground.LEVEL_WORDS.get(getattr(t, 'levels', None))] if w) + ')')
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)
@@ -1214,7 +1215,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     camera = float(options.camera_height or auto_camera(width, height))
     blank.set_world(m, cameraMaxHeight=camera)
     if below:
-        low, high = underground.camera_ground()
+        low, high = underground.camera_ground(getattr(t, 'top_lift', 0.0))
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
         ini += underground.lighting(m, getattr(t, 'delving', None))
         underground.add_cave_sky(m, t)
