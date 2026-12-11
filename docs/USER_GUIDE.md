@@ -357,6 +357,30 @@ line says what is around it ("The sea to the west · the Blue Mountains to the n
 
 Beyond the landform, each map draws several things of its own by chance, so no two look alike - even from the same spot:
 
+- **More than one main feature.** Besides its landform, a map may hold one to three more big shapes - a hill, a
+  plateau, a crater, a lake in a hollow - smaller than the landform's own, away from the bases and from each other.
+  Bigger maps get more of them. A fair map repeats each one in every share (the same shape, turned); a looser one
+  puts each wherever it fits. On a map of two sides (two teams, or a 1v1) the landform's own hill, plateau, crater
+  or basin needn't sit in the middle: by chance it stands as a pair on the flanks, or one before each side, and
+  the middle is left open.
+- **Waterfalls.** Where the land already makes a cliff rising from low ground near the water - a plateau's rim, a
+  terrace, a bluff, the frame - a stream may run across the top from a tarn and pour over it into a pool below.
+  The step is sheer where the fall stands, and there's water above it and below it, never a fall out of dry
+  rock. Most maps with such a cliff get one or two, some none; a fair map gets the same falls in every share.
+  The stream is about as wide as the fall where it goes over, and wider further back, with banks above its
+  water all the way; where the land falls away beside it there is no fall. Nothing grows in the
+  pool or the stream.
+- **Water of its own kind.** A map whose water is a braided river, a marsh, scattered pools or a great lake
+  doesn't get extra ponds on top; the ordinary rivers-and-ponds maps do. Middle-sized lakes may be twin pools
+  joined by a neck or a crescent, not only an oval; long meres bend and widen along their length, and a
+  stream joining a pond to a river wanders as a stream does. Gullies and dells stay dry hollows.
+- **Rock between the sides.** On a team map the mountain spurs and the ridge with passes run between the two
+  teams, not between teammates - also on uneven teams and below Balanced, where the ridge couldn't be made
+  before.
+- **Snow.** Snow lies a set height above the bases' own ground, so how snowy a map is follows its region, not
+  how high the land happened to be drawn: snow on the Ettenmoors' rises, Moria's mountains snow-topped, Erebor
+  green with snow only on the highest crags, as on EA's own maps. Where snow meets grass it thins out
+  over a broken band of snowy earth, and bare rock up by the snow is snow-dusted, not a hard white edge.
 - **Grown features.** The generator reads the land and grows a few bold shapes where it already leans that way: an existing rise
   made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes),
   flat-topped mesas or a great plateau on the highs, hollows in the lows, a broken crater wall, tablelands at different

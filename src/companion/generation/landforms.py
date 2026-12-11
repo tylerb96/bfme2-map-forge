@@ -92,6 +92,59 @@ def smoothstep(a, b, v):
 
 
 RADIAL = ('hill', 'basin', 'plateau', 'crater')      # shapes built round the map's middle
+PAIRED = RADIAL                                      # ...that may be built as a pair or a set instead (apply)
+# Where a two-sided map's (two teams, or a 1v1) hill, plateau or basin stands (terrain.build, own dice): in the middle,
+# a pair on the flanks (across the line between the sides) or a pair forward, one before each side. Owner 2026-12-10:
+# team maps all had "a central feature".
+SPOTS = (('middle', .4), ('flanks', .35), ('forward', .25))
+
+
+# Extra main features (owner 2026-12-11: "having multiple main features in a map is great ... larger maps can
+# handle more of them"; "seems like we just get one hill or one pond in the middle"). Beside the landform, a map
+# may hold one to three more big shapes - a hill, a mesa-like plateau, a crater, a lake basin - smaller than a
+# landform's, away from the bases and from each other. A fair map repeats each in every share (the same shape,
+# turned); a loose one places each where it fits. Bigger maps draw more of them.
+EXTRA_KINDS = (('hill', .28), ('plateau', .24), ('crater', .24), ('basin', .24))
+EXTRA_COUNT = ((6500, (.3, .5, .2, 0.0)), (9000, (.15, .45, .3, .1)), (1e9, (.1, .3, .4, .2)))   # by the map's side
+EXTRA_COPIES = 8           # never more shapes than this in all (a fair 8-player map: one feature, eight copies)
+
+
+def extras(starts, center, extent, seed, fold, start_angle, fair, start_blend, taken, farm_reach=1100.0):
+    """[(kind, spots, scale)] - the extra features (EXTRA_KINDS), each at its spots: `fold` turned copies on a fair
+    map, one spot otherwise. `taken`: [(point, radius)] already used (the landform's own shape). Own dice.
+    Never in the middle - that is the landform's (owner 2026-12-10: team maps all "a central feature"; with the
+    extras free to go there, 16 of 48 team maps had something in the middle, main 1) - and clear of each base's
+    farm rings (`farm_reach`; nearer, three 4v4s and 3v3s lost farm sites - local/scratch play probe 2026-12-11)."""
+    rng = random.Random(seed + 1630)
+    ex, ey = extent
+    side = math.sqrt(ex * ey)
+    weights = next(w for top, w in EXTRA_COUNT if side < top)
+    count = odds.draw('extra_count', [0, 1, 2, 3], list(weights), rng)
+    copies = fold if fair and fold > 1 else 1
+    count = min(count, EXTRA_COPIES // copies)
+    out, taken = [], list(taken)
+    R = min(ex, ey) / 2
+    for _ in range(count):
+        kind = odds.draw('extra_form', [k for k, _ in EXTRA_KINDS], [w for _, w in EXTRA_KINDS], rng)
+        scale = rng.uniform(.38, .55)
+        rad = min(ex, ey) * .2 * scale * (1.15 if kind == 'basin' else 1.0)
+        for _ in range(40):
+            if copies > 1:
+                a = start_angle + rng.uniform(0, 2 * math.pi / copies)
+                rr = rng.uniform(.18, 1.0) * max(R - rad - 450, 1.0)
+                pts = [(center[0] + rr * math.cos(a + 2 * math.pi * k / copies),
+                        center[1] + rr * math.sin(a + 2 * math.pi * k / copies)) for k in range(copies)]
+            else:
+                pts = [(rng.uniform(rad + 450, ex - rad - 450), rng.uniform(rad + 450, ey - rad - 450))]
+            if all(min(math.dist(p, s) for s in starts) > max(start_blend + 550, farm_reach + 100) + rad * .85
+                   and math.dist(p, center) > .3 * R + .6 * rad
+                   and rad + 400 < p[0] < ex - rad - 400 and rad + 400 < p[1] < ey - rad - 400
+                   and all(math.dist(p, q) > rad + rq + 300 for q, rq in taken)
+                   for p in pts) and all(math.dist(p, q) > 2 * rad + 300 for i, p in enumerate(pts) for q in pts[i + 1:]):
+                out.append((kind, pts, scale))
+                taken += [(p, rad) for p in pts]
+                break
+    return out
 
 
 def choose(weights, roughness, option, seed, radial=1.0):
@@ -103,7 +156,7 @@ def choose(weights, roughness, option, seed, radial=1.0):
     rough = float(np.clip(roughness, 0, 1))
     pool = dict(open=1.0 - .6 * rough, hill=.8, basin=.35 + .1 * (1 - rough), ridges=.15 + 1.1 * rough,
                 terraces=.1 + .9 * rough, plateau=.35 + .6 * rough, highground=.5 + .3 * rough,
-                canyon=.05 + .15 * rough, crater=.02, vales=.4 + .4 * rough, dunes=0.0,
+                canyon=.12 + .2 * rough, crater=.15, vales=.4 + .4 * rough, dunes=0.0,
                 drumlins=.3 + .2 * (1 - rough), badlands=.02)
     for region, share in weights.items():
         for form, factor in REGION_BIAS.get(region, {}).items():
@@ -161,13 +214,16 @@ def terrace(u, steps, riser=.28):
     return (k + smoothstep(1 - riser, 1.0, frac)) / steps
 
 
-def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, rough, seed, start_blend, moat=False):
+def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, rough, seed, start_blend, moat=False,
+          pair=None, spots=None, scale=None):
     """The landform laid over height array `z`. Returns (z, info): info
     carries what later steps need ('central_lake' for the basin). Noise is
     sampled at (sx, sy), the mirror-folded coordinates in free-for-all, so
     every wedge gets the same shape. moat: a great lake will ring the
     central hill or plateau, so keep it small enough for the water to pass
-    between it and the bases' level ground."""
+    between it and the bases' level ground. pair=(vx, vy): a hill, plateau, crater or basin built twice, smaller, at
+    center +- (vx, vy) - a point mirror, so a fair two-sided map stays fair - and the middle left open. spots: the
+    same shape at each of these points instead (extra features, `extras`), `scale` its size."""
     info = dict(form=form)
     if form == 'open':
         return z, info
@@ -175,6 +231,19 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     cx, cy = center
     ex = min(extent)
     r = np.hypot(x - cx, y - cy)
+    shrink = 1.0
+    if spots is None and pair is not None:
+        spots = [(cx + pair[0], cy + pair[1]), (cx - pair[0], cy - pair[1])]
+    near_x = near_y = None
+    if spots and form in PAIRED:
+        d_ = np.stack([np.hypot(x - px, y - py) for px, py in spots])
+        nearest = d_.argmin(axis=0)
+        r = d_.min(axis=0)
+        near_x, near_y = np.asarray(spots, float)[nearest, 0], np.asarray(spots, float)[nearest, 1]
+        shrink = .62 if scale is None else scale
+        moat = False
+    else:
+        spots = pair = None
     # Every archetype leaves the bases and their first farm ring alone.
     # The bases and their farm rings (out to ~960) stay as they are; the shape
     # comes in fully soon after, so a crater wall or a plateau's edge still
@@ -189,20 +258,28 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
 
     moat_cap = (min(math.dist(s, center) for s in starts) - start_blend * .9 - 30) if moat else 1e9
     if form == 'hill':
-        radius = min(ex * rng.uniform(.15, .2), moat_cap)
+        radius = min(ex * rng.uniform(.15, .2) * shrink, moat_cap)
         height = 95 + 80 * rough + rng.uniform(0, 30)
         wob = 1 + .14 * fbm(sx, sy, scale=600, seed=seed + 1510, octaves=2)
+        if spots:
+            # a smaller hill of a pair or set: a few even terraces on a small round read as stamped rings - so
+            # one step or two, on a more ragged, lopsided outline
+            wob = 1 + .26 * fbm(sx, sy, scale=380, seed=seed + 1511, octaves=3)
         u = np.clip(1 - r / (radius * wob), 0, 1)
         u = smoothstep(0, .75, u)                        # a flat summit over the last quarter
         z = calm(radius)
         steps = 2 if height < 110 else 3
+        if spots:
+            steps = 1 if height < 125 else 2
         shape = terrace(u, steps, riser=.32) * .75 + u * .25
         z = z + height * shape * keep
         info.update(summit=(cx, cy), summit_radius=radius * .25, radius=radius)
     elif form == 'basin':
-        radius = ex * rng.uniform(.2, .26)
+        radius = ex * rng.uniform(.2, .26) * shrink
         depth = 45 + 45 * rough
-        wob = 1 + .18 * fbm(sx, sy, scale=700, seed=seed + 1520, octaves=2)
+        # (the wobble's scale with the bowl's size: at 700 a small one - a pair's, an extra - stayed a circle)
+        wob = 1 + (.18 if spots is None else .26) * fbm(sx, sy, scale=min(700.0, max(220.0, radius * 1.1)), seed=seed + 1520,
+                                                        octaves=2)
         bowl = 1 - smoothstep(radius * .35, radius, r * wob)
         # Flatten the bowl floor towards one level so a lake reads as a lake.
         floor = level - depth
@@ -211,8 +288,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
     elif form == 'ridges':
         z = z + _ridges(x, y, sx, sy, starts, center, ex, rough, seed, rng) * keep
     elif form == 'plateau':
-        reach = min(math.dist(s, center) for s in starts)
-        radius = min(ex * rng.uniform(.17, .24), reach * .58, moat_cap / 1.12)
+        reach = min(math.dist(s, p) for s in starts for p in (spots or [center]))
+        radius = min(ex * rng.uniform(.17, .24) * shrink, reach * .58, moat_cap / 1.12)
         height = 60 + 60 * rough + rng.uniform(0, 25)
         wob = 1 + .2 * fbm(sx, sy, scale=520, seed=seed + 1550, octaves=3)
         z = calm(radius)
@@ -241,17 +318,19 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         info.update(canyon=True)
     elif form == 'crater':
         # Sized from the start ring, so the walls stand clear of every base.
-        radius = min(math.dist(starts[0], center) * rng.uniform(.42, .55), ex * .22)
+        radius = min(math.dist(starts[0], center) * rng.uniform(.42, .55), ex * .22) * shrink
         wall = 70 + 60 * rough + rng.uniform(0, 25)
         width = radius * rng.uniform(.13, .2)
         z = calm(radius * 1.15, .75)
-        wob = 1 + .08 * fbm(sx, sy, scale=500, seed=seed + 1580, octaves=2)
+        wob = 1 + (.08 if spots is None else .2) * fbm(sx, sy, scale=min(500.0, max(200.0, radius * .9)), seed=seed + 1580,
+                                                       octaves=2)
         ring = np.exp(-((r - radius * wob) / width) ** 2)
         # A breach facing every base (fair), so each can march in.
-        ang = np.arctan2(y - cy, x - cx)
+        ox, oy = (cx, cy) if near_x is None else (near_x, near_y)     # each crater of a pair or set its own middle
+        ang = np.arctan2(y - oy, x - ox)
         arc = np.full_like(z, 1e9)
         for px, py in starts:
-            a = math.atan2(py - cy, px - cx)
+            a = np.arctan2(py - oy, px - ox)
             arc = np.minimum(arc, np.abs(np.angle(np.exp(1j * (ang - a)))) * r)
         gap = smoothstep(140, 360, arc)
         floor = (30 + 25 * rough) * (1 - smoothstep(radius * .55, radius * .95, r))
@@ -316,6 +395,13 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         stepped = level + step * (np.floor(base / step) + smoothstep(.7, 1.0, base / step - np.floor(base / step)))
         lift = (35 + 40 * rough) * mask
         z = z * (1 - mask) + (stepped + lift) * mask
+    if spots:
+        # two or more shapes, no one summit or centre-piece: the middle is open ground (the landmark keeps the centre)
+        for k in ('summit', 'summit_radius', 'radius'):
+            info.pop(k, None)
+        info.update(spots=spots, spot_radius=radius)
+        if pair is not None:
+            info.update(pair=pair)
     return z, info
 
 
@@ -567,15 +653,23 @@ MASSIF_KINDS = {            # kind: weight when the amount is left to the map
 MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.85, 1.15)}
 
 
-def _gap_angles(starts, center, fold, start_angle, fair):
+def _gap_angles(starts, center, fold, start_angle, fair, team_ids=None):
     """Directions from the centre that run between neighbouring bases (or
-    teams): on a fair map the ideal ones, so every share gets the same."""
+    teams): on a fair map the ideal ones, so every share gets the same.
+    With teams (team_ids, one per start) only the gaps between bases of two
+    different teams: rock between teammates split allies, and a two-sided
+    team map below Balanced or with uneven teams could never have its divide
+    (owner 2026-12-11: team maps all play alike, more so at low fairness)."""
     if fair and fold > 1:
         return [start_angle + 2 * math.pi * (k + .5) / fold for k in range(fold)]
-    a = sorted(math.atan2(y - center[1], x - center[0]) for x, y in starts)
+    a = sorted((math.atan2(y - center[1], x - center[0]), (team_ids[k] if team_ids else k))
+               for k, (x, y) in enumerate(starts))
     if len(a) < 2:
-        return [a[0] + math.pi] if a else [0.0]
-    return [(p + (q if q > p else q + 2 * math.pi)) / 2 for p, q in zip(a, a[1:] + a[:1])]
+        return [a[0][0] + math.pi] if a else [0.0]
+    pairs = list(zip(a, a[1:] + a[:1]))
+    if team_ids and len(set(team_ids)) > 1:
+        pairs = [(p, q) for p, q in pairs if p[1] != q[1]]
+    return [(p + (q if q > p else q + 2 * math.pi)) / 2 for (p, _), (q, _) in pairs]
 
 
 def _local(x, y, center, angle):
@@ -586,7 +680,7 @@ def _local(x, y, center, angle):
 
 
 def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirror, fold=1,
-            start_angle=0.0, choice='auto', farm_min=6, vary=False, crown_at=None):
+            start_angle=0.0, choice='auto', farm_min=6, vary=False, crown_at=None, team_ids=None):
     """Raise impassable rock masses. Returns (z, rock mask, lift, info).
     Kept off every base's level ground (its farm sites are found round the
     rock afterwards); on a fair map (mirror >= FOLD) every share gets the same
@@ -598,7 +692,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         return none
     kinds = list(MASSIF_KINDS)
     weights = list(MASSIF_KINDS.values())
-    if fold == 2:
+    if fold == 2 or (team_ids and len(set(team_ids)) == 2):
         # Two sides (a 1v1, two teams): the divide - a ridge between them with
         # its passes, the official two-sided maps' classic - comes up more often
         # (~24% instead of ~10%; elsewhere it can't be built and turns to spurs). Halving it was tried for open
@@ -614,7 +708,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     if kind == 'none':
         return none
     fair = mirror >= FOLD and fold > 1
-    gaps = _gap_angles(starts, center, fold, start_angle, fair)
+    gaps = _gap_angles(starts, center, fold, start_angle, fair, team_ids)
     if not fair:
         # Below the fold the rock needn't follow the ring of bases: its
         # directions wander and its middle moves off the map's middle, the

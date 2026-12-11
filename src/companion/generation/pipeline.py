@@ -540,6 +540,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50,
                           links=layout_open, blocked=layout_blocked)
 
+    surface_falls, fall_areas, fall_streams = [], [], []
+    if not below:
+        # Waterfalls where the land makes a cliff (falls.py; owner 2026-12-11: the special water features were lost)
+        from companion.generation import falls as falls_mod
+        surface_falls = falls_mod.plan(t, seed, center, fold, mirror >= terrain.FOLD and fold > 1)
+        if surface_falls:
+            fall_areas, fall_streams = falls_mod.carve(t, surface_falls)
+            t.refresh()
+
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -1158,6 +1167,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if options.rock == 'none' and not below:
         terrain.ease_impassable(t)       # (the steps since the build - pools, shores, pads - steepened some)
     t.refresh()
+    if eco.snowline is not None and not below:
+        # The snow line stands above the map's own ground, not at one height for every map: the bases' level varies
+        # by ~150, so snow had sheeted 39% of an Erebor map (EA's Erebor has none) and 7% of an Ettenmoors one
+        # (EA's is mostly snow) - north review 2026-12-11.
+        base = float(np.median([t.z[min(t.z.shape[0] - 1, max(0, int(round((sy - float(t.y[0, 0])) / terrain.CELL)))),
+                                    min(t.z.shape[1] - 1, max(0, int(round((sx - float(t.x[0, 0])) / terrain.CELL))))]
+                                for sx, sy in starts]))
+        eco.snowline, eco.snow_base = base + eco.snowline, base
     blank.set_heights(m, np.clip(t.z, 0, 2559))
     blank.starts(m, starts)
     economy.place(m, farms)
@@ -1207,6 +1224,19 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         sea = getattr(t, 'sea', None)
         has_sea = sea is not None and bool(np.asarray(sea).any())
         blank.water_plane(m, 'Water', L, uv_speed=.035, shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D')
+        if fall_areas:
+            # the falls' streams and tarns: water areas of their own, at the lips' heights (falls.py)
+            from mapworkshop.formats.water import standing_water
+            main = blank.playable_extent(m.heightmap())
+            rows = [dict(id=1, name='Water', layer='Water', uv_speed=.035, additive=0, bump_texture='WaterRippleBump.tga',
+                         sky_texture='SkyEnv.tga', points=[(-300, -300), (main[0] + 300, -300), (main[0] + 300, main[1] + 300),
+                                                           (-300, main[1] + 300)], water_height=L,
+                         shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D', depth_colors='LUTDepthTint.tga')]
+            for k, (name, points, area_h) in enumerate(fall_areas):
+                rows.append(dict(id=k + 2, name=name, layer='Water', uv_speed=.03, additive=0, bump_texture='WaterRippleBump.tga',
+                                 sky_texture='SkyEnv.tga', points=[tuple(map(float, p)) for p in points], water_height=int(area_h),
+                                 shader='wtr_Riv03.W3D', depth_colors='LUTDepthTint.tga'))
+            m.chunk('StandingWaterAreas').data = standing_water(rows)
         # Let depth show: shallow fords and beaches stay see-through, water
         # turns opaque by ~12 deep (the blank map's 3 made a wadeable ford and
         # an impassable river look alike).
@@ -1225,6 +1255,13 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     add_river(m, river['name'] + ('' if k == 0 else f'_{k + 1}'), run, bank_width(run, height_at, L + 1), L + 1)
                 except ValueError:
                     pass
+        for k, (line, width_, height_) in enumerate(fall_streams):
+            try:
+                add_river(m, f'Fall stream {k + 1}', [tuple(map(float, p)) for p in line], width_, height_)
+            except ValueError:
+                pass
+        if surface_falls:
+            feature_report['falls'] = falls_mod.place(m, t, surface_falls, seed)
         ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = No\nEnd\n'
     camera = float(options.camera_height or auto_camera(width, height))
     blank.set_world(m, cameraMaxHeight=camera)
@@ -1252,6 +1289,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     feature_report['rocks_seated'] = finish.seat_rocks(m, t, objs, dirty=bool(feature_report['paths_cleared']))
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
+    if not below and t.form.get('spot'):
+        feature_report['landform_spot'] = t.form['spot']      # a pair on the flanks or forward
+    if not below and t.form.get('extras'):
+        feature_report['extras'] = [e['form'] for e in t.form['extras']]     # extra main features (landforms.extras)
     feature_report['waterform'] = 'cave' if below else waterform
     feature_report['farm_min'] = farm_min
     feature_report['island_outposts'] = island_outposts

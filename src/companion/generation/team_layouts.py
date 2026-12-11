@@ -84,7 +84,11 @@ def _corners(center, teams, up, rng, extent, margin=MARGIN):
     c0 = corners[k]
     inward = math.atan2(center[1] - c0[1], center[0] - c0[0])
     size = teams[0]
-    rho = rng.uniform(1.05, 1.2) * MATE_GAP / (2 * math.sin(math.pi / size)) if size > 1 else 0.0
+    # three or more round one circle share its middle, and ~1,000 apart each kept only its outward half for farms
+    # (3v3 and 4v4 corners: 3-5 farm sites at a base, play probe 2026-12-11): wider apart, or the pattern doesn't fit
+    # the map and another is drawn
+    spread_ = rng.uniform(1.05, 1.2) * (1.0 if size <= 2 else 1.5)
+    rho = spread_ * MATE_GAP / (2 * math.sin(math.pi / size)) if size > 1 else 0.0
     d = (margin + rho) / math.sin(math.pi / 4) * rng.uniform(1.02, 1.15)
     hub = (c0[0] + d * math.cos(inward), c0[1] + d * math.sin(inward))
     turn = rng.uniform(0, 2 * math.pi)

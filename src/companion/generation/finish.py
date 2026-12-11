@@ -47,14 +47,18 @@ LOOSE_LAYERS = {'ForestEdgeShrubs', 'Understory', 'Rushes', 'MeadowDrifts', 'Mar
 def clear_paths(t, objs):
     """Shrubs, grass and loose rocks standing on the painted path taken away. Returns (the rest, how many went)."""
     paint = getattr(t, 'paint_track', None)
-    if paint is None:
+    falls = getattr(t, 'fall_clear', None)
+    if paint is None and falls is None:
         return objs, 0
     keep = []
     for o in objs:
         layer = next((v for k, _, v in o.get('properties') or () if k == 'objectLayer'), '')
         loose = layer in LOOSE_LAYERS or (layer.startswith('Habitat_') and o.get('template') in ROCK_SHAPES)
-        if loose and paint[t.cell(o['x'], o['y'])] > PATH_CLEAR:      # (a habitat's beasts may stand on a path)
+        if loose and paint is not None and paint[t.cell(o['x'], o['y'])] > PATH_CLEAR:   # (a habitat's beasts may stand on a path)
             continue
+        if falls is not None and falls[t.cell(o['x'], o['y'])] and (
+                loose or any(w in o.get('template', '').lower() for w in ('tree', 'shrub', 'bush', 'rock', 'log', 'fern'))):
+            continue          # a waterfall's pool, notch, stream and tarn stay clear (falls.py)
         keep.append(o)
     return keep, len(objs) - len(keep)
 

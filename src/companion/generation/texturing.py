@@ -96,6 +96,7 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     labels[slope > CLIFF_SLOPE] = ri['cliff']
     palette, varied = _variants(eco, labels, x, y, seed)
     palette, varied = _marsh(t, eco, labels, palette, varied, x, y, seed)
+    palette, varied = _snow_edge(t, eco, labels, palette, varied, x, y, seed)
     _commit(m, t, eco, varied, palette)
     return labels                     # by role: what the preview and minimap colour
 
@@ -105,7 +106,7 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
 # Each role's texture gets up to three companions of its own kind - the textures painted beside it on the
 # official maps (biomes.texture_companions) - laid in natural patches over the role's ground.
 ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',), litter=('grass', 'dirt'),
-                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',))
+                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',), snow=('snow',))
 MAX_TEXTURES = 36      # official maps: median 31, up to 94
 MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
 VARIANT_SHARE = .45    # of a role's ground, laid in its companions
@@ -226,6 +227,74 @@ def _marsh(t, eco, labels, palette, varied, x, y, seed):
         assigned[(pct >= lo) & (pct < hi + 1e-9)] = out_palette.index(tex)
         lo = hi
     out[where] = assigned
+    return out_palette, out
+
+
+# Where snow meets the ground: EA never puts white beside green. Ettenmoors rings every bare patch with snow thinning
+# over earth and grass (SnowEttenmoors02/03, DirtSnowType1), Grey Mountains its rock with snow in the cracks
+# (RocksMediumType1Snow). Ours went straight from one flat snow texture to grass or black rock - hard white blots
+# like a cow's hide in every view (north review 2026-12-11, erebor_1v1 beside EA's Grey Mountains and Ettenmoors).
+SNOW_THIN = (('SnowEttenmoors03', .55), ('DirtSnowType1', .45))
+SNOW_ROCK = 'RocksMediumType1Snow'
+SNOW_EDGE_SKIP = ('cliff', 'bed', 'shore', 'track', 'field')
+
+
+def _snow_edge(t, eco, labels, palette, varied, x, y, seed):
+    """A broken band of thinning snow straddling every snow edge (snow on rock beside the rock)."""
+    from mapworkshop.assets.library import GameAssets
+    ri = eco.role_index
+    if eco.snowline is None or 'snow' not in ri:
+        return palette, varied
+    snow = labels == ri['snow']
+    if snow.sum() < 200:
+        return palette, varied
+    installed = GameAssets.shared().terrain_textures
+    thin = [(tex, w) for tex, w in SNOW_THIN if tex.lower() in installed]
+    rocky_tex = SNOW_ROCK if SNOW_ROCK.lower() in installed else None
+    if not thin:
+        return palette, varied
+    cliff_last = palette[-1] == eco.textures[ri['cliff']]
+    body = palette[:-1] if cliff_last else list(palette)
+    kit = [tex for tex, _ in thin] + ([rocky_tex] if rocky_tex else [])
+    new = [tex for tex in kit if tex not in palette]
+    if len(palette) + len(new) > MAX_TEXTURES:
+        return palette, varied
+    out_palette = body + new + ([palette[-1]] if cliff_last else [])
+    remap = np.array([out_palette.index(tex) for tex in palette], dtype=np.int32)
+    out = remap[varied]
+    near = gaussian(snow.astype(float), 3.5)
+    ragged = np.clip(fbm(x, y, scale=70, seed=seed + 97, octaves=2) + .5, 0, 1)
+    band = (~snow & (near > .1 + .25 * ragged)) | (snow & (near < .72 - .3 * ragged))
+    skip = np.isin(labels, [ri[r] for r in SNOW_EDGE_SKIP if r in ri]) | (t.slope > CLIFF_SLOPE)
+    band &= ~skip
+    if not band.any():
+        return out_palette, out
+    rock_role = ri.get('rock')
+    rocky = gaussian((labels == rock_role).astype(float), 3.5) > .4 if rock_role is not None else np.zeros_like(band)
+    patches = fbm(x + 500, y, scale=160, seed=seed + 98, octaves=2)
+    pct = np.empty(int(band.sum()))
+    vals = patches[band]
+    pct[np.argsort(vals, kind='stable')] = np.arange(vals.size) / max(vals.size, 1)
+    assigned = out[band]
+    lo, total = 0.0, sum(w for _, w in thin)
+    for tex, w in thin:
+        hi = lo + w / total
+        assigned[(pct >= lo) & (pct < hi + 1e-9)] = out_palette.index(tex)
+        lo = hi
+    if rocky_tex:
+        assigned[rocky[band]] = out_palette.index(rocky_tex)
+    out[band] = assigned
+    if rocky_tex and rock_role is not None:
+        # bare rock up by the snow is snow-dusted rock, in broken patches (black rock flecked with white blots read
+        # as a cow's hide; EA's mountains carry the snow in their cracks)
+        # ...but only up by the snow and never below the bases' ground: where the snow line is low (the Ettenmoors, 50
+        # over the bases) 90 under it reached the low hollows - white strips along a dry gully (forest review
+        # 2026-12-11, chetwood_ffa6)
+        floor_ = getattr(eco, 'snow_base', None)
+        reach = 90 if floor_ is None else min(90.0, max(0.0, eco.snowline - floor_ - 30))
+        high = ((labels == rock_role) & (t.z > eco.snowline - reach + 70 / 90 * reach * ragged)
+                & (fbm(x, y + 700, scale=220, seed=seed + 99, octaves=2) > -.12))
+        out[high] = out_palette.index(rocky_tex)
     return out_palette, out
 
 

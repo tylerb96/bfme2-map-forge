@@ -97,6 +97,11 @@ def masks(t, farms, objectives):
         # drowned in open water - ghosts under the surface, spent from the land's budget. Reeds, marsh and
         # shore pieces ask for the water themselves (`allow`) and stay.
         soft |= t.z < t.water_level - 1.5
+    fall_clear = getattr(t, 'fall_clear', None)
+    if fall_clear is not None:
+        # a waterfall's pool, notch, stream and tarn (falls.py): nothing in them or on their brink
+        hard |= fall_clear
+        soft |= fall_clear
     ex, ey = t.extent
     outside = (t.x < 60) | (t.y < 60) | (t.x > ex - 60) | (t.y > ey - 60)
     hard |= outside
@@ -466,6 +471,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
                   max_slope=.85)
     steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > YARD_SOLID) & (t.corridor_dist > CORRIDOR_HALF)
+    if getattr(t, 'fall_clear', None) is not None:
+        steep &= ~t.fall_clear
     if t.water_level is not None:
         steep &= t.z > t.water_level + .8
     if lists['rocks_small'] and steep.any():
