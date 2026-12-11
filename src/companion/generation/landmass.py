@@ -320,7 +320,14 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         water = (reach < edge) & ~keep
         isle = sea_r * rng.uniform(.22, .32)
         if sea_r > 900:
-            water &= rho > isle * (1 + .3 * big + .2 * coast)                            # an island in the middle
+            # an island in the middle, with a shore of its own: the sea's noise alone is as wide as the island, so it
+            # came out a round disc with a cliff rim (verification set 2026-12-11, harad_ffa4, ettenmoors_ffa3).
+            # The shore breaks at the island's own scale (own dice, so the sea's other draws keep); on a fair map the
+            # folded noise is the same from every base already (added lobes made a stamped star of four points).
+            irng = random.Random(seed + 6396)
+            shore = (1 + .3 * big + .2 * coast
+                     + irng.uniform(.3, .45) * fbm(nx, ny, scale=max(120.0, isle * .5), seed=seed + 6397, octaves=3))
+            water &= rho > isle * shore
             info['isle'] = isle
         info['sea_r'] = sea_r
         return water, none, info
