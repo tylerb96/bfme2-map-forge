@@ -92,21 +92,48 @@ def main():
             size = page.evaluate('() => mapImage.complete ? [mapImage.naturalWidth, mapImage.naturalHeight] : null')
             check('the canvas draws the map picture', size and size[0] > 0 and abs(size[0] / size[1] - 1.25) < .01, str(size))
 
-            # Location -------------------------------------------------------------------
-            check('forge is disabled before a spot is chosen', page.is_disabled('#create-btn'))
+            # Default Random spot + Live Blueprint + Location + Expandable War Map --------
+            check('Random spot is active by default and Forge is ready immediately',
+                  page.is_enabled('#create-btn') and page.evaluate('() => randomMode === true'))
+            check('Live Blueprint canvas and plain-English Forge Summary render on War Table',
+                  page.is_visible('#blueprint-canvas') and 'secret random spot' in page.inner_text('#blueprint-summary').lower(),
+                  page.inner_text('#blueprint-summary'))
+            page.click('#expand-map-btn')
+            page.wait_for_selector('#board-modal:not(.hidden)', timeout=5000)
+            check('Expand map opens the full Middle-earth War Map modal and Esc closes it',
+                  page.is_visible('#board-modal #map-canvas'))
+            page.keyboard.press('Escape')
+            check('Esc returns the Middle-earth mini-map back to the sidebar',
+                  not page.is_visible('#board-modal') and page.is_visible('.location-card #map-canvas'))
             page.click('#region-chips .chip >> text=Rohan')
-            page.wait_for_timeout(800)
-            check('picking a region enables Forge', page.is_enabled('#create-btn'))
-            check('the spot shows its region mix', page.is_visible('#coverage') and 'Rohan' in page.inner_text('#coverage'),
+            page.wait_for_function("() => document.querySelector('#whats-here').textContent.startsWith('Around')", timeout=10000)
+            check('picking a region keeps Forge enabled and shows its region mix',
+                  page.is_enabled('#create-btn') and page.is_visible('#coverage') and 'Rohan' in page.inner_text('#coverage'),
                   page.inner_text('#coverage') if page.is_visible('#coverage') else 'coverage hidden')
             check("the spot says what's around it (Geography)", page.inner_text('#whats-here').startswith('Around'),
                   page.inner_text('#whats-here'))
             page.click('#random-spot')
-            page.wait_for_timeout(800)
-            check('random spot keeps Forge enabled', page.is_enabled('#create-btn'))
+            page.wait_for_timeout(400)
             check('random spot keeps the spot secret (the map says Random, no region mix)',
                   'Random' in page.inner_text('#canvas-hint') and not page.is_visible('#coverage'),
                   page.inner_text('#canvas-hint'))
+
+            # Visual Team Builder (number of teams + players per team cards!) --------------
+            page.click('.seg[data-name="layout"] button[data-value="team"]')
+            page.wait_for_selector('#team-cards .team-card', timeout=5000)
+            page.click('#team-count-strip button[data-tc="3"]')
+            check('Visual Team Builder switches to 3 teams with 3 team cards',
+                  len(page.query_selector_all('#team-cards .team-card')) == 3
+                  and page.input_value('#team-sizes') == '2,1,1', page.input_value('#team-sizes'))
+            page.click('#team-cards .team-card:nth-child(2) .tc-inc')
+            check('clicking + on a Team card adds a player to that team and updates total players',
+                  page.input_value('#team-sizes') == '2,2,1' and page.input_value('#player-count') == '5',
+                  f"{page.input_value('#team-sizes')} ({page.input_value('#player-count')}p)")
+            if shots:
+                page.wait_for_timeout(180)
+                page.screenshot(path=str(shots / 'war_table_teams.png'))
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            page.click('#hud-players button[data-p="4"]')
 
             # Symmetry presets, live radar, Match HUD and sliders --------------------------
             page.click('#hud-players button[data-p="6"]')
@@ -129,23 +156,19 @@ def main():
                   str(page.get_attribute('.seg[data-name="look"] button.on', 'data-value')))
             page.click('#sym-presets .chip >> text=Balanced')
 
-            # Collapsible Map Sculptor + clickable remove-override pills -------------------
+            # Clickable remove-override pills ----------------------------------------------
             page.click('.tab[data-tab="terrain"]')
             page.click('.seg[data-name="landform"] button[data-value="crater"]')
-            check('setting a non-Auto option shows a clickable remove-override pill',
-                  page.is_visible('#override-bar') and 'Crater' in page.inner_text('#override-bar'),
+            check('setting a non-Auto option shows a clickable remove-override pill and updates summary',
+                  page.is_visible('#override-bar') and 'Crater' in page.inner_text('#override-bar')
+                  and 'Crater' in page.inner_text('#blueprint-summary'),
                   page.inner_text('#override-bar') if page.is_visible('#override-bar') else 'hidden')
             page.click('#override-bar .ov-pill button >> nth=0')
             check('clicking X on an override pill resets that setting back to Auto',
                   page.get_attribute('.seg[data-name="landform"] button.on', 'data-value') == 'auto')
-            page.click('#sculptor-toggle')
-            check('Sculptor toggle collapses and re-expands the drawer',
-                  page.eval_on_selector('#sculptor-drawer', 'el => el.classList.contains("collapsed")'))
-            page.click('#sculptor-toggle')
 
             # Random preset: draws landscape/world/symmetry from a secret spot, keeping players & teams ------
-            page.click('.tab[data-tab="balance"]')
-            page.eval_on_selector('#player-count', 'el => { el.value = "6"; el.dispatchEvent(new Event("input")); }')
+            page.click('#hud-players button[data-p="6"]')
             page.click('.seg[data-name="layout"] button[data-value="team"]')
             page.fill('#team-sizes', '4,2')
             def drawn():
@@ -156,11 +179,11 @@ def main():
                     document.querySelector('#farm-min').value, randomMode])''')
             draws = {drawn() for _ in range(4)}
             kept_lobby = page.evaluate('''() => [document.querySelector('#player-count').value, state.layout,
-                document.querySelector('#team-sizes').value, document.querySelector('#hud-team-pill').textContent.trim()]''')
+                document.querySelector('#team-sizes').value, document.querySelectorAll('#team-cards .team-card').length]''')
             check('Random preset draws the settings afresh, from a secret spot',
                   len(draws) >= 3 and all(d.endswith('true]') for d in draws), str(list(draws)[:2]))
             check('Random preset preserves player count and team vs FFA settings',
-                  kept_lobby == ['6', 'team', '4,2', '4 v 2'], str(kept_lobby))
+                  kept_lobby == ['6', 'team', '4,2', 2], str(kept_lobby))
             page.click('#preset-chips .chip >> text=Reset all')
             page.click('#region-chips .chip >> text=Rohan')
 
@@ -433,9 +456,15 @@ def main():
                   and page.inner_text('#nav-result-count').strip() == '1',
                   page.inner_text('#nav-result-count'))
             check('the preview loads', page.eval_on_selector('#view-preview', 'i => i.complete && i.naturalWidth > 0'))
-            check('battlefield intel scorecard and farm bars render on Tactical Balance',
-                  len(page.query_selector_all('#intel-strip .intel-tile')) == 4
+            page.wait_for_function('() => current && current.tactics && current.tactics.archetype', timeout=20000)
+            check('6-tile battlefield intel scorecard, tactical brief, and farm bars render',
+                  len(page.query_selector_all('#intel-strip .intel-tile')) == 6
+                  and page.is_visible('#tactics-banner')
                   and len(page.query_selector_all('#farm-bars .bar')) == 2)
+            page.click('.dtab[data-dtab="hotspots"]')
+            check('Pathing & Objectives tab lists predicted clash hotspots and contested objectives',
+                  len(page.query_selector_all('#hotspots-list .hotspot-chip')) >= 1
+                  and page.inner_text('#contested-list').strip() != '')
             page.click('.dtab[data-dtab="contents"]')
             check('Contents & Budget tab shows lairs and draw-limit gauges',
                   page.inner_text('#lair-list').strip() != ''
@@ -484,10 +513,9 @@ def main():
             page.keyboard.press('Escape')
             check('Esc closes the enlarged plan and keeps the chosen spot',
                   not page.is_visible('#map-modal') and page.is_enabled('#create-btn'))
-            # Plan overlays (overlays.py): each button lays its layer over the plan, at the plan's own size,
-            # with its key; Plan only brings the plan back.
+            # Plan overlays (overlays.py): including Likely Pathing & Clash Heatmap!
             plan_size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
-            for kind in ('buildable', 'walkable', 'elevation', 'water'):
+            for kind in ('pathing', 'buildable', 'walkable', 'elevation', 'water'):
                 page.click(f'#overlay-bar .ovl[data-overlay="{kind}"]')
                 page.wait_for_function(f"() => {{ const i = document.querySelector('#view-preview'); "
                                        f"return i.src.includes('/overlay/{kind}.png') && i.complete && i.naturalWidth > 0; }}",
@@ -495,6 +523,11 @@ def main():
                 size = page.eval_on_selector('#view-preview', 'i => [i.naturalWidth, i.naturalHeight]')
                 check(f'the {kind} overlay shows over the plan, same size, with its key',
                       size == plan_size and page.is_visible('#overlay-key'), f'{size} vs {plan_size}')
+                if kind == 'pathing' and shots:
+                    page.click('.dtab[data-dtab="hotspots"]')
+                    page.wait_for_timeout(200)
+                    page.screenshot(path=str(shots / 'result_heatmap.png'))
+                    page.click('.dtab[data-dtab="balance"]')
             page.click('#overlay-bar .ovl[data-overlay=""]')
             check('Plan only brings the plan back and hides the key',
                   'preview.png' in page.eval_on_selector('#view-preview', 'i => i.src') and not page.is_visible('#overlay-key'))
@@ -581,7 +614,33 @@ def main():
                   list((maps_dir / folder).glob('*_art.tga')), folder)
             page.wait_for_selector('#md-save', timeout=15000)
             if shots:
+                page.wait_for_timeout(180)
                 page.screenshot(path=str(shots / 'library_browse.png'))
+
+            # Activate / Deactivate vault test right from the Map Library card switch!
+            page.click(f'#maps-list .lib-card[data-folder="{folder}"] .lib-toggle-btn')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Deactivated')",
+                                   timeout=15000)
+            check('Deactivate removes the map from BFME2 Maps while retaining it safely on PC',
+                  not (maps_dir / folder).exists() and (home / 'inactive-maps' / folder / f'{folder}.map').is_file()
+                  and page.inner_text('#cnt-inactive').strip() == '1'
+                  and 'Stored on PC' in page.inner_text('#map-detail'),
+                  f"inactive count={page.inner_text('#cnt-inactive')}")
+            if shots:
+                page.wait_for_timeout(160)
+                page.screenshot(path=str(shots / 'library_inactive.png'))
+            page.click('#maps-status-filter button[data-status="inactive"]')
+            check('Stored on PC filter tab shows only deactivated maps',
+                  len(page.query_selector_all('#maps-list .lib-card')) == 1)
+            page.click(f'#maps-list .lib-card[data-folder="{folder}"] .lib-toggle-btn')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Activated')",
+                                   timeout=15000)
+            check('Activate moves the stored map straight back into BFME2 Maps',
+                  (maps_dir / folder / f'{folder}.map').is_file() and not (home / 'inactive-maps' / folder).exists())
+            page.click('#maps-status-filter button[data-status="all"]')
+            page.click(f'#maps-list .lib-card[data-folder="{folder}"]')
+            page.wait_for_selector('#md-save', timeout=15000)
+
             page.fill('#md-camera', '720')
             page.select_option('#md-falling', 'snow')
             page.click('#md-save')
@@ -639,11 +698,21 @@ def main():
             gone = not (maps_dir / 'Renamed by test').exists()
             page.click('#trash-toggle')
             page.wait_for_selector('#mg-trash:not(.hidden)', timeout=5000)
-            page.click('#mg-trash-list button')
+            page.click('#mg-trash-list .trash-restore')
             page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Restored')",
                                    timeout=15000)
             check('Delete moves a map to the 30-day Trash Vault, and Restore brings it back',
                   gone and (maps_dir / 'Renamed by test' / 'Renamed by test.map').is_file())
+            page.click('#trash-close')
+            # Quick delete directly from a card + permanent delete from Trash Vault
+            page.click('#maps-list .lib-card[data-folder="Renamed by test"] .lib-del-mini')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Moved')", timeout=15000)
+            page.click('#trash-toggle')
+            page.wait_for_selector('#mg-trash-list .trash-purge', timeout=5000)
+            page.click('#mg-trash-list .trash-purge')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Permanently deleted')", timeout=15000)
+            check('Permanent delete removes a map from Trash forever',
+                  not (maps_dir / 'Renamed by test').exists() and not page.query_selector_all('#mg-trash-list .trash-row'))
             page.click('#trash-close')
             page.set_input_files('#maps-import', [str(share_zip)])
             page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Installed')",

@@ -29,14 +29,45 @@ class MapError(ValueError):
     """A request about a map that can't be done (shown to the user as is)."""
 
 
-def _folder(root: Path, name: str) -> Path:
-    """A map folder directly inside the Maps folder, by its own name."""
+def inactive_dir() -> Path:
+    """Where deactivated maps stay on this PC: safe and editable, hidden from BFME2's lobby."""
+    from companion import config
+    return config.STORE / 'inactive-maps'
+
+
+def _valid_name(name: str) -> str:
     if not FOLDER_NAME.match(name or '') or name in ('.', '..') or name.strip() != name:
         raise MapError('Not a map folder name.')
-    path = (root / name)
-    if path.resolve().parent != root.resolve() or not path.is_dir():
+    return name
+
+
+def _folder_in(base: Path, name: str) -> Path | None:
+    _valid_name(name)
+    if not base.is_dir():
+        return None
+    path = base / name
+    if path.resolve().parent != base.resolve() or not path.is_dir():
+        return None
+    return path
+
+
+def _folder(root: Path, name: str) -> Path:
+    """A map folder directly inside the Maps folder, by its own name."""
+    path = _folder_in(root, name)
+    if path is None:
         raise MapError(f'No map folder "{name}" in the Maps folder.')
     return path
+
+
+def _folder_anywhere(root: Path, name: str) -> tuple[Path, bool]:
+    """Find a map folder in the active Maps folder or the PC's inactive vault. Returns (path, active)."""
+    path = _folder_in(root, name)
+    if path is not None:
+        return path, True
+    stored = _folder_in(inactive_dir(), name)
+    if stored is not None:
+        return stored, False
+    raise MapError(f'No map folder "{name}" in the Maps folder or inactive vault.')
 
 
 def _map_file(folder: Path) -> Path:
@@ -67,12 +98,11 @@ def settings_line(settings: dict) -> str:
     return SETTINGS_TAG + json.dumps(settings, separators=(',', ':')) + '\n'
 
 
-def list_maps(root: Path):
-    """Every map folder in the Maps folder, newest first."""
+def _scan_dir(base: Path, active: bool):
     out = []
-    if not root.is_dir():
+    if not base.is_dir():
         return out
-    for folder in root.iterdir():
+    for folder in base.iterdir():
         if not folder.is_dir():
             continue
         maps = list(folder.glob('*.map'))
@@ -81,15 +111,36 @@ def list_maps(root: Path):
         ini = _ini_text(folder)
         first = ini.splitlines()[0] if ini else ''
         title = first[2:].strip() if first.startswith('; ') else folder.name
-        out.append(dict(folder=folder.name, title=title, forged=settings_of(ini) is not None,
-                        modified=max(p.stat().st_mtime for p in maps)))
+        cfg = settings_of(ini)
+        out.append(dict(
+            folder=folder.name,
+            title=title,
+            forged=cfg is not None,
+            active=active,
+            modified=max(p.stat().st_mtime for p in maps),
+            players=cfg.get('player_count') if isinstance(cfg, dict) else None,
+            teams=cfg.get('teams') if isinstance(cfg, dict) else None,
+            landform=cfg.get('landform') if isinstance(cfg, dict) else None,
+            realm=cfg.get('realm') if isinstance(cfg, dict) else None,
+        ))
+    return out
+
+
+def list_maps(root: Path, include_inactive: bool = True):
+    """Every map folder in BFME2's Maps folder (active) and the PC's inactive vault, newest first."""
+    out = _scan_dir(root, True)
+    if include_inactive:
+        seen = {m['folder'].lower() for m in out}
+        for item in _scan_dir(inactive_dir(), False):
+            if item['folder'].lower() not in seen:
+                out.append(item)
     return sorted(out, key=lambda m: -m['modified'])
 
 
 def picture(root: Path, name: str):
     """The map's minimap drawing on parchment (a PIL image), or None."""
     from PIL import Image
-    folder = _folder(root, name)
+    folder, _ = _folder_anywhere(root, name)
     stem = _map_file(folder).stem
     ini = _ini_text(folder)
     forged = settings_of(ini) is not None or 'Procedurally generated' in ini or ini.startswith('; ')
@@ -135,7 +186,7 @@ def _falling(ini_text: str) -> str:
 
 
 def details(root: Path, name: str):
-    folder = _folder(root, name)
+    folder, active = _folder_anywhere(root, name)
     path = _map_file(folder)
     m = _read_map(path)
     world = _world(m)
@@ -145,8 +196,9 @@ def details(root: Path, name: str):
     ini = _ini_text(folder)
     first = ini.splitlines()[0] if ini else ''
     return dict(folder=folder.name, file=path.name, title=first[2:].strip() if first.startswith('; ') else folder.name,
-                players=players, width=hm['width'] - 2 * hm['border'], height=hm['height'] - 2 * hm['border'],
-                camera_height=world.get('cameraMaxHeight'), falling=_falling(ini), settings=settings_of(ini))
+                active=active, players=players, width=hm['width'] - 2 * hm['border'],
+                height=hm['height'] - 2 * hm['border'], camera_height=world.get('cameraMaxHeight'),
+                falling=_falling(ini), settings=settings_of(ini))
 
 
 def edit(root: Path, name: str, camera_height=None, falling=None):
@@ -157,7 +209,7 @@ def edit(root: Path, name: str, camera_height=None, falling=None):
     from mapworkshop.mapkit import weather
     from mapworkshop.mapkit.blank import set_world
     from companion.bridge.refpack import pack_map
-    folder = _folder(root, name)
+    folder, _ = _folder_anywhere(root, name)
     path = _map_file(folder)
     if camera_height is not None:
         camera_height = float(camera_height)
@@ -269,17 +321,20 @@ def _new_name(name: str) -> str:
 
 
 def rename(root: Path, name: str, new_name: str) -> str:
-    """Rename a map: its folder, the files named after it (the .map and its
-    pictures - the game finds a map by its folder and file name, and shows
-    that name in the lobby) and the title line Map Forge keeps in map.ini.
+    """Rename a map (active or inactive): its folder, the files named after it
+    (the .map and its pictures) and the title line Map Forge keeps in map.ini.
     Returns the new folder name."""
-    folder = _folder(root, name)
+    folder, active = _folder_anywhere(root, name)
+    base = root if active else inactive_dir()
+    other = inactive_dir() if active else root
     new = _new_name(new_name)
     if new == folder.name:
         return new
-    target = root / new
+    target = base / new
     if target.exists() and target.resolve() != folder.resolve():
-        raise MapError(f'A map named "{new}" is already installed.')
+        raise MapError(f'A map named "{new}" already exists.')
+    if other.is_dir() and (other / new).exists():
+        raise MapError(f'A map named "{new}" already exists in {"inactive vault" if active else "BFME2 Maps"}.')
     stem = _map_file(folder).stem
     for f in list(folder.iterdir()):
         if f.suffix.lower() in ('.map', '.tga') and (f.stem == stem or f.stem.startswith(stem + '_')):
@@ -292,11 +347,64 @@ def rename(root: Path, name: str, new_name: str) -> str:
             lines[0] = f'; {new}\n'
             _replace(ini, ''.join(lines).encode('cp1252', errors='replace'))
     if target.exists():                                # only the case changes: Windows needs a step between
-        step = root / (new + '.renaming')
+        step = base / (new + '.renaming')
         folder.rename(step)
         folder = step
     folder.rename(target)
     return new
+
+
+def deactivate(root: Path, names):
+    """Move map(s) out of BFME2's Maps folder into Map Forge's local inactive vault,
+    so they stay safely on this PC without cluttering the in-game skirmish list."""
+    vault = inactive_dir()
+    vault.mkdir(parents=True, exist_ok=True)
+    moved, problems = [], []
+    for name in names:
+        try:
+            _valid_name(name)
+        except MapError as error:
+            problems.append(f'{name}: {error}')
+            continue
+        src = _folder_in(root, name)
+        if src is None:
+            if _folder_in(vault, name) is not None:
+                continue                               # already inactive
+            problems.append(f'{name}: not found in Maps folder')
+            continue
+        dst = vault / src.name
+        if dst.exists():
+            problems.append(f'{name}: a deactivated copy already exists')
+            continue
+        shutil.move(str(src), str(dst))
+        moved.append(src.name)
+    return moved, problems
+
+
+def activate(root: Path, names):
+    """Move deactivated map(s) from the PC's inactive vault back into BFME2's Maps folder."""
+    vault = inactive_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    moved, problems = [], []
+    for name in names:
+        try:
+            _valid_name(name)
+        except MapError as error:
+            problems.append(f'{name}: {error}')
+            continue
+        src = _folder_in(vault, name)
+        if src is None:
+            if _folder_in(root, name) is not None:
+                continue                               # already active
+            problems.append(f'{name}: not found in inactive vault')
+            continue
+        dst = root / src.name
+        if dst.exists():
+            problems.append(f'{name}: an active map with that name is already installed')
+            continue
+        shutil.move(str(src), str(dst))
+        moved.append(src.name)
+    return moved, problems
 
 
 def prefix(root: Path, names, text: str, remove=False):
@@ -331,11 +439,11 @@ TRASH_DAYS = 30
 
 
 def delete(root: Path, names):
-    """Move maps out of the Maps folder into Map Forge's trash, where they can
-    be restored for 30 days. Every name is checked before anything moves.
-    Returns their trash ids."""
+    """Move active or inactive maps into Map Forge's trash, where they can
+    be restored for 30 days (or permanently deleted from Trash). Every name
+    is checked before anything moves. Returns their trash ids."""
     import time
-    folders = [_folder(root, n) for n in names]
+    folders = [_folder_anywhere(root, n)[0] for n in names]
     if len(folders) > MAX_PACK:
         raise MapError(f'At most {MAX_PACK} maps at a time.')
     trash = trash_dir()
@@ -399,19 +507,43 @@ def restore(root: Path, trash_id: str) -> str:
     return target.name
 
 
+def purge_trash(trash_id: str) -> str:
+    """Permanently delete one map from Map Forge's trash."""
+    trash = trash_dir()
+    if not FOLDER_NAME.match(trash_id or '') or trash_id in ('.', '..'):
+        raise MapError('Not a deleted map.')
+    entry = trash / trash_id
+    if entry.resolve().parent != trash.resolve() or not entry.is_dir():
+        raise MapError('That map is no longer in the trash.')
+    shutil.rmtree(entry)
+    return trash_id
+
+
+def empty_trash() -> int:
+    """Permanently delete every map waiting in Map Forge's trash. Returns count removed."""
+    trash = trash_dir()
+    if not trash.is_dir():
+        return 0
+    removed = 0
+    for entry in list(trash.iterdir()):
+        if entry.is_dir() and entry.resolve().parent == trash.resolve():
+            shutil.rmtree(entry)
+            removed += 1
+    return removed
+
+
 PACK_README = """Maps from Map Forge
 ===================
 
-{count} map(s), each in its own folder. Install them with Map Forge (Your maps -> Manage maps -> Import),
+{count} map(s), each in its own folder. Install them with Map Forge (Map Library -> Import .zip(s)),
 or copy the folders into your BFME2 Maps folder (paste %APPDATA% into the Explorer address bar, then
 My Battle for Middle-earth II Files\\Maps). Everyone in an online game needs the same copy.
 """
 
 
 def export_many(root: Path, names):
-    """Several maps as one .zip, each in its own folder (Import takes it
-    back as a pack). Returns (file name, bytes)."""
-    folders = [_folder(root, n) for n in names]
+    """Several maps (active or inactive) as one .zip, each in its own folder. Returns (file name, bytes)."""
+    folders = [_folder_anywhere(root, n)[0] for n in names]
     if not folders:
         raise MapError('Pick the maps to export first.')
     if len(folders) > MAX_PACK:

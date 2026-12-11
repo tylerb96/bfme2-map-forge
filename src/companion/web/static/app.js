@@ -15,7 +15,7 @@ let hoveredRegionId = null;   // hovered Quick-pick realm highlighted live on bo
 let current = null;           // active forged result
 const history = [];           // forged maps this session
 const starredIds = new Set(); // kept favorites in session
-let randomMode = false;
+let randomMode = true;        // Default: secret random spot, Forge ready immediately!
 let stopRequested = false;
 const state = {};             // segmented-control values
 let activeRoom = 'forge';     // 'forge' | 'result' | 'library'
@@ -27,12 +27,13 @@ let viewPanX = 0;             // normalized [0..1] top-left viewport offset
 let viewPanY = 0;
 let panDrag = null;
 
-// Tactical Plan Ruler & Player Spotlight state
+// Tactical Plan Ruler, Base Spotlight & Hotspot/Objective Spotlight state
 let measureMode = false;
 let rulerStart = null;        // [u, v] in 0..1 plan space
 let rulerEnd = null;
 let rulerDragging = false;
 let spotlightBaseIdx = null;  // 0-based player index hovered in farm/base table
+let spotlightPoint = null;    // { at: [u, v], label, color } hovered in Pathing & Objectives
 
 const LANDFORM_HELP = {
   auto: "The map's big shape. Auto picks one that suits the region.",
@@ -125,19 +126,28 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
 }
 function openOverlay(id) {
   hideToast();
+  if (id === 'board-modal') {
+    $('board-modal-host').appendChild($('side-board-host'));
+    setTimeout(redraw, 30);
+  }
   $(id).classList.remove('hidden');
   syncScrim();
 }
 function closeOverlay(id) {
   $(id).classList.add('hidden');
   if (id === 'map-modal') mapTip.classList.add('hidden');
+  if (id === 'board-modal') {
+    const loc = document.querySelector('.location-card');
+    if (loc && $('region-chips')) loc.insertBefore($('side-board-host'), $('region-chips'));
+    setTimeout(redraw, 30);
+  }
   syncScrim();
 }
 $('scrim').onclick = () => {
@@ -147,6 +157,8 @@ $('scrim').onclick = () => {
 };
 $('keys-btn').onclick = () => openOverlay('shortcuts-modal');
 $('shortcuts-close').onclick = () => closeOverlay('shortcuts-modal');
+$('expand-map-btn').onclick = () => openOverlay('board-modal');
+$('board-modal-close').onclick = () => closeOverlay('board-modal');
 
 // =============================================================== 2. WAR TABLE CANVAS (PAN / ZOOM / BEACON)
 const SPOT = 0.004;
@@ -212,7 +224,6 @@ async function drawRandomSpot() {
   return randomPoint();
 }
 function randomSpot() {
-  if (!regions.length) return;
   points = []; closed = false; spot = null;
   randomMode = true;
   markRegionChip(null);
@@ -387,10 +398,14 @@ canvas.addEventListener('click', (event) => {
 });
 
 function closeShape() { if (points.length < 3) return; closed = true; shapeChanged(); }
-function clearShape() { points = []; closed = false; spot = null; leaveRandom(); markRegionChip(null); shapeChanged(); }
-function undoPoint() { if (spot) { clearShape(); return; } if (closed) closed = false; else points.pop(); shapeChanged(); }
+function clearShape(toRandom) {
+  points = []; closed = false; spot = null; markRegionChip(null);
+  if (toRandom) { randomMode = true; } else { leaveRandom(); }
+  shapeChanged();
+}
+function undoPoint() { if (spot) { clearShape(true); return; } if (closed) closed = false; else points.pop(); shapeChanged(); }
 
-$('clear-polygon').onclick = clearShape;
+$('clear-polygon').onclick = () => clearShape(state.pick === 'point');
 $('random-spot').onclick = randomSpot;
 $('undo-point').onclick = undoPoint;
 $('close-shape').onclick = closeShape;
@@ -419,33 +434,36 @@ function shapeChanged() {
   redraw();
   const ready = isReady();
   $('create-btn').disabled = !ready;
+  $('random-spot').classList.toggle('on', randomMode);
   const pointMode = state.pick === 'point';
   $('close-shape').classList.toggle('hidden', pointMode);
   $('close-shape').disabled = closed || points.length < 3;
   $('undo-point').disabled = !points.length;
-  $('canvas-hint').textContent = randomMode ? 'Random spot - drawn when you forge. Click Middle-earth or a realm to choose instead.'
-    : spot ? 'Beacon set - click elsewhere to move it (scroll wheel to zoom)'
-    : pointMode ? 'Click anywhere on Middle-earth to choose a spot (scroll wheel to zoom)'
+  $('canvas-hint').textContent = randomMode ? 'Random spot (default) — click a realm or the map to pin a location'
+    : spot ? 'Beacon set — click elsewhere to move it (scroll to zoom)'
+    : pointMode ? 'Click anywhere on Middle-earth to pin a spot'
       : closed ? `Area closed (${points.length} points)`
-        : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} - click first point or press Enter to close`
-          : 'Click to place area corners · click first point or press Enter to close';
+        : points.length ? `${points.length} point${points.length > 1 ? 's' : ''} — click first point or press Enter to close`
+          : 'Click corners to outline an area · press Enter to close';
   updateReadyNote();
+  renderBlueprint();
   clearTimeout(coverageTimer);
-  if (ready && !randomMode) coverageTimer = setTimeout(updateCoverage, 120); else $('coverage').classList.add('hidden');
+  if (ready && !randomMode) coverageTimer = setTimeout(updateCoverage, 120);
+  else { $('coverage').classList.add('hidden'); if (randomMode) { lastMix = []; syncRealm(); } }
 }
 
 function updateReadyNote() {
   const ready = isReady();
   const n = $('player-count') ? $('player-count').value : '4';
   const sym = $('sym-mode-tag') ? $('sym-mode-tag').textContent : 'Balanced';
-  const modeTxt = state.layout === 'team' ? `Teams (${$('team-sizes').value})` : 'FFA';
+  const modeTxt = state.layout === 'team' ? `Teams (${$('team-sizes').value.split(',').join(' v ')})` : 'FFA';
   if (randomMode) {
     $('ready-note').textContent = `Ready · Random spot · ${n}p ${modeTxt} · ${sym}`;
   } else if (ready) {
     const lead = lastMix.length ? lastMix[0].name : (spot ? 'Chosen spot' : 'Drawn area');
     $('ready-note').textContent = `Ready · ${lead} · ${n}p ${modeTxt} · ${sym}`;
   } else {
-    $('ready-note').textContent = 'Click Middle-earth or pick a realm to begin.';
+    $('ready-note').textContent = 'Finish closing your drawn area or click Random spot.';
   }
 }
 
@@ -483,6 +501,7 @@ async function updateCoverage() {
     $('coverage').querySelector('.label').textContent = spot ? 'This spot is' : 'This shape covers';
     showWhatsHere();
     updateReadyNote();
+    renderBlueprint();
     $('coverage').classList.remove('hidden');
   } catch (_) {}
 }
@@ -564,14 +583,13 @@ function setSeg(name, value) {
   document.querySelectorAll(`.seg[data-name="${name}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.value === value));
   if (name === 'layout') {
     $('team-row').classList.toggle('hidden', value !== 'team');
-    $('hud-team-pill').classList.toggle('hidden', value !== 'team');
     syncTeams();
   }
   if (name === 'landform') $('landform-help').textContent = LANDFORM_HELP[value] || LANDFORM_HELP.auto;
   if (name === 'realm') syncRealm();
   if (name === 'pick' && typeof shapeChanged === 'function' && canvas) {
-    if (value === 'point' && points.length && !spot) clearShape();
-    else if (value === 'area' && spot) clearShape();
+    if (value === 'point' && points.length && !spot) clearShape(true);
+    else if (value === 'area' && (spot || randomMode)) clearShape(false);
     else shapeChanged();
   }
   syncOverrides();
@@ -617,15 +635,6 @@ document.querySelectorAll('#hud-players button').forEach((b) => {
     syncTeams();
   };
 });
-
-$('hud-team-pill').onclick = () => {
-  $('sculptor-drawer').classList.remove('collapsed');
-  document.querySelector('.tab[data-tab="balance"]').click();
-};
-$('sculptor-toggle').onclick = () => {
-  $('sculptor-drawer').classList.toggle('collapsed');
-  setTimeout(redraw, 200);
-};
 
 const refreshPlayers = bindRange('player-count', 'players-out', (v) => v);
 const refreshSym = SYM.map((k) => bindRange(`sym-${k}`, `sym-${k}-out`, (v) => v));
@@ -745,6 +754,71 @@ function syncOverrides() {
     bar.appendChild(more);
   }
   updateReadyNote();
+  renderBlueprint();
+}
+
+// Live Tactical Blueprint Canvas & Plain-English Forge Summary
+function renderBlueprint() {
+  if (!$('blueprint-canvas') || !window.ForgeBlueprint) return;
+  const players = parseInt($('player-count')?.value || '4', 10);
+  const teams = state.layout === 'team'
+    ? ($('team-sizes')?.value || '').split(',').map((s) => parseInt(s.trim(), 10)).filter((x) => x > 0)
+    : null;
+  const leadReg = !randomMode && lastMix.length ? regions.find((r) => r.id === lastMix[0].id) : null;
+  const cfg = {
+    players,
+    layout: state.layout || 'ffa',
+    teams,
+    landmass: state.landmass || 'auto',
+    landform: state.landform || 'auto',
+    water: state.water || 'auto',
+    rock: state.rock || 'auto',
+    realm: state.realm || 'auto',
+    cave: state.cave || 'auto',
+    atmosphere: state.atmosphere || 'auto',
+    roads: state.roads || 'auto',
+    forest: parseInt($('forest')?.value ?? '-1', 10),
+    symTerrain: parseInt($('sym-terrain')?.value || '60', 10),
+    symBases: parseInt($('sym-bases')?.value || '60', 10),
+    symLairs: parseInt($('sym-lairs')?.value || '60', 10),
+    maxLairs: parseInt($('max-lairs')?.value || '16', 10),
+    regionId: leadReg ? leadReg.id : null,
+    regionColor: leadReg ? leadReg.color : null,
+  };
+  window.ForgeBlueprint.drawBlueprint($('blueprint-canvas'), cfg);
+
+  const symName = $('sym-mode-tag')?.textContent || 'Balanced';
+  const modeStr = teams && teams.length > 1 ? `Teams (${teams.join(' v ')})` : 'FFA';
+  $('bp-match-pill').textContent = `${players}p ${modeStr} · ${symName}`;
+
+  const worldBits = [];
+  if (cfg.realm === 'underground') {
+    worldBits.push('Underground halls');
+    if (cfg.cave !== 'auto') worldBits.push(segLabel('cave'));
+  } else {
+    worldBits.push(cfg.landform === 'auto' ? 'Auto terrain' : segLabel('landform'));
+    if (cfg.landmass !== 'auto') worldBits.push(segLabel('landmass'));
+    worldBits.push(cfg.water === 'auto' ? 'Auto water' : segLabel('water'));
+    if (cfg.atmosphere !== 'auto') worldBits.push(segLabel('atmosphere'));
+  }
+  $('bp-world-pill').textContent = worldBits.join(' · ');
+
+  // Build plain-English summary sentence
+  const uneven = teams && teams.length > 1 && new Set(teams).size > 1;
+  const locTxt = randomMode ? 'a <b>secret random spot</b> in Middle-earth'
+    : (lastMix.length ? `<b>${escapeHtml(lastMix[0].name)}</b>` : (spot ? 'your pinned Middle-earth spot' : 'your drawn Middle-earth area'));
+  const sizeTxt = state.map_size && state.map_size !== 'auto' ? `${segLabel('map_size').split(' ')[0].toLowerCase()} ` : '';
+  const realmTxt = cfg.realm === 'underground'
+    ? `<b>Underground halls</b>${cfg.cave !== 'auto' ? ` (${escapeHtml(segLabel('cave'))})` : ''}`
+    : `${cfg.landform === 'auto' ? 'region-matched terrain' : `<b>${escapeHtml(segLabel('landform'))}</b>`}`
+      + `${cfg.landmass !== 'auto' ? ` on a <b>${escapeHtml(segLabel('landmass'))}</b>` : ''}`
+      + `${cfg.water !== 'auto' ? ` with <b>${escapeHtml(segLabel('water'))}</b>` : ''}`
+      + `${cfg.atmosphere !== 'auto' ? ` under <b>${escapeHtml(segLabel('atmosphere'))}</b>` : ''}`;
+  const pocketTxt = uneven ? ' with a <b>fortified mountain pocket</b> for the smaller side' : '';
+  const seedVal = $('seed-input')?.value.trim();
+  const seedTxt = seedVal ? ` · fixed seed <b>${escapeHtml(seedVal)}</b>` : '';
+  $('blueprint-summary').innerHTML = `Forging a <b>${players}-player ${escapeHtml(modeStr)}</b> ${sizeTxt}map featuring ${realmTxt}, `
+    + `<b>${escapeHtml(symName)}</b> symmetry${pocketTxt}, drawn from ${locTxt}${seedTxt}.`;
 }
 
 ['farm-min', 'ai-expansion', 'max-lairs', 'nests', 'max-nests', 'underdog', 'seed-input', 'camera-height', 'team-sizes'].forEach((id) => {
@@ -797,29 +871,122 @@ function teamOptions(n) {
   if (n >= 5 && n % 2 === 1) out.push(`${Math.ceil(n / 2)},${Math.floor(n / 2)}`);
   return [...new Set(out)];
 }
-function syncHudTeamPill() {
-  $('hud-team-pill').textContent = $('team-sizes').value.split(',').map((s) => s.trim()).filter(Boolean).join(' v ') || 'Teams';
+function splitEvenly(total, numTeams) {
+  const k = Math.max(2, Math.min(4, Math.min(numTeams, total)));
+  const base = Math.floor(total / k);
+  let rem = total - base * k;
+  const out = [];
+  for (let i = 0; i < k; i++) { out.push(base + (rem > 0 ? 1 : 0)); rem -= 1; }
+  return out;
 }
+function parseTeamSizes() {
+  return $('team-sizes').value.split(',').map((s) => parseInt(s.trim(), 10)).filter((x) => x > 0);
+}
+function renderTeamBuilder() {
+  const sizes = parseTeamSizes();
+  const n = parseInt($('player-count').value, 10);
+  const k = Math.max(2, Math.min(4, sizes.length || 2));
+  document.querySelectorAll('#team-count-strip button').forEach((b) => {
+    const tc = parseInt(b.dataset.tc, 10);
+    b.classList.toggle('on', tc === k);
+  });
+  const cols = (window.ForgeBlueprint && window.ForgeBlueprint.TEAM_COLORS) || PLAYER_COLORS;
+  const host = $('team-cards');
+  if (!host) return;
+  host.innerHTML = '';
+  const total = sizes.reduce((a, b) => a + b, 0);
+  sizes.forEach((sz, idx) => {
+    const col = cols[idx % cols.length];
+    const card = document.createElement('div');
+    card.className = 'team-card';
+    card.style.setProperty('--tcol', col);
+    const pips = Array.from({ length: Math.min(8, sz) }, () => '<i class="tc-pip"></i>').join('');
+    card.innerHTML = `
+      <div class="tc-info">
+        <span class="tc-name">Team ${idx + 1}</span>
+        <span class="tc-pips">${pips}</span>
+      </div>
+      <div class="tc-ctrl">
+        <button type="button" class="ghost tc-dec" aria-label="Remove player from Team ${idx + 1}" ${sz <= 1 ? 'disabled' : ''}>&minus;</button>
+        <span class="tc-num">${sz}</span>
+        <button type="button" class="ghost tc-inc" aria-label="Add player to Team ${idx + 1}" ${total >= 8 && !sizes.some((v, j) => j !== idx && v > 1) ? 'disabled' : ''}>+</button>
+      </div>`;
+    card.querySelector('.tc-dec').onclick = () => {
+      const next = [...sizes];
+      if (next[idx] <= 1) return;
+      next[idx] -= 1;
+      const newSum = next.reduce((a, b) => a + b, 0);
+      $('team-sizes').value = next.join(',');
+      if (newSum >= 2 && newSum <= 8 && newSum !== n) {
+        $('player-count').value = newSum;
+        refreshPlayers();
+      }
+      syncTeams();
+    };
+    card.querySelector('.tc-inc').onclick = () => {
+      const next = [...sizes];
+      const curSum = next.reduce((a, b) => a + b, 0);
+      if (curSum < 8) {
+        next[idx] += 1;
+      } else {
+        // Borrow 1 from the largest other team that has > 1 player
+        let donor = -1;
+        next.forEach((v, j) => { if (j !== idx && v > 1 && (donor < 0 || v > next[donor])) donor = j; });
+        if (donor < 0) return;
+        next[donor] -= 1;
+        next[idx] += 1;
+      }
+      const newSum = next.reduce((a, b) => a + b, 0);
+      $('team-sizes').value = next.join(',');
+      if (newSum >= 2 && newSum <= 8 && newSum !== n) {
+        $('player-count').value = newSum;
+        refreshPlayers();
+      }
+      syncTeams();
+    };
+    host.appendChild(card);
+  });
+}
+document.querySelectorAll('#team-count-strip button').forEach((b) => {
+  b.onclick = () => {
+    const tc = parseInt(b.dataset.tc, 10);
+    let n = parseInt($('player-count').value, 10);
+    if (n < tc) { n = tc; $('player-count').value = n; refreshPlayers(); }
+    $('team-sizes').value = splitEvenly(n, tc).join(',');
+    syncTeams();
+  };
+});
+function syncHudTeamPill() { renderTeamBuilder(); }
 function syncTeams() {
   const n = parseInt($('player-count').value, 10);
   const opts = teamOptions(n);
-  const sum = $('team-sizes').value.split(',').map((s) => parseInt(s, 10) || 0).reduce((a, b) => a + b, 0);
-  if (sum !== n && opts.length) $('team-sizes').value = opts[0];
-  syncHudTeamPill();
-  $('team-presets').innerHTML = opts.map((o) => `<button type="button" class="chip" data-teams="${o}">${o.split(',').join(' v ')}</button>`).join('');
+  const cur = parseTeamSizes();
+  const sum = cur.reduce((a, b) => a + b, 0);
+  if ((sum !== n || cur.length < 2) && opts.length) {
+    const wantedK = Math.max(2, Math.min(4, cur.length || 2));
+    $('team-sizes').value = n >= wantedK ? splitEvenly(n, wantedK).join(',') : opts[0];
+  }
+  $('team-presets').innerHTML = opts.slice(0, 5).map((o) => `<button type="button" class="chip" data-teams="${o}">${o.split(',').join(' v ')}</button>`).join('');
   $('team-presets').querySelectorAll('.chip').forEach((c) => {
-    c.onclick = () => { $('team-sizes').value = c.dataset.teams; syncHudTeamPill(); syncUnderdog(); syncOverrides(); };
+    c.onclick = () => { $('team-sizes').value = c.dataset.teams; renderTeamBuilder(); syncUnderdog(); syncOverrides(); };
   });
+  renderTeamBuilder();
   syncUnderdog();
   syncOverrides();
 }
 $('team-sizes').addEventListener('input', () => {
-  syncHudTeamPill();
+  const sz = parseTeamSizes();
+  const sum = sz.reduce((a, b) => a + b, 0);
+  if (sz.length >= 2 && sum >= 2 && sum <= 8 && sum !== parseInt($('player-count').value, 10)) {
+    $('player-count').value = sum;
+    refreshPlayers();
+  }
+  renderTeamBuilder();
   syncUnderdog();
 });
 function syncUnderdog() {
   const teamRow = $('team-row');
-  const sizes = $('team-sizes').value.split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
+  const sizes = parseTeamSizes();
   const uneven = teamRow && !teamRow.classList.contains('hidden') && sizes.length > 1 && new Set(sizes).size > 1;
   $('underdog-row').classList.toggle('hidden', !uneven);
 }
@@ -1292,34 +1459,90 @@ function analyzeMarkers(result) {
   return { bases, fords, worldW, worldH };
 }
 
+async function loadTactics(result) {
+  if (result.tactics) { if (result === current) renderIntel(result); return; }
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/tactics`);
+    if (res.ok) { result.tactics = await res.json(); if (result === current) renderIntel(result); }
+  } catch (_) {}
+}
+
+function toggleClashHeatmap() {
+  if (!$('view-preview').classList.contains('active')) {
+    document.querySelector('.vtab[data-view="preview"]')?.click();
+  }
+  setOverlay(overlayShown === 'pathing' ? '' : 'pathing');
+}
+$('tactics-heat-btn').onclick = toggleClashHeatmap;
+$('hotspots-toggle-heat').onclick = toggleClashHeatmap;
+
 function renderIntel(result) {
   const s = result.summary;
   const info = analyzeMarkers(result);
   result._intel = info;
+  const tac = result.tactics || null;
   const enemyDists = info.bases.map((b) => b.enemyDist).filter((x) => x !== null);
   const lairDists = info.bases.map((b) => b.lairDist).filter((x) => x !== null);
 
-  let tempoVal = s.landmass === 'islands' ? 'Naval Isles' : 'Standard';
-  let tempoSub = s.realm === 'underground' ? 'Delving halls' : `${s.players} fortresses`;
-  if (enemyDists.length) {
-    const minD = Math.min(...enemyDists), maxD = Math.max(...enemyDists);
-    tempoVal = minD < 2500 ? 'Fast Skirmish' : minD < 3600 ? 'Balanced Front' : 'Long March';
-    tempoSub = minD === maxD ? `${minD.toLocaleString()} u (~${Math.round(minD / 60)}s foot)` : `${minD.toLocaleString()}–${maxD.toLocaleString()} u`;
+  // Strategic Briefing Strip
+  const banner = $('tactics-banner');
+  if (banner) {
+    if (tac && tac.strategic_brief) {
+      $('tactics-archetype').textContent = tac.archetype || 'Tactical Brief';
+      $('tactics-brief').textContent = tac.strategic_brief;
+      $('tactics-heat-btn').textContent = overlayShown === 'pathing' ? 'Hide heatmap' : 'Clash heatmap';
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
   }
 
+  // Tile 1: True Walkable March Tempo
+  let tempoVal = s.landmass === 'islands' ? 'Naval Isles' : 'Standard';
+  let tempoSub = s.realm === 'underground' ? 'Delving halls' : `${s.players} fortresses`;
+  if (tac && tac.walkable_rush && tac.walkable_rush.min_units) {
+    const wr = tac.walkable_rush;
+    tempoVal = `~${wr.cavalry_sec}s cav · ${wr.infantry_sec}s foot`;
+    tempoSub = `${wr.min_units.toLocaleString()} u walkable · ${wr.winding_ratio}× ${wr.route_style.toLowerCase()}`;
+  } else if (enemyDists.length) {
+    const minD = Math.min(...enemyDists);
+    tempoVal = minD < 2500 ? 'Fast Skirmish' : minD < 3600 ? 'Balanced Front' : 'Long March';
+    tempoSub = `${minD.toLocaleString()} u (~${Math.round(minD / 60)}s foot)`;
+  }
+
+  // Tile 2: Chokepoint & Flank Index
+  let flankVal = 'Analyzing…', flankSub = 'Walkable lane openness';
+  if (tac && tac.openness) {
+    flankVal = tac.openness.label;
+    flankSub = `Openness ${tac.openness.score}/100 · ${tac.openness.chokes} choke${tac.openness.chokes === 1 ? '' : 's'}`;
+  }
+
+  // Tile 3: AI Economy
   const farms = s.farms_per_base || [];
   const fMin = farms.length ? Math.min(...farms) : 0;
   const fMax = farms.length ? Math.max(...farms) : 0;
   const fAvg = farms.length ? (farms.reduce((a, b) => a + b, 0) / farms.length) : 0;
   const ecoGrade = fMin >= 10 ? 'Abundant' : fMin >= 8 ? 'Rich' : fMin >= 6 ? 'Balanced' : 'Lean';
-  const ecoSub = fMin === fMax ? `${fMin} farms / base` : `${fMin}–${fMax} (avg ${fAvg.toFixed(1)})`;
+  const spreadTxt = s.territory_spread != null ? ` · ±${Math.round(s.territory_spread * 100)}% land` : '';
+  const ecoSub = (fMin === fMax ? `${fMin} farms / base` : `${fMin}–${fMax} (avg ${fAvg.toFixed(1)})`) + spreadTxt;
 
+  // Tile 4: Creep Lairs
   const totalLairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
   const heavyLairs = Object.entries(s.lairs || {}).reduce((a, [k, v]) => a + (HEAVY_LAIRS.has(k) ? v : 0), 0);
   const creepSub = lairDists.length
     ? `Nearest ${Math.min(...lairDists).toLocaleString()} u · ${heavyLairs} heavy`
     : (totalLairs ? `${heavyLairs} heavy · ${totalLairs - heavyLairs} light` : 'No neutral creeps');
 
+  // Tile 5: Contested Objectives
+  let contestVal = '—', contestSub = 'Calculating arrival races…';
+  if (tac) {
+    const cc = tac.contested_count || 0;
+    const hotObj = (tac.contested_objectives || []).find((o) => o.contested);
+    contestVal = cc ? `${cc} contested` : 'Home-leaning';
+    contestSub = hotObj ? `First race: ${hotObj.name} (~${hotObj.eta_cav_s}s cav)` : 'Most sites favor nearest base';
+  }
+
+  // Tile 6: Map Control
   const totalSites = Object.values(s.sites || {}).reduce((a, b) => a + b, 0);
   const ports = (s.sites || {}).ShipWright || 0;
   const ctrlBits = [];
@@ -1330,23 +1553,33 @@ function renderIntel(result) {
   if (!ctrlBits.length) ctrlBits.push('Open routes');
 
   $('intel-strip').innerHTML = `
-    <div class="intel-tile"><span class="intel-k">Match tempo</span><span class="intel-v">${escapeHtml(tempoVal)}</span><span class="intel-sub">${escapeHtml(tempoSub)}</span></div>
+    <div class="intel-tile"><span class="intel-k">Walkable tempo</span><span class="intel-v">${escapeHtml(tempoVal)}</span><span class="intel-sub">${escapeHtml(tempoSub)}</span></div>
+    <div class="intel-tile"><span class="intel-k">Flank &amp; chokes</span><span class="intel-v">${escapeHtml(flankVal)}</span><span class="intel-sub">${escapeHtml(flankSub)}</span></div>
     <div class="intel-tile"><span class="intel-k">AI economy</span><span class="intel-v">${escapeHtml(ecoGrade)}</span><span class="intel-sub">${escapeHtml(ecoSub)}</span></div>
-    <div class="intel-tile"><span class="intel-k">Creep lairs</span><span class="intel-v">${totalLairs} lair${totalLairs === 1 ? '' : 's'}</span><span class="intel-sub">${escapeHtml(creepSub)}</span></div>
+    <div class="intel-tile"><span class="intel-k">Creep power</span><span class="intel-v">${totalLairs} lair${totalLairs === 1 ? '' : 's'}</span><span class="intel-sub">${escapeHtml(creepSub)}</span></div>
+    <div class="intel-tile"><span class="intel-k">Contested fights</span><span class="intel-v">${escapeHtml(contestVal)}</span><span class="intel-sub">${escapeHtml(contestSub)}</span></div>
     <div class="intel-tile"><span class="intel-k">Map control</span><span class="intel-v">${totalSites} site${totalSites === 1 ? '' : 's'}</span><span class="intel-sub">${escapeHtml(ctrlBits.join(' · '))}</span></div>`;
 
-  // Per-base tactical fairness table (hover any row to spotlight that fortress on the Plan!)
+  // Per-base tactical fairness table (5 cols when tactics loaded; hover to spotlight fortress on Plan!)
   const table = $('base-table');
-  if (table && info.bases.length) {
-    table.innerHTML = '<div class="base-row head"><span>Base</span><span>Farms</span><span>Nearest lair</span><span>Nearest enemy</span></div>'
-      + info.bases.map((b, i) => {
+  const bi = tac?.base_intel || [];
+  if (table && (bi.length || info.bases.length)) {
+    const count = Math.max(bi.length, info.bases.length);
+    table.innerHTML = '<div class="base-row head"><span>Base</span><span>Farms</span><span>Walkable rush</span><span>Nearest lair</span><span>Defense</span></div>'
+      + Array.from({ length: count }, (_, i) => {
         const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+        const b = info.bases[i] || {};
+        const ti = bi[i] || null;
         const f = farms[i] ?? b.farms ?? '—';
-        const ld = b.lairDist !== null ? `${b.lairDist.toLocaleString()} u` : '—';
-        const ed = b.enemyDist !== null ? `${b.enemyDist.toLocaleString()} u` : '—';
+        const rush = ti && ti.walk_enemy_u
+          ? `${ti.walk_enemy_u.toLocaleString()} u (${ti.walk_cav_s}s cav)`
+          : (b.enemyDist !== null && b.enemyDist !== undefined ? `${b.enemyDist.toLocaleString()} u` : 'Naval');
+        const ld = ti && ti.walk_lair_u ? `${ti.walk_lair_u.toLocaleString()} u`
+          : (b.lairDist !== null && b.lairDist !== undefined ? `${b.lairDist.toLocaleString()} u` : '—');
+        const def = ti ? `${ti.elevation} · ${ti.exposure}` : '—';
         return `<div class="base-row" data-base="${i}" title="Hover to spotlight Player ${i + 1}'s fortress on the plan">`
           + `<span><span class="p-dot" style="background:${col};margin-right:5px"></span>Player ${i + 1}</span>`
-          + `<b>${f}</b><span>${ld}</span><span>${ed}</span></div>`;
+          + `<b>${f}</b><span>${escapeHtml(rush)}</span><span>${escapeHtml(ld)}</span><span>${escapeHtml(def)}</span></div>`;
       }).join('');
     table.querySelectorAll('.base-row[data-base]').forEach((row) => {
       const idx = parseInt(row.dataset.base, 10);
@@ -1355,6 +1588,50 @@ function renderIntel(result) {
     });
   } else if (table) {
     table.innerHTML = '';
+  }
+
+  // Predicted Clash Hotspots & Contested Objectives tab
+  const hsBox = $('hotspots-list');
+  if (hsBox) {
+    const hlist = tac?.hotspots || [];
+    hsBox.innerHTML = hlist.length
+      ? hlist.map((h, i) => `
+          <div class="hotspot-chip" data-hs="${i}" title="Hover to pinpoint on Plan · Click to view Clash heatmap">
+            <div class="hs-head"><span>&#128293; ${escapeHtml(h.name)}</span><span>#${i + 1}</span></div>
+            <span class="hs-sub">${escapeHtml(h.detail)}</span>
+          </div>`).join('')
+      : '<p class="muted small" style="margin:0">No land clash corridors (naval archipelago or computing…).</p>';
+    hsBox.querySelectorAll('.hotspot-chip').forEach((el) => {
+      const h = hlist[parseInt(el.dataset.hs, 10)];
+      el.onmouseenter = () => { spotlightPoint = { at: h.at, label: h.name, color: '#ff4b36' }; drawPlanOverlay(); };
+      el.onmouseleave = () => { spotlightPoint = null; drawPlanOverlay(); };
+      el.onclick = () => {
+        if (overlayShown !== 'pathing') setOverlay('pathing');
+      };
+    });
+  }
+
+  const coBox = $('contested-list');
+  if (coBox) {
+    const clist = tac?.contested_objectives || [];
+    coBox.innerHTML = clist.length
+      ? clist.map((o, i) => {
+          const cls = o.contested ? 'hot' : (o.status.startsWith('Lean') ? 'lean' : 'safe');
+          const timing = o.diff_s !== null && o.diff_s !== undefined && o.contested
+            ? `~${o.eta_cav_s}s cav (±${o.diff_s}s)`
+            : `~${o.eta_cav_s}s cav`;
+          return `<div class="contested-row" data-co="${i}">
+            <span><b>${escapeHtml(o.name)}</b> <span class="muted small">${o.kind === 'site' ? 'Site' : (o.kind === 'heavy_lair' ? 'Heavy lair' : 'Lair')}</span></span>
+            <span class="muted small">${escapeHtml(timing)}</span>
+            <span class="c-tag ${cls}">${escapeHtml(o.status)}</span>
+          </div>`;
+        }).join('')
+      : '<p class="muted small" style="margin:0">No neutral sites or lairs placed on this map.</p>';
+    coBox.querySelectorAll('.contested-row').forEach((el) => {
+      const o = clist[parseInt(el.dataset.co, 10)];
+      el.onmouseenter = () => { spotlightPoint = { at: o.at, label: `${o.name} (${o.status})`, color: o.contested ? '#f49f3a' : '#78b362' }; drawPlanOverlay(); };
+      el.onmouseleave = () => { spotlightPoint = null; drawPlanOverlay(); };
+    });
   }
 }
 
@@ -1402,6 +1679,35 @@ function drawPlanOverlay() {
     c.strokeStyle = col;
     c.lineWidth = 2;
     c.stroke();
+    c.restore();
+  }
+
+  // 1b. Hotspot / Contested Objective Spotlight Reticle
+  if (spotlightPoint && spotlightPoint.at) {
+    const px = box.x + spotlightPoint.at[0] * box.w;
+    const py = box.y + spotlightPoint.at[1] * box.h;
+    const col = spotlightPoint.color || '#ff4b36';
+    c.save();
+    c.beginPath(); c.arc(px, py, 22, 0, 2 * Math.PI);
+    c.fillStyle = 'rgba(255, 75, 54, 0.22)'; c.fill();
+    c.lineWidth = 2.4; c.strokeStyle = col; c.stroke();
+    c.beginPath();
+    c.moveTo(px - 28, py); c.lineTo(px - 10, py);
+    c.moveTo(px + 10, py); c.lineTo(px + 28, py);
+    c.moveTo(px, py - 28); c.lineTo(px, py - 10);
+    c.moveTo(px, py + 10); c.lineTo(px, py + 28);
+    c.strokeStyle = '#fff3d4'; c.lineWidth = 1.6; c.stroke();
+    if (spotlightPoint.label) {
+      c.font = '600 11px Segoe UI, sans-serif';
+      const tw = c.measureText(spotlightPoint.label).width + 14;
+      const lx = Math.max(8, Math.min(w - tw - 8, px - tw / 2));
+      const ly = py > 44 ? py - 38 : py + 28;
+      c.fillStyle = 'rgba(15, 11, 7, 0.92)';
+      c.strokeStyle = col; c.lineWidth = 1.2;
+      c.beginPath(); c.roundRect(lx, ly, tw, 20, 6); c.fill(); c.stroke();
+      c.fillStyle = '#fff5dc'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(spotlightPoint.label, lx + tw / 2, ly + 10);
+    }
     c.restore();
   }
 
@@ -1496,7 +1802,7 @@ function show(result) {
   updateRoomNav();
   setRoom('result');
   hideToast();
-  rulerStart = null; rulerEnd = null; spotlightBaseIdx = null;
+  rulerStart = null; rulerEnd = null; spotlightBaseIdx = null; spotlightPoint = null;
   drawPlanOverlay();
 
   $('result-title').textContent = result.title;
@@ -1516,6 +1822,7 @@ function show(result) {
   $('view-preview').onload = () => { if (result === current) { renderIntel(result); drawPlanOverlay(); } };
   setOverlay('');
   loadMarkers(result);
+  loadTactics(result);
   $('view-minimap').src = result.minimap_url + bust;
   $('view-origin').src = result.origin_url + bust;
   if (view3d && view3d.id !== result.project_id) close3d();
@@ -2021,7 +2328,7 @@ document.addEventListener('keydown', (e) => {
       setRoom('forge');
       return;
     }
-    if (activeRoom === 'forge') { clearShape(); return; }
+    if (activeRoom === 'forge') { clearShape(state.pick === 'point'); return; }
   }
   if (e.key === '?') { openOverlay('shortcuts-modal'); return; }
   if (OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'))) return;
@@ -2047,8 +2354,8 @@ document.addEventListener('keydown', (e) => {
       else if (e.key === 'Delete' && current) { e.preventDefault(); discardProject(current); }
       else if (e.key === 'k' || e.key === 'K') $('star-btn').click();
       else if ((e.key === 'm' || e.key === 'M') && $('view-preview').classList.contains('active')) toggleMeasure();
-      else if (['1', '2', '3', '4', '5'].includes(e.key) && $('view-preview').classList.contains('active')) {
-        const kinds = ['', 'buildable', 'walkable', 'elevation', 'water'];
+      else if (['1', '2', '3', '4', '5', '6'].includes(e.key) && $('view-preview').classList.contains('active')) {
+        const kinds = ['', 'pathing', 'buildable', 'walkable', 'elevation', 'water'];
         setOverlay(kinds[parseInt(e.key, 10) - 1]);
       }
     }
@@ -2118,6 +2425,7 @@ function showMapTip(m, event) {
 });
 
 var OVERLAY_KEYS = {
+  pathing: [['#2f95d6', 'Flank & scout trails'], ['#e8ba3e', 'Primary march corridors'], ['#ef6622', 'Contested chokes'], ['#ff2e2e', 'Clash hotspots']],
   buildable: [['#3fbf5a', 'Buildable (buildings, farms)'], ['#d9a43a', 'Walkable, too steep to build'], ['#c8423a', 'Impassable']],
   walkable: [['#4aa3df', 'Open to armies'], ['#7fd6d0', 'Wadeable water'], ['#c8423a', 'Impassable: cliffs, rock, deep water']],
   elevation: [['#1f5f73', 'Low'], ['#6aa84f', ''], ['#e8d26a', ''], ['#f4f1ea', 'High'], ['#141414', 'Contour lines']],
@@ -2127,6 +2435,7 @@ var overlayShown = '';
 function setOverlay(kind) {
   overlayShown = kind;
   document.querySelectorAll('#overlay-bar .ovl').forEach((b) => b.classList.toggle('active', b.dataset.overlay === kind));
+  if ($('tactics-heat-btn')) $('tactics-heat-btn').textContent = kind === 'pathing' ? 'Hide heatmap' : 'Clash heatmap';
   const key = $('overlay-key');
   key.classList.toggle('hidden', !kind);
   key.innerHTML = kind ? OVERLAY_KEYS[kind].map(([c, label]) => `<span><i class="k" style="background:${c}"></i>${label}</span>`).join('') : '';
@@ -2143,9 +2452,10 @@ $('view-preview').addEventListener('click', () => { if (!measureMode) openPlan()
 $('map-modal-close').onclick = () => closeOverlay('map-modal');
 $('map-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.classList.contains('map-modal-body')) closeOverlay('map-modal'); });
 
-// =============================================================== 10. UNIFIED FULL-WINDOW MAP LIBRARY
+// =============================================================== 10. UNIFIED FULL-WINDOW MAP LIBRARY (ACTIVE / STORED VAULT)
 let mapsCache = [];
 let mapShown = null;
+let mapsStatusFilter = 'all';   // 'all' | 'active' | 'inactive'
 let mapsKindFilter = 'all';
 let multiMode = false;
 let trashOpen = false;
@@ -2192,6 +2502,7 @@ function toggleTrash(open) {
   trashOpen = open !== undefined ? open : !trashOpen;
   $('trash-toggle').classList.toggle('primary', trashOpen);
   $('trash-toggle').classList.toggle('ghost', !trashOpen);
+  $('trash-empty-confirm')?.classList.add('hidden');
   if (trashOpen) loadTrash();
   syncLibraryInspector();
 }
@@ -2211,6 +2522,8 @@ function visibleLibraryMaps() {
   const q = $('maps-filter').value.trim().toLowerCase();
   const sort = $('maps-sort') ? $('maps-sort').value : 'newest';
   let list = mapsCache.filter((m) => {
+    if (mapsStatusFilter === 'active' && m.active === false) return false;
+    if (mapsStatusFilter === 'inactive' && m.active !== false) return false;
     if (mapsKindFilter === 'forged' && !m.forged) return false;
     if (mapsKindFilter === 'other' && m.forged) return false;
     return !q || m.title.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q);
@@ -2218,6 +2531,21 @@ function visibleLibraryMaps() {
   if (sort === 'name') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
   else if (sort === 'oldest') list = [...list].sort((a, b) => (a.modified || 0) - (b.modified || 0));
   return list;
+}
+
+async function setMapsActive(folders, activate) {
+  if (!folders.length) return;
+  const endpoint = activate ? '/api/maps/batch/activate' : '/api/maps/batch/deactivate';
+  const res = await postJson(endpoint, { folders });
+  if (!res.ok) { mapsStatus(await errorText(res), true); return; }
+  const out = await res.json();
+  const moved = activate ? (out.activated || []) : (out.deactivated || []);
+  const n = moved.length;
+  const verb = activate ? 'Activated' : 'Deactivated';
+  const dest = activate ? 'now shown in BFME2' : 'stored safely on your PC (hidden from BFME2)';
+  await loadMaps(!multiMode && mapShown ? mapShown : null, true);
+  mapsStatus(`${verb} ${n === 1 ? `"${moved[0]}"` : `${n} maps`} — ${dest}.`
+    + (out.problems && out.problems.length ? ` Issues: ${out.problems.join('; ')}` : ''), out.problems && out.problems.length > 0);
 }
 
 async function loadMaps(select, keepStatus) {
@@ -2229,18 +2557,25 @@ async function loadMaps(select, keepStatus) {
   } catch (_) { loaded = []; }
   if (seq !== mapsLoadSeq) return;
   mapsCache = loaded;
+
+  const activeCount = mapsCache.filter((m) => m.active !== false).length;
+  const inactiveCount = mapsCache.length - activeCount;
   const badge = $('nav-lib-count');
-  badge.textContent = String(mapsCache.length);
+  badge.textContent = String(activeCount);
+  badge.title = `${activeCount} active in BFME2, ${inactiveCount} stored on PC`;
   badge.classList.toggle('hidden', mapsCache.length === 0);
+  if ($('cnt-all')) $('cnt-all').textContent = String(mapsCache.length);
+  if ($('cnt-active')) $('cnt-active').textContent = String(activeCount);
+  if ($('cnt-inactive')) $('cnt-inactive').textContent = String(inactiveCount);
 
   const have = new Set(mapsCache.map((m) => m.folder));
   [...manageSel].forEach((f) => { if (!have.has(f)) manageSel.delete(f); });
   renderMaps();
   if (!multiMode && !trashOpen && select && have.has(select)) {
-    showMap(select, keepStatus);
+    await showMap(select, keepStatus);
   } else if (!select && mapShown && !have.has(mapShown)) {
     mapShown = null;
-    $('map-detail').innerHTML = '<div class="empty-detail muted"><strong>Select a map on the left</strong><p>Inspect its minimap, tweak camera height or falling weather, rename it, export a .zip for friends, or load its recipe back into the War Table.</p></div>';
+    $('map-detail').innerHTML = '<div class="empty-detail muted"><strong>Select a map on the left</strong><p>Toggle any map\'s switch to <b>Activate</b> it in BFME2 or <b>Deactivate</b> it to keep your in-game list clean while storing it safely on your PC.</p></div>';
   }
   updateBulkControls();
 }
@@ -2251,18 +2586,38 @@ function renderMaps() {
   box.innerHTML = '';
   list.forEach((m, idx) => {
     const checked = manageSel.has(m.folder);
-    const active = !multiMode && m.folder === mapShown;
+    const selected = !multiMode && m.folder === mapShown;
+    const isOn = m.active !== false;
     const card = document.createElement('div');
-    card.className = 'lib-card' + (active ? ' active' : '') + (checked ? ' checked' : '');
+    card.className = 'lib-card' + (selected ? ' active' : '') + (checked ? ' checked' : '') + (isOn ? '' : ' is-inactive');
     card.dataset.folder = m.folder;
+    card.dataset.active = isOn ? 'true' : 'false';
     const dt = shortDate(m.modified);
+    const metaBits = [];
+    if (m.forged) metaBits.push('<span class="forged-badge">Map Forge</span>');
+    else metaBits.push('<span>Custom</span>');
+    if (m.players) metaBits.push(`<span>${m.players}p${m.teams ? ' Teams' : ''}</span>`);
+    if (m.landform && m.landform !== 'auto') metaBits.push(`<span>${escapeHtml(m.landform)}</span>`);
+    if (dt) metaBits.push(`<span>${escapeHtml(dt)}</span>`);
+
     card.innerHTML = `
-      <input type="checkbox" class="lib-card-check" ${checked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.folder)}">
-      <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
-      <div class="lib-card-info">
+      <div class="lib-thumb-wrap">
+        <span class="lib-status-badge ${isOn ? 'in-game' : 'stored'}"><i class="sdot ${isOn ? 'on' : 'off'}"></i>${isOn ? 'In Game' : 'Stored'}</span>
+        <input type="checkbox" class="lib-card-check" ${checked ? 'checked' : ''} aria-label="Select ${escapeHtml(m.folder)}">
+        <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
+      </div>
+      <div class="lib-card-body">
         <span class="lib-card-title" title="${escapeHtml(m.folder)}">${escapeHtml(m.title)}</span>
-        <span class="lib-card-meta">${m.forged ? '<span class="forged-badge">Map Forge</span>' : '<span>Custom</span>'}${dt ? `<span>${escapeHtml(dt)}</span>` : ''}</span>
+        <span class="lib-card-meta">${metaBits.join('')}</span>
+        <div class="lib-card-foot">
+          <button type="button" class="lib-toggle-btn ${isOn ? 'is-on' : 'is-off'}" title="${isOn ? 'Deactivate: remove from BFME2 lobby while keeping it safely on this PC' : 'Activate: install back into BFME2 so it appears in game'}">
+            <span class="switch-track"><i></i></span>
+            <span>${isOn ? 'Active' : 'Inactive'}</span>
+          </button>
+          <button type="button" class="ghost danger lib-del-mini" title="Delete map (moves to 30-day Trash)" aria-label="Delete ${escapeHtml(m.folder)}">&times;</button>
+        </div>
       </div>`;
+
     const chk = card.querySelector('.lib-card-check');
     chk.onclick = (e) => {
       e.stopPropagation();
@@ -2279,6 +2634,19 @@ function renderMaps() {
       syncLibraryInspector();
       renderMaps();
     };
+    card.querySelector('.lib-toggle-btn').onclick = (e) => {
+      e.stopPropagation();
+      setMapsActive([m.folder], !isOn);
+    };
+    card.querySelector('.lib-del-mini').onclick = async (e) => {
+      e.stopPropagation();
+      const r = await postJson('/api/maps/batch/delete', { folders: [m.folder] });
+      if (!r.ok) { mapsStatus(await errorText(r), true); return; }
+      if (mapShown === m.folder) mapShown = null;
+      manageSel.delete(m.folder);
+      await Promise.all([loadMaps(null, true), loadTrash()]);
+      mapsStatus(`Moved "${m.folder}" to Trash (open Trash to restore or delete forever).`);
+    };
     card.onclick = () => {
       if (multiMode) {
         if (manageSel.has(m.folder)) manageSel.delete(m.folder); else manageSel.add(m.folder);
@@ -2293,10 +2661,21 @@ function renderMaps() {
     };
     box.appendChild(card);
   });
-  if (!list.length) box.innerHTML = '<p class="muted small" style="padding:1rem">No maps match this filter.</p>';
+  if (!list.length) {
+    box.innerHTML = `<p class="muted small" style="padding:1rem">${mapsStatusFilter === 'inactive'
+      ? 'No deactivated maps stored on your PC yet. Flip any Active switch to store maps without cluttering BFME2.'
+      : 'No maps match this filter.'}</p>`;
+  }
   updateBulkControls();
 }
 
+document.querySelectorAll('#maps-status-filter .fpill').forEach((btn) => {
+  btn.onclick = () => {
+    mapsStatusFilter = btn.dataset.status;
+    document.querySelectorAll('#maps-status-filter .fpill').forEach((x) => x.classList.toggle('on', x === btn));
+    renderMaps();
+  };
+});
 document.querySelectorAll('#maps-kind-filter .fpill').forEach((btn) => {
   btn.onclick = () => {
     mapsKindFilter = btn.dataset.kind;
@@ -2338,11 +2717,19 @@ async function showMap(folder, keepStatus) {
   if (!res.ok) { mapsStatus(await res.text(), true); return; }
   const d = await res.json();
   if (seq !== mapDetailSeq) return;
+  const isOn = d.active !== false;
   const weatherNames = { none: 'None', rain: 'Light rain', snow: 'Snow' };
   const rec = d.settings ? recipeSummary(d.settings) : '';
   $('map-detail').innerHTML = `
     <div class="md-preview-box">
-      <img src="/api/maps/${encodeURIComponent(d.folder)}/picture.png?${Date.now()}" alt="" onerror="this.style.display='none'">
+      <img src="/api/maps/${encodeURIComponent(d.folder)}/picture.png" alt="" onerror="this.style.display='none'">
+    </div>
+    <div class="md-status-banner ${isOn ? 'in-game' : ''}">
+      <div>
+        <div class="small" style="font-weight:700;color:${isOn ? '#b7e5a4' : 'var(--text)'}">${isOn ? '● Active in BFME2' : '○ Stored on PC'}</div>
+        <div class="muted small">${isOn ? 'Shown in your in-game skirmish list' : 'Kept on your PC, hidden from BFME2'}</div>
+      </div>
+      <button type="button" id="md-toggle-active" class="${isOn ? 'ghost' : 'primary'} small-btn">${isOn ? 'Deactivate' : 'Activate'}</button>
     </div>
     <div class="md-title-edit">
       <input type="text" id="md-rename-input" value="${escapeHtml(d.folder)}" maxlength="120" title="Folder and lobby map name">
@@ -2355,7 +2742,7 @@ async function showMap(folder, keepStatus) {
     ${rec ? `<div class="md-recipe"><span class="label">Forge recipe</span><span>${escapeHtml(rec)}</span><button id="md-use" class="primary small-btn">Load into War Table</button></div>`
       : '<p class="muted small" style="margin:0">Not forged with Map Forge (or before settings were embedded).</p>'}
     <div class="md-edit-card">
-      <div class="label">Edit installed map</div>
+      <div class="label">Edit map settings</div>
       <div class="field">
         <div class="field-label"><span>Camera zoom-out height <button type="button" class="tip" aria-label="What is this?" data-tip="How far the camera zooms out in game. Community maps use 650; stock maps 300.">?</button></span></div>
         <input type="number" id="md-camera" min="200" max="2000" step="10" value="${d.camera_height || ''}" placeholder="game default">
@@ -2373,16 +2760,17 @@ async function showMap(folder, keepStatus) {
     </div>
     <div class="md-quick-actions">
       <button id="md-export" class="ghost small-btn">Export .zip</button>
-      <button id="md-trash-btn" class="ghost small-btn danger">Move to trash</button>
+      <button id="md-trash-btn" class="ghost small-btn danger">Delete map</button>
     </div>
     <div id="md-trash-confirm" class="confirm-strip hidden">
-      <span class="small">Move "${escapeHtml(d.folder)}" to Map Forge's 30-day trash?</span>
+      <span class="small">Move "${escapeHtml(d.folder)}" to Trash? (You can restore or permanently delete it there.)</span>
       <div class="mg-btn-pair">
         <button type="button" id="md-trash-yes" class="danger small-btn">Move to trash</button>
         <button type="button" id="md-trash-no" class="ghost small-btn">Cancel</button>
       </div>
     </div>`;
 
+  $('md-toggle-active').onclick = () => setMapsActive([d.folder], !isOn);
   $('map-detail').querySelectorAll('.md-cam-q').forEach((c) => {
     c.onclick = () => { $('md-camera').value = c.dataset.cam; };
   });
@@ -2404,7 +2792,7 @@ async function showMap(folder, keepStatus) {
     const r = await postJson('/api/maps/batch/delete', { folders: [d.folder] });
     if (!r.ok) { mapsStatus(await errorText(r), true); return; }
     mapShown = null;
-    mapsStatus(`Moved "${d.folder}" to trash (open Trash to restore).`);
+    mapsStatus(`Moved "${d.folder}" to Trash (open Trash to restore or delete forever).`);
     loadMaps(null, true);
     loadTrash();
   };
@@ -2422,14 +2810,14 @@ async function saveMap(d) {
   showMap(d.folder, true);
 }
 
-// Bulk selection controls + live Prefix Before -> After preview
+// Bulk selection controls + Activate/Deactivate + live Prefix Before -> After preview
 function updateBulkControls() {
   const n = manageSel.size;
   $('mg-count').textContent = `${n} selected`;
   ['mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { if ($(id)) $(id).disabled = n !== 1; });
   const [one] = manageSel;
   if ($('mg-name') && document.activeElement !== $('mg-name')) $('mg-name').value = n === 1 ? one : '';
-  ['mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { if ($(id)) $(id).disabled = n === 0; });
+  ['mg-activate', 'mg-deactivate', 'mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { if ($(id)) $(id).disabled = n === 0; });
   $('mg-single-card')?.classList.toggle('dim', n !== 1);
   updatePrefixPreview();
 }
@@ -2453,6 +2841,8 @@ $('mg-prefix').oninput = updatePrefixPreview;
 document.querySelectorAll('#prefix-quick .chip').forEach((c) => {
   c.onclick = () => { $('mg-prefix').value = c.dataset.prefix; updatePrefixPreview(); $('mg-prefix').focus(); };
 });
+$('mg-activate').onclick = () => setMapsActive([...manageSel], true);
+$('mg-deactivate').onclick = () => setMapsActive([...manageSel], false);
 $('mg-all').onclick = () => { visibleLibraryMaps().forEach((m) => manageSel.add(m.folder)); renderMaps(); };
 $('mg-none').onclick = () => { manageSel.clear(); renderMaps(); };
 $('mg-view').onclick = () => { const [folder] = manageSel; setMultiMode(false); showMap(folder); };
@@ -2483,10 +2873,13 @@ async function managePrefix(remove) {
   if (!res.ok) { mapsStatus(await errorText(res), true); return; }
   const out = await res.json();
   const n = Object.keys(out.renamed).length;
-  manageSel.clear(); Object.entries(out.renamed).forEach(([, nw]) => manageSel.add(nw));
+  manageSel.clear(); Object.entries(out.renamed).forEach(([oldName, nw]) => {
+    manageSel.add(nw);
+    if (mapShown === oldName) mapShown = nw;
+  });
+  await loadMaps(null, true);
   mapsStatus(`${remove ? 'Removed the prefix from' : 'Added the prefix to'} ${n} map${n === 1 ? '' : 's'}.`
     + (out.problems.length ? ` Not renamed: ${out.problems.join('; ')}` : ''), out.problems.length > 0);
-  loadMaps(null, true);
 }
 $('mg-prefix-add').onclick = () => managePrefix(false);
 $('mg-prefix-remove').onclick = () => managePrefix(true);
@@ -2494,7 +2887,7 @@ $('mg-export').onclick = () => exportFolders([...manageSel], mapsStatus);
 $('mg-delete').onclick = () => {
   const n = manageSel.size;
   if (!n) return;
-  $('mg-delete-msg').textContent = `Move ${n} map${n === 1 ? '' : 's'} to Map Forge's 30-day trash?`;
+  $('mg-delete-msg').textContent = `Move ${n} map${n === 1 ? '' : 's'} to Trash? (Restore or delete forever in Trash.)`;
   $('mg-delete-confirm').classList.remove('hidden');
 };
 $('mg-delete-no').onclick = () => $('mg-delete-confirm').classList.add('hidden');
@@ -2504,9 +2897,20 @@ $('mg-delete-yes').onclick = async () => {
   const res = await postJson('/api/maps/batch/delete', { folders: [...manageSel] });
   if (!res.ok) { mapsStatus(await errorText(res), true); return; }
   manageSel.clear();
-  mapsStatus(`Moved ${n} map${n === 1 ? '' : 's'} to trash - open Trash to restore.`);
+  mapsStatus(`Moved ${n} map${n === 1 ? '' : 's'} to trash - open Trash to restore or delete forever.`);
   loadMaps(null, true);
   loadTrash();
+};
+
+$('trash-empty-btn').onclick = () => $('trash-empty-confirm').classList.remove('hidden');
+$('trash-empty-no').onclick = () => $('trash-empty-confirm').classList.add('hidden');
+$('trash-empty-yes').onclick = async () => {
+  $('trash-empty-confirm').classList.add('hidden');
+  const r = await fetch('/api/maps-trash', { method: 'DELETE' });
+  if (!r.ok) { mapsStatus(await errorText(r), true); return; }
+  const out = await r.json();
+  await loadTrash();
+  mapsStatus(`Permanently deleted ${out.deleted} map${out.deleted === 1 ? '' : 's'} from Trash.`);
 };
 
 async function loadTrash() {
@@ -2514,20 +2918,29 @@ async function loadTrash() {
     const res = await fetch('/api/maps-trash');
     const items = res.ok ? await res.json() : [];
     $('mg-trash-count').textContent = items.length ? `(${items.length})` : '';
+    $('trash-empty-btn')?.classList.toggle('hidden', items.length === 0);
     const box = $('mg-trash-list');
     box.innerHTML = items.length ? '' : '<p class="muted small">Trash is empty.</p>';
     items.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'trash-row';
       row.innerHTML = `<div class="trash-row-meta"><span>${escapeHtml(it.folder)}</span><span class="muted small">Deleted ${new Date(it.deleted * 1000).toLocaleDateString()}</span></div>
-        <button class="ghost small-btn">Restore</button>`;
-      row.querySelector('button').onclick = async () => {
+        <div class="trash-row-actions">
+          <button type="button" class="ghost small-btn trash-restore">Restore</button>
+          <button type="button" class="ghost small-btn danger trash-purge" title="Delete permanently">&times;</button>
+        </div>`;
+      row.querySelector('.trash-restore').onclick = async () => {
         const r = await fetch(`/api/maps-trash/${encodeURIComponent(it.id)}/restore`, { method: 'POST' });
         if (!r.ok) { mapsStatus(await errorText(r), true); return; }
         const { folder } = await r.json();
-        mapsStatus(`Restored "${folder}".`);
-        loadMaps(null, true);
-        loadTrash();
+        await Promise.all([loadMaps(null, true), loadTrash()]);
+        mapsStatus(`Restored "${folder}" into BFME2.`);
+      };
+      row.querySelector('.trash-purge').onclick = async () => {
+        const r = await fetch(`/api/maps-trash/${encodeURIComponent(it.id)}`, { method: 'DELETE' });
+        if (!r.ok) { mapsStatus(await errorText(r), true); return; }
+        await loadTrash();
+        mapsStatus(`Permanently deleted "${it.folder}".`);
       };
       box.appendChild(row);
     });

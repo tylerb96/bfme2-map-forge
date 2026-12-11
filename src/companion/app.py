@@ -683,8 +683,8 @@ def project_preview(project_id: str):
 
 @app.get('/api/projects/{project_id}/overlay/{kind}.png')
 def project_overlay(project_id: str, kind: str):
-    """The plan with one overlay laid over it (overlays.py: buildable, walkable, elevation, water), read from
-    the map itself; drawn once per project and kept beside the preview."""
+    """The plan with one overlay laid over it (overlays.py: buildable, walkable, elevation, water, pathing),
+    read from the map itself; drawn once per project and kept beside the preview."""
     from PIL import Image
     from companion import overlays
     if kind not in overlays.KINDS:
@@ -697,10 +697,21 @@ def project_overlay(project_id: str, kind: str):
             raise HTTPException(404, 'No preview for this project')
         try:
             with Image.open(preview) as image:
-                overlays.render(image, project['result'].map, kind).save(path)
+                overlays.render(image, project['result'].map, kind, result=project['result']).save(path)
         except Exception as error:
             raise HTTPException(500, f'Could not draw the overlay ({error})')
     return FileResponse(path, media_type='image/png')
+
+
+@app.get('/api/projects/{project_id}/tactics')
+def project_tactics(project_id: str):
+    """Real walkable pathing & clash hotspot tactical analysis for a forged map."""
+    from companion import overlays
+    project = _get_project(project_id)
+    try:
+        return overlays.analyze_tactics(project['result'])
+    except Exception as error:
+        raise HTTPException(500, f'Could not analyze map tactics ({error})')
 
 
 @app.get('/api/projects/{project_id}/minimap.png')
@@ -1040,9 +1051,25 @@ def maps_prefix(req: MapBatch, remove: bool = False):
     return {'renamed': done, 'problems': problems}
 
 
+@app.post('/api/maps/batch/deactivate')
+def maps_deactivate(req: MapBatch):
+    """Move installed maps out of BFME2's Maps folder into the PC's local inactive vault."""
+    from companion import maps_library
+    moved, problems = _maps_call(maps_library.deactivate, req.folders)
+    return {'deactivated': moved, 'problems': problems}
+
+
+@app.post('/api/maps/batch/activate')
+def maps_activate(req: MapBatch):
+    """Move deactivated maps back into BFME2's Maps folder so they show up in game."""
+    from companion import maps_library
+    moved, problems = _maps_call(maps_library.activate, req.folders)
+    return {'activated': moved, 'problems': problems}
+
+
 @app.post('/api/maps/batch/delete')
 def maps_delete(req: MapBatch):
-    """Into Map Forge's own trash (restorable for 30 days) - never deleted outright."""
+    """Into Map Forge's own trash (restorable for 30 days, or permanently deleted from Trash)."""
     from companion import maps_library
     return {'trash': _maps_call(maps_library.delete, req.folders)}
 
@@ -1065,6 +1092,23 @@ def maps_trash():
 def maps_restore(trash_id: str):
     from companion import maps_library
     return {'folder': _maps_call(maps_library.restore, trash_id)}
+
+
+@app.delete('/api/maps-trash/{trash_id}')
+def maps_trash_purge(trash_id: str):
+    """Permanently delete a single map from Map Forge's trash."""
+    from companion import maps_library
+    try:
+        return {'deleted': maps_library.purge_trash(trash_id)}
+    except maps_library.MapError as error:
+        raise HTTPException(400, str(error))
+
+
+@app.delete('/api/maps-trash')
+def maps_trash_empty():
+    """Permanently empty Map Forge's trash."""
+    from companion import maps_library
+    return {'deleted': maps_library.empty_trash()}
 
 
 class PresetBody(BaseModel):

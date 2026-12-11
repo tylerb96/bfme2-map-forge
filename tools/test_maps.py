@@ -86,6 +86,31 @@ def main():
           f'{back} {sorted(os.listdir(maps / back)) if (maps / back).exists() else None}')
     check('delete checks every name before moving any', refused(L.delete, maps, ['beta', 'nope']) and (maps / 'beta').is_dir())
 
+    # Deactivate (store on PC, remove from BFME2 Maps) and Activate (re-install into BFME2 Maps)
+    moved, probs = L.deactivate(maps, ['beta'])
+    check('deactivate moves a map out of BFME2 Maps into Map Forge\'s inactive vault',
+          moved == ['beta'] and not probs and not (maps / 'beta').exists() and (L.inactive_dir() / 'beta' / 'beta.map').is_file(),
+          f'{moved} {probs}')
+    listed = {m['folder']: m['active'] for m in L.list_maps(maps)}
+    check('list_maps reports both active (in game) and inactive (stored on PC) maps',
+          listed.get('beta') is False and listed.get('[MF] Gamma') is True, str(listed))
+    L.rename(maps, 'beta', 'Beta Stored')
+    check('inactive maps can be renamed safely while stored on PC',
+          (L.inactive_dir() / 'Beta Stored' / 'Beta Stored.map').is_file() and not (maps / 'Beta Stored').exists())
+    back_act, probs = L.activate(maps, ['Beta Stored'])
+    check('activate moves a stored map back into BFME2 Maps',
+          back_act == ['Beta Stored'] and not probs and (maps / 'Beta Stored' / 'Beta Stored.map').is_file()
+          and not (L.inactive_dir() / 'Beta Stored').exists(), f'{back_act} {probs}')
+    L.rename(maps, 'Beta Stored', 'beta')
+
+    # Deleting an inactive map + permanently purging from trash
+    L.deactivate(maps, ['beta (2)'])
+    del_ids = L.delete(maps, ['beta (2)'])
+    check('inactive maps can be deleted straight to trash',
+          len(del_ids) == 1 and not (L.inactive_dir() / 'beta (2)').exists() and len(L.trash_list()) == 1)
+    L.purge_trash(del_ids[0])
+    check('purge_trash permanently deletes a trashed map', not L.trash_list())
+
     # Several maps in one zip, and back.
     name, data = L.export_many(maps, ['beta', '[MF] Gamma'])
     other = HOME / 'Maps2'
