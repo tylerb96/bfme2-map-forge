@@ -123,17 +123,24 @@ def main():
                   str(page.get_attribute('.seg[data-name="look"] button.on', 'data-value')))
             page.click('#sym-presets .chip >> text=Balanced')
 
-            # Random preset: draws every setting (two draws differ) from a secret spot ------
+            # Random preset: draws landscape/world/symmetry from a secret spot, keeping players & teams ------
+            page.click('.tab[data-tab="players"]')
+            page.eval_on_selector('#player-count', 'el => { el.value = "6"; el.dispatchEvent(new Event("input")); }')
+            page.click('.seg[data-name="layout"] button[data-value="team"]')
+            page.fill('#team-sizes', '3,3')
             def drawn():
                 page.click('#preset-chips .chip >> text=Random')
                 page.wait_for_timeout(200)
                 return page.evaluate('''() => JSON.stringify([state.landform, state.water, state.landmass, state.rock,
-                    state.atmosphere, document.querySelector('#player-count').value,
-                    document.querySelector('#sym-terrain').value, document.querySelector('#forest').value,
+                    state.atmosphere, document.querySelector('#sym-terrain').value, document.querySelector('#forest').value,
                     document.querySelector('#farm-min').value, randomMode])''')
             draws = {drawn() for _ in range(4)}
+            kept_lobby = page.evaluate('''() => [document.querySelector('#player-count').value, state.layout,
+                document.querySelector('#team-sizes').value]''')
             check('Random preset draws the settings afresh, from a secret spot',
                   len(draws) >= 3 and all(d.endswith('true]') for d in draws), str(list(draws)[:2]))
+            check('Random preset preserves player count and team vs FFA settings',
+                  kept_lobby == ['6', 'team', '3,3'], str(kept_lobby))
             page.click('#preset-chips .chip >> text=Reset all')
             page.click('#region-chips .chip >> text=Rohan')
 
@@ -402,14 +409,21 @@ def main():
             desc = page.inner_text('#result-description').strip() if page.is_visible('#result-description') else ''
             check("the map's description shows under its title, whole sentences, and says its lake",
                   desc[:1].isupper() and desc.endswith('.') and 'lake' in desc.lower(), desc)
-            page.wait_for_selector('#last-forge-chip', timeout=10000)
+            page.wait_for_selector('#last-forge-chip', state='attached', timeout=10000)
             first_chip = page.eval_on_selector('#preset-chips', 'el => el.firstElementChild && el.firstElementChild.id')
             mine = page.eval_on_selector_all('#user-presets .up-load', 'els => els.map(e => e.dataset.name)')
             check('a forge is kept as "Last forge": the first preset chip, not among your own',
                   first_chip == 'last-forge-chip' and 'Last forge' not in mine, f'{first_chip} {mine}')
+            check('workspace switches to Forged Map with session count badge',
+                  page.is_visible('#result-pane') and not page.is_visible('#forge-workspace')
+                  and page.inner_text('#nav-result-count').strip() == '1',
+                  page.inner_text('#nav-result-count'))
             check('the preview loads', page.eval_on_selector('#view-preview', 'i => i.complete && i.naturalWidth > 0'))
             check('the facts list lairs and farms', page.inner_text('#lair-list').strip() != '' and
                   len(page.query_selector_all('#farm-bars .bar')) == 2)
+            check('battlefield intel scorecard and draw-budget gauges render',
+                  len(page.query_selector_all('#intel-strip .intel-tile')) == 4
+                  and len(page.query_selector_all('#budget-bars .budget-row')) == 2)
             # The plan: small enough to see whole, details on hover, enlarge ------------------
             frame_px = page.eval_on_selector('.viewer-frame', 'e => e.getBoundingClientRect().width')
             check('the plan fits comfortably on screen (about half the old size)', frame_px <= 0.55 * 1000 + 2,
@@ -531,6 +545,8 @@ def main():
             check("Import a map installs a friend's zip", (maps_dir / folder).is_dir() and
                   list((maps_dir / folder).glob('*_art.tga')), folder)
             page.wait_for_selector('#md-save', timeout=15000)
+            if shots:
+                page.screenshot(path=str(shots / 'your_maps.png'))
             page.fill('#md-camera', '720')
             page.select_option('#md-falling', 'snow')
             page.click('#md-save')
@@ -598,6 +614,7 @@ def main():
             page.click('#maps-close')
 
             # Name dice and New seed -----------------------------------------------------
+            page.click('#nav-result')
             before = page.input_value('#map-name')
             page.click('#name-dice')
             page.wait_for_timeout(800)
@@ -610,6 +627,7 @@ def main():
                   len(page.query_selector_all('#history button')) >= 2)
 
             # Variations from random spots -------------------------------------------------
+            page.click('#nav-forge')
             page.click('#random-spot')
             page.fill('#variations', '2')
             had = len(page.query_selector_all('#history button'))
@@ -634,6 +652,19 @@ def main():
             page.wait_for_timeout(500)
             check('the arrow keys page through the maps',
                   page.inner_text('#history-pos').lower().startswith('2 of'), page.inner_text('#history-pos'))
+            page.click('#compare-btn')
+            page.wait_for_selector('#compare-modal:not(.hidden)', timeout=5000)
+            if shots:
+                page.screenshot(path=str(shots / 'compare.png'))
+            check('Compare opens two forged maps side by side and Esc closes it',
+                  len(page.query_selector_all('#compare-body .cmp-col')) == 2)
+            page.keyboard.press('Escape')
+            before_drop = len(page.query_selector_all('#history button'))
+            page.keyboard.press('Delete')
+            page.wait_for_function(f"() => document.querySelectorAll('#history button').length === {before_drop - 1}", timeout=10000)
+            check('Delete key quickly discards the current forged map and advances to the next',
+                  page.is_visible('#result-pane') and len(page.query_selector_all('#history button')) == before_drop - 1)
+            page.click('#nav-forge')
             page.fill('#variations', '1')
 
             # Updates: the Settings checkbox, then the notice with GitHub's answer stubbed --
