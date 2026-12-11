@@ -443,6 +443,13 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     if aspect > 1:
         starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
+    team_layout = None
+    if teams and not below and land_kind not in ('islands', 'island_chain'):
+        # where a team game's bases stand, by chance (team_layouts: arcs, front lines, staggered, corner camps; below
+        # Balanced also mixed and crossed) - owner 2026-12-10: team maps "almost always very circular"
+        from companion.generation import team_layouts
+        team_layout, starts = team_layouts.choose(starts, center, min(radius, min(ex, ey) * .4), teams, start_angle,
+                                                  (ex, ey), seed, fair=sym['bases'] >= BALANCED, land=land_kind)
     ug_layout, ug_hub = None, None
     if below:
         # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
@@ -465,7 +472,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
     # a pattern keeps its places down to Balanced; below, it loosens as a ring does (owner: Wild "all over the place")
-    exact_bases = sym['bases'] >= MIRROR or (layout_kind != 'ring' and sym['bases'] >= BALANCED)
+    exact_bases = sym['bases'] >= MIRROR or ((layout_kind != 'ring' or team_layout not in (None, 'facing'))
+                                             and sym['bases'] >= BALANCED)
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
@@ -499,7 +507,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                               funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout)
         eco = underground.palette(eco, getattr(t, 'delving', None))
     else:
-        form = landforms.choose(profile.weights, region_rough, options.landform, seed)
+        # a team pattern other than the arcs (team_layouts) leans away from the shapes built round the middle; below
+        # Balanced the arcs a little too (owner 2026-12-10: team maps all "a central feature")
+        form = landforms.choose(profile.weights, region_rough, options.landform, seed,
+                                radial=(.25 if team_layout not in (None, 'facing') else
+                                        .7 if team_layout and sym['bases'] < BALANCED else 1.0))
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
             landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
             if options.water == 'auto' else 'auto')
@@ -1102,6 +1114,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             feature_report['special'] = special_report
         feature_report['islets'] = len(islets)
         feature_report['layout'] = layout_kind
+        if team_layout:
+            feature_report['team_layout'] = team_layout
         feature_report['frame'] = getattr(t, 'frame_kind', None)
         feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.

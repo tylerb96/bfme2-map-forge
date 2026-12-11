@@ -91,7 +91,12 @@ def smoothstep(a, b, v):
     return t * t * (3 - 2 * t)
 
 
-def choose(weights, roughness, option, seed):
+RADIAL = ('hill', 'basin', 'plateau', 'crater')      # shapes built round the map's middle
+
+
+def choose(weights, roughness, option, seed, radial=1.0):
+    """The map's landform (FORMS) by chance from the region; `radial` scales the shapes built round the middle
+    (a team pattern other than the arcs: its fight isn't round one middle)."""
     if option in FORMS:
         return option
     rng = random.Random(seed + 1500)
@@ -109,6 +114,8 @@ def choose(weights, roughness, option, seed):
         # east) are added by those regions alone, never by chance elsewhere.
         for form, extra in REGION_ADD.get(region, {}).items():
             pool[form] += extra * share
+    for form in RADIAL:
+        pool[form] *= radial
     forms = list(pool)
     return odds.draw('landform', forms, [max(pool[f], .01) for f in forms], rng)
 

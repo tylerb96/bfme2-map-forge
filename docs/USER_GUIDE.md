@@ -371,6 +371,13 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   face more enemies directly than others, a barrier of rock (a ridge, or a mass in the middle) closes just enough of those
   fronts that every base faces about as many - never fewer than two. Blocked neighbours still meet the long way round, and
   no road crosses a barrier. Each base gets its own share of sites and lairs, near it. (Rock: None means no barriers.)
+- **Team layouts.** Team games aren't always two arcs facing across the middle. By chance the teams stand in *front
+  lines* (each team in a row along its own side, a long battle ground between), at *staggered* depths (one base
+  forward, the next held back) or in *corner camps* (each team gathered towards opposite corners, a long diagonal
+  between). Below Balanced two more may come up: *mixed* (each side its own shape - a row against an arc, a camp
+  against a row) and, on open land, *crossed* (teammates on opposite sides of the middle, an enemy between them). From
+  Balanced up every side gets the same pattern, mirrored. Away from the arcs the land leans to ridges, valleys and
+  open ground rather than one great feature in the middle. Islands keep an island a team.
 - **Life.** Each place gets the life that belongs there: livestock grazing by the hamlets (sheep in the Shire,
   horses in Rohan, goats in the hills), a village green of grass, flowers, hedges, fruit trees and a corn patch,
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
