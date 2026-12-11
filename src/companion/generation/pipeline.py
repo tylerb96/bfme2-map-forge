@@ -443,6 +443,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         starts = symmetry.rotational_positions(center, radius, player_count, start_angle)
     if aspect > 1:
         starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
+    ug_layout, ug_hub = None, None
+    if below:
+        # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
+        ug_layout, starts, ug_hub = underground.base_layout(starts, center, min(ex, ey) * underground.start_radius(seed),
+                                                            teams, start_angle, (ex, ey), seed, sym['bases'] >= MIRROR)
     # Free-for-all layouts beyond the ring (layouts.py; owner 2026-12-01: "I don't love the idea of using a ring for
     # ffa every single time"): grids, dice, staggered rows - by chance, below Mirror (the land isn't copied between
     # shares then), on open land or islands. Their neighbour links are evened by barriers in the terrain (blocked).
@@ -491,7 +496,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
-                              funnels=flow_kind != 'classic', teams=teams)
+                              funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout)
         eco = underground.palette(eco, getattr(t, 'delving', None))
     else:
         form = landforms.choose(profile.weights, region_rough, options.landform, seed)
@@ -1153,7 +1158,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         feature_report.update(camp=veg.pop('camps', 0), ruin=veg.pop('ruins', 0), waterfalls=falls_made,
                               bridges=bridges_made,
                               monument=1 if veg.get('GreatHallColumns') else 0,
-                              realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')})")
+                              realm=f"underground ({t.variant}, {getattr(t, 'layout', 'great')}"
+                                    + ''.join(f', {w}' for w in [underground.BASE_LAYOUT_WORDS.get(getattr(t, 'base_layout', None))] if w) + ')')
         veg.update(tree_buffer=0, shrub_buffer=0)
     else:
         road_report = features.roads_and_trails(m, t, shares, anchors, options.roads, seed)

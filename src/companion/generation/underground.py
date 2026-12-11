@@ -377,6 +377,150 @@ def descent_starts(center, radius, teams, up, seed):
     return out
 
 
+# --- Where the bases stand (UG2; owner 2026-12-10: "a lot more variation on how the bases are laid out so that we
+# don't see the same patterns over and over"). Every delving had its bases on one ring round the hub (teams: two
+# facing arcs). Now a pattern by chance; each base's own hall, rooms and ways are planned from its own place and
+# heading to the hub, so any of them is dug as a delving.
+BASE_LAYOUTS_TEAMS = (('facing', .45), ('front', .3), ('staggered', .25))       # two sides (the descent: choose_form)
+BASE_LAYOUTS_MANY = (('facing', .6), ('staggered', .4))                         # three or more sides
+BASE_LAYOUTS_FFA = (('ring', .4), ('arc', .25), ('wheel', .2), ('keeps', .15))
+BASE_ENEMY_GAP = 2600.0      # enemies' bases at least this far apart (as the scatter keeps underground)
+BASE_MATE_GAP = 1050.0       # teammates' (they share one cavern)
+BASE_MARGIN = 1100.0         # a base's farm rings inside the map
+FORCE_BASES = None           # tests: this pattern when it applies
+BASE_LAYOUT_WORDS = dict(front='front lines', staggered='staggered bases', arc='bases in an arc',
+                         wheel='two-depth ring', keeps='corner keeps', descent='descent')   # the realm line
+
+
+def _front_starts(center, radius, teams, up, rng):
+    """Two sides in two rows along opposite sides of the map, a long battle ground between them: each row straight
+    across, bases 1,300-1,600 apart, the rows `radius` x .8-.95 from the middle (point mirrors of each other)."""
+    d = radius * rng.uniform(.8, .95)
+    gap = rng.uniform(1300, 1600)
+    out = []
+    for t, size in enumerate(teams):
+        side = up + (0 if t == 0 else math.pi)
+        nx, ny = math.cos(side), math.sin(side)
+        tx, ty = -ny, nx
+        for i in range(size):
+            k = (i - (size - 1) / 2) * gap
+            out.append((center[0] + nx * d + tx * k, center[1] + ny * d + ty * k))
+    return out
+
+
+def _staggered_starts(starts, center, teams, rng):
+    """A side's bases at two depths: by turns one forward, one held back, the same for every side."""
+    fwd, back = rng.uniform(.78, .86), rng.uniform(1.08, 1.16)
+    out, k = [], 0
+    for size in teams:
+        for i in range(size):
+            p = starts[k]
+            f = (fwd if i % 2 == 0 else back) if size > 1 else fwd
+            out.append((center[0] + (p[0] - center[0]) * f, center[1] + (p[1] - center[1]) * f))
+            k += 1
+    return out
+
+
+def _arc_starts(center, radius, n, up, rng, extent):
+    """Free-for-all round a hub pushed off the middle: the bases on an arc of 200-260 degrees round it, open on the
+    far side (where the hub's halls and the battle spread). The arc as wide as the map's margin lets it (down to
+    .8 of the ring's radius). Returns (starts, hub)."""
+    span = math.radians(rng.uniform(200, 260))
+    shift = radius * rng.uniform(.2, .32)
+    hub = (center[0] - math.cos(up) * shift, center[1] - math.sin(up) * shift)
+    out = []
+    for f in (1.1, 1.04, .98, .92, .86, .8):
+        r = radius * f
+        out = [(hub[0] + r * math.cos(up - span / 2 + span * i / max(1, n - 1)),
+                hub[1] + r * math.sin(up - span / 2 + span * i / max(1, n - 1))) for i in range(n)]
+        if all(BASE_MARGIN <= x <= extent[0] - BASE_MARGIN and BASE_MARGIN <= y <= extent[1] - BASE_MARGIN for x, y in out):
+            break
+    return out, hub
+
+
+def _wheel_starts(center, radius, n, up, rng):
+    """Free-for-all on a ring, every other base further out: two depths of halls."""
+    lo, hi = rng.uniform(.8, .88), rng.uniform(1.08, 1.16)
+    return [(center[0] + radius * (lo if i % 2 == 0 else hi) * math.cos(up + 2 * math.pi * i / n),
+             center[1] + radius * (lo if i % 2 == 0 else hi) * math.sin(up + 2 * math.pi * i / n)) for i in range(n)]
+
+
+def _keeps_starts(extent, n, rng):
+    """Deep keeps: each base far back in the rock near a corner (four or fewer) - long ways in to the middle."""
+    ex, ey = extent
+    m = rng.uniform(.17, .22)
+    corners = [(ex * m, ey * m), (ex * (1 - m), ey * m), (ex * (1 - m), ey * (1 - m)), (ex * m, ey * (1 - m))]
+    if n == 2:
+        k = rng.randrange(2)
+        return [corners[k], corners[k + 2]]
+    if n == 3:
+        drop = rng.randrange(4)
+        return [c for i, c in enumerate(corners) if i != drop]
+    return corners[:n]
+
+
+def _layout_ok(starts, teams, extent, closest=BASE_ENEMY_GAP):
+    """Inside the map's margin, enemies BASE_ENEMY_GAP apart (or 92% of what the regular layout has: a ring of six
+    stands closer), teammates BASE_MATE_GAP."""
+    side = [t for t, size in enumerate(teams or [1] * len(starts)) for _ in range(size)]
+    gap = min(BASE_ENEMY_GAP, .92 * closest)
+    ex, ey = extent
+    if not all(BASE_MARGIN <= x <= ex - BASE_MARGIN and BASE_MARGIN <= y <= ey - BASE_MARGIN for x, y in starts):
+        return False
+    return all(math.dist(a, b) >= (BASE_MATE_GAP if side[i] == side[j] else gap)
+               for i, a in enumerate(starts) for j, b in enumerate(starts) if i < j)
+
+
+def base_layout(starts, center, radius, teams, up, extent, seed, exact):
+    """Where an underground map's bases stand: (pattern, starts, hub) - hub None for the map's middle. `starts` the
+    regular layout (teams' facing arcs or the ring; the descent's already drawn, kept). Two sides: facing, front rows,
+    staggered depths; three or more: facing or staggered; a free-for-all: the ring, an arc round an off-centre hub, a
+    staggered wheel or keeps in the corners (the arc for three to five: six spread round it hung the far ones off single
+    narrow ways). Every side of a team game gets the same (point or turn mirrors); a
+    mirrored free-for-all only the patterns a turn copies (the ring; keeps for two, or four on a square map). A pattern
+    that doesn't fit the map is redrawn (4 tries) or the regular layout kept. Its own dice (seed + 9620)."""
+    n = len(starts)
+    rng = random.Random(seed + 9620)
+    if teams:
+        if choose_form(seed, teams) == 'descent':
+            return 'descent', list(starts), None
+        menu = BASE_LAYOUTS_TEAMS if len(teams) == 2 else BASE_LAYOUTS_MANY
+        if len(set(teams)) > 1 or max(teams) < 2:
+            menu = [(k, w) for k, w in menu if k != 'staggered']
+        if len(teams) == 2 and len(set(teams)) > 1:
+            menu = [(k, w) for k, w in menu if k != 'front']
+        plain = 'facing'
+    else:
+        square = abs(extent[0] - extent[1]) < 1
+        menu = [(k, w) for k, w in BASE_LAYOUTS_FFA if
+                (k != 'arc' or 3 <= n <= 5) and (k != 'wheel' or (n >= 4 and n % 2 == 0)) and (k != 'keeps' or n <= 4)]
+        if exact:
+            menu = [(k, w) for k, w in menu if k == 'ring' or (k == 'keeps' and (n == 2 or (n == 4 and square)))]
+        plain = 'ring'
+    kinds = [k for k, _ in menu]
+    side = [t for t, size in enumerate(teams or [1] * n) for _ in range(size)]
+    closest = min((math.dist(a, b) for i, a in enumerate(starts) for j, b in enumerate(starts) if i < j and side[i] != side[j]),
+                  default=BASE_ENEMY_GAP)
+    pick = FORCE_BASES if FORCE_BASES in kinds else odds.draw('ug_bases', kinds, [w for _, w in menu], rng)
+    for _ in range(4):
+        hub = None
+        if pick == 'front':
+            out = _front_starts(center, radius, teams, up, rng)
+        elif pick == 'staggered':
+            out = _staggered_starts(starts, center, teams, rng)
+        elif pick == 'arc':
+            out, hub = _arc_starts(center, radius, n, up, rng, extent)
+        elif pick == 'wheel':
+            out = _wheel_starts(center, radius, n, up, rng)
+        elif pick == 'keeps':
+            out = _keeps_starts(extent, n, rng)
+        else:
+            return pick, list(starts), None
+        if _layout_ok(out, teams, extent, closest):
+            return pick, out, hub
+    return plain, list(starts), None
+
+
 EXPANSION_COUNTS = ((0, .05), (1, .25), (2, .5), (3, .2))   # expansion caverns a base's share
 EXPANSION_R = (560.0, 820.0)        # their radius wanted (a base's hall: START_HALL)
 EXPANSION_MIN = 420.0               # smaller than this where they'd stand: not dug
@@ -582,7 +726,7 @@ def _wander(a, b, rng, amount):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-          variant='auto', warnings=None, free=0.0, funnels=False, teams=None):
+          variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -602,20 +746,22 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     delving = choose_kind(getattr(profile, 'weights', None), seed)
     PLANNED[0] = delving == 'dwarf'
     try:
-        return _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
-                      free, funnels, rng, delving, teams)
+        t = _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
+                   free, funnels, rng, delving, teams, hub)
+        t.base_layout = layout
+        return t
     finally:
         PLANNED[0] = False
 
 
 def _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings, free,
-           funnels, rng, delving, teams=None):
+           funnels, rng, delving, teams=None, hub=None):
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
     x = (xx - border) * CELL
     y = (yy - border) * CELL
     ex, ey = width * CELL, height * CELL
-    center = (ex / 2, ey / 2)
+    center = (ex / 2, ey / 2) if hub is None else tuple(hub)
     n = len(starts)
     form = choose_form(seed, teams)
     if form == 'descent':
