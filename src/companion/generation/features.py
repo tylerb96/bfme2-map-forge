@@ -890,8 +890,9 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             if len(path) < 3:
                 continue
             line = chaikin([terrain_module._from_coarse(t, r, c) for r, c in path][::2] + [terrain_module._from_coarse(t, *path[-1])], 3)
-            if not fair:
-                line = terrain_module._wind(t, line, seed + 762 + j)
+            # bent on a fair map too: a path is only paint (owner 2026-12-01: Mirror is equal play, not identical
+            # copies), and unbent the A* ran dead straight in its eight directions there (review 2026-12-12)
+            line = terrain_module._wind(t, line, seed + 762 + j)
             line = resample(line, 15.0)
             inside = [k for k, q in enumerate(line) if math.dist(q, (ax, ay)) < SPUR_CLEAR and q in occupied]
             if inside:

@@ -150,6 +150,25 @@ def owners_of(starts, teams):
     return [[i] for i in range(len(starts))]
 
 
+SCRAP = 250.0 ** 2          # sea pieces smaller than this (world units squared) are scraps, not water
+
+
+def _no_scraps(water, x):
+    """The sea less the scraps of it cut off between the bases' kept ground: one left between two bases' discs came out
+    a small, perfectly round pond (review set 2, ettenmoors_2v3 - FAULTS T-12). Unchanged when there are none."""
+    from companion.generation.fastflood import flood
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
+    least = SCRAP / cell ** 2
+    left, out = water.copy(), water
+    while left.any():
+        r, c = np.argwhere(left)[0]
+        piece = flood(left, [(r, c)])
+        left &= ~piece
+        if piece.sum() < least:
+            out = out & ~piece
+    return out
+
+
 def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min, second_bars=False):
     """Where the sea is (bool), where sandbars cross it (bool), and notes.
     Built round the bases so every base keeps its level ground and farm rings."""
@@ -330,7 +349,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             water &= rho > isle * shore
             info['isle'] = isle
         info['sea_r'] = sea_r
-        return water, none, info
+        return _no_scraps(water, x), none, info
 
     if kind in ('coast', 'isthmus', 'bay'):
         shape = {'coast': _coast, 'isthmus': _isthmus, 'bay': _bay}[kind]
