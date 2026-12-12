@@ -1,0 +1,282 @@
+"""The front: how two sides' armies meet (roadmap P3, map flow for 1.0).
+
+Measured 2026-12-11 (local/scratch/huge_1211, 90 two-sided team maps): the front a map ends up with had
+nothing to do with the rock or landform it drew - a divide, a crown or no rock at all each came out about a
+third one way, a third two ways, the rest three or open - because the roads are routed first and a pass is cut
+wherever one crosses the rock. The landforms changed the look; the front was left to the noise. Owner
+2026-12-10/11: team maps "play the same way even if they look different".
+
+So the front is a goal here. Once the roads are routed (terrain.build step 5), a map with two sides may raise
+a wall of rock along the frontier between the two sides' ground - where every way from one side to the other
+must cross - leaving the gaps its kind asks for, and sends every road that crossed elsewhere through a gap:
+
+  two      two ways through, well apart
+  three    three ways
+  passes   two narrow passes through a thick ridge
+  flanks   a mountain block across the middle; the ways go round both ends
+
+Never one way (flow gate: no single chokes). Its own dice (seed + STREAM); nothing else's draws move. Fair maps
+(mirrored shares) get a wall and gaps that are their own half-turn, so both sides see the same front.
+"""
+import math
+import os
+import random
+
+import numpy as np
+
+from mapworkshop.mapkit.earth import fbm
+from mapworkshop.mapkit.relief import distance_to
+
+STREAM = 8150
+KINDS = ('two', 'three', 'passes', 'flanks')
+BASE_CLEAR = 850.0         # no wall within this of a base
+MIN_SPAN = 1800.0          # a frontier shorter than this (over dry land) gets no wall
+DRY_FRONT = .6             # under this share of the frontier on dry land, the water is the front already
+TAPER = 320.0              # a wall's end narrows to a point over this
+
+
+def _why(*a):
+    if os.environ.get('BFME2_FRONT_DEBUG'):
+        print('front: none -', *a)
+
+
+def _smooth(a, b, v):
+    s = np.clip((v - a) / np.maximum(b - a, 1e-9), 0, 1)
+    return s * s * (3 - 2 * s)
+
+
+def shape(t, kind, seed, center):
+    """Raise the front for `kind` (one of KINDS) on terrain `t` after its roads are routed. Returns an info
+    dict (what was built) or None when the map has no two sides, or no frontier long enough over land."""
+    from companion.generation import terrain as T
+    if kind not in KINDS:
+        return None
+    tid = list(getattr(t, 'team_ids', []))
+    sides = sorted(set(tid))
+    if len(sides) != 2 or (getattr(t, 'form', None) or {}).get('pocket'):
+        return None                   # FFA-like lineups, three-plus teams; an uneven pocket has its own walls
+    rng = random.Random(seed + STREAM)
+    fair = getattr(t, 'fold', 1) > 1
+    nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+    A = [s for s, k in zip(t.starts, tid) if k == sides[0]]
+    B = [s for s, k in zip(t.starts, tid) if k == sides[1]]
+    dA = np.min([np.hypot(t.x - x, t.y - y) for x, y in A], axis=0)
+    dB = np.min([np.hypot(t.x - x, t.y - y) for x, y in B], axis=0)
+    D = dA - dB                                   # 0 on the frontier; about twice the distance off it
+    ca, cb = np.mean(A, axis=0), np.mean(B, axis=0)
+    ax, ay = cb - ca
+    L = math.hypot(ax, ay) or 1.0
+    n = (-ay / L, ax / L)                         # along the frontier
+    cx, cy = (center if fair else ((ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2))
+    p = (t.x - cx) * n[0] + (t.y - cy) * n[1]
+
+    ex, ey = t.extent
+    inside = (t.x > 200) & (t.y > 200) & (t.x < ex - 200) & (t.y < ey - 200)
+    dry = ~t.water & inside
+    if getattr(t, 'frame', None) is not None:
+        dry &= t.frame < .02
+    line_all = (np.abs(D) < 2 * T.CELL * 3) & inside & (t.start_dist > BASE_CLEAR)
+    sea = getattr(t, 'sea', None)
+    if sea is not None and sea.shape == D.shape:
+        line_all &= ~sea              # (the open sea past the coast isn't part of the front)
+    line = line_all & dry
+    if os.environ.get('BFME2_FRONT_DEBUG'):
+        print('front: frontier cells', int(line_all.sum()), 'dry', int(line.sum()))
+    if line.sum() < 20 or line.sum() < DRY_FRONT * line_all.sum():
+        return None                   # the front is water already (a river or strait between the sides): left to it
+    pl = p[line]
+    lo, hi = float(np.percentile(pl, 1)), float(np.percentile(pl, 99))
+    if fair:
+        half_span = min(-lo, hi)
+        lo, hi = -half_span, half_span
+    if hi - lo < MIN_SPAN:
+        _why('short frontier', hi - lo)
+        return None
+    mid, span = (lo + hi) / 2, hi - lo
+
+    # the kind's shape (all its own dice)
+    if kind == 'two':
+        a = rng.uniform(.17, .28)
+        fracs, gap, half = [.5 - a, .5 + a], rng.uniform(420, 620), rng.uniform(90, 150)
+    elif kind == 'three':
+        a = rng.uniform(.27, .35)
+        fracs, gap, half = [.5 - a, .5, .5 + a], rng.uniform(360, 520), rng.uniform(90, 150)
+    elif kind == 'passes':
+        a = rng.uniform(.15, .27)
+        fracs, gap, half = [.5 - a, .5 + a], rng.uniform(270, 340), rng.uniform(170, 240)
+    else:                                         # flanks: a block across the middle, the ends open
+        b = rng.uniform(.2, .3)
+        fracs, gap, half = None, None, rng.uniform(260, 420)
+    height = rng.uniform(170, 250)
+    wander = rng.uniform(110, 230) if not fair else rng.uniform(80, 150)
+    wob = fbm(nx, ny, scale=rng.uniform(380, 560), seed=seed + STREAM + 1, octaves=3)
+    crag = fbm(nx, ny, scale=rng.uniform(140, 220), seed=seed + STREAM + 2, octaves=2)
+    gwob = fbm(nx, ny, scale=260.0, seed=seed + STREAM + 3, octaves=2)
+
+    # The frontier itself and the true distance from it (D grows at up to twice the distance, less off the line
+    # between the sides: a band of D was a wedge, wide at the map's edges - eye test 2026-12-11).
+    neg = D < 0
+    edge_ = np.zeros(D.shape, bool)
+    edge_[:-1] |= neg[:-1] != neg[1:]
+    edge_[:, :-1] |= neg[:, :-1] != neg[:, 1:]
+    s = np.where(neg, -1.0, 1.0) * distance_to(edge_) * T.CELL     # signed distance from the frontier
+    gy, gx = np.gradient(D)
+
+    # the gaps: points on the frontier near their share of it, on dry ground well clear of water (a lake beside a
+    # gap closes it), moved onto a road that already crosses there when one is close (not on a fair map: its gaps
+    # are each other's half-turn)
+    frontier = edge_ & dry & (t.start_dist > BASE_CLEAR)
+    fr, fc = np.nonzero(frontier)
+    fp_ = p[fr, fc]
+    centres = []
+    if fracs is not None and not fr.size:
+        _why('no dry frontier clear of the bases')
+        return None
+    if fracs is not None:
+        crossings = []
+        if not fair:
+            for ln in t.corridors:
+                for (x0, y0), (x1, y1) in zip(ln, ln[1:]):
+                    r0, c0 = t.cell(x0, y0)
+                    r1, c1 = t.cell(x1, y1)
+                    if (D[r0, c0] < 0) != (D[r1, c1] < 0):
+                        crossings.append(((x0 + x1) / 2 - cx) * n[0] + ((y0 + y1) / 2 - cy) * n[1])
+        clear = t.water_dist[fr, fc]
+        targets = [lo + f * span for f in fracs]
+        if fair:
+            targets = [pk for pk in targets if pk >= -1e-6]          # the rest are their images
+        for pk in targets:
+            if crossings:
+                near = min(crossings, key=lambda c: abs(c - pk))
+                if abs(near - pk) < .1 * span:
+                    pk = near
+            # nearest along the frontier, a dry stretch preferred: 1 unit of p per 3 of missing clearance
+            want = gap / 2 + 150
+            score = np.abs(fp_ - pk) + 3 * np.clip(want - clear, 0, None)
+            i = int(np.argmin(score))
+            g = (float(t.x[fr[i], fc[i]]), float(t.y[fr[i], fc[i]]))
+            centres.append(g)
+            if fair and abs(fp_[i]) > gap / 2:
+                centres.append((2 * cx - g[0], 2 * cy - g[1]))
+        far_enough = all(math.dist(a_, b_) >= gap + 300 for i_, a_ in enumerate(centres) for b_ in centres[i_ + 1:])
+        if len(centres) < 2 or not far_enough:
+            _why('gaps too close', len(centres))
+            return None               # the land gives no room for that many ways well apart: left as it is
+
+    width_here = half * (1 + .3 * wob)
+    if fair:
+        # The ridge wanders on a fair map too (without, it ran ruler-straight along the frontier - eye test
+        # 2026-12-11): its offset from the frontier is the noise here less the noise at the point's half-turn
+        # twin, so the twin's offset is the mirror of this one and both sides see the same wall.
+        twin = fbm(2 * cx - t.x, 2 * cy - t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
+        here = fbm(t.x, t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
+        off = wander * (here - twin)
+    else:
+        # a long bend as well as the wobble (a ridge of 1,500 with only the 400-600 wobble read as ruled)
+        off = wander * (.5 * wob + fbm(nx, ny, scale=900.0, seed=seed + STREAM + 4, octaves=2))
+    fine = fbm(nx, ny, scale=150.0, seed=seed + STREAM + 5, octaves=2)
+    dist = np.abs(s - off) + 35 * fine
+    ends = np.ones(D.shape)                      # 1 along the wall, falling to 0 at its ends (tapered, not cut)
+    if fracs is not None:
+        for g in centres:
+            r, c = t.cell(*g)
+            tx, ty = -gy[r, c], gx[r, c]                 # along the frontier there
+            tl = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / tl, ty / tl
+            along = np.abs((t.x - g[0]) * tx + (t.y - g[1]) * ty)
+            across = np.abs((t.x - g[0]) * ty - (t.y - g[1]) * tx)
+            g_half = gap / 2 * (1 + .2 * gwob)
+            near_ = across < 2 * half + 400
+            ends = np.where(near_, np.minimum(ends, _smooth(g_half, g_half + TAPER, along)), ends)
+    else:
+        ends = _smooth(0, 2 * TAPER, b * span * (1 + .15 * gwob) - np.abs(p - mid))
+    width_here = width_here * np.sqrt(ends)
+    keep = inside & (ends > 0) & (t.start_dist > BASE_CLEAR) & (t.water_dist > 40)
+    if getattr(t, 'frame', None) is not None:
+        keep &= t.frame < .5
+    fade = _smooth(BASE_CLEAR, BASE_CLEAR + 300, t.start_dist) * _smooth(40, 140, t.water_dist)
+    prof = np.clip(1 - (dist - width_here) / 70, 0, 1)
+    lift = height * (1 + .35 * crag) * prof * fade * keep
+    wall = (lift > 40) & keep
+    if not wall.any():
+        _why('no wall')
+        return None
+    before = (t.z.copy(), t.rock.copy(), None if getattr(t, 'hard', None) is None else t.hard.copy(),
+              None if getattr(t, 'rock_lift', None) is None else t.rock_lift.copy(), list(t.corridors),
+              t.corridor_dist.copy())
+    t.z = t.z + lift
+    t.rock = t.rock | wall
+    if getattr(t, 'hard', None) is not None:
+        t.hard = t.hard | wall
+    if getattr(t, 'rock_lift', None) is not None:
+        t.rock_lift = t.rock_lift + lift
+    t.refresh()
+    _reroute(t, wall, A, B, centres, seed)
+    # The goal checked with the flow measure itself: no pair of enemies left with a single way (flow gate), or
+    # the wall is taken back and the land left as it was.
+    from companion.generation import flowmeasure
+    pairs = flowmeasure.measure(t, t.starts, tid)
+    # (lanes 0: the only ways are under LANE_MIN wide - trickles, which single_way leaves to the island rule)
+    if not _all_reach(t) or any(flowmeasure.single_way(q) or q.get('lanes') == 0 for q in pairs):
+        t.z, t.rock, hard, lift_, t.corridors, t.corridor_dist = before
+        if hard is not None:
+            t.hard = hard
+        if lift_ is not None:
+            t.rock_lift = lift_
+        t.refresh()
+        return dict(kind=kind, undone='a base cut off or a single way')
+    return dict(kind=kind, lanes=sorted((q.get('lanes') if q.get('lanes') is not None else -1) for q in pairs), gaps=len(centres) if fracs is not None else 2, gap=gap, half=half, height=height,
+                span=span)
+
+
+def _all_reach(t):
+    """Every base still reaches every other on foot (the pipeline's own check, pipeline._checks)."""
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep & ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck
+    reached = flood(walk, [t.cell(*t.starts[0])])
+    return all(reached[t.cell(x, y)] for x, y in t.starts)
+
+
+def _reroute(t, wall, A, B, centres, seed):
+    """Every road that crosses the new wall is routed again round it (through a gap); a road that ended inside
+    it is dropped; and each gap gets a road through it, from the nearest base of one side to the nearest of the
+    other, so the ways read on the ground."""
+    from companion.generation import terrain as T
+    cost = 1 + 12 * T._coarse(t, t.slope) + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall)
+    keep, redo = [], []
+    for ln in t.corridors:
+        cells = T._rasterize(t, [ln], 2)
+        if not (cells & wall).any():
+            keep.append(ln)
+            continue
+        a, b = ln[0], ln[-1]
+        if wall[t.cell(*a)] or wall[t.cell(*b)]:
+            continue
+        redo.append((a, b))
+
+    def route(a, b):
+        path = T.astar(cost, T._to_coarse(t, *a), {T._to_coarse(t, *b)})
+        if len(path) < 2:
+            return None
+        line = [T._from_coarse(t, r, c) for r, c in path]
+        line = T.chaikin(line[::3] + [line[-1]], 3)
+        if (T._rasterize(t, [line], 1) & wall).sum() > 3:
+            return None
+        return line
+    made = []
+    for a, b in redo:
+        ln = route(a, b)
+        if ln:
+            made.append(ln)
+    # a road through each gap (the stretch of frontier at each centre)
+    for g in centres:
+        a = min(A, key=lambda s: math.dist(s, g))
+        b = min(B, key=lambda s: math.dist(s, g))
+        l1, l2 = route(a, g), route(g, b)
+        if l1 and l2:
+            made.append(l1 + l2[1:])
+    t.corridors = keep + made
+    t.corridor_dist = distance_to(T._rasterize(t, t.corridors)) * T.CELL

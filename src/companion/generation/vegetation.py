@@ -69,6 +69,12 @@ MEADOW_SHARE = .6    # meadow drifts: ours carried about twice the official maps
 OPEN_HABITATS = ('meadow', 'upland')   # no scattered rocks there; the rest of their kit at half (eye test 2026-11-30)
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
+# Farm sites leave the woods alone (owner 2026-12-11: "do not alter or leave any gaps or thinning out for
+# farms. Farms override trees"): every tree is SHRUBBERY in the game's data, and a building going up destroys the
+# shrubbery in its footprint (OpenBFME ConstructionSite.h, isRemovableForConstruction). The old clearing - no tree
+# within ~400 of a site, the woods easing back beyond - made a treeless disc round every base and round holes in
+# the woods. Only what a farm can't clear stays off its own ground: rocks and other solid props (FARM_FOOTPRINT).
+FARM_FOOTPRINT = 60.0   # no rock or solid prop within this of a farm site (the farm: a 56 x 75 box, ini FarmInterface)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
 SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
 SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
@@ -76,7 +82,6 @@ SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
 
 def masks(t, farms, objectives):
     """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]."""
-    from companion.generation.economy import PAD_CLEAR
     # Trees may stand at the verge of a road (as on the stock maps), so the
     # solid-object exclusion is narrower than the graded corridor itself.
     # Base yards dressed like the official ones (owner 2026-11-30: "the areas around the fortresses ...
@@ -106,15 +111,57 @@ def masks(t, farms, objectives):
     outside = (t.x < 60) | (t.y < 60) | (t.x > ex - 60) | (t.y > ey - 60)
     hard |= outside
     soft |= outside
-    for x, y, _ in farms:
-        (rs, cs), d = t.window(x, y, PAD_CLEAR)
-        hard[rs, cs] |= d < PAD_CLEAR * .85
-        soft[rs, cs] |= d < PAD_CLEAR * .7
     for x, y, clear in objectives:
         (rs, cs), d = t.window(x, y, clear)
         hard[rs, cs] |= d < clear
         soft[rs, cs] |= d < clear * .6
+    footprint = np.zeros(hard.shape, bool)     # (no gap in the woods: only rocks and props keep off a farm's ground)
+    for x, y, _ in farms:
+        (rs, cs), d = t.window(x, y, FARM_FOOTPRINT)
+        footprint[rs, cs] |= d < FARM_FOOTPRINT
+    t.farm_footprint = footprint
     return hard, soft
+
+
+HOME_WOODS = {0: .1, 1: .3, 2: .35, 3: .25}     # woods near a base: how many, by chance
+HOME_REACH = (800.0, 1700.0)                     # how far out from the fortress they stand
+HOME_SIZE = (320.0, 620.0)                       # and how big
+
+
+def home_woods(t, eco, seed):
+    """Woods of a base's own (map flow P3, owner 2026-12-11: farms fit the map, not always an empty ring round
+    each fortress): zero to three woods near each base, among its farm sites (which leave the woods alone: a farm
+    clears the trees it is built on), over a road now and then. The map-wide woods follow noise that knows nothing of bases, so
+    the land round every base came out the same open plain. A rise added to the forest field, shaped by noise so
+    a wood isn't a disc; on a fair map every base gets the same woods, turned with it; weaker where the region
+    has few trees, so its few woods don't all gather at the bases. Own dice (seed + 260)."""
+    out = np.zeros(t.z.shape)
+    starts = list(getattr(t, 'starts', []) or [])
+    cover = float(eco.numbers.get('forest_cover', 0))
+    if not starts or cover <= .005:
+        return out
+    rng = random.Random(seed + 260)
+    fair = getattr(t, 'fold', 1) > 1 and not getattr(t, 'varied', False)
+    ex, ey = t.extent
+    centre = (ex / 2, ey / 2) if fair else (float(np.mean([s[0] for s in starts])), float(np.mean([s[1] for s in starts])))
+    strength = 1.2 * float(np.clip(cover / .25, .35, 1.0))
+    shape = fbm(t.x, t.y, scale=260.0, seed=seed + 261, octaves=2)
+    plans = None
+    for i, (bx, by) in enumerate(starts):
+        if plans is None or not fair:
+            n = rng.choices(list(HOME_WOODS), weights=list(HOME_WOODS.values()))[0]
+            plans = [(rng.uniform(-math.pi, math.pi), rng.uniform(*HOME_REACH), rng.uniform(*HOME_SIZE),
+                      rng.uniform(.6, 1.4)) for _ in range(n)]
+        face = math.atan2(centre[1] - by, centre[0] - bx)       # each wood's bearing is from the base's own frame
+        for turn, reach, size, stretch in plans:
+            a = face + turn
+            wx_, wy_ = bx + reach * math.cos(a), by + reach * math.sin(a)
+            # a little long, along its bearing or across it
+            u = (t.x - wx_) * math.cos(a) + (t.y - wy_) * math.sin(a)
+            v = -(t.x - wx_) * math.sin(a) + (t.y - wy_) * math.cos(a)
+            d = np.hypot(u / stretch, v * stretch) / size
+            out = np.maximum(out, strength * np.clip(1.0 - d + .45 * shape, 0, 1))
+    return out
 
 
 def forest_field(t, eco, hard, seed):
@@ -125,6 +172,7 @@ def forest_field(t, eco, hard, seed):
     wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
     s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)
     s = s + .45 * np.exp(-t.water_dist / 500.0)
+    s = s + home_woods(t, eco, seed)
     if getattr(t, 'frame_kind', None) == 'forest':
         # The woods close the map's edge (terrain: the 'forest' frame) - thick toward the rim, thinning inward
         ex_, ey_ = t.extent
@@ -223,6 +271,10 @@ class _Placer:
                 return False
         elif not allow[r, c]:
             return False
+        if solid and kind(template) not in ('tree', 'shrub'):
+            foot = getattr(t, 'farm_footprint', None)
+            if foot is not None and foot[r, c]:
+                return False              # a rock or prop on a farm's own ground (trees and shrubs: the farm clears them)
         if t.slope[r, c] > max_slope:
             return False
         k = kind(template)

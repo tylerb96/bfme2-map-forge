@@ -598,7 +598,7 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False, links=None, blocked=()):
+          funnels=False, loose=False, links=None, blocked=(), front=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -1085,6 +1085,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.corridors = list(t.corridors) + made
             t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
             _wear(t, seed)
+    # 5b. The front between two sides (front.py, map flow P3): a wall of rock along the frontier with the gaps the
+    # flow kind asks for, the roads sent through them. After the roads, so no road cuts it a pass of its own.
+    if front and not os.environ.get('BFME2_NO_FRONT'):
+        from companion.generation import front as front_mod
+        made_front = front_mod.shape(t, front, seed, center)
+        if made_front:
+            form['front'] = made_front
     # 6. Calm fields and levels: the real maps' open ground is flat (official and community maps: 72% flat,
     # 12% gentle; ours 23-63% flat, 22-42% gentle lumps), and designed maps stand it on 2-3 levels joined by
     # banks and ramps (local/scratch/relief.py). Terraces were tried first and failed the eye test (contour
@@ -3151,6 +3158,29 @@ def lake_shore(t, offset=14.0, step_deg=5):
                 continue
             out.append((px, py, math.atan2(-sa, -ca)))
     return out
+
+
+def ease_rock(t, points, reach=1550.0):
+    """Take the impassable rock back round `points` (bases short of farm sites): within `reach` it sinks to the
+    ground it stood on, easing out over the last 350. The fallback for the land coming first (owner 2026-12-11):
+    the rock is laid without regard for farm rings, and pulled back only where a base then can't fit its
+    minimum. An uneven-teams pocket's wall stays. Returns True if any rock moved."""
+    lift = getattr(t, 'rock_lift', None)
+    if lift is None or getattr(t, 'rock', None) is None or not t.rock.any() or not points:
+        return False
+    cut = np.zeros(t.z.shape)
+    for x, y in points:
+        cut = np.maximum(cut, 1 - smoothstep(reach - 350, reach, np.hypot(t.x - x, t.y - y)))
+    hard = getattr(t, 'hard', None)
+    if hard is not None:
+        cut = cut * ~hard
+    if not (t.rock & (cut > 0)).any():
+        return False
+    t.z = t.z - lift * cut
+    t.rock_lift = lift * (1 - cut)
+    t.rock = t.rock & ~((cut >= .5) | ((cut > 0) & (t.rock_lift <= 20)))
+    t.refresh()
+    return True
 
 
 def _farm_reach(farm_min):

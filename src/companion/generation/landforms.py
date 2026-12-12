@@ -651,6 +651,8 @@ MASSIF_KINDS = {            # kind: weight when the amount is left to the map
     'crown+spurs': .06,
 }
 MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.85, 1.15)}
+ROCK_NEAR = 650.0           # the rock's least distance from a fortress (its buildings reach ~500)
+ROCK_LEAN = 500.0           # and how much further it stands, varying round the base
 
 
 def _gap_angles(starts, center, fold, start_angle, fair, team_ids=None):
@@ -842,10 +844,15 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
         pieces.append(('divide', gaps[0]))
 
-    # Never on a base's level ground, nor over the farm rings it needs: few
-    # farm sites let the rock crowd closer (cramped maps), ten keep the
-    # outer ring clear (economy.FARM_RINGS reach 700, 1,100 and 1,460).
-    near = 780.0 if farm_min <= 3 else 1050.0 if farm_min <= 7 else 1250.0
+    # Never on a base's building ground: the AI's base plans put every building within ~500 of the fortress
+    # (Bases.big, the 86 general plans: median 250, the farthest 496), so the rock stays ROCK_NEAR and more away.
+    # Past that the land comes first (owner 2026-12-11: "make a map and then place the farm sites as best we can
+    # ... not dictate the map according to it"; "not always have an empty ring"): the rock's distance wanders round
+    # each base, close on one side, further on another, and the farm sites are found round it afterwards. (It was
+    # held off the farm rings: 780-1,250 all round, by the farm setting - the same empty ring on every map.) A base
+    # left short of its farm minimum gets the rock pulled back round it (terrain.ease_rock).
+    lean = np.clip(fbm(nx, ny, scale=900.0, seed=seed + 5122, octaves=2) + .5, 0, 1)
+    near = ROCK_NEAR + (100.0 if farm_min >= 8 else 0.0) + ROCK_LEAN * lean
     # (the line wanders: a plain distance cut a spur's end into an arc of a circle round the base, too steep for the
     # outline's own noise to break - natural.py, knobs nat-7/nat-9)
     near = near + 150 * np.clip(fbm(nx, ny, scale=320.0, seed=seed + 5121, octaves=2) + .5, 0, 1)   # (outward only)

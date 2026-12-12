@@ -18,18 +18,27 @@ from companion.generation import flowmeasure, odds
 
 STREAM = 8100
 # 'classic' - the generator before the flow track (kept reachable for comparison until 1.0);
-# 'natural' - classic plus the F3 funnel fixes (step 23): the meat grinders the land made, opened.
-KINDS = ('classic', 'natural')
+# 'natural' - classic plus the F3 funnel fixes (step 23): the meat grinders the land made, opened;
+# P3 (owner 2026-12-11, front.py): on a map with two sides, the front between them as a goal - two or three ways
+# through a wall of rock, two narrow passes, or the ways round a block across the middle. Natural stays the
+# commonest: open ground is a kind too.
+KINDS = ('classic', 'natural', 'two', 'three', 'passes', 'flanks')
 AUTO_WEIGHTS = {'natural': 1.0}
+TWO_SIDED_WEIGHTS = {'natural': .34, 'two': .2, 'three': .16, 'passes': .12, 'flanks': .18}
+
+
+def two_sided(player_count, teams):
+    return (bool(teams) and len(teams) == 2) or (not teams and player_count == 2)
 
 
 def choose(option, seed, player_count, teams):
-    """The map's flow kind. A typed choice is used as given; Auto draws it
-    (F1: always classic)."""
+    """The map's flow kind. A typed choice is used as given; Auto draws it: a map with two sides (two teams,
+    even or not) from TWO_SIDED_WEIGHTS, the rest natural."""
     if option and option != 'auto':
         return option
     rng = random.Random(seed + STREAM)
-    return odds.draw('flow', list(AUTO_WEIGHTS), list(AUTO_WEIGHTS.values()), rng)
+    weights = TWO_SIDED_WEIGHTS if two_sided(player_count, teams) else AUTO_WEIGHTS
+    return odds.draw('flow', list(weights), list(weights.values()), rng)
 
 
 def route_plan(t, starts, teams, kind, keep_cut=False, ports=()):

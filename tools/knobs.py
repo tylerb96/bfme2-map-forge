@@ -24,6 +24,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for p in (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'vendor', 'bfme2-map-studio', 'src')):
     sys.path.insert(0, p)
 
+_TREE_CAP = 1150     # vegetation.TREE_CAP (the game draws at most ~1,200 trees), kept here so the checks import nothing
+
 SPOTS = dict(rohan=(.565, .37), mirkwood=(.655, .58), moria=(.51, .545),      # region centres on the War of the Ring board
              mordor=(.83, .28), shire=(.325, .615))
 
@@ -307,7 +309,10 @@ CHECKS = [
     ('forest: more forest, more trees; none means nearly none',
      [job(f'forest-{v}', forest=v) for v in (0, 25, 50, 75, 100)],
      lambda m: 'not rising: ' + str([m[f'forest-{v}']['trees'] for v in (0, 25, 50, 75, 100)])
-     if not all(m[f'forest-{a}']['trees'] < m[f'forest-{b}']['trees'] for a, b in ((0, 25), (25, 50), (50, 75), (75, 100)))
+     # (rising, or both at the game's tree limit: past it the woods spread with their trees further apart - the
+     # count can't rise; vegetation.TREE_CAP. Reached at 75% since farm sites stopped clearing woods, 2026-12-11.)
+     if not all(m[f'forest-{a}']['trees'] < m[f'forest-{b}']['trees'] or m[f'forest-{a}']['trees'] >= _TREE_CAP - 10
+                for a, b in ((0, 25), (25, 50), (50, 75), (75, 100)))
      else (f"{m['forest-0']['trees']} trees at 0%" if m['forest-0']['trees'] > 60 else None)),
     ('settlements & ruins: each slider only moves its own features, never down',
      [job(f's{v}', settlements=v) for v in (0, 100, 200, 300)] + [job(f'r{v}', ruins=v) for v in (0, 300)],

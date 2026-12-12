@@ -95,6 +95,8 @@ class GenerationResult:
 TERRITORY_IMBALANCE_TOLERANCE = 0.30
 BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off equal is a fault (retried)
 NARROW_1V1 = 1000.0              # a 1v1's narrowest land front under this is a fault (retried)
+CORE_FARMS = 1500.0              # a base's core farm sites stand within this of its fortress
+CORE_FARM_GAP = 2                # more apart than this between bases, on the fair settings, counts against the map
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
@@ -538,7 +540,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
                           pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50,
-                          links=layout_open, blocked=layout_blocked)
+                          links=layout_open, blocked=layout_blocked,
+                          front=flow_kind if flow_kind not in ('classic', 'natural') else None)
 
     surface_falls, fall_areas, fall_streams = [], [], []
     if not below:
@@ -555,6 +558,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                          rings=underground.FARM_RINGS if below else economy.FARM_RINGS,
                          gap=underground.FARM_GAP if below else economy.FARM_GAP, minimum=farm_min)
     per_base = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
+    if not below and min(per_base) < farm_min:
+        # The land came first; a base short of its farm minimum gets the rock pulled back round it, and its farms
+        # are found again (terrain.ease_rock). On a fair map every base alike, so the shares stay the same.
+        fair_farms = symmetric and mirror >= .95 and exact_bases
+        short = [s for i, s in enumerate(starts) if fair_farms or per_base[i] < farm_min]
+        if terrain.ease_rock(t, short):
+            farms = economy.plan(t, starts, center, fair_farms, seed, rings=economy.FARM_RINGS,
+                                 gap=economy.FARM_GAP, minimum=farm_min)
+            per_base = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
     # Island maps short of farm sites get outposts instead (placed with the sites below), every base alike.
     island_outposts = 0
     if not below and land_kind in ISLAND_OUTPOST_KINDS:
@@ -1307,7 +1319,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     checks, score = _checks(m, t, starts, farms, teams, player_count, warnings,
                             balanced=min(sym['terrain'], sym['bases']) >= BALANCED,
                             ports=[(x, y) for k, x, y, *_ in placed_sites if k == 'ShipWright'])
-    checks['flow'] = dict(kind=flow_kind)
+    # Each base's core farm sites (its own, within CORE_FARMS of the fortress): the land comes first and the
+    # farms fit round it (owner 2026-12-11: "keep measuring the core farms for each fortress base for fairness"),
+    # so on the fair settings an uneven count counts against the map and the better attempt is kept.
+    core = [sum(1 for x, y, s in farms if s == i and math.dist((x, y), starts[i]) < CORE_FARMS)
+            for i in range(len(starts))]
+    checks['core_farms'] = core
+    if len(core) > 1 and min(sym['terrain'], sym['bases']) >= BALANCED and max(core) - min(core) > CORE_FARM_GAP:
+        score += .1 * (max(core) - min(core) - CORE_FARM_GAP)
+    checks['flow'] = dict(kind=flow_kind, front=(getattr(t, 'form', None) or {}).get('front'))
     try:
         checks['flow'].update(flow.route_plan(t, starts, teams, flow_kind,
                                               keep_cut=bool(os.environ.get('BFME2_FLOW_OVERLAY')),
