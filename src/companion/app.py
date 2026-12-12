@@ -200,6 +200,13 @@ def types():
     return {'lairs': list(lairs_module.LAIRS), 'sites': list(sites_module.CAPTURABLE_TYPES)}
 
 
+@app.get('/api/option-rules')
+def option_rules_api():
+    """Canonical War Table realm scopes & cross-option bindings from option_rules.py."""
+    from companion import option_rules
+    return option_rules.payload()
+
+
 @app.get('/api/regions')
 def regions():
     """The regions the generator knows, for the GUI's quick-pick chips."""
@@ -790,6 +797,7 @@ def project_origin(project_id: str):
 
 class InstallRequest(BaseModel):
     name: str | None = None
+    groups: list[str] | None = None
 
 
 def _apply_name(project, name):
@@ -949,6 +957,7 @@ def project_save(project_id: str, req: InstallRequest | None = None):
         target_name = (req.name or '').strip() if req and req.name else result.title
         try:
             target = maps_library.install_studio_copy(config.user_maps_dir(), project['dir'], target_name)
+            maps_library.remove_inactive_shadow(target.name)
         except maps_library.MapError as error:
             raise HTTPException(400, str(error))
         except Exception as error:
@@ -956,14 +965,43 @@ def project_save(project_id: str, req: InstallRequest | None = None):
         return (f'Installed "{target.name}" to {target}. It appears in the skirmish map list the next time BFME2 '
                 f'scans its Maps folder.')
     _apply_name(project, req.name if req else None)
+    from companion import maps_library
     from companion.bridge import build
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
     try:
         target = build.install(project['dir'], native_name)
+        maps_library.remove_inactive_shadow(target.name)
     except Exception as error:
         raise HTTPException(500, f'Install failed: {error}')
     return (f'Installed "{result.title}" to {target}. It appears in the skirmish map list the next time BFME2 '
             f'scans its Maps folder (usually when you open the skirmish lobby).')
+
+
+@app.post('/api/projects/{project_id}/save-later', response_class=PlainTextResponse)
+def project_save_later(project_id: str, req: InstallRequest | None = None):
+    """Save a forged or uploaded map directly to Map Forge's local PC vault
+    (Stored on PC) without installing it into BFME2's live Maps folder."""
+    from companion import maps_library
+    project = _get_project(project_id)
+    result = project['result']
+    is_custom = bool(project.get('custom'))
+    if not is_custom:
+        _apply_name(project, req.name if req else None)
+        target_name = result.title
+    else:
+        target_name = (req.name or '').strip() if req and req.name else result.title
+    try:
+        target = maps_library.store_for_later(config.user_maps_dir(), project['dir'], target_name, is_custom=is_custom)
+        if req and req.groups:
+            for gid in req.groups:
+                maps_library.add_maps_to_group(config.user_maps_dir(), gid, [target.name])
+    except maps_library.MapError as error:
+        raise HTTPException(400, str(error))
+    except Exception as error:
+        raise HTTPException(500, f'Save for later failed: {error}')
+    label = target.name if is_custom else result.title
+    return (f'Saved "{label}" to Stored on PC (not installed in BFME2 yet). '
+            f'Activate or group it anytime in Map Library.')
 
 
 @app.post('/api/projects/{project_id}/run', response_class=PlainTextResponse)
@@ -980,6 +1018,7 @@ def project_run(project_id: str, req: InstallRequest | None = None):
         target_name = (req.name or '').strip() if req and req.name else result.title
         try:
             target = maps_library.install_studio_copy(config.user_maps_dir(), project['dir'], target_name)
+            maps_library.remove_inactive_shadow(target.name)
         except maps_library.MapError as error:
             raise HTTPException(400, str(error))
         except Exception as error:
@@ -987,10 +1026,12 @@ def project_run(project_id: str, req: InstallRequest | None = None):
         label = target.name
     else:
         _apply_name(project, req.name if req else None)
+        from companion import maps_library
         from companion.bridge import build
         native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
         try:
             target = build.install(project['dir'], native_name)
+            maps_library.remove_inactive_shadow(target.name)
         except Exception as error:
             raise HTTPException(500, f'Install failed: {error}')
         label = result.title
@@ -1245,6 +1286,128 @@ def maps_trash_empty():
     """Permanently empty Map Forge's trash."""
     from companion import maps_library
     return {'deleted': maps_library.empty_trash()}
+
+
+# Map Library Groups (many-to-many collections, prefixes, bulk activate/deactivate/delete) ----
+
+class GroupCreate(BaseModel):
+    name: str
+    prefix: str = ''
+    color: str | None = None
+    maps: list[str] | None = None
+
+
+class GroupUpdate(BaseModel):
+    name: str | None = None
+    prefix: str | None = None
+    color: str | None = None
+
+
+class GroupMapsBody(BaseModel):
+    folders: list[str]
+
+
+class GroupMoveBody(BaseModel):
+    folders: list[str]
+    from_group_id: str | None = None
+    to_group_id: str | None = None
+    copy_map: bool = False
+
+
+class MapGroupsBody(BaseModel):
+    group_ids: list[str]
+
+
+class GroupPrefixBody(BaseModel):
+    prefix: str | None = None
+    remove: bool = False
+    replace_old: bool = True
+
+
+@app.get('/api/map-groups')
+def map_groups_list():
+    from companion import maps_library
+    return _maps_call(maps_library.list_groups)
+
+
+@app.post('/api/map-groups')
+def map_groups_create(req: GroupCreate):
+    from companion import maps_library
+    return _maps_call(maps_library.create_group, req.name, prefix=req.prefix, color=req.color, maps=req.maps)
+
+
+@app.put('/api/map-groups/{group_id}')
+def map_groups_update(group_id: str, req: GroupUpdate):
+    from companion import maps_library
+    return _maps_call(maps_library.update_group, group_id, name=req.name, prefix=req.prefix, color=req.color)
+
+
+@app.delete('/api/map-groups/{group_id}')
+def map_groups_delete(group_id: str, delete_maps: bool = False):
+    from companion import maps_library
+    return _maps_call(maps_library.delete_group, group_id, delete_maps=delete_maps)
+
+
+@app.post('/api/map-groups/{group_id}/maps')
+def map_groups_add_maps(group_id: str, req: GroupMapsBody):
+    from companion import maps_library
+    return _maps_call(maps_library.add_maps_to_group, group_id, req.folders)
+
+
+@app.post('/api/map-groups/{group_id}/maps/remove')
+def map_groups_remove_maps(group_id: str, req: GroupMapsBody):
+    from companion import maps_library
+    return _maps_call(maps_library.remove_maps_from_group, group_id, req.folders)
+
+
+@app.post('/api/map-groups/move')
+def map_groups_move(req: GroupMoveBody):
+    from companion import maps_library
+    return _maps_call(
+        maps_library.move_maps_between_groups,
+        req.folders,
+        from_group_id=req.from_group_id,
+        to_group_id=req.to_group_id,
+        copy=req.copy_map,
+    )
+
+
+@app.put('/api/maps/{folder}/groups')
+def map_set_groups(folder: str, req: MapGroupsBody):
+    from companion import maps_library
+    return {'groups': _maps_call(maps_library.set_map_groups, folder, req.group_ids)}
+
+
+@app.post('/api/map-groups/{group_id}/activate')
+def map_groups_activate(group_id: str, solo: bool = False):
+    from companion import maps_library
+    return _maps_call(maps_library.activate_group, group_id, solo=solo)
+
+
+@app.post('/api/map-groups/{group_id}/deactivate')
+def map_groups_deactivate(group_id: str):
+    from companion import maps_library
+    return _maps_call(maps_library.deactivate_group, group_id)
+
+
+@app.post('/api/map-groups/{group_id}/prefix')
+def map_groups_prefix(group_id: str, req: GroupPrefixBody):
+    from companion import maps_library
+    return _maps_call(
+        maps_library.apply_group_prefix,
+        group_id,
+        new_prefix=req.prefix,
+        remove=req.remove,
+        replace_old=req.replace_old,
+    )
+
+
+@app.post('/api/map-groups/{group_id}/export')
+def map_groups_export(group_id: str):
+    from companion import maps_library
+    filename, data = _maps_call(maps_library.export_group, group_id)
+    return StreamingResponse(io.BytesIO(data), media_type='application/zip',
+                             headers={'Content-Disposition': f'attachment; filename="{filename}"'})
 
 
 class PresetBody(BaseModel):

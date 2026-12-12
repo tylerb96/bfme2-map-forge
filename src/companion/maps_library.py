@@ -15,6 +15,9 @@ import io
 import json
 import re
 import shutil
+import threading
+import time
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -134,6 +137,9 @@ def list_maps(root: Path, include_inactive: bool = True):
         for item in _scan_dir(inactive_dir(), False):
             if item['folder'].lower() not in seen:
                 out.append(item)
+    by_folder = _groups_by_folder()
+    for item in out:
+        item['groups'] = by_folder.get(item['folder'].lower(), [])
     return sorted(out, key=lambda m: -m['modified'])
 
 
@@ -203,7 +209,8 @@ def details(root: Path, name: str):
     return dict(folder=folder.name, file=path.name, title=first[2:].strip() if first.startswith('; ') else folder.name,
                 active=active, players=players, width=hm['width'] - 2 * hm['border'],
                 height=hm['height'] - 2 * hm['border'], camera_height=world.get('cameraMaxHeight'),
-                falling=_falling(ini), settings=settings_of(ini))
+                falling=_falling(ini), settings=settings_of(ini),
+                groups=_groups_by_folder().get(folder.name.lower(), []))
 
 
 def edit(root: Path, name: str, camera_height=None, falling=None):
@@ -356,6 +363,7 @@ def rename(root: Path, name: str, new_name: str) -> str:
         folder.rename(step)
         folder = step
     folder.rename(target)
+    _sync_group_rename(name, new)
     return new
 
 
@@ -968,3 +976,446 @@ def install_studio_copy(root: Path, project_dir: Path, target_name: str) -> Path
             dest_name = clean + f.name[len(stem):]
         shutil.copy2(f, target / dest_name)
     return target
+
+
+def remove_inactive_shadow(folder_name: str) -> None:
+    """If an installed map also had an earlier Stored-on-PC copy under the same
+    folder name, remove the stale inactive copy so active/inactive stay unique."""
+    vault = inactive_dir()
+    if not vault.is_dir():
+        return
+    low = (folder_name or '').lower()
+    for entry in list(vault.iterdir()):
+        if entry.is_dir() and entry.name.lower() == low:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def store_for_later(root: Path, project_dir: Path, target_name: str, is_custom: bool = False) -> Path:
+    """Save a forged or uploaded map straight to Map Forge's local inactive vault
+    (Stored on PC) without installing it into BFME2's live Maps folder."""
+    vault = inactive_dir()
+    vault.mkdir(parents=True, exist_ok=True)
+    if is_custom:
+        clean = _new_name(target_name)
+    else:
+        clean = ''.join(c for c in (target_name or '') if c.isalnum()) or 'GeneratedMap'
+        clean = _new_name(clean)
+    if root.is_dir():
+        for existing in root.iterdir():
+            if existing.is_dir() and existing.name.lower() == clean.lower():
+                raise MapError(f'"{existing.name}" is already active in BFME2 — choose another name or deactivate it in Map Library first.')
+    if is_custom:
+        return install_studio_copy(vault, project_dir, clean)
+    from companion.bridge import build
+    return build.install(project_dir, clean, target_dir=vault)
+
+
+# Map groups (many-to-many collections stored in Map Forge's own data folder) -------------------
+
+GROUP_COLORS = ['#d48a28', '#c94d3b', '#5a9650', '#4e8eb8', '#9b6bc2', '#b58c58']
+_PREFIX_FORBIDDEN = re.compile(r'[\\/:*?"<>|]')
+_HEX_COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
+_GROUPS_LOCK = threading.RLock()
+
+
+def groups_file() -> Path:
+    """Where user-defined Map Library groups are stored on this PC."""
+    from companion import config
+    return config.STORE / 'map-groups.json'
+
+
+def _load_groups_raw() -> list[dict]:
+    with _GROUPS_LOCK:
+        path = groups_file()
+        if not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return []
+    raw = data.get('groups') if isinstance(data, dict) else (data if isinstance(data, list) else [])
+    out = []
+    for g in raw or []:
+        if not isinstance(g, dict) or not g.get('id') or not g.get('name'):
+            continue
+        maps = []
+        seen = set()
+        for m in g.get('maps') or []:
+            if isinstance(m, str) and m.strip() and m.lower() not in seen:
+                seen.add(m.lower())
+                maps.append(m)
+        color = g.get('color') if isinstance(g.get('color'), str) and _HEX_COLOR.match(g['color']) else GROUP_COLORS[0]
+        out.append(dict(
+            id=str(g['id']),
+            name=str(g['name']).strip(),
+            prefix=str(g.get('prefix') or ''),
+            color=color,
+            maps=maps,
+        ))
+    return out
+
+
+def _save_groups_raw(groups: list[dict]) -> None:
+    with _GROUPS_LOCK:
+        path = groups_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps({'version': 1, 'groups': groups}, indent=2).encode('utf-8')
+        tmp = path.with_name(f'{path.name}.{uuid.uuid4().hex[:8]}.tmp')
+        try:
+            tmp.write_bytes(payload)
+            for attempt in range(6):
+                try:
+                    tmp.replace(path)
+                    return
+                except PermissionError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
+        finally:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+
+
+def _groups_by_folder() -> dict[str, list[str]]:
+    by_folder: dict[str, list[str]] = {}
+    for g in _load_groups_raw():
+        gid = g['id']
+        for m in g['maps']:
+            by_folder.setdefault(m.lower(), []).append(gid)
+    return by_folder
+
+
+def _sync_group_rename(old_name: str, new_name: str) -> None:
+    """Keep every group pointing at a map when that map is renamed or prefixed."""
+    if not old_name or old_name == new_name:
+        return
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        if not groups:
+            return
+        old_low = old_name.lower()
+        changed = False
+        for g in groups:
+            updated = []
+            seen = set()
+            hit = False
+            for m in g['maps']:
+                cand = new_name if m.lower() == old_low else m
+                if m.lower() == old_low:
+                    hit = True
+                if cand.lower() not in seen:
+                    seen.add(cand.lower())
+                    updated.append(cand)
+            if hit:
+                g['maps'] = updated
+                changed = True
+        if changed:
+            _save_groups_raw(groups)
+
+
+def _valid_group_name(name: str) -> str:
+    clean = (name or '').strip()
+    if not clean or len(clean) > 60:
+        raise MapError('Group name must be 1 to 60 characters.')
+    return clean
+
+
+def _valid_group_prefix(prefix_text: str) -> str:
+    text = str(prefix_text or '')
+    if len(text) > 40:
+        raise MapError('Prefix must be 40 characters or fewer.')
+    if text and _PREFIX_FORBIDDEN.search(text):
+        raise MapError('Prefix cannot include \\ / : * ? " < > |.')
+    return text
+
+
+def _valid_group_color(color: str | None) -> str:
+    if isinstance(color, str) and _HEX_COLOR.match(color.strip()):
+        return color.strip()
+    return GROUP_COLORS[0]
+
+
+def _existing_maps_index(root: Path) -> dict[str, dict]:
+    out = {}
+    for item in _scan_dir(root, True):
+        out[item['folder'].lower()] = item
+    for item in _scan_dir(inactive_dir(), False):
+        out.setdefault(item['folder'].lower(), item)
+    return out
+
+
+def _enrich_group(g: dict, index: dict[str, dict]) -> dict:
+    existing = []
+    active_count = 0
+    inactive_count = 0
+    for m in g['maps']:
+        info = index.get(m.lower())
+        if info is None:
+            continue
+        existing.append(info['folder'])
+        if info['active']:
+            active_count += 1
+        else:
+            inactive_count += 1
+    return dict(
+        id=g['id'],
+        name=g['name'],
+        prefix=g.get('prefix', ''),
+        color=g.get('color', GROUP_COLORS[0]),
+        maps=existing,
+        count=len(existing),
+        active_count=active_count,
+        inactive_count=inactive_count,
+    )
+
+
+def _find_group(groups: list[dict], group_id: str) -> dict:
+    for g in groups:
+        if g['id'] == group_id:
+            return g
+    raise MapError('No such map group.')
+
+
+def list_groups(root: Path) -> list[dict]:
+    """Every map group with live member lists and active/stored counts."""
+    index = _existing_maps_index(root)
+    return [_enrich_group(g, index) for g in _load_groups_raw()]
+
+
+def create_group(root: Path, name: str, prefix: str = '', color: str | None = None,
+                 maps: list[str] | None = None) -> dict:
+    clean = _valid_group_name(name)
+    pref = _valid_group_prefix(prefix)
+    col = _valid_group_color(color)
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        if any(g['name'].lower() == clean.lower() for g in groups):
+            raise MapError(f'A group named "{clean}" already exists.')
+        index = _existing_maps_index(root)
+        members = []
+        seen = set()
+        for folder in maps or []:
+            info = index.get(str(folder).lower())
+            if info is not None and info['folder'].lower() not in seen:
+                seen.add(info['folder'].lower())
+                members.append(info['folder'])
+        entry = dict(id='g_' + uuid.uuid4().hex[:10], name=clean, prefix=pref, color=col, maps=members)
+        groups.append(entry)
+        _save_groups_raw(groups)
+        return _enrich_group(entry, index)
+
+
+def update_group(root: Path, group_id: str, name: str | None = None,
+                 prefix: str | None = None, color: str | None = None) -> dict:
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        g = _find_group(groups, group_id)
+        if name is not None:
+            clean = _valid_group_name(name)
+            if any(other['id'] != group_id and other['name'].lower() == clean.lower() for other in groups):
+                raise MapError(f'A group named "{clean}" already exists.')
+            g['name'] = clean
+        if prefix is not None:
+            g['prefix'] = _valid_group_prefix(prefix)
+        if color is not None:
+            g['color'] = _valid_group_color(color)
+        _save_groups_raw(groups)
+        return _enrich_group(g, _existing_maps_index(root))
+
+
+def delete_group(root: Path, group_id: str, delete_maps: bool = False) -> dict:
+    """Delete a group. With delete_maps=False, only the group is removed and its
+    maps stay safe in the Library. With delete_maps=True, its member maps are
+    also moved to Map Forge's 30-day Trash."""
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        g = _find_group(groups, group_id)
+        index = _existing_maps_index(root)
+        members = [index[m.lower()]['folder'] for m in g['maps'] if m.lower() in index]
+        trashed = []
+        if delete_maps and members:
+            trashed = delete(root, members)
+        remaining = [other for other in groups if other['id'] != group_id]
+        _save_groups_raw(remaining)
+        return dict(id=group_id, name=g['name'], deleted_maps=bool(delete_maps), trashed=trashed, count=len(members))
+
+
+def add_maps_to_group(root: Path, group_id: str, folders: list[str]) -> dict:
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        g = _find_group(groups, group_id)
+        index = _existing_maps_index(root)
+        seen = {m.lower() for m in g['maps']}
+        for folder in folders or []:
+            info = index.get(str(folder).lower())
+            if info is None:
+                raise MapError(f'No map "{folder}" in the library.')
+            if info['folder'].lower() not in seen:
+                seen.add(info['folder'].lower())
+                g['maps'].append(info['folder'])
+        _save_groups_raw(groups)
+        return _enrich_group(g, index)
+
+
+def remove_maps_from_group(root: Path, group_id: str, folders: list[str]) -> dict:
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        g = _find_group(groups, group_id)
+        drop = {str(f).lower() for f in (folders or [])}
+        g['maps'] = [m for m in g['maps'] if m.lower() not in drop]
+        _save_groups_raw(groups)
+        return _enrich_group(g, _existing_maps_index(root))
+
+
+def move_maps_between_groups(root: Path, folders: list[str], from_group_id: str | None = None,
+                             to_group_id: str | None = None, copy: bool = False) -> dict:
+    """Move or copy map(s) between groups (used by drag-and-drop and quick buttons).
+    When to_group_id is None, removes from from_group_id (or all groups if from_group_id is also None)."""
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        index = _existing_maps_index(root)
+        resolved = []
+        for folder in folders or []:
+            info = index.get(str(folder).lower())
+            if info is None:
+                raise MapError(f'No map "{folder}" in the library.')
+            resolved.append(info['folder'])
+        if not resolved:
+            raise MapError('Pick at least one map first.')
+        low_set = {f.lower() for f in resolved}
+
+        if to_group_id:
+            dst = _find_group(groups, to_group_id)
+            seen = {m.lower() for m in dst['maps']}
+            for f in resolved:
+                if f.lower() not in seen:
+                    seen.add(f.lower())
+                    dst['maps'].append(f)
+            if from_group_id and not copy and from_group_id != to_group_id:
+                src = _find_group(groups, from_group_id)
+                src['maps'] = [m for m in src['maps'] if m.lower() not in low_set]
+        else:
+            if from_group_id:
+                src = _find_group(groups, from_group_id)
+                src['maps'] = [m for m in src['maps'] if m.lower() not in low_set]
+            else:
+                for g in groups:
+                    g['maps'] = [m for m in g['maps'] if m.lower() not in low_set]
+
+        _save_groups_raw(groups)
+        return dict(groups=[_enrich_group(g, index) for g in groups], folders=resolved, copied=bool(copy))
+
+
+def set_map_groups(root: Path, folder: str, group_ids: list[str]) -> list[str]:
+    """Assign a single map to an exact set of groups (many-to-many)."""
+    target_path, _ = _folder_anywhere(root, folder)
+    canonical = target_path.name
+    low = canonical.lower()
+    want = set(group_ids or [])
+    with _GROUPS_LOCK:
+        groups = _load_groups_raw()
+        valid_ids = {g['id'] for g in groups}
+        unknown = want - valid_ids
+        if unknown:
+            raise MapError('One or more chosen groups no longer exist.')
+        for g in groups:
+            has_it = any(m.lower() == low for m in g['maps'])
+            if g['id'] in want and not has_it:
+                g['maps'].append(canonical)
+            elif g['id'] not in want and has_it:
+                g['maps'] = [m for m in g['maps'] if m.lower() != low]
+        _save_groups_raw(groups)
+        return [g['id'] for g in groups if g['id'] in want]
+
+
+def activate_group(root: Path, group_id: str, solo: bool = False) -> dict:
+    """Activate every map in a group so it appears in BFME2. With solo=True,
+    also deactivates every active map outside this group."""
+    groups = _load_groups_raw()
+    g = _find_group(groups, group_id)
+    index = _existing_maps_index(root)
+    members = [index[m.lower()]['folder'] for m in g['maps'] if m.lower() in index]
+    member_low = {m.lower() for m in members}
+    deactivated, problems = [], []
+    if solo:
+        others = [info['folder'] for key, info in index.items() if info['active'] and key not in member_low]
+        if others:
+            deactivated, p_deact = deactivate(root, others)
+            problems.extend(p_deact)
+    to_activate = [m for m in members if not index[m.lower()]['active']]
+    activated, p_act = activate(root, to_activate)
+    problems.extend(p_act)
+    return dict(group=g['name'], activated=activated, deactivated=deactivated, problems=problems)
+
+
+def deactivate_group(root: Path, group_id: str) -> dict:
+    """Deactivate every active map in a group (moves them to Stored on PC)."""
+    groups = _load_groups_raw()
+    g = _find_group(groups, group_id)
+    index = _existing_maps_index(root)
+    members = [index[m.lower()]['folder'] for m in g['maps'] if m.lower() in index and index[m.lower()]['active']]
+    deactivated, problems = deactivate(root, members)
+    return dict(group=g['name'], deactivated=deactivated, problems=problems)
+
+
+def apply_group_prefix(root: Path, group_id: str, new_prefix: str | None = None,
+                       remove: bool = False, replace_old: bool = True) -> dict:
+    """Assign, edit/swap, or remove a lobby prefix for every map in a group.
+    When editing a group's prefix from an old prefix to a new one (replace_old=True),
+    replaces the old prefix on member maps cleanly instead of stacking prefixes."""
+    groups = _load_groups_raw()
+    g = _find_group(groups, group_id)
+    old_prefix = g.get('prefix') or ''
+    index = _existing_maps_index(root)
+    members = [index[m.lower()]['folder'] for m in g['maps'] if m.lower() in index]
+
+    if remove:
+        target = _valid_group_prefix(new_prefix if new_prefix is not None else old_prefix)
+        if not target:
+            raise MapError('No prefix to remove.')
+        done, problems = prefix(root, members, target, remove=True)
+        groups = _load_groups_raw()
+        g_fresh = _find_group(groups, group_id)
+        if not old_prefix or target == old_prefix:
+            g_fresh['prefix'] = ''
+            _save_groups_raw(groups)
+        return dict(renamed=done, problems=problems, group=_enrich_group(g_fresh, _existing_maps_index(root)))
+
+    target = _valid_group_prefix(new_prefix if new_prefix is not None else old_prefix)
+    if not target or not target.strip():
+        raise MapError('Type the group prefix first.')
+
+    g['prefix'] = target
+    _save_groups_raw(groups)
+
+    done, problems = {}, []
+    for name in members:
+        if replace_old and old_prefix and old_prefix != target and name.startswith(old_prefix):
+            rest = name[len(old_prefix):].lstrip()
+            desired = (target + rest) if rest else name
+        elif name.startswith(target):
+            continue
+        else:
+            desired = target + name
+        if desired == name:
+            continue
+        try:
+            done[name] = rename(root, name, desired)
+        except MapError as error:
+            problems.append(f'{name}: {error}')
+    groups_after = _load_groups_raw()
+    g_after = _find_group(groups_after, group_id)
+    return dict(renamed=done, problems=problems, group=_enrich_group(g_after, _existing_maps_index(root)))
+
+
+def export_group(root: Path, group_id: str) -> tuple[str, bytes]:
+    """Export every map in a group as a single .zip archive."""
+    groups = _load_groups_raw()
+    g = _find_group(groups, group_id)
+    index = _existing_maps_index(root)
+    members = [index[m.lower()]['folder'] for m in g['maps'] if m.lower() in index]
+    if not members:
+        raise MapError(f'Group "{g["name"]}" has no maps to export.')
+    _, data = export_many(root, members)
+    safe = _PREFIX_FORBIDDEN.sub('', g['name']).strip().rstrip('.') or 'group'
+    return f'{safe}.zip', data

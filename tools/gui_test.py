@@ -213,18 +213,86 @@ def main():
             page.click('#preset-chips .chip >> text=Reset all')
             page.click('#region-chips .chip >> text=Rohan')
 
-            # Realm greys out the surface settings -----------------------------------------
+            # Realm scope badges & automatic forced-binding engine -------------------------
+            scope_counts = page.evaluate('''() => ({
+                surface: document.querySelectorAll('.scope-badge.surface').length,
+                underground: document.querySelectorAll('.scope-badge.underground').length,
+                both: document.querySelectorAll('.scope-badge.both').length,
+                tileTags: document.querySelectorAll('.seg.visual-grid .opt-scope').length,
+            })''')
+            check('War Table labels and option grids show Surface / Underground / Both scope badges',
+                  scope_counts['surface'] >= 8 and scope_counts['underground'] >= 1
+                  and scope_counts['both'] >= 4 and scope_counts['tileTags'] >= 30,
+                  str(scope_counts))
+
+            # Underground dims surface settings; picking Canyon auto-switches Realm -> Surface (+ Undo)
             page.click('.tab[data-tab="world"]')
             page.click('.seg[data-name="realm"] button >> text=Underground halls')
-            check('Underground shows the caverns row', page.is_visible('#cave-row'))
-            page.click('.tab[data-tab="water"]')
-            inactive = page.eval_on_selector_all('.surface-only', 'els => els.filter(e => e.classList.contains("inactive")).length')
-            disabled = page.is_disabled('.seg[data-name="water"] button >> nth=1')
-            check('Underground greys out the surface settings', inactive >= 8 and disabled, f'{inactive} inactive')
+            check('Underground keeps Caverns active and dims surface settings',
+                  page.is_visible('#cave-row') and not page.eval_on_selector('#cave-row', 'e => e.classList.contains("inactive")')
+                  and page.eval_on_selector_all('.surface-only.inactive', 'els => els.length') >= 8)
+            page.click('.tab[data-tab="terrain"]')
+            page.click('.seg[data-name="landform"] button[data-value="canyon"]')
+            check('Picking Canyon while Underground automatically switches Realm to Surface with Binding Banner',
+                  page.evaluate("() => state.realm === 'surface' && state.landform === 'canyon'")
+                  and page.is_visible('#binding-banner')
+                  and 'Surface' in page.inner_text('#binding-msg')
+                  and page.eval_on_selector_all('.surface-only.inactive:not(#look-field)', 'els => els.length') == 0,
+                  page.inner_text('#binding-msg') if page.is_visible('#binding-banner') else 'hidden')
+            if shots:
+                page.wait_for_timeout(180)
+                page.screenshot(path=str(shots / 'binding_banner.png'))
+            page.click('#binding-undo-btn')
+            check('Undo on the Binding Banner reverts Realm and Landform cleanly',
+                  page.evaluate("() => state.realm === 'underground' && state.landform === 'auto'")
+                  and not page.is_visible('#binding-banner'))
+
+            # Picking Chasms (Underground-only) while Surface auto-switches Realm -> Underground halls
             page.click('.tab[data-tab="world"]')
             page.click('.seg[data-name="realm"] button >> text=Surface')
-            check('Surface hides the caverns row and frees the settings', not page.is_visible('#cave-row') and
-                  page.eval_on_selector_all('.surface-only.inactive', 'els => els.length') == 0)
+            check('Surface dims Caverns row (kept visible so users can discover Underground options)',
+                  page.is_visible('#cave-row') and page.eval_on_selector('#cave-row', 'e => e.classList.contains("inactive")'))
+            page.click('.seg[data-name="cave"] button[data-value="abyss"]')
+            check('Picking Chasms while Surface automatically switches Realm to Underground halls',
+                  page.evaluate("() => state.realm === 'underground' && state.cave === 'abyss'")
+                  and page.is_visible('#binding-banner'))
+
+            # Great lake vs Isthmus / Islands clash resolution (landmass.GREAT_LAKE_CLASH)
+            page.click('.tab[data-tab="water"]')
+            page.click('.seg[data-name="water"] button[data-value="lake"]')
+            page.click('.seg[data-name="landmass"] button[data-value="isthmus"]')
+            check('Picking Isthmus with Great lake switches Water to Rivers & lakes automatically',
+                  page.evaluate("() => state.landmass === 'isthmus' && state.water === 'lakes' && state.realm === 'surface'"),
+                  str(page.evaluate("() => [state.landmass, state.water, state.realm]")))
+            page.click('.seg[data-name="water"] button[data-value="lake"]')
+            check('Picking Great lake with Isthmus resets Land and sea to Auto automatically',
+                  page.evaluate("() => state.water === 'lake' && state.landmass === 'auto'"),
+                  str(page.evaluate("() => [state.landmass, state.water]")))
+
+            # Map size advisory when size < 260 + 40 * players
+            page.click('#hud-players button[data-p="6"]')
+            page.click('.seg[data-name="map_size"] button[data-value="small"]')
+            check('Map size shows an inline expansion note when too small for player count',
+                  page.is_visible('#map-size-note') and '500' in page.inner_text('#map-size-note'),
+                  page.inner_text('#map-size-note') if page.is_visible('#map-size-note') else 'hidden')
+
+            # Mirrored look raises Terrain symmetry to 90 automatically
+            page.click('.tab[data-tab="balance"]')
+            page.click('.seg[data-name="look"] button[data-value="varied"]')
+            check('Picking Mirrored look (Varied) automatically raises Terrain symmetry to 90',
+                  page.evaluate("() => state.look === 'varied' && document.querySelector('#sym-terrain').value === '90'"))
+
+            # Port (ShipWright) forces Surface + Rivers & lakes when Water is Dry
+            page.click('.tab[data-tab="water"]')
+            page.click('.seg[data-name="water"] button[data-value="none"]')
+            page.click('.tab[data-tab="objectives"]')
+            page.fill('#site-inputs input[data-type="ShipWright"]', '2')
+            check('Requesting Ports (ShipWright) while Dry switches Water to Rivers & lakes and Realm to Surface',
+                  page.evaluate("() => state.realm === 'surface' && state.water === 'lakes'"),
+                  str(page.evaluate("() => [state.realm, state.water]")))
+
+            page.click('#preset-chips .chip >> text=Reset all')
+            page.click('#region-chips .chip >> text=Rohan')
             page.click('.tab[data-tab="terrain"]')
             page.wait_for_timeout(220)
             if shots:
@@ -767,6 +835,122 @@ def main():
                   not page.eval_on_selector('#library-pane', 'e => e.classList.contains("multi-mode")'))
             page.keyboard.press('Escape')
             check('Second Esc returns from Map Library to the War Table', not page.is_visible('#library-pane'))
+
+            # Save for later (Studio -> Stored on PC without installing into BFME2) + Map Groups ----
+            page.click('#nav-result')
+            page.wait_for_selector('#save-later-btn', timeout=10000)
+            orig_map_name = page.input_value('#map-name')
+            page.fill('#map-name', 'Vault Later Draft')
+            page.click('#save-later-btn')
+            page.wait_for_function("() => document.querySelector('#action-status').textContent.includes('Stored on PC')",
+                                   timeout=30000)
+            check('Save for later stores a forged map on PC without installing it in BFME2 Maps',
+                  (home / 'inactive-maps' / 'VaultLaterDraft' / 'VaultLaterDraft.map').is_file()
+                  and not (maps_dir / 'VaultLaterDraft').exists(),
+                  page.inner_text('#action-status'))
+            page.fill('#map-name', orig_map_name)
+
+            # Map Library Groups: create, many-to-many assign popover, drag-and-drop, prefix edit/swap/remove,
+            # activate/deactivate/solo group, delete group (keep maps vs delete maps)
+            page.click('#maps-btn')
+            page.wait_for_selector('#maps-list .lib-card[data-folder="VaultLaterDraft"]', timeout=15000)
+            # Create two groups in the left Groups rail
+            page.click('#grp-new-btn')
+            page.fill('#grp-new-name', '2v2 Night')
+            page.fill('#grp-new-prefix', '[2v2] ')
+            page.click('#grp-new-save')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Created group \"2v2 Night\"')", timeout=10000)
+            page.click('#grp-new-btn')
+            page.fill('#grp-new-name', 'Favorites')
+            page.click('#grp-new-colors .grp-swatch[data-color="#5a9650"]')
+            page.click('#grp-new-save')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Created group \"Favorites\"')", timeout=10000)
+            page.click('.grp-special-list .grp-row[data-grp="__all__"]')
+            page.wait_for_selector(f'#maps-list .lib-card[data-folder="{folder}"] .lib-grp-btn', timeout=10000)
+
+            # Button assignment: assign `folder` to BOTH "2v2 Night" and "Favorites" (many-to-many!)
+            page.click(f'#maps-list .lib-card[data-folder="{folder}"] .lib-grp-btn')
+            page.wait_for_selector('#group-assign-pop:not(.hidden) #grp-pop-list input', timeout=10000)
+            page.click('#grp-pop-list .grp-pop-item:has-text("2v2 Night") input')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('to \"2v2 Night\"')", timeout=10000)
+            page.click('#grp-pop-list .grp-pop-item:has-text("Favorites") input')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('to \"Favorites\"')", timeout=10000)
+            page.keyboard.press('Escape')
+            pills_txt = page.inner_text(f'#maps-list .lib-card[data-folder="{folder}"] .card-groups')
+            check('Assign-to-groups button lets a map belong to multiple groups at once',
+                  '2v2 Night' in pills_txt and 'Favorites' in pills_txt, pills_txt)
+
+            # Drag-and-drop: drag VaultLaterDraft card onto "2v2 Night" group row (must NOT trigger zip dropzone!)
+            page.drag_and_drop('#maps-list .lib-card[data-folder="VaultLaterDraft"]',
+                               '#groups-list .grp-row:has-text("2v2 Night")')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('VaultLaterDraft')", timeout=10000)
+            check('Drag-and-drop assigns a map card onto a group without triggering the zip dropzone',
+                  not page.is_visible('#lib-dropzone')
+                  and '2v2 Night' in page.inner_text('#maps-list .lib-card[data-folder="VaultLaterDraft"] .card-groups'))
+
+            # Open "2v2 Night" group view: rename, edit/apply/swap/remove group prefix, activate/deactivate/solo
+            page.click('#groups-list .grp-row:has-text("2v2 Night")')
+            page.wait_for_selector('#group-banner:not(.hidden)', timeout=10000)
+            if shots:
+                page.wait_for_timeout(180)
+                page.screenshot(path=str(shots / 'library_groups.png'))
+            page.click('#grp-edit-toggle')
+            page.wait_for_selector('#grp-edit-panel:not(.hidden)', timeout=5000)
+            page.fill('#grp-edit-name', 'Weekend 2v2')
+            page.click('#grp-edit-save')
+            page.wait_for_function("() => document.querySelector('#grp-banner-title').textContent.trim() === 'Weekend 2v2'", timeout=10000)
+            if shots:
+                page.wait_for_timeout(150)
+                page.screenshot(path=str(shots / 'library_group_edit.png'))
+            page.click('#grp-prefix-apply')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Applied prefix')", timeout=15000)
+            page.fill('#grp-edit-prefix', '[Duo] ')
+            page.click('#grp-prefix-apply')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('[Duo] ')", timeout=15000)
+            check('Group prefix applies and swaps cleanly across active & stored maps in the group',
+                  (maps_dir / f'[Duo] {folder}').is_dir()
+                  and (home / 'inactive-maps' / '[Duo] VaultLaterDraft').is_dir())
+            page.click('#grp-prefix-remove')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Removed prefix')", timeout=15000)
+            check('Remove group prefix restores unprefixed names cleanly',
+                  (maps_dir / folder).is_dir() and (home / 'inactive-maps' / 'VaultLaterDraft').is_dir())
+            page.click('#grp-edit-toggle')
+
+            # Activate all & Deactivate all on the group
+            page.click('#grp-activate-btn')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Activated')", timeout=15000)
+            check('Activate all on a group moves its stored maps straight into BFME2 Maps',
+                  (maps_dir / 'VaultLaterDraft' / 'VaultLaterDraft.map').is_file())
+            page.click('#grp-deactivate-btn')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Deactivated')", timeout=15000)
+            check('Deactivate all on a group moves all its maps to Stored on PC',
+                  not (maps_dir / folder).exists() and not (maps_dir / 'VaultLaterDraft').exists()
+                  and (home / 'inactive-maps' / folder).is_dir())
+            page.click('#grp-activate-btn')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Activated')", timeout=15000)
+
+            # Delete Favorites (keep maps) and delete a temp group WITH its map to Trash
+            page.click('#groups-list .grp-row:has-text("Favorites")')
+            page.click('#grp-delete-btn')
+            page.wait_for_selector('#grp-delete-confirm:not(.hidden)', timeout=5000)
+            page.click('#grp-del-only')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Removed group')", timeout=10000)
+            check('Deleting a group with Keep maps removes the group and leaves all maps intact',
+                  (maps_dir / folder).is_dir() and not page.query_selector('#groups-list .grp-row:has-text("Favorites")'))
+
+            # Delete Weekend 2v2 with only VaultLaterDraft inside using Delete group + move maps to Trash
+            page.click('#groups-list .grp-row:has-text("Weekend 2v2")')
+            page.click(f'#maps-list .lib-card[data-folder="{folder}"] .cgp-x')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Removed')", timeout=10000)
+            page.click('#grp-delete-btn')
+            page.wait_for_selector('#grp-del-with-maps:not(.hidden)', timeout=5000)
+            page.click('#grp-del-with-maps')
+            page.wait_for_function("() => document.querySelector('#maps-status').textContent.includes('Deleted group')", timeout=15000)
+            check('Deleting a group with Move maps to Trash deletes the group and trashes its maps',
+                  not (maps_dir / 'VaultLaterDraft').exists()
+                  and (maps_dir / folder).is_dir()
+                  and not page.query_selector('#groups-list .grp-row:has-text("Weekend 2v2")'))
+            page.keyboard.press('Escape')
 
             # Load Custom Map into Forged Maps Studio (from Map Library + from Studio modal/file) ----
             inspect_target = sample.name if sample is not None else folder

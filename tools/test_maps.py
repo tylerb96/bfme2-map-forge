@@ -181,6 +181,115 @@ def main():
     check('install_studio_copy installs an inspected custom map preserving exact .map bytes',
           (installed_copy / 'Installed From Studio.map').read_bytes() == raw_bytes)
 
+    # Save for later (store_for_later) -> saves directly to inactive vault without touching Maps/
+    stored_path = L.store_for_later(maps, p_raw, 'Saved For Later Map', is_custom=True)
+    check('store_for_later writes directly to inactive vault without installing into Maps',
+          stored_path.parent == L.inactive_dir() and (stored_path / 'Saved For Later Map.map').read_bytes() == raw_bytes
+          and not (maps / 'Saved For Later Map').exists())
+    check('store_for_later refuses if an active map with the same name is already in Maps',
+          refused(L.store_for_later, maps, p_raw, 'Valley Test', True))
+
+    # Map Groups: create, many-to-many membership, rename, prefix apply/edit/remove, activate/deactivate/solo, move, export, delete
+    g1 = L.create_group(maps, '2v2 Night', prefix='[2v2] ', color='#d48a28', maps=['Valley Test', 'Saved For Later Map'])
+    g2 = L.create_group(maps, 'Favorites', color='#5a9650', maps=['Valley Test'])
+    check('create_group stores many-to-many membership and live active/stored counts',
+          g1['count'] == 2 and g1['active_count'] == 1 and g1['inactive_count'] == 1 and g2['count'] == 1,
+          str((g1, g2)))
+    check('create_group refuses duplicate group names (case-insensitive)',
+          refused(L.create_group, maps, '2v2 night'))
+
+    listed_with_groups = {m['folder']: m['groups'] for m in L.list_maps(maps)}
+    check('list_maps reports every group a map belongs to (many-to-many)',
+          set(listed_with_groups['Valley Test']) == {g1['id'], g2['id']}
+          and listed_with_groups['Saved For Later Map'] == [g1['id']],
+          str(listed_with_groups))
+
+    # Rename group + color update
+    g1 = L.update_group(maps, g1['id'], name='Weekend 2v2', color='#4e8eb8')
+    check('update_group renames group and updates its color',
+          g1['name'] == 'Weekend 2v2' and g1['color'] == '#4e8eb8')
+
+    # Apply group prefix -> renames both active & stored maps AND syncs ALL groups (including Favorites!)
+    pref_res = L.apply_group_prefix(maps, g1['id'], '[2v2] ')
+    groups_now = {g['id']: g for g in L.list_groups(maps)}
+    check('apply_group_prefix renames all group maps and keeps other groups synced',
+          len(pref_res['renamed']) == 2
+          and (maps / '[2v2] Valley Test' / '[2v2] Valley Test.map').is_file()
+          and (L.inactive_dir() / '[2v2] Saved For Later Map' / '[2v2] Saved For Later Map.map').is_file()
+          and '[2v2] Valley Test' in groups_now[g2['id']]['maps'],
+          str((pref_res['renamed'], groups_now[g2['id']]['maps'])))
+
+    # Edit/swap group prefix cleanly from [2v2] -> [Duo] (replaces old prefix without stacking!)
+    swap_res = L.apply_group_prefix(maps, g1['id'], '[Duo] ', replace_old=True)
+    groups_now = {g['id']: g for g in L.list_groups(maps)}
+    check('editing a group prefix swaps old prefix cleanly without stacking',
+          (maps / '[Duo] Valley Test').is_dir()
+          and (L.inactive_dir() / '[Duo] Saved For Later Map').is_dir()
+          and groups_now[g1['id']]['prefix'] == '[Duo] '
+          and '[Duo] Valley Test' in groups_now[g2['id']]['maps'],
+          str((swap_res['renamed'], groups_now[g1['id']])))
+
+    # Remove prefix from group maps
+    rem_res = L.apply_group_prefix(maps, g1['id'], remove=True)
+    groups_now = {g['id']: g for g in L.list_groups(maps)}
+    check('removing a group prefix restores unprefixed names and clears saved group prefix',
+          (maps / 'Valley Test').is_dir() and (L.inactive_dir() / 'Saved For Later Map').is_dir()
+          and groups_now[g1['id']]['prefix'] == ''
+          and 'Valley Test' in groups_now[g2['id']]['maps'],
+          str(rem_res['renamed']))
+
+    # Drag/drop move vs copy between groups + set_map_groups
+    L.move_maps_between_groups(maps, ['Saved For Later Map'], from_group_id=g1['id'], to_group_id=g2['id'], copy=True)
+    groups_now = {g['id']: g for g in L.list_groups(maps)}
+    check('copy-moving a map between groups keeps it in both groups',
+          'Saved For Later Map' in groups_now[g1['id']]['maps']
+          and 'Saved For Later Map' in groups_now[g2['id']]['maps'])
+    L.move_maps_between_groups(maps, ['Saved For Later Map'], from_group_id=g1['id'], to_group_id=g2['id'], copy=False)
+    groups_now = {g['id']: g for g in L.list_groups(maps)}
+    check('moving a map between groups removes it from source and keeps it in destination',
+          'Saved For Later Map' not in groups_now[g1['id']]['maps']
+          and 'Saved For Later Map' in groups_now[g2['id']]['maps'])
+    L.set_map_groups(maps, 'Saved For Later Map', [g1['id'], g2['id']])
+    check('set_map_groups assigns exact many-to-many group membership',
+          set(L.details(maps, 'Saved For Later Map')['groups']) == {g1['id'], g2['id']})
+
+    # Activate / deactivate / solo entire group
+    act_g = L.activate_group(maps, g1['id'])
+    check('activate_group activates all stored maps in the group',
+          'Saved For Later Map' in act_g['activated'] and (maps / 'Saved For Later Map').is_dir())
+    deact_g = L.deactivate_group(maps, g1['id'])
+    check('deactivate_group moves all active maps in the group to Stored on PC',
+          len(deact_g['deactivated']) == 2
+          and not (maps / 'Valley Test').exists() and not (maps / 'Saved For Later Map').exists()
+          and (L.inactive_dir() / 'Valley Test').is_dir())
+    solo_g = L.activate_group(maps, g1['id'], solo=True)
+    check('activate_group(solo=True) activates the group and deactivates maps outside it',
+          (maps / 'Valley Test').is_dir() and (maps / 'Saved For Later Map').is_dir()
+          and len(solo_g['deactivated']) >= 1 and not (maps / 'Rohan Vale').exists(),
+          str(solo_g))
+    L.activate(maps, solo_g['deactivated'])
+
+    # Export group as .zip
+    g_zip_name, g_zip_bytes = L.export_group(maps, g1['id'])
+    with zipfile.ZipFile(io.BytesIO(g_zip_bytes)) as gz:
+        g_names = gz.namelist()
+    check('export_group bundles every map in the group into one zip',
+          g_zip_name == 'Weekend 2v2.zip'
+          and 'Valley Test/Valley Test.map' in g_names
+          and 'Saved For Later Map/Saved For Later Map.map' in g_names, str((g_zip_name, g_names)))
+
+    # Delete group only (keeps maps!) vs delete group + move maps to Trash
+    del_keep = L.delete_group(maps, g2['id'], delete_maps=False)
+    check('delete_group(delete_maps=False) removes the group while keeping all maps intact',
+          del_keep['deleted_maps'] is False and (maps / 'Valley Test').is_dir()
+          and all(g['id'] != g2['id'] for g in L.list_groups(maps)))
+
+    g_tmp = L.create_group(maps, 'Disposable Pack', maps=['Saved For Later Map'])
+    del_drop = L.delete_group(maps, g_tmp['id'], delete_maps=True)
+    check('delete_group(delete_maps=True) removes the group and moves its maps to Trash',
+          len(del_drop['trashed']) == 1 and not (maps / 'Saved For Later Map').exists()
+          and any(t['folder'] == 'Saved For Later Map' for t in L.trash_list()))
+
     check('nothing outside the throwaway folders was touched', all(str(p).startswith(str(HOME)) for p in (maps, other, L.trash_dir())))
 
     print(f'{n - failed}/{n} map manager tests passed')

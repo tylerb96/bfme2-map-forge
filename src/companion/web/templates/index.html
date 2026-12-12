@@ -212,7 +212,7 @@
             </div>
           </div>
 
-          <!-- 5 Spacious Studio Tabs -->
+          <!-- 5 Spacious Studio Tabs (GENERATOR-BINDING-SYNC: synced with src/companion/option_rules.py via tools/test_option_sync.py) -->
           <nav class="tabs sculptor-tabs" role="tablist">
             <button class="tab active" data-tab="terrain"><span>Terrain</span><i class="tab-dot hidden" data-dot="terrain"></i></button>
             <button class="tab" data-tab="water"><span>Water &amp; Sea</span><i class="tab-dot hidden" data-dot="water"></i></button>
@@ -220,6 +220,16 @@
             <button class="tab" data-tab="balance"><span>Symmetry &amp; Feel</span><i class="tab-dot hidden" data-dot="balance"></i></button>
             <button class="tab" data-tab="objectives"><span>Objectives &amp; Seed</span><i class="tab-dot hidden" data-dot="objectives"></i></button>
           </nav>
+
+          <!-- Automatic Option Binding Notice (explains forced changes + 1-click Undo) -->
+          <div id="binding-banner" class="binding-banner hidden" role="status">
+            <span class="bb-ico" aria-hidden="true">&#9874;</span>
+            <span id="binding-msg" class="bb-msg"></span>
+            <div class="bb-actions">
+              <button type="button" id="binding-undo-btn" class="ghost small-btn">Undo</button>
+              <button type="button" id="binding-close-btn" class="ghost small-btn" aria-label="Dismiss">&times;</button>
+            </div>
+          </div>
         </div>
 
         <div class="sculptor-body">
@@ -232,29 +242,29 @@
                 <button type="button" id="reset-land-btn" class="ghost small-btn">All Auto</button>
               </div>
             </div>
-            <p class="callout underground-note hidden">Underground halls are carved from rock: surface terrain settings pause while Realm is set to Underground halls.</p>
+            <p class="callout underground-note hidden">Underground halls are carved from solid rock — surface terrain controls are paused. Pick any option below to switch Realm back to Surface.</p>
 
             <div class="group-card">
               <div class="field surface-only">
-                <div class="field-label"><span>Landform <button type="button" class="tip" aria-label="What is this?" data-tip="The map's big shape - hill, crater, canyon, ridges, dunes... Auto picks one that suits the region.">?</button></span></div>
-                <div class="seg visual-grid cols-4" data-name="landform" data-icons="landform" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
-                <p class="help" id="landform-help">The map's big shape. Auto picks one that suits the region.</p>
+                <div class="field-label"><span>Landform <span class="scope-badge surface" title="Surface only — selecting any landform switches Realm to Surface">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: the map's big shape (hill, crater, canyon, ridges, dunes...). Auto works in both realms; choosing a specific landform sets Realm to Surface.">?</button></span></div>
+                <div class="seg visual-grid cols-4" data-name="landform" data-icons="landform" data-scope="surface" data-options="auto:Auto,open:Open country,hill:Central hill,plateau:Plateau,crater:Crater,basin:Basin &amp; lake,ridges:Ridges &amp; passes,vales:Vales,highground:High ground,canyon:Canyon,terraces:Terraces,badlands:Badlands,drumlins:Drumlin hills,dunes:Dunes"></div>
+                <p class="help" id="landform-help">The map's big shape. Auto adapts to Surface or Underground; specific landforms are Surface only.</p>
               </div>
             </div>
 
             <div class="group-card">
               <div class="split-2">
                 <div class="field surface-only">
-                  <div class="field-label"><span>Impassable rock <button type="button" class="tip" aria-label="What is this?" data-tip="Mountain rock no army can cross, shaping the map into rooms and passes. Roads always cut a pass through.">?</button></span></div>
-                  <div class="seg" data-name="rock" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
+                  <div class="field-label"><span>Impassable rock <span class="scope-badge surface" title="Surface only — underground halls already use solid rock walls">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: mountain rock no army can cross, shaping the map into rooms and passes. Selecting a level sets Realm to Surface.">?</button></span></div>
+                  <div class="seg" data-name="rock" data-scope="surface" data-options="auto:Auto,none:None,some:Some,lots:Lots"></div>
                 </div>
                 <div class="field surface-only">
-                  <div class="field-label"><span>Relief <button type="button" class="tip" aria-label="What is this?" data-tip="How rough the ground is, from Flat to Mountainous. Doesn't change the landform.">?</button></span></div>
-                  <div class="seg" data-name="relief" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
+                  <div class="field-label"><span>Relief <span class="scope-badge surface" title="Surface only — underground floors stay flat">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: how rough the ground is, from Flat to Mountainous. Selecting a level sets Realm to Surface.">?</button></span></div>
+                  <div class="seg" data-name="relief" data-scope="surface" data-options="auto:Auto,flat:Flat,rolling:Rolling,hilly:Hilly,mountainous:Mountainous"></div>
                 </div>
               </div>
               <div class="field surface-only" style="margin-top:.65rem">
-                <div class="field-label"><span>Forest cover <button type="button" class="tip" aria-label="What is this?" data-tip="Share of open land under woods. Far left is Auto. The game draws ~1,200 trees at most.">?</button></span><output id="forest-out">Auto</output></div>
+                <div class="field-label"><span>Forest cover <span class="scope-badge surface" title="Surface only — trees grow outdoors only">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: share of open land under woods. Far left is Auto. The game draws ~1,200 trees at most.">?</button></span><output id="forest-out">Auto</output></div>
                 <input type="range" id="forest" min="-1" max="100" value="-1">
               </div>
             </div>
@@ -262,26 +272,27 @@
 
           <!-- TAB 2: WATER & SEA -->
           <div class="tab-panel" data-panel="water">
-            <p class="callout underground-note hidden">Underground halls ignore surface coastlines and rivers (choose Chasms or Underground lake in World &amp; Sky).</p>
+            <p class="callout underground-note hidden">Underground halls have no surface coastlines or rivers (use Caverns &rarr; Underground lake in World &amp; Sky). Pick any option below to switch Realm back to Surface.</p>
 
             <div class="group-card">
               <div class="field surface-only">
-                <div class="field-label"><span>Land and sea <button type="button" class="tip" aria-label="What is this?" data-tip="Continent, island realm, inland sea, islands (naval), island chain (sandbars), coast, isthmus, or bay. Auto leans on the Geography dial.">?</button></span></div>
-                <div class="seg visual-grid cols-4" data-name="landmass" data-icons="landmass" data-options="auto:Auto,continent:Continent,island_realm:Island realm,inland_sea:Inland sea,islands:Islands,island_chain:Island chain,coast:Coast,isthmus:Isthmus,bay:Bay"></div>
+                <div class="field-label"><span>Land and sea <span class="scope-badge surface" title="Surface only — underground realms have no seas or coasts">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Continent, island realm, inland sea, islands (naval), island chain (sandbars), coast, isthmus, or bay. Isthmus, Bay, Islands, and Island chain cannot pair with Great lake.">?</button></span></div>
+                <div class="seg visual-grid cols-4" data-name="landmass" data-icons="landmass" data-scope="surface" data-options="auto:Auto,continent:Continent,island_realm:Island realm,inland_sea:Inland sea,islands:Islands,island_chain:Island chain,coast:Coast,isthmus:Isthmus,bay:Bay"></div>
               </div>
             </div>
 
             <div class="group-card">
               <div class="field surface-only">
-                <div class="field-label"><span>Water character <button type="button" class="tip" aria-label="What is this?" data-tip="Streams are wadeable. Deep rivers are crossed at fords. Lakes and Great lake support Ports.">?</button></span></div>
-                <div class="seg visual-grid cols-4" data-name="water" data-icons="water" data-options="auto:Auto,none:Dry,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
+                <div class="field-label"><span>Water character <span class="scope-badge surface" title="Surface only — use Caverns -> Underground lake for water below ground">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Streams are wadeable; deep rivers cross at fords; Lakes and Great lake support Ports. Great lake cannot pair with Isthmus, Bay, Islands, Island chain, or Inland sea.">?</button></span></div>
+                <div class="seg visual-grid cols-4" data-name="water" data-icons="water" data-scope="surface" data-options="auto:Auto,none:Dry,streams:Streams,rivers:Rivers &amp; fords,braided:Braided river,lakes:Rivers &amp; lakes,lake:Great lake,pools:Scattered pools,marsh:Marshland"></div>
               </div>
             </div>
 
             <div class="group-card">
               <div class="field">
-                <div class="field-label"><span>Map size <button type="button" class="tip" aria-label="What is this?" data-tip="Auto suits the player count. Small 400, Medium 500, Large 600, Huge 720 cells. Raised if needed to seat everyone.">?</button></span></div>
-                <div class="seg" data-name="map_size" data-options="auto:Auto,small:Small (400),medium:Medium (500),large:Large (600),huge:Huge (720)"></div>
+                <div class="field-label"><span>Map size <span class="scope-badge both" title="Applies to both Surface and Underground maps">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Both realms: Auto suits the player count (and adds cavern wall room underground). Small 400, Medium 500, Large 600, Huge 720 cells. Expanded automatically if players need more room.">?</button></span></div>
+                <div class="seg" data-name="map_size" data-scope="both" data-options="auto:Auto,small:Small (400),medium:Medium (500),large:Large (600),huge:Huge (720)"></div>
+                <p class="help binding-inline-note hidden" id="map-size-note"></p>
               </div>
             </div>
           </div>
@@ -299,38 +310,38 @@
             <div class="group-card">
               <div class="split-2">
                 <div class="field">
-                  <div class="field-label"><span>Realm <button type="button" class="tip" aria-label="What is this?" data-tip="Surface, or Moria-style underground halls. Auto may go underground under Moria or Erebor.">?</button></span></div>
-                  <div class="seg" data-name="realm" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
+                  <div class="field-label"><span>Realm <span class="scope-badge both" title="Switches between Surface, Underground halls, or Auto">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface, or Moria-style underground halls. Auto may go underground under Moria or Erebor unless a Surface-only option is picked.">?</button></span></div>
+                  <div class="seg" data-name="realm" data-scope="both" data-options="auto:Auto,surface:Surface,underground:Underground halls"></div>
                 </div>
-                <div class="field" id="cave-row">
-                  <div class="field-label"><span>Caverns <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms crossed by rock bridges, an Underground lake, or plain Halls.">?</button></span></div>
-                  <div class="seg" data-name="cave" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
-                  <p class="help" id="cave-help">Used when the map goes underground.</p>
+                <div class="field underground-only" id="cave-row">
+                  <div class="field-label"><span>Caverns <span class="scope-badge underground" title="Underground only — picking a cavern variant switches Realm to Underground halls">Underground</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms crossed by rock bridges, an Underground lake, or plain Halls. Selecting one switches Realm to Underground halls.">?</button></span></div>
+                  <div class="seg" data-name="cave" data-scope="underground" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
+                  <p class="help" id="cave-help">Underground only: pick any variant to switch Realm to Underground halls.</p>
                 </div>
               </div>
             </div>
 
-            <p class="callout underground-note hidden">Underground halls have no weather, surface roads, hamlets, or surface ruins.</p>
+            <p class="callout underground-note hidden">Underground halls use cavern lighting and stone tunnels — surface weather, roads, hamlets, and ruins are paused. Pick any option below to switch Realm back to Surface.</p>
 
             <div class="group-card">
               <div class="field surface-only">
-                <div class="field-label"><span>Atmosphere <button type="button" class="tip" aria-label="What is this?" data-tip="Weather and lighting. Shadow of Mordor uses Mordor's red, copper, or ashen sun.">?</button></span></div>
-                <div class="seg visual-grid cols-4" data-name="atmosphere" data-icons="atmosphere" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
+                <div class="field-label"><span>Atmosphere <span class="scope-badge surface" title="Surface only — underground realms use cavern lighting">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Weather and lighting. Shadow of Mordor uses Mordor's red, copper, or ashen sun.">?</button></span></div>
+                <div class="seg visual-grid cols-4" data-name="atmosphere" data-icons="atmosphere" data-scope="surface" data-options="auto:Auto,clear:Clear,haze:Haze,rain:Rain,snow:Snow,dusk:Dusk,shadow:Shadow of Mordor"></div>
               </div>
               <div class="field surface-only">
-                <div class="field-label"><span>Roads <button type="button" class="tip" aria-label="What is this?" data-tip="Built roads, footpaths, or none. Graded passable routes still link every base.">?</button></span></div>
-                <div class="seg" data-name="roads" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
+                <div class="field-label"><span>Roads <span class="scope-badge surface" title="Surface only — underground realms connect halls by stone tunnels">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Built roads, footpaths, or none. Graded passable routes still link every base.">?</button></span></div>
+                <div class="seg" data-name="roads" data-scope="surface" data-options="auto:Auto,roads:Roads,trails:Footpaths,none:None"></div>
               </div>
             </div>
 
             <div class="group-card">
               <div class="split-2">
                 <div class="field surface-only">
-                  <div class="field-label"><span>Settlements <button type="button" class="tip" aria-label="What is this?" data-tip="Hamlets with fields and camps vs the region's usual amount (100%).">?</button></span><output id="settlements-out">100%</output></div>
+                  <div class="field-label"><span>Settlements <span class="scope-badge surface" title="Surface only — hamlets do not spawn underground">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Hamlets with fields and camps vs the region's usual amount (100%).">?</button></span><output id="settlements-out">100%</output></div>
                   <input type="range" id="settlements" min="0" max="300" value="100" step="10">
                 </div>
                 <div class="field surface-only">
-                  <div class="field-label"><span>Ruins &amp; lore <button type="button" class="tip" aria-label="What is this?" data-tip="Ruins, monuments, battlefields, and central landmark vs usual (100%).">?</button></span><output id="ruins-out">100%</output></div>
+                  <div class="field-label"><span>Ruins &amp; lore <span class="scope-badge surface" title="Surface only — underground delvings build dwarven ruins">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Ruins, monuments, battlefields, and central landmark vs usual (100%).">?</button></span><output id="ruins-out">100%</output></div>
                   <input type="range" id="ruins" min="0" max="300" value="100" step="10">
                 </div>
               </div>
@@ -346,16 +357,16 @@
                   <span id="sym-mode-tag" class="mini-tag">Balanced</span>
                 </div>
                 <div class="sym-presets-col">
-                  <div class="field-label"><span>Symmetry presets <button type="button" class="tip" aria-label="What is this?" data-tip="Mirror match (90): exact rotated copies. Balanced (60): natural terrain kept fair by checks. Natural (40): freer. Wild (10): anything goes.">?</button></span></div>
+                  <div class="field-label"><span>Symmetry presets <span class="scope-badge both" title="Applies to both Surface and Underground maps">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Mirror match (90): exact rotated copies. Balanced (60): natural terrain kept fair by checks. Natural (40): freer. Wild (10): anything goes.">?</button></span></div>
                   <div class="chips" id="sym-presets">
                     <button type="button" class="chip" data-sym="90">Mirror match</button>
                     <button type="button" class="chip on" data-sym="60">Balanced</button>
                     <button type="button" class="chip" data-sym="40">Natural</button>
                     <button type="button" class="chip" data-sym="10">Wild</button>
                   </div>
-                  <div class="field" style="margin-top:.65rem">
-                    <div class="field-label"><span>Mirrored look <button type="button" class="tip" aria-label="What is this?" data-tip="On mirrored maps (Terrain 85+): exact copies vs each share dressed uniquely while playing identically.">?</button></span></div>
-                    <div class="seg" data-name="look" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
+                  <div class="field surface-only" id="look-field" style="margin-top:.65rem">
+                    <div class="field-label"><span>Mirrored look <span class="scope-badge surface" title="Surface only, at Terrain symmetry 85+ with even shares">Surface &middot; 85+</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only, at Terrain symmetry 85+ with even shares: exact copies vs each share dressed uniquely while playing identically. Choosing Mirrored or Varied raises Terrain symmetry to 90.">?</button></span></div>
+                    <div class="seg" data-name="look" data-scope="surface" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
                   </div>
                 </div>
               </div>
@@ -382,7 +393,7 @@
 
             <div class="group-card">
               <div class="field" id="geography-field">
-                <div class="field-label"><span>Geography fidelity <button type="button" class="tip" aria-label="What is this?" data-tip="How strongly Auto follows the Middle-earth geography around your spot (coasts, mountains, deserts). 50 gives variety with regional flavor; 100 sticks tightly to the spot.">?</button></span><output id="geography-out">50</output></div>
+                <div class="field-label"><span>Geography fidelity <span class="scope-badge both" title="Applies to both Surface regions and Auto underground chance">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="How strongly Auto follows the Middle-earth geography around your spot (coasts, mountains, deserts, and mountain delvings). 50 gives variety with regional flavor; 100 sticks tightly to the spot.">?</button></span><output id="geography-out">50</output></div>
                 <input type="range" id="geography" min="0" max="100" value="50">
                 <div class="range-ends" aria-hidden="true"><span>Any map anywhere</span><span>Balanced</span><span>True to spot</span></div>
               </div>
@@ -394,7 +405,7 @@
             <div class="group-card">
               <div class="compact-controls-row">
                 <div class="field">
-                  <div class="field-label"><span>Farm sites / base <button type="button" class="tip" aria-label="What is this?" data-tip="Minimum marked farm sites per base for AI players (default 6 yields ~11). Lower lets rock crowd in tighter.">?</button></span></div>
+                  <div class="field-label"><span>Farm sites / base <span class="scope-badge both">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Minimum marked farm sites per base for AI players (default 6 yields ~11). Lower lets rock crowd in tighter.">?</button></span></div>
                   <select id="farm-min">
                     <option value="random">Random</option>
                     <option value="1">1 (min)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
@@ -402,8 +413,8 @@
                     <option value="9">9</option><option value="10">10 (rich)</option>
                   </select>
                 </div>
-                <div class="field">
-                  <div class="field-label"><span>AI fortresses <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible ExpansionLocator markers showing the AI where a second fortress fits.">?</button></span></div>
+                <div class="field surface-only">
+                  <div class="field-label"><span>AI fortresses <span class="scope-badge surface" title="Surface only — expansion fortress markers spawn outdoors only">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: Invisible ExpansionLocator markers showing the AI where a second fortress fits.">?</button></span></div>
                   <select id="ai-expansion">
                     <option value="on" selected>On</option>
                     <option value="off">Off</option>
@@ -414,7 +425,7 @@
 
             <div class="group-card">
               <div class="subhead-row">
-                <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per type. Blank = Random up to Max lairs; 0 = None.">?</button></h3>
+                <h3>Creep lairs <span class="scope-badge both">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per type. Blank = Random up to Max lairs; 0 = None.">?</button></h3>
                 <span class="muted small">Blank = Random &middot; 0 = None</span>
               </div>
               <div id="lair-inputs" class="counter-grid"></div>
@@ -443,7 +454,7 @@
 
             <div class="group-card">
               <div class="subhead-row">
-                <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type (max 10 total). Ports require deep water.">?</button></h3>
+                <h3>Capturable sites <span class="scope-badge both" title="Outpost, Inn, and Signal fire work in Both; Port (ShipWright) is Surface only">Both &middot; Port: Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type (max 10 total). Ports (ShipWright) are Surface only and require a lake or sea shore; requesting Ports automatically ensures Surface + water.">?</button></h3>
                 <span class="muted small">Max 10 total</span>
               </div>
               <div id="site-inputs" class="counter-grid"></div>
@@ -452,7 +463,7 @@
             <div class="group-card">
               <div class="compact-controls-row">
                 <div class="field">
-                  <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="Same seed + settings + spot builds the exact same map again. Rolling a seed also updates the Live Blueprint.">?</button></span></div>
+                  <div class="field-label"><span>Seed <span class="scope-badge both">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Same seed + settings + spot builds the exact same map again. Rolling a seed also updates the Live Blueprint.">?</button></span></div>
                   <div class="inline-tight">
                     <input type="number" id="seed-input" placeholder="Auto (random)">
                     <button id="dice-btn" class="ghost small-btn" title="Pick a random seed">Roll</button>
@@ -750,8 +761,9 @@
                 </div>
                 <div class="actions">
                   <button id="save-btn" class="primary">Install into BFME2</button>
+                  <button id="save-later-btn" title="Save to your PC in Map Library (Stored on PC) without installing into BFME2 yet">Save for later</button>
                   <button id="run-btn">Install &amp; launch</button>
-                  <button id="open-in-lib-btn" class="primary hidden" title="View and edit this map in Map Library (camera, weather, activate/deactivate)">Open in Library</button>
+                  <button id="open-in-lib-btn" class="primary hidden" title="View and edit this map in Map Library (camera, weather, activate/deactivate, groups)">Open in Library</button>
                   <button id="load-recipe-btn" class="ghost hidden" title="Load this map's embedded Map Forge settings into the War Table">Load recipe</button>
                   <button id="export-btn" title="Save as .zip to share before an online game">Export</button>
                   <button id="keep-seed-btn" class="ghost" title="Copy this seed into the War Table">Keep seed</button>
@@ -913,8 +925,120 @@
       </div>
 
       <div class="lib-body">
-        <div class="lib-grid-wrap">
-          <div id="maps-list" class="lib-grid"></div>
+        <!-- Left Sidebar: Map Groups / Collections (Many-to-Many + Drag-and-Drop) -->
+        <aside class="lib-groups-rail" id="lib-groups-rail" aria-label="Map groups">
+          <div class="grp-rail-head">
+            <span class="label">Groups</span>
+            <button type="button" id="grp-new-btn" class="ghost small-btn">+ New</button>
+          </div>
+
+          <div id="grp-create-box" class="grp-create-box hidden">
+            <input type="text" id="grp-new-name" placeholder="Group name (e.g. 2v2 Night)" maxlength="60">
+            <input type="text" id="grp-new-prefix" placeholder="Optional prefix (e.g. [2v2] )" maxlength="40">
+            <div class="grp-color-row" id="grp-new-colors" role="radiogroup" aria-label="Group color">
+              <button type="button" class="grp-swatch on" data-color="#d48a28" style="--sw:#d48a28" title="Forge gold"></button>
+              <button type="button" class="grp-swatch" data-color="#c94d3b" style="--sw:#c94d3b" title="Ember crimson"></button>
+              <button type="button" class="grp-swatch" data-color="#5a9650" style="--sw:#5a9650" title="Shire green"></button>
+              <button type="button" class="grp-swatch" data-color="#4e8eb8" style="--sw:#4e8eb8" title="Gondor steel"></button>
+              <button type="button" class="grp-swatch" data-color="#9b6bc2" style="--sw:#9b6bc2" title="Lothlorien amethyst"></button>
+              <button type="button" class="grp-swatch" data-color="#b58c58" style="--sw:#b58c58" title="Rohan bronze"></button>
+            </div>
+            <div class="mg-btn-pair">
+              <button type="button" id="grp-new-save" class="primary small-btn">Create</button>
+              <button type="button" id="grp-new-cancel" class="ghost small-btn">Cancel</button>
+            </div>
+          </div>
+
+          <div class="grp-special-list">
+            <button type="button" class="grp-row active" data-grp="__all__">
+              <span class="grp-row-main">
+                <i class="grp-ico">&#9776;</i>
+                <span class="grp-row-name">All Maps</span>
+              </span>
+              <span class="pill-n" id="grp-cnt-all">0</span>
+            </button>
+            <button type="button" class="grp-row" data-grp="__ungrouped__" title="Maps not in any group — drag a map here to remove it from a group">
+              <span class="grp-row-main">
+                <i class="grp-ico">&#9675;</i>
+                <span class="grp-row-name">Ungrouped</span>
+              </span>
+              <span class="pill-n" id="grp-cnt-ungrouped">0</span>
+            </button>
+          </div>
+
+          <div class="grp-divider"><span>Collections</span></div>
+          <div id="groups-list" class="groups-list"></div>
+          <div class="grp-rail-foot muted small">Drag any map card onto a group (hold Ctrl to keep in both)</div>
+        </aside>
+
+        <!-- Center Column: Group Action Banner + Map Cards Grid -->
+        <div class="lib-main-col">
+          <div id="group-banner" class="group-banner hidden">
+            <div class="grp-banner-head">
+              <div class="grp-banner-id">
+                <span id="grp-banner-dot" class="grp-color-dot"></span>
+                <strong id="grp-banner-title"></strong>
+                <span id="grp-banner-prefix" class="forged-badge hidden"></span>
+                <span id="grp-banner-meta" class="muted small"></span>
+              </div>
+              <div class="grp-banner-actions">
+                <button type="button" id="grp-activate-btn" class="primary small-btn" title="Activate every map in this group so they appear in BFME2">Activate all</button>
+                <button type="button" id="grp-deactivate-btn" class="ghost small-btn" title="Deactivate every map in this group (keeps them Stored on PC)">Deactivate all</button>
+                <button type="button" id="grp-solo-btn" class="ghost small-btn" title="Activate this group and deactivate every map outside it">Solo in game</button>
+                <button type="button" id="grp-edit-toggle" class="ghost small-btn" title="Rename group, change color, or assign/edit/remove lobby prefix for maps in this group">Edit &amp; prefix</button>
+                <button type="button" id="grp-export-btn" class="ghost small-btn" title="Export all maps in this group as one .zip">Export .zip</button>
+                <button type="button" id="grp-delete-btn" class="ghost small-btn danger" title="Delete this group (optionally moving its maps to Trash)">Delete</button>
+              </div>
+            </div>
+
+            <div id="grp-delete-confirm" class="confirm-strip hidden">
+              <span id="grp-delete-msg" class="small"></span>
+              <div class="grp-del-btns">
+                <button type="button" id="grp-del-only" class="ghost small-btn">Remove group only (keep maps)</button>
+                <button type="button" id="grp-del-with-maps" class="danger small-btn">Delete group + move maps to Trash</button>
+                <button type="button" id="grp-del-cancel" class="ghost small-btn">Cancel</button>
+              </div>
+            </div>
+
+            <div id="grp-edit-panel" class="grp-edit-panel hidden">
+              <div class="grp-edit-col">
+                <div class="label">Group name &amp; color</div>
+                <div class="grp-edit-row">
+                  <input type="text" id="grp-edit-name" maxlength="60" placeholder="Group name">
+                  <button type="button" id="grp-edit-save" class="ghost small-btn">Save</button>
+                </div>
+                <div class="grp-color-row" id="grp-edit-colors" role="radiogroup" aria-label="Edit group color">
+                  <button type="button" class="grp-swatch" data-color="#d48a28" style="--sw:#d48a28" title="Forge gold"></button>
+                  <button type="button" class="grp-swatch" data-color="#c94d3b" style="--sw:#c94d3b" title="Ember crimson"></button>
+                  <button type="button" class="grp-swatch" data-color="#5a9650" style="--sw:#5a9650" title="Shire green"></button>
+                  <button type="button" class="grp-swatch" data-color="#4e8eb8" style="--sw:#4e8eb8" title="Gondor steel"></button>
+                  <button type="button" class="grp-swatch" data-color="#9b6bc2" style="--sw:#9b6bc2" title="Lothlorien amethyst"></button>
+                  <button type="button" class="grp-swatch" data-color="#b58c58" style="--sw:#b58c58" title="Rohan bronze"></button>
+                </div>
+              </div>
+              <div class="grp-edit-col">
+                <div class="label">Group lobby prefix <button type="button" class="tip" aria-label="What is this?" data-tip="Assigns, edits, or removes a prefix on every map in this group so they sort together in BFME2. Changing a group's prefix swaps the old prefix cleanly without stacking.">?</button></div>
+                <div class="grp-edit-row">
+                  <input type="text" id="grp-edit-prefix" maxlength="40" placeholder="e.g. [2v2] ">
+                  <div class="prefix-quick" id="grp-prefix-quick">
+                    <button type="button" class="chip small-chip" data-prefix="[MF] ">[MF] </button>
+                    <button type="button" class="chip small-chip" data-prefix="[2v2] ">[2v2] </button>
+                    <button type="button" class="chip small-chip" data-prefix="[1v1] ">[1v1] </button>
+                    <button type="button" class="chip small-chip" data-prefix="[Fav] ">[Fav] </button>
+                  </div>
+                </div>
+                <div id="grp-prefix-preview" class="prefix-preview hidden"></div>
+                <div class="grp-edit-row">
+                  <button type="button" id="grp-prefix-apply" class="primary small-btn">Apply / Update prefix on maps</button>
+                  <button type="button" id="grp-prefix-remove" class="ghost small-btn">Remove prefix from maps</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lib-grid-wrap">
+            <div id="maps-list" class="lib-grid"></div>
+          </div>
         </div>
 
         <aside class="lib-inspector" id="lib-inspector">
@@ -935,6 +1059,19 @@
               <div class="mg-btn-pair">
                 <button id="mg-activate" class="primary small-btn">Activate in game</button>
                 <button id="mg-deactivate" class="ghost small-btn">Deactivate (store)</button>
+              </div>
+            </div>
+
+            <div class="mg-card">
+              <div class="label">Assign to groups</div>
+              <select id="mg-group-select"></select>
+              <div class="mg-btn-pair">
+                <button type="button" id="mg-group-add" class="primary small-btn">Add to group</button>
+                <button type="button" id="mg-group-remove" class="ghost small-btn">Remove from group</button>
+              </div>
+              <div class="mg-card-row">
+                <input type="text" id="mg-group-new-name" placeholder="New group from selected&hellip;" maxlength="60">
+                <button type="button" id="mg-group-new-btn" class="ghost small-btn">Create</button>
               </div>
             </div>
 
@@ -1006,7 +1143,7 @@
 
       <div class="lib-footer">
         <div id="maps-status" class="maps-status"></div>
-        <span id="lib-foot-hint" class="muted small">Toggle any switch to keep your in-game map list clean &middot; Drag &amp; drop .zip files to install</span>
+        <span id="lib-foot-hint" class="muted small">Drag maps onto groups on the left (hold Ctrl to keep in both) &middot; Drop .zip files to install</span>
       </div>
     </section>
   </main>
@@ -1159,6 +1296,9 @@
   <div class="guide-bar"><strong>User Guide</strong><button id="guide-close" class="ghost small-btn">Close</button></div>
   <iframe id="guide-frame" title="Guide"></iframe>
 </div>
+
+<!-- Floating Assign-to-Groups Popover -->
+<div id="group-assign-pop" class="grp-assign-pop hidden" role="dialog" aria-label="Assign map to groups"></div>
 
 <script src="/static/icons.js"></script>
 <script src="/static/blueprint.js"></script>
