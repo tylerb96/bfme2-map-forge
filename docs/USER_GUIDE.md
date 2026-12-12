@@ -402,9 +402,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **The frame.** Mountains, low hills, a cliff wall, or woods closing in at the edge.
 - **Size.** On Auto, each map is a little roomier or tighter than the last (up to about a fifth), never smaller than its bases, farms and water need.
 - **Free-for-all layouts.** Three or more players need not stand on a ring: below Mirror, a free-for-all on any land may
-  be laid out *free* (each base drawn anywhere on the map, kept apart, then moved until each has about the same ground -
-  the likeliest near *Balanced* and below), as a grid, a dice (corners, sides, one in the middle; no base in an inland
-  sea's middle) or staggered rows. The ring comes up less the lower the Fortress dial - about one map in ten near 50 (one in five for 3 players, who have fewer layouts), as often as the others from 90.
+  be laid out *free* (each base drawn anywhere on the map, kept apart, drawn again until each has about the same ground -
+  never nudged back into a ring; the likeliest near *Balanced* and below), as a grid, a dice (corners, sides, one in the middle; no base in an inland
+  sea's middle) or staggered rows (on open land and islands: a coast or bay's sea lies along the edges rows hug). The ring comes up less the lower the Fortress dial - about one map in ten near 50 (one in five for 3 players, who have fewer layouts), as often as the others from 90.
   Where some bases would
   face more enemies directly than others, a barrier of rock (a ridge, or a mass in the middle) closes just enough of those
   fronts that every base faces about as many - never fewer than two. Blocked neighbours still meet the long way round, and

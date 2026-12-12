@@ -95,18 +95,45 @@ def layout(kind, n, extent, rng, margin=.2):
 
 
 def _free(n, extent, rng, margin):
-    """n bases anywhere on the map: each the best of a few random spots (farthest from those already drawn - kept
-    apart, not spaced like a pattern), then a few steps each towards the middle of its own ground
-    (symmetry.even_out), so every base has about the same land without standing on a ring or a grid."""
+    """n bases anywhere on the map: random spots kept apart (at least min(2,300, .65 of the even spacing)), drawn again
+    until every base's own ground - the part of the map nearer to it than to any other - is within a quarter of the
+    others' (the closest of 300 draws otherwise). No step towards the middle of each one's ground: that settles 3-6
+    bases into an even triangle, square or ring round the middle every time (local/scratch/freelay/ringness2.py: the
+    spread of their distances from the middle .05 -> ~.2); past six, a gentle one evens the shares."""
     from companion.generation import symmetry
+    import numpy as np
     ex, ey = extent
     lo_x, hi_x, lo_y, hi_y = ex * margin, ex * (1 - margin), ey * margin, ey * (1 - margin)
-    pts = []
-    for _ in range(n):
-        spots = [(rng.uniform(lo_x, hi_x), rng.uniform(lo_y, hi_y)) for _ in range(6)]
-        pts.append(max(spots, key=lambda p: min((math.dist(p, q) for q in pts), default=0.0) + rng.uniform(0, 300)))
-    return symmetry.even_out(pts, extent, .8, min_gap=min(2300.0, .9 * min(
-        math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:])))
+    gap = min(2300.0, (.65 if n <= 6 else .8) * math.sqrt(ex * ey / n))     # (7-8: the ring's own spacing - room for farms)
+    g = 48
+    ys, xs = np.mgrid[0:g, 0:g]
+    px, py = (xs + .5) / g * ex, (ys + .5) / g * ey
+
+    def ratio(pts):
+        p = np.array(pts)
+        own = ((px[None] - p[:, 0, None, None]) ** 2 + (py[None] - p[:, 1, None, None]) ** 2).argmin(0)
+        a = np.bincount(own.ravel(), minlength=n)
+        return a.max() / max(a.min(), 1)
+    best = None
+    for _ in range(300):
+        pts = []
+        for _ in range(n):
+            for _ in range(30):
+                p = (rng.uniform(lo_x, hi_x), rng.uniform(lo_y, hi_y))
+                if all(math.dist(p, q) >= gap for q in pts):
+                    pts.append(p)
+                    break
+        if len(pts) < n:
+            continue
+        r = ratio(pts)
+        if best is None or r < best[0]:
+            best = (r, pts)
+        if r <= 1.25:
+            break
+    if best is None:                         # no room to keep them apart at random: the ring's places
+        return layout('ring', n, extent, rng)
+    pts = best[1]
+    return symmetry.even_out(pts, extent, .3, min_gap=gap) if n > 6 else pts
 
 
 def links(starts):
@@ -167,7 +194,7 @@ def even(starts, ls, rng):
     return sorted(open_), blocked
 
 
-def choose(n, extent, rng, dial=60.0, middle_free=False, want=None):
+def choose(n, extent, rng, dial=60.0, middle_free=False, want=None, rows=True):
     """A free-for-all's layout, by chance among those that suit n bases on this map's shape: (kind, starts, open
     links, blocked links). A rectangle leans to grids and staggered rows, a square to rings and dice. want: the
     player's pick, taken where it fits (else drawn as Auto; the pipeline says so)."""
@@ -179,7 +206,7 @@ def choose(n, extent, rng, dial=60.0, middle_free=False, want=None):
         kinds.append('grid')
     if 4 <= n <= 8 and not (middle_free and n % 2):
         kinds.append('dice')
-    if n >= 4:
+    if n >= 4 and rows:
         kinds.append('stagger')
     ring = RING_LOW + (1 - RING_LOW) * min(max((dial - 50.0) / 40.0, 0.0), 1.0)
     # ...and the free layout the likelier the lower the dial (1.7 times its weight at 50 and below, plain from 90)

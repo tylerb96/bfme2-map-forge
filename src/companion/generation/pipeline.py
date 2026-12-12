@@ -487,7 +487,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301),
                                                                         dial=sym['bases'],
                                                                         middle_free=land_kind == 'inland_sea',
-                                                                        want=want_ffa)
+                                                                        want=want_ffa,
+                                                                        # (rows hug two edges - where a coast, bay, neck
+                                                                        # or realm's sea lies: farms crowded, knobs farm-10-8)
+                                                                        rows=land_kind in ('continent', 'islands', 'island_chain'))
         if laid is not None:
             starts = laid
             fold, mirror = 1, 0.0
@@ -511,8 +514,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # a pattern keeps its places down to Balanced; below, it loosens as a ring does (owner: Wild "all over the place")
     # (from PATTERN_EXACT, not Balanced, since 0.9.9.2: a grid or dice in exact squares at Balanced read as copied as the
     # ring did - owner 2026-12-12 "balanced is still far too symmetrical")
-    exact_bases = sym['bases'] >= MIRROR or ((layout_kind != 'ring' or team_layout not in (None, 'facing'))
-                                             and sym['bases'] >= PATTERN_EXACT)
+    # (a free layout is drawn loose already - scattering it again, and evening it, would pull it back to a ring - and a
+    # pattern on copied land keeps its places, or the bases wouldn't match their copies)
+    exact_bases = sym['bases'] >= MIRROR or layout_kind == 'free' or (
+        (layout_kind != 'ring' or team_layout not in (None, 'facing'))
+        and (sym['bases'] >= PATTERN_EXACT or (fold > 1 and mirror >= terrain.FOLD)))
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
