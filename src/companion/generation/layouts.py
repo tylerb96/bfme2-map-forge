@@ -104,7 +104,8 @@ def _free(n, extent, rng, margin):
     import numpy as np
     ex, ey = extent
     lo_x, hi_x, lo_y, hi_y = ex * margin, ex * (1 - margin), ey * margin, ey * (1 - margin)
-    gap = min(2300.0, (.65 if n <= 6 else .8) * math.sqrt(ex * ey / n))     # (7-8: the ring's own spacing - room for farms)
+    # (7-8 bases stand on a map 15% wider - pipeline.BIG_ROOM - and keep the spacing they'd have had on the plain one)
+    gap = min(2300.0, (.65 if n <= 6 else .65 / 1.15) * math.sqrt(ex * ey / n))
     g = 48
     ys, xs = np.mgrid[0:g, 0:g]
     px, py = (xs + .5) / g * ex, (ys + .5) / g * ey

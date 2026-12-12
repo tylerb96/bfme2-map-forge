@@ -400,7 +400,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **Bases at their own height.** A base's yard is level, but bases needn't all stand at one height - one may hold a rise,
   another a valley floor.
 - **The frame.** Mountains, low hills, a cliff wall, or woods closing in at the edge.
-- **Size.** On Auto, each map is a little roomier or tighter than the last (up to about a fifth), never smaller than its bases, farms and water need.
+- **Size.** On Auto, each map is a little roomier or tighter than the last (up to about a fifth), never smaller than its bases, farms and water need. Below Mirror, maps for 7 or 8 players are about 15% wider, so their bases have room to stand somewhere other than round the edge.
 - **Free-for-all layouts.** Three or more players need not stand on a ring: below Mirror, a free-for-all on any land may
   be laid out *free* (each base drawn anywhere on the map, kept apart, drawn again until each has about the same ground -
   never nudged back into a ring; the likeliest near *Balanced* and below), as a grid, a dice (corners, sides, one in the middle; no base in an inland

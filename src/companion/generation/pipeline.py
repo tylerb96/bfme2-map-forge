@@ -127,7 +127,8 @@ TEAM_LAYOUTS = {'arcs': 'facing', 'front': 'front', 'staggered': 'staggered', 'c
 LAYOUT_WORDS = {'ring': 'ring', 'free': 'free', 'grid': 'grid', 'dice': 'dice', 'stagger': 'rows', 'facing': 'arcs',
                 'front': 'front lines', 'staggered': 'staggered', 'corners': 'corner camps', 'camps': 'team camps',
                 'mixed': 'mixed', 'crossed': 'crossed'}
-PATTERN_EXACT = 75     # a base pattern (grid, dice, rows, team camps) keeps its exact places from here up
+PATTERN_EXACT = 75
+BIG_PLAYERS, BIG_ROOM = 7, 1.15   # Auto maps for 7-8 players below Mirror: this much wider, room to stand off the ring     # a base pattern (grid, dice, rows, team camps) keeps its exact places from here up
 # Island land kinds where a base short of farm sites is given outposts instead (capturable_sites.island_outposts).
 ISLAND_OUTPOST_KINDS = ('islands', 'island_chain', 'island_realm')
 ASPECT = (1.1, 1.4)
@@ -387,6 +388,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         size = int(round(size * landmass.size_factor(land_kind, owners, player_count) / 10) * 10)
         if pocket.small_team(teams)[0] is not None and pocket.strength(sym['terrain']) > 0:
             size = int(round(size * 1.08 / 10) * 10)      # room for the smaller side's pocket (pocket.py)
+        if player_count >= BIG_PLAYERS and max(sym.values()) < MIRROR:
+            # Room to stand off the ring (owner 2026-12-12, "yes" to bigger maps for 7-8): seven or eight bases kept
+            # far enough apart for their farms fit a 6,300-wide map only round its edge - a ring again
+            # (local/scratch/freelay/ringness2.py: 15% wider, bases ~2,000 apart, not ~1,700, ground within a quarter).
+            size = int(round(size * BIG_ROOM / 10) * 10)
     if options.map_size == 'auto' and fold in (3, 5, 6, 7, 8) and mirror >= terrain.FOLD:
         size = int(round(size * 1.1 / 10) * 10)    # the mountain frame takes the corners (terrain.build 3c)
     if land_kind in ('islands', 'island_chain') and width is None:
