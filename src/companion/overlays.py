@@ -90,8 +90,12 @@ def _starts_from_map(m, h_cells, w_cells):
         wp = str(props.get('waypointName', ''))
         match = re.fullmatch(r'Player_(\d+)_Start', wp)
         if match:
-            pos = o.get('position') or (0.0, 0.0, 0.0)
-            found.append((int(match.group(1)), float(pos[0]), float(pos[1])))
+            if 'x' in o and 'y' in o:
+                x, y = float(o['x']), float(o['y'])
+            else:
+                pos = o.get('position') or (0.0, 0.0, 0.0)
+                x, y = float(pos[0]), float(pos[1])
+            found.append((int(match.group(1)), x, y))
     found.sort()
     return [(x, y) for _, x, y in found]
 
@@ -518,6 +522,12 @@ def _compute_pathing(m, result=None):
     if landmass == 'islands' or (min_w is None and ports):
         archetype = 'Naval Archipelago'
         brief = f'Separated by deep water ({ports} port{"s" if ports != 1 else ""}) — early ShipWright control decides map dominance.'
+    elif n_bases < 2:
+        archetype = 'Custom Scenario'
+        brief = f'{open_label} terrain ({round(walk_frac * 100)}% walkable) — fewer than 2 standard skirmish start waypoints found.'
+    elif min_w is None:
+        archetype = 'Split Front'
+        brief = f'Some bases are separated by impassable ground or deep water ({open_label.lower()}, {round(walk_frac * 100)}% walkable).'
     elif realm == 'underground':
         archetype = 'Subterranean Siege'
         brief = f'Carved halls with {open_label.lower()} ({f"~{cav_s}s cav / ~{foot_s}s foot" if cav_s else "tight corridors"}) — hold the cavern crossings.'

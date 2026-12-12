@@ -137,10 +137,9 @@ def list_maps(root: Path, include_inactive: bool = True):
     return sorted(out, key=lambda m: -m['modified'])
 
 
-def picture(root: Path, name: str):
-    """The map's minimap drawing on parchment (a PIL image), or None."""
+def _picture_in_folder(folder: Path):
+    """The map's minimap drawing on parchment (a PIL image) from a map folder, or None."""
     from PIL import Image
-    folder, _ = _folder_anywhere(root, name)
     stem = _map_file(folder).stem
     ini = _ini_text(folder)
     forged = settings_of(ini) is not None or 'Procedurally generated' in ini or ini.startswith('; ')
@@ -162,6 +161,12 @@ def picture(root: Path, name: str):
             sheet.alpha_composite(art)
             return sheet.convert('RGB')
     return None
+
+
+def picture(root: Path, name: str):
+    """The map's minimap drawing on parchment (a PIL image), or None."""
+    folder, _ = _folder_anywhere(root, name)
+    return _picture_in_folder(folder)
 
 
 def _read_map(path: Path):
@@ -557,3 +562,409 @@ def export_many(root: Path, names):
         archive.writestr('README.txt', PACK_README.format(count=len(folders)).replace(chr(10), chr(13) + chr(10)))
     filename = f'{folders[0].name}.zip' if len(folders) == 1 else f'{len(folders)} maps.zip'
     return filename, buffer.getvalue()
+
+
+# Studio inspection: load any custom or forged map into Forged Maps Studio ------------------------
+
+_SITE_ALIASES = {
+    'Outpost': 'Outpost', 'NeutralOutpost': 'Outpost', 'OutpostNeutral': 'Outpost',
+    'Inn': 'Inn', 'InnNeutral': 'Inn', 'NeutralInn': 'Inn',
+    'SignalFire': 'SignalFire', 'SignalFireNeutral': 'SignalFire', 'NeutralSignalFire': 'SignalFire',
+    'ShipWright': 'ShipWright', 'ShipWrightNeutral': 'ShipWright', 'NeutralShipWright': 'ShipWright',
+    'RuinedTower': 'RuinedTower',
+}
+_PLACE_LAYERS = {
+    'Hamlet': 'settlement', 'Camp': 'camp', 'Ruins': 'ruin',
+    'Monument': 'monument', 'Landmark': 'monument', 'Battlefield': 'battlefield',
+}
+
+
+def _clean_world_text(value: str | None) -> str:
+    txt = str(value or '').strip()
+    if not txt or txt.upper().startswith('MAP:'):
+        return ''
+    return txt
+
+
+def _analyze_folder_for_studio(project_dir: Path, folder_name: str, source: str = 'library',
+                               library_folder: str | None = None, library_active: bool | None = None):
+    """Parse any BFME2 map folder inside a scratch project_dir into a Studio-compatible
+    result object, and write preview.png and minimap.png beside it."""
+    import math
+    from types import SimpleNamespace
+    import numpy as np
+    from PIL import Image
+    from companion import overlays
+    from companion.biomes.ecology import kind as obj_kind
+    from companion.generation import fastflood, preview as preview_module
+
+    map_path = _map_file(project_dir)
+    try:
+        m = _read_map(map_path)
+    except Exception as error:
+        raise MapError(f'Could not read "{map_path.name}" as a BFME2 map ({error}).')
+
+    hm = m.heightmap()
+    border = int(hm['border'])
+    w_cells = max(1, int(hm['width']) - 2 * border)
+    h_cells = max(1, int(hm['height']) - 2 * border)
+    ex, ey = w_cells * 10.0, h_cells * 10.0
+    world = _world(m)
+    ini = _ini_text(project_dir)
+    cfg = settings_of(ini)
+    first = ini.splitlines()[0] if ini else ''
+    ini_title = first[2:].strip() if first.startswith('; ') and not first.startswith(SETTINGS_TAG) else ''
+    title = ini_title or _clean_world_text(world.get('mapName')) or folder_name or map_path.stem
+    cam_height = world.get('cameraMaxHeight')
+
+    # Scan objects: starts, farms, lairs, capturable sites, places, trees/shrubs/rocks/ambience
+    raw_starts = []
+    raw_farms = []
+    raw_lairs = []
+    raw_sites = []
+    raw_places = []
+    trees = shrubs = boulders = houses = sounds = crows = 0
+    sound_bed = None
+
+    for o in m.objects():
+        tpl = str(o.get('template', ''))
+        x, y = float(o.get('x', 0.0)), float(o.get('y', 0.0))
+        props = {k: v for k, _, v in o.get('properties', ())}
+        layer = str(props.get('objectLayer', ''))
+        tl = tpl.lower()
+        if tpl == '*Waypoints/Waypoint':
+            match = re.fullmatch(r'Player_(\d+)_Start', str(props.get('waypointName', '')))
+            if match:
+                raw_starts.append((int(match.group(1)), x, y))
+            continue
+        if tl == 'farmtemplate' or tl.startswith('farmtemplate'):
+            raw_farms.append((x, y))
+        elif tpl.endswith('Lair') or tpl.endswith('LairSnow'):
+            raw_lairs.append((tpl, x, y))
+        elif tpl in _SITE_ALIASES:
+            raw_sites.append((_SITE_ALIASES[tpl], x, y))
+        else:
+            if layer in _PLACE_LAYERS:
+                pkind = _PLACE_LAYERS[layer]
+                if pkind == 'settlement':
+                    houses += 1
+                raw_places.append((pkind, x, y))
+            k = obj_kind(tpl)
+            if k == 'tree' or layer == 'FeatureTrees':
+                trees += 1
+            elif k == 'shrub' or layer == 'GroundCover':
+                shrubs += 1
+            elif 'Rock' in layer or 'Scree' in layer or 'Boulder' in layer or 'Stones' in layer or 'rock' in tl or 'boulder' in tl:
+                boulders += 1
+            if tl.startswith('ambstream_'):
+                sound_bed = tpl
+            elif tl.startswith('amb') or 'sound' in layer.lower():
+                sounds += 1
+            if 'crow' in tl:
+                crows += 1
+
+    raw_starts.sort()
+    starts = [(x, y) for _, x, y in raw_starts]
+
+    def nearest_start(x, y):
+        if not starts:
+            return 0
+        return min(range(len(starts)), key=lambda i: math.dist((x, y), starts[i]))
+
+    farms = [(x, y, nearest_start(x, y)) for x, y in raw_farms]
+    placed_lairs = [(k, x, y, nearest_start(x, y)) for k, x, y in raw_lairs]
+    placed_sites = [(k, x, y, nearest_start(x, y)) for k, x, y in raw_sites]
+
+    # Cluster scenery places so a hamlet of 8 houses becomes one hover marker
+    places = []
+    for pkind, x, y in raw_places:
+        if all(pk != pkind or math.dist((x, y), (px, py)) > 360.0 for pk, px, py in places):
+            places.append((pkind, x, y))
+
+    # Water areas (StandingWaterAreas -> lakes, RiverAreas -> rivers/streams)
+    lakes = []
+    placed_rivers = []
+    try:
+        from mapworkshop.mapkit.graphics import records
+        chunk_names = {m.names[c.name_id] for c in m.chunks}
+        if 'StandingWaterAreas' in chunk_names:
+            for area in records(m, 'StandingWaterAreas'):
+                pts = area.get('points') or []
+                if len(pts) >= 3:
+                    xs = [float(p[0]) for p in pts]
+                    ys = [float(p[1]) for p in pts]
+                    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+                    rad = max(80.0, sum(math.dist((cx, cy), (px, py)) for px, py in zip(xs, ys)) / len(pts))
+                    lakes.append(dict(center=(cx, cy), radius=rad))
+        if 'RiverAreas' in chunk_names:
+            for area in records(m, 'RiverAreas'):
+                cs = area.get('cross_sections') or []
+                if len(cs) >= 2:
+                    line = [((float(p[0]) + float(p[2])) / 2.0, (float(p[1]) + float(p[3])) / 2.0) for p in cs]
+                    widths = [math.hypot(float(p[2]) - float(p[0]), float(p[3]) - float(p[1])) for p in cs]
+                    avg_w = sum(widths) / len(widths) if widths else 120.0
+                    placed_rivers.append(dict(kind='stream' if avg_w < 140 else 'river', width=avg_w, line=line))
+    except Exception:
+        pass
+
+    # Playability & territory balance checks read directly from the map's grids
+    z_play, depth_play, imp_play = overlays._grids(m)
+    dy, dx = np.gradient(z_play, 10.0)
+    slope = np.hypot(dx, dy)
+    wet = depth_play > 0
+    deep = depth_play > overlays.DEEP
+    blocked = imp_play | deep | (slope > overlays.IMPASSABLE_SLOPE)
+    walk = ~blocked
+
+    def cell_of(wx, wy):
+        r = max(0, min(z_play.shape[0] - 1, int(round(wy / 10.0))))
+        c = max(0, min(z_play.shape[1] - 1, int(round(wx / 10.0))))
+        return r, c
+
+    def snap_walk(r, c):
+        if walk[r, c]:
+            return r, c
+        for rad in range(1, 14):
+            r0, r1 = max(0, r - rad), min(z_play.shape[0], r + rad + 1)
+            c0, c1 = max(0, c - rad), min(z_play.shape[1], c + rad + 1)
+            ys, xs = np.nonzero(walk[r0:r1, c0:c1])
+            if ys.size:
+                return int(r0 + ys[0]), int(c0 + xs[0])
+        return r, c
+
+    checks = {}
+    warnings = []
+    if starts:
+        start_cells = [snap_walk(*cell_of(x, y)) for x, y in starts]
+        reached0 = fastflood.flood(walk, [start_cells[0]])
+        connected = all(bool(reached0[r, c]) for r, c in start_cells)
+        checks['starts_connected'] = connected
+        if not connected and len(starts) > 1:
+            ports = sum(1 for k, *_ in placed_sites if k == 'ShipWright')
+            if ports:
+                warnings.append(f'Bases are separated by deep water ({ports} port{"s" if ports != 1 else ""} available for naval crossings).')
+            else:
+                warnings.append('Some player starts cannot reach each other over walkable land.')
+        own_reach = {}
+        for i, rc in enumerate(start_cells):
+            own_reach[i] = reached0 if reached0[rc] else fastflood.flood(walk, [rc])
+        unreachable = sum(1 for fx, fy, s in farms if not own_reach[s][snap_walk(*cell_of(fx, fy))])
+        checks['farm_sites'] = len(farms)
+        checks['farm_sites_unreachable'] = unreachable
+        if not farms:
+            warnings.append('No FarmTemplate AI farm markers found — skirmish AI players may struggle to build an economy.')
+        elif unreachable:
+            warnings.append(f'{unreachable} AI farm marker{"s" if unreachable != 1 else ""} cannot be reached on foot from their nearest fortress.')
+        buildable_fracs = []
+        yy, xx = np.ogrid[:z_play.shape[0], :z_play.shape[1]]
+        for x, y in starts:
+            r, c = cell_of(x, y)
+            disk = ((yy - r) ** 2 + (xx - c) ** 2) <= 45 ** 2
+            if disk.any():
+                ok_cells = (~blocked & ~wet & (slope <= overlays.MAX_BUILD_SLOPE))[disk]
+                buildable_fracs.append(float(ok_cells.mean()))
+        checks['start_buildable'] = round(min(buildable_fracs), 3) if buildable_fracs else 1.0
+        if len(starts) > 1:
+            try:
+                from mapworkshop.mapkit.checks import strategy
+                analysis, *_ = strategy.analyse(m)
+                shares = [p['territory_share'] for p in analysis['players']]
+                if shares:
+                    ideal = 1.0 / len(shares)
+                    checks['territory_spread'] = round(max(abs(s - ideal) for s in shares) / ideal, 3)
+            except Exception:
+                pass
+    else:
+        checks['starts_connected'] = True
+        checks['start_buildable'] = 1.0
+        checks['farm_sites'] = len(farms)
+        checks['farm_sites_unreachable'] = 0
+        warnings.append('No Player_N_Start skirmish waypoints were found in this map.')
+
+    if trees > 1200:
+        warnings.append(f'{trees:,} trees placed (BFME2 draws up to 1,200 trees at once).')
+    if shrubs > 2000:
+        warnings.append(f'{shrubs:,} shrubs placed (BFME2 draws up to 2,000 shrubs at once).')
+
+    # Recover region mix when the custom map was originally forged by Map Forge
+    weights = {}
+    origin = None
+    if isinstance(cfg, dict) and isinstance(cfg.get('polygon'), list) and len(cfg['polygon']) >= 3:
+        try:
+            from shapely.geometry import Polygon
+            from companion.biomes import blend
+            poly = Polygon(cfg['polygon'])
+            if not poly.is_valid or poly.area <= 0:
+                poly = poly.buffer(0)
+            if poly.area > 0:
+                raw_w = blend.overlap_weights(poly)
+                tot_w = sum(raw_w.values())
+                if tot_w > 0:
+                    weights = {k: v / tot_w for k, v in raw_w.items() if v > 0}
+                c_pt = poly.centroid
+                origin = (float(c_pt.x), float(c_pt.y))
+        except Exception:
+            pass
+
+    falling = _falling(ini)
+    atmo = (cfg.get('atmosphere') if isinstance(cfg, dict) and cfg.get('atmosphere') not in (None, 'auto') else None) or (
+        falling if falling != 'none' else 'clear'
+    )
+    realm = (cfg.get('realm') if isinstance(cfg, dict) and cfg.get('realm') in ('surface', 'underground') else 'surface')
+    landform = (cfg.get('landform') if isinstance(cfg, dict) and cfg.get('landform') not in (None, 'auto') else 'custom')
+    landmass = (cfg.get('landmass') if isinstance(cfg, dict) and cfg.get('landmass') not in (None, 'auto') else 'continent')
+    waterform = (cfg.get('water') if isinstance(cfg, dict) and cfg.get('water') not in (None, 'auto') else 'auto')
+    features = dict(
+        landform=landform, realm=realm, waterform=waterform, landmass=landmass,
+        rock=(cfg.get('rock') if isinstance(cfg, dict) and cfg.get('rock') else 'auto'),
+        atmosphere=atmo, houses=houses, set_pieces=0, planned={}, pocket=0,
+        farm_min=(cfg.get('farm_min') if isinstance(cfg, dict) else None),
+        width_cells=w_cells, height_cells=h_cells, camera_height=cam_height,
+    )
+    for pkind, _, _ in places:
+        features[pkind] = features.get(pkind, 0) + 1
+
+    world_desc = _clean_world_text(world.get('mapDescription'))
+    if not world_desc:
+        origin_lbl = 'Map Forge map' if cfg else 'Custom BFME2 map'
+        where_lbl = (
+            ('active in BFME2' if library_active else 'stored on PC')
+            if source == 'library' else 'loaded from file'
+        )
+        world_desc = f'{origin_lbl} ({w_cells} × {h_cells} cells, {len(starts)} player{"s" if len(starts) != 1 else ""}) — {where_lbl}.'
+
+    # Render crisp top-down Plan image & lobby minimap into project_dir
+    preview_img = preview_module.render_map(m, size=900)
+    preview_img.convert('RGB').save(project_dir / 'preview.png')
+    minimap_img = _picture_in_folder(project_dir)
+    if minimap_img is None:
+        # Parchment-framed fallback minimap when a loose .map or custom map has no .tga
+        thumb = preview_img.convert('RGB').resize((256, 256), Image.Resampling.LANCZOS)
+        minimap_img = thumb
+    minimap_img.convert('RGB').save(project_dir / 'minimap.png')
+
+    return SimpleNamespace(
+        title=title,
+        description=world_desc,
+        map=m,
+        profile=SimpleNamespace(weights=weights, origin=origin),
+        starts=starts,
+        lair_counts={},
+        placed_lairs=placed_lairs,
+        lair_fairness=[],
+        site_counts={},
+        placed_sites=placed_sites,
+        site_fairness=[],
+        placed_rivers=placed_rivers,
+        farms=farms,
+        features=features,
+        roads=dict(road=None, road_segments=0, trail_segments=0),
+        vegetation=dict(
+            tree_buffer=trees, shrub_buffer=shrubs, BoulderGroups=boulders,
+            ambience=dict(sounds=sounds, stream=sound_bed, crows=crows),
+        ),
+        schematic_image=None,
+        preview_image=preview_img,
+        minimap_image=minimap_img,
+        seed=cfg.get('seed') if isinstance(cfg, dict) else None,
+        ini=ini,
+        checks=checks,
+        warnings=warnings,
+        lakes=lakes,
+        places=places,
+        fords=[],
+        extent=(ex, ey),
+        odds=[],
+        facts={},
+        custom=True,
+        source=source,
+        library_folder=library_folder,
+        library_active=library_active,
+        recipe_settings=cfg if isinstance(cfg, dict) else None,
+        has_origin=False,
+    )
+
+
+def load_for_studio(root: Path, folder_name: str, project_dir: Path):
+    """Copy a map from the Map Library (active or stored on PC) into a scratch Studio
+    project_dir and analyze it for full Forged Maps Studio inspection."""
+    src_folder, active = _folder_anywhere(root, folder_name)
+    project_dir.mkdir(parents=True, exist_ok=True)
+    for f in src_folder.iterdir():
+        if f.is_file() and f.suffix.lower() in ALLOWED_SUFFIXES:
+            shutil.copy2(f, project_dir / f.name)
+    return _analyze_folder_for_studio(
+        project_dir, src_folder.name, source='library',
+        library_folder=src_folder.name, library_active=active,
+    )
+
+
+def load_upload_for_studio(filename: str, data: bytes, project_dir: Path):
+    """Load an uploaded .zip map archive or raw .map file into a scratch Studio
+    project_dir for inspection without installing it into BFME2."""
+    if not data:
+        raise MapError('That file is empty.')
+    fname = Path(filename or 'CustomMap.map').name
+    is_zip = fname.lower().endswith('.zip') or data[:4] == b'PK\x03\x04'
+    if is_zip:
+        if len(data) > MAX_ZIP_BYTES:
+            raise MapError('That zip is too big to be a map.')
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            raise MapError('That is not a valid .zip file.')
+        entries = [e for e in archive.infolist() if not e.is_dir()]
+        if sum(e.file_size for e in entries) > MAX_UNPACKED_BYTES:
+            raise MapError('That zip unpacks too big to be a map.')
+        maps = [e for e in entries if e.filename.lower().endswith('.map')]
+        if not maps:
+            raise MapError('The zip holds no map (.map file).')
+        first_parts = maps[0].filename.replace('\\', '/').split('/')
+        prefix = '/'.join(first_parts[:-1])
+        folder_name = first_parts[-2] if len(first_parts) > 1 else Path(first_parts[-1]).stem
+        if not FOLDER_NAME.match(folder_name) or folder_name in ('.', '..'):
+            folder_name = 'CustomMap'
+        selected = []
+        for e in entries:
+            path = e.filename.replace('\\', '/')
+            entry_prefix = path.rsplit('/', 1)[0] if '/' in path else ''
+            if entry_prefix != prefix:
+                continue
+            rest = path[len(prefix) + 1:] if prefix else path
+            if rest in ('', '.', '..') or '/' in rest or Path(rest).suffix.lower() not in ALLOWED_SUFFIXES:
+                continue
+            selected.append((e, rest))
+        project_dir.mkdir(parents=True, exist_ok=True)
+        for e, rest in selected:
+            (project_dir / rest).write_bytes(archive.read(e))
+        return _analyze_folder_for_studio(project_dir, folder_name, source='upload')
+
+    # Raw .map file upload
+    if len(data) > MAX_UNPACKED_BYTES:
+        raise MapError('That .map file is too large.')
+    stem = Path(fname).stem.strip() or 'CustomMap'
+    if not FOLDER_NAME.match(stem) or stem in ('.', '..') or stem.endswith('.'):
+        stem = 'CustomMap'
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / f'{stem}.map').write_bytes(data)
+    return _analyze_folder_for_studio(project_dir, stem, source='upload')
+
+
+def install_studio_copy(root: Path, project_dir: Path, target_name: str) -> Path:
+    """Install a custom map inspected in Studio into BFME2's active Maps folder without
+    re-encoding its .map bytes, preserving all scripts and custom assets."""
+    clean = _new_name(target_name)
+    stem = _map_file(project_dir).stem
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / clean
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    for f in project_dir.iterdir():
+        if not f.is_file() or f.suffix.lower() not in ALLOWED_SUFFIXES:
+            continue
+        dest_name = f.name
+        if f.suffix.lower() in ('.map', '.tga') and (f.stem == stem or f.stem.startswith(stem + '_')):
+            dest_name = clean + f.name[len(stem):]
+        shutil.copy2(f, target / dest_name)
+    return target

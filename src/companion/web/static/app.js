@@ -88,7 +88,6 @@ function escapeHtml(t) {
 
 // =============================================================== 1. ROOM NAVIGATION & OVERLAYS
 function setRoom(room) {
-  if (room === 'result' && !current && !history.length) room = 'forge';
   activeRoom = room;
   $('forge-workspace').classList.toggle('hidden', room !== 'forge');
   $('result-pane').classList.toggle('hidden', room !== 'result');
@@ -100,8 +99,9 @@ function setRoom(room) {
   document.body.className = `room-${room}`;
 
   if (room !== 'result') view3d?.handle?.hide();
-  else if (activeResultMode === 'inspect' && $('view-3d').classList.contains('active')) open3d();
+  else if (current && activeResultMode === 'inspect' && $('view-3d').classList.contains('active')) open3d();
 
+  if (room === 'result') updateRoomNav();
   if (room === 'forge') redraw();
   if (room === 'library') {
     hideToast();
@@ -112,13 +112,23 @@ function setRoom(room) {
 
 function updateRoomNav() {
   const n = history.length;
-  $('nav-result').disabled = n === 0 && !current;
+  const hasAny = n > 0 || !!current;
+  $('nav-result').disabled = false;
   $('nav-result-count').textContent = String(n);
   $('nav-result-count').classList.toggle('hidden', n === 0);
   $('gallery-count').textContent = String(n);
   $('compare-btn').disabled = n < 2;
   $('session-pager').classList.toggle('hidden', n < 2 || activeResultMode !== 'inspect');
   $('discard-others-btn').classList.toggle('hidden', n < 2);
+  if ($('studio-empty')) $('studio-empty').classList.toggle('hidden', hasAny);
+  document.querySelector('.studio-modes')?.classList.toggle('hidden', !hasAny);
+  if (!hasAny) {
+    $('rmode-inspect')?.classList.remove('active');
+    $('rmode-gallery')?.classList.remove('active');
+    $('rmode-compare')?.classList.remove('active');
+  } else if (!$('rmode-inspect')?.classList.contains('active') && !$('rmode-gallery')?.classList.contains('active') && !$('rmode-compare')?.classList.contains('active')) {
+    $('rmode-inspect')?.classList.add('active');
+  }
 }
 
 $('nav-forge').onclick = () => setRoom('forge');
@@ -126,7 +136,7 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -765,27 +775,45 @@ function renderBlueprint() {
     ? ($('team-sizes')?.value || '').split(',').map((s) => parseInt(s.trim(), 10)).filter((x) => x > 0)
     : null;
   const leadReg = !randomMode && lastMix.length ? regions.find((r) => r.id === lastMix[0].id) : null;
+  const seedRaw = ($('seed-input')?.value || '').trim();
+  const lairReq = collectCounts('lair-inputs');
+  const siteReq = collectCounts('site-inputs');
+  const lairCount = Object.values(lairReq).reduce((a, b) => a + (Number(b) || 0), 0);
+  const siteCount = Object.values(siteReq).reduce((a, b) => a + (Number(b) || 0), 0);
   const cfg = {
     players,
     layout: state.layout || 'ffa',
     teams,
     landmass: state.landmass || 'auto',
     landform: state.landform || 'auto',
+    relief: state.relief || 'auto',
     water: state.water || 'auto',
     rock: state.rock || 'auto',
     realm: state.realm || 'auto',
     cave: state.cave || 'auto',
     atmosphere: state.atmosphere || 'auto',
     roads: state.roads || 'auto',
+    mapSize: state.map_size || 'auto',
     forest: parseInt($('forest')?.value ?? '-1', 10),
+    settlements: parseInt($('settlements')?.value ?? '100', 10),
+    ruins: parseInt($('ruins')?.value ?? '100', 10),
+    underdog: $('underdog')?.value || 'auto',
+    nests: $('nests')?.value || 'auto',
     symTerrain: parseInt($('sym-terrain')?.value || '60', 10),
     symBases: parseInt($('sym-bases')?.value || '60', 10),
     symLairs: parseInt($('sym-lairs')?.value || '60', 10),
+    symSites: parseInt($('sym-sites')?.value || '60', 10),
     maxLairs: parseInt($('max-lairs')?.value || '16', 10),
+    lairCount,
+    siteCount,
+    seed: seedRaw !== '' ? seedRaw : null,
     regionId: leadReg ? leadReg.id : null,
     regionColor: leadReg ? leadReg.color : null,
   };
-  window.ForgeBlueprint.drawBlueprint($('blueprint-canvas'), cfg);
+  const bpMeta = window.ForgeBlueprint.drawBlueprint($('blueprint-canvas'), cfg) || {};
+
+  if ($('bp-seed-val')) $('bp-seed-val').textContent = seedRaw !== '' ? seedRaw : 'Auto (random)';
+  if ($('bp-clear-seed')) $('bp-clear-seed').classList.toggle('hidden', seedRaw === '');
 
   const symName = $('sym-mode-tag')?.textContent || 'Balanced';
   const modeStr = teams && teams.length > 1 ? `Teams (${teams.join(' v ')})` : 'FFA';
@@ -801,6 +829,10 @@ function renderBlueprint() {
     worldBits.push(cfg.water === 'auto' ? 'Auto water' : segLabel('water'));
     if (cfg.atmosphere !== 'auto') worldBits.push(segLabel('atmosphere'));
   }
+  const formNames = { front: 'Front lines', staggered: 'Staggered', corners: 'Corner camps', mixed: 'Mixed', crossed: 'Crossed' };
+  const frontNames = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
+  if (seedRaw !== '' && bpMeta.formation && formNames[bpMeta.formation]) worldBits.push(formNames[bpMeta.formation]);
+  if (seedRaw !== '' && bpMeta.frontKind && frontNames[bpMeta.frontKind]) worldBits.push(frontNames[bpMeta.frontKind]);
   $('bp-world-pill').textContent = worldBits.join(' · ');
 
   // Build plain-English summary sentence
@@ -1019,7 +1051,18 @@ function collectCounts(containerId) {
   document.querySelectorAll(`#${containerId} input`).forEach((i) => { if (i.value !== '') out[i.dataset.type] = parseInt(i.value, 10); });
   return out;
 }
-$('dice-btn').onclick = () => { $('seed-input').value = Math.floor(Math.random() * 2 ** 31); syncOverrides(); };
+function rollSeed() {
+  $('seed-input').value = Math.floor(Math.random() * 2 ** 31);
+  syncOverrides();
+}
+function clearSeed() {
+  $('seed-input').value = '';
+  syncOverrides();
+}
+$('dice-btn').onclick = rollSeed;
+if ($('seed-clear-btn')) $('seed-clear-btn').onclick = clearSeed;
+if ($('bp-roll-seed')) $('bp-roll-seed').onclick = rollSeed;
+if ($('bp-clear-seed')) $('bp-clear-seed').onclick = clearSeed;
 
 // =============================================================== 4. PRESETS & INLINE SAVE
 const PRESETS = {
@@ -1459,11 +1502,17 @@ function analyzeMarkers(result) {
   return { bases, fords, worldW, worldH };
 }
 
+function projectSignal(result) {
+  if (!result._abort) result._abort = new AbortController();
+  return result._abort.signal;
+}
+
 async function loadTactics(result) {
+  if (result._discarding) return;
   if (result.tactics) { if (result === current) renderIntel(result); return; }
   try {
-    const res = await fetch(`/api/projects/${result.project_id}/tactics`);
-    if (res.ok) { result.tactics = await res.json(); if (result === current) renderIntel(result); }
+    const res = await fetch(`/api/projects/${result.project_id}/tactics`, { signal: projectSignal(result) });
+    if (res.ok && !result._discarding) { result.tactics = await res.json(); if (result === current) renderIntel(result); }
   } catch (_) {}
 }
 
@@ -1571,6 +1620,8 @@ function renderIntel(result) {
         const b = info.bases[i] || {};
         const ti = bi[i] || null;
         const f = farms[i] ?? b.farms ?? '—';
+        const cf = (s.core_farms_per_base && s.core_farms_per_base[i] !== undefined) ? s.core_farms_per_base[i] : null;
+        const fCell = (cf !== null && typeof f === 'number' && cf !== f) ? `${cf} core / ${f}` : String(f);
         const rush = ti && ti.walk_enemy_u
           ? `${ti.walk_enemy_u.toLocaleString()} u (${ti.walk_cav_s}s cav)`
           : (b.enemyDist !== null && b.enemyDist !== undefined ? `${b.enemyDist.toLocaleString()} u` : 'Naval');
@@ -1579,7 +1630,7 @@ function renderIntel(result) {
         const def = ti ? `${ti.elevation} · ${ti.exposure}` : '—';
         return `<div class="base-row" data-base="${i}" title="Hover to spotlight Player ${i + 1}'s fortress on the plan">`
           + `<span><span class="p-dot" style="background:${col};margin-right:5px"></span>Player ${i + 1}</span>`
-          + `<b>${f}</b><span>${escapeHtml(rush)}</span><span>${escapeHtml(ld)}</span><span>${escapeHtml(def)}</span></div>`;
+          + `<b>${escapeHtml(fCell)}</b><span>${escapeHtml(rush)}</span><span>${escapeHtml(ld)}</span><span>${escapeHtml(def)}</span></div>`;
       }).join('');
     table.querySelectorAll('.base-row[data-base]').forEach((row) => {
       const idx = parseInt(row.dataset.base, 10);
@@ -1810,13 +1861,57 @@ function show(result) {
   $('result-description').textContent = result.description || '';
   $('result-description').classList.toggle('hidden', !result.description);
   $('map-name').value = result.name || result.title;
+
+  const isCustom = !!result.custom;
+  const fromLibrary = result.source === 'library' && !!result.library_folder;
+  const hasOrigin = result.has_origin !== false && !!result.origin_url;
+  const hasSeed = result.seed !== null && result.seed !== undefined;
+
+  // Source-aware studio buttons (safe Close for custom maps, Open in Library, Load recipe)
+  const discardSpan = $('discard-btn').querySelector('span');
+  if (discardSpan) discardSpan.textContent = isCustom ? 'Close' : 'Discard';
+  $('discard-btn').title = isCustom
+    ? 'Close from this Studio session — your map files on disk are untouched (Delete)'
+    : 'Discard this map and advance to the next (Delete)';
+  $('name-dice').classList.toggle('hidden', isCustom);
+  $('save-btn').classList.toggle('hidden', fromLibrary);
+  $('run-btn').classList.toggle('hidden', fromLibrary);
+  $('open-in-lib-btn').classList.toggle('hidden', !fromLibrary);
+  $('load-recipe-btn').classList.toggle('hidden', !result.recipe_settings);
+  $('keep-seed-btn').classList.toggle('hidden', !hasSeed);
+
+  // Origin viewer tab: hide cleanly when inspecting a custom map without a War Table origin
+  const originTab = document.querySelector('.vtab[data-view="origin"]');
+  if (originTab) {
+    originTab.classList.toggle('hidden', !hasOrigin);
+    if (!hasOrigin && originTab.classList.contains('active')) {
+      document.querySelector('.vtab[data-view="preview"]')?.click();
+    }
+  }
+
   const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
   const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
   const atmo = String(s.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${s.atmosphere.slice(4)} sun)` : cap(s.atmosphere);
   const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain', coast: 'Coast', isthmus: 'Isthmus', bay: 'Bay' }[s.landmass];
   const pocket = s.pocket ? [`Defensible pocket - ${s.pocket} pass${s.pocket > 1 ? 'es' : ''}`] : [];
-  const tags = [`${s.players} players`, cap(s.landform), ...(sea ? [sea] : []), ...pocket, ...(water ? [water] : []), cap(s.realm), atmo, `seed ${s.seed}`];
-  $('result-tags').innerHTML = tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  const sourceBadge = isCustom
+    ? (fromLibrary ? (result.library_active === false ? 'Library · Stored on PC' : 'Library · In Game') : 'Loaded custom file')
+    : null;
+  const dimsTag = isCustom && s.width_cells && s.height_cells ? [`${s.width_cells} × ${s.height_cells} cells`] : [];
+  const camTag = isCustom && s.camera_height ? [`Camera ${Math.round(s.camera_height)}`] : [];
+  const formTag = s.landform && s.landform !== 'custom' ? [cap(s.landform)] : [];
+  const seedTag = hasSeed ? [`seed ${s.seed}`] : [];
+  const flowLabels = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
+  const frontTag = s.flow && s.flow.front_kind && flowLabels[s.flow.front_kind] ? [flowLabels[s.flow.front_kind]] : [];
+  const fallsTag = s.falls ? [`${s.falls} waterfall${s.falls > 1 ? 's' : ''}`] : [];
+  const tags = [
+    `${s.players} player${s.players === 1 ? '' : 's'}`, ...dimsTag, ...formTag, ...(sea ? [sea] : []),
+    ...frontTag, ...pocket, ...(water ? [water] : []), ...fallsTag,
+    ...(isCustom && s.realm === 'surface' ? [] : [cap(s.realm)]),
+    atmo, ...camTag, ...seedTag,
+  ];
+  $('result-tags').innerHTML = (sourceBadge ? `<span class="tag tag-custom">${escapeHtml(sourceBadge)}</span>` : '')
+    + tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
 
   const bust = `?${Date.now()}`;
   $('view-preview').onload = () => { if (result === current) { renderIntel(result); drawPlanOverlay(); } };
@@ -1824,14 +1919,30 @@ function show(result) {
   loadMarkers(result);
   loadTactics(result);
   $('view-minimap').src = result.minimap_url + bust;
-  $('view-origin').src = result.origin_url + bust;
+  if (hasOrigin) $('view-origin').src = result.origin_url + bust;
+  else $('view-origin').removeAttribute('src');
   if (view3d && view3d.id !== result.project_id) close3d();
   if (activeResultMode === 'inspect' && $('view-3d').classList.contains('active')) open3d();
   gameView.result = result;
   if (activeResultMode === 'inspect' && $('view-game').classList.contains('active')) openGame();
 
   renderIntel(result);
-  renderMix(s.regions, 'mix-bar', 'mix-legend');
+  const hasRegions = s.regions && s.regions.length > 0;
+  if ($('mix-card-label')) $('mix-card-label').textContent = hasRegions ? 'Region mix' : 'Map profile';
+  $('mix-bar').classList.toggle('hidden', !hasRegions);
+  $('mix-legend').classList.toggle('hidden', !hasRegions);
+  if (hasRegions) {
+    renderMix(s.regions, 'mix-bar', 'mix-legend');
+    $('map-profile-pills')?.classList.add('hidden');
+  } else if ($('map-profile-pills')) {
+    const prof = [];
+    if (s.width_cells && s.height_cells) prof.push(`${s.width_cells} × ${s.height_cells} playable cells`);
+    prof.push(`${s.players} player start${s.players === 1 ? '' : 's'}`);
+    if (s.camera_height) prof.push(`Camera zoom ${Math.round(s.camera_height)}`);
+    prof.push(`${(s.trees || 0).toLocaleString()} trees · ${(s.shrubs || 0).toLocaleString()} shrubs`);
+    $('map-profile-pills').innerHTML = prof.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+    $('map-profile-pills').classList.remove('hidden');
+  }
 
   const badges = [];
   badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
@@ -1839,6 +1950,12 @@ function show(result) {
   badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
   if (s.territory_spread !== null && s.territory_spread !== undefined) {
     badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
+  }
+  const coreFarms = s.core_farms_per_base || [];
+  if (coreFarms.length >= 2) {
+    const gap = Math.max(...coreFarms) - Math.min(...coreFarms);
+    badges.push(gap <= 2 ? ['ok', `Core farms ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}/base`]
+      : ['warn', `Core farms spread ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}`]);
   }
   $('badges').innerHTML = badges.map(([c, t]) => `<span class="badge ${c}">${escapeHtml(t)}</span>`).join('');
 
@@ -1869,6 +1986,9 @@ function show(result) {
   if (s.lakes) feats.lakes = s.lakes;
   if (s.road_segments) feats[s.road ? 'road pieces' : 'road'] = s.road_segments;
   if (s.trail_segments) feats['trail pieces'] = s.trail_segments;
+  if (s.falls) feats.waterfalls = s.falls;
+  if (s.extras && s.extras.length) feats['extra landforms'] = s.extras.join(', ');
+  if (s.flow && s.flow.front_kind) feats['strategic front'] = s.flow.front_kind + (s.flow.front_gaps ? ` (${s.flow.front_gaps} ways)` : '');
   if (s.set_pieces) feats['terrain set pieces'] = s.set_pieces;
   $('feature-list').innerHTML = listItems(feats, 'None');
 
@@ -1888,12 +2008,27 @@ function show(result) {
 }
 
 async function discardProject(target, silent) {
-  if (!target) return false;
+  if (!target || target._discarding) return false;
+  target._discarding = true;
+  if (target._abort) { try { target._abort.abort(); } catch (_) {} }
+  if (target === current) {
+    $('view-preview').removeAttribute('src');
+    $('view-minimap').removeAttribute('src');
+    $('view-origin').removeAttribute('src');
+  }
   const idx = history.indexOf(target);
   try {
     const res = await fetch(`/api/projects/${target.project_id}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404) { if (!silent) toast('Error: ' + await res.text(), true); return false; }
-  } catch (_) { if (!silent) toast('Could not discard map.', true); return false; }
+    if (!res.ok && res.status !== 404) {
+      target._discarding = false;
+      if (!silent) toast('Error: ' + await res.text(), true);
+      return false;
+    }
+  } catch (_) {
+    target._discarding = false;
+    if (!silent) toast('Could not discard map.', true);
+    return false;
+  }
   starredIds.delete(target.project_id);
   if (idx >= 0) history.splice(idx, 1);
   if (target === current) {
@@ -1911,11 +2046,25 @@ async function discardProject(target, silent) {
   if (activeResultMode === 'compare') {
     if (history.length < 2) setResultMode('inspect'); else renderCompare();
   }
-  if (!silent) toast(`Discarded "${target.title}".`);
+  if (!silent) {
+    toast(target.custom ? `Closed "${target.title}" (your original map files are untouched).` : `Discarded "${target.title}".`);
+  }
   return true;
 }
 
 $('discard-btn').onclick = () => discardProject(current);
+$('open-in-lib-btn').onclick = () => {
+  if (!current || !current.library_folder) return;
+  const folder = current.library_folder;
+  trashOpen = false;
+  if (multiMode) setMultiMode(false);
+  mapShown = folder;
+  setRoom('library');
+};
+$('load-recipe-btn').onclick = () => {
+  if (!current || !current.recipe_settings) return;
+  useSettings(current.recipe_settings);
+};
 $('discard-others-btn').onclick = async () => {
   if (history.length < 2) return;
   const hasStars = history.some((r) => starredIds.has(r.project_id));
@@ -1937,15 +2086,16 @@ function renderHistory() {
     b.className = 'hist-pick' + (r === current ? ' current' : '');
     const star = starredIds.has(r.project_id) ? '<span class="hist-star-badge">&#9733;</span>' : '';
     const s = r.summary || {};
-    const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : '';
-    const sub = [lead, s.landform && s.landform !== 'open' ? s.landform : '', s.farms_per_base ? `${Math.min(...s.farms_per_base)}f` : ''].filter(Boolean).join(' · ');
+    const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : (r.custom ? 'Custom' : '');
+    const fArr = s.farms_per_base || [];
+    const sub = [lead, s.landform && s.landform !== 'open' && s.landform !== 'custom' ? s.landform : '', fArr.length ? `${Math.min(...fArr)}f` : ''].filter(Boolean).join(' · ');
     b.innerHTML = `<img src="${r.preview_url}" alt=""><div class="hist-meta"><span class="hist-title">${star}${escapeHtml(r.title)}</span><span class="hist-sub">${escapeHtml(sub)}</span></div>`;
     b.onclick = () => { setResultMode('inspect'); show(r); };
 
     const x = document.createElement('span');
     x.className = 'hist-x';
     x.setAttribute('role', 'button'); x.setAttribute('tabindex', '0');
-    x.setAttribute('aria-label', `Discard ${r.title}`); x.title = 'Quick discard';
+    x.setAttribute('aria-label', `${r.custom ? 'Close' : 'Discard'} ${r.title}`); x.title = r.custom ? 'Close from session' : 'Quick discard';
     x.textContent = '×';
     x.onclick = (e) => { e.stopPropagation(); discardProject(r); };
     x.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); discardProject(r); } };
@@ -1994,16 +2144,17 @@ function renderGallery() {
     const s = r.summary;
     const star = starredIds.has(r.project_id);
     const farms = s.farms_per_base || [];
-    const fTxt = farms.length ? `${Math.min(...farms)}${Math.min(...farms) === Math.max(...farms) ? '' : '–' + Math.max(...farms)} farms` : '';
+    const fTxt = farms.length ? `${Math.min(...farms)}${Math.min(...farms) === Math.max(...farms) ? '' : '–' + Math.max(...farms)} farms` : '0 farms';
     const lairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
-    const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : 'Wilds';
+    const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : (r.custom ? 'Custom map' : 'Wilds');
     const card = document.createElement('div');
     card.className = 'gal-card' + (star ? ' starred' : '');
+    const instBtn = r.source === 'library' ? '' : '<button type="button" class="ghost small-btn gal-inst">Install</button>';
     card.innerHTML = `
       <div class="gal-img-wrap" title="Inspect ${escapeHtml(r.title)}">
         <img src="${r.preview_url}" alt="${escapeHtml(r.title)}">
         <div class="gal-top-badges">
-          <span class="tag">${escapeHtml(lead)}</span>
+          <span class="tag ${r.custom ? 'tag-custom' : ''}">${escapeHtml(lead)}</span>
           <span class="badge ${s.connected ? 'ok' : 'bad'}">${s.connected ? 'Playable' : 'Cut off'}</span>
         </div>
       </div>
@@ -2013,8 +2164,8 @@ function renderGallery() {
         <div class="gal-actions">
           <button type="button" class="ghost small-btn star-btn ${star ? 'starred' : ''}">${star ? '★ Kept' : '☆ Keep'}</button>
           <button type="button" class="primary small-btn gal-open">Inspect</button>
-          <button type="button" class="ghost small-btn gal-inst">Install</button>
-          <button type="button" class="ghost small-btn danger gal-drop" title="Discard">&times;</button>
+          ${instBtn}
+          <button type="button" class="ghost small-btn danger gal-drop" title="${r.custom ? 'Close from session' : 'Discard'}">&times;</button>
         </div>
       </div>`;
     card.querySelector('.gal-img-wrap').onclick = () => { setResultMode('inspect'); show(r); };
@@ -2023,12 +2174,15 @@ function renderGallery() {
       if (starredIds.has(r.project_id)) starredIds.delete(r.project_id); else starredIds.add(r.project_id);
       updateStarButton(); renderHistory(); renderGallery();
     };
-    card.querySelector('.gal-inst').onclick = async () => {
-      const resp = await fetch(`/api/projects/${r.project_id}/save`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
-      const text = await resp.text();
-      toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
-    };
+    const galInst = card.querySelector('.gal-inst');
+    if (galInst) {
+      galInst.onclick = async () => {
+        const resp = await fetch(`/api/projects/${r.project_id}/save`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
+        const text = await resp.text();
+        toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
+      };
+    }
     card.querySelector('.gal-drop').onclick = () => discardProject(r);
     grid.appendChild(card);
   });
@@ -2057,19 +2211,22 @@ function renderCompare() {
     const sprWin = sprA != null && sprB != null && ((slot === 0 && sprA < sprB) || (slot === 1 && sprB < sprA));
     const lairs = Object.values(s.lairs || {}).reduce((a, b) => a + b, 0);
     const sites = Object.values(s.sites || {}).reduce((a, b) => a + b, 0);
-    const lead = (s.regions && s.regions[0]) ? `${s.regions[0].name} ${Math.round(s.regions[0].share * 100)}%` : 'The wilds';
+    const lead = (s.regions && s.regions[0])
+      ? `${s.regions[0].name} ${Math.round(s.regions[0].share * 100)}%`
+      : (r.custom ? `Custom · ${s.width_cells || '?'}×${s.height_cells || '?'}` : 'The wilds');
     const wf = s.waterform === 'auto' ? (s.lakes ? 'Lakes' : 'Standard') : cap(s.waterform);
     const starred = starredIds.has(r.project_id);
     const col = document.createElement('div');
     col.className = 'cmp-col';
+    const cmpInstBtn = r.source === 'library' ? '' : '<button type="button" class="ghost small-btn cmp-inst">Install into BFME2</button>';
     col.innerHTML = `
       <div class="cmp-head">
-        <select class="cmp-pick">${history.map((h, k) => `<option value="${k}" ${k === idx ? 'selected' : ''}>${starredIds.has(h.project_id) ? '★ ' : ''}${escapeHtml(h.title)}</option>`).join('')}</select>
+        <select class="cmp-pick">${history.map((h, k) => `<option value="${k}" ${k === idx ? 'selected' : ''}>${starredIds.has(h.project_id) ? '★ ' : ''}${h.custom ? '[Custom] ' : ''}${escapeHtml(h.title)}</option>`).join('')}</select>
         <button type="button" class="ghost small-btn star-btn ${starred ? 'starred' : ''}">${starred ? '★ Kept' : '☆ Keep'}</button>
       </div>
       <img class="cmp-img" src="${r.preview_url}" alt="${escapeHtml(r.title)}" title="Click to inspect">
       <div class="cmp-stats">
-        <div class="cmp-stat"><span>Region</span><b>${escapeHtml(lead)}</b></div>
+        <div class="cmp-stat"><span>${r.custom && !(s.regions && s.regions.length) ? 'Source &amp; size' : 'Region'}</span><b>${escapeHtml(lead)}</b></div>
         <div class="cmp-stat"><span>Landform &amp; water</span><b>${escapeHtml(cap(s.landform))} · ${escapeHtml(wf)}</b></div>
         <div class="cmp-stat ${farmWin ? 'win' : ''}"><span>AI farm sites</span><b>${escapeHtml(fTxt)}</b></div>
         <div class="cmp-stat ${sprWin ? 'win' : ''}"><span>Lairs, sites &amp; balance</span><b>${lairs} lairs · ${sites} sites${s.territory_spread != null ? ` · ±${Math.round(s.territory_spread * 100)}%` : ''}</b></div>
@@ -2081,8 +2238,8 @@ function renderCompare() {
       ${r.description ? `<p class="result-description">${escapeHtml(r.description)}</p>` : ''}
       <div class="cmp-actions">
         <button type="button" class="primary small-btn cmp-open">Inspect map</button>
-        <button type="button" class="ghost small-btn cmp-inst">Install into BFME2</button>
-        <button type="button" class="ghost small-btn danger cmp-drop">Discard</button>
+        ${cmpInstBtn}
+        <button type="button" class="ghost small-btn danger cmp-drop">${r.custom ? 'Close' : 'Discard'}</button>
       </div>`;
     col.querySelector('.cmp-pick').onchange = (e) => { cmpPair[slot] = parseInt(e.target.value, 10); renderCompare(); };
     col.querySelector('.star-btn').onclick = () => {
@@ -2091,12 +2248,15 @@ function renderCompare() {
     };
     col.querySelector('.cmp-img').onclick = () => { setResultMode('inspect'); show(r); };
     col.querySelector('.cmp-open').onclick = () => { setResultMode('inspect'); show(r); };
-    col.querySelector('.cmp-inst').onclick = async () => {
-      const resp = await fetch(`/api/projects/${r.project_id}/save`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
-      const text = await resp.text();
-      toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
-    };
+    const cmpInst = col.querySelector('.cmp-inst');
+    if (cmpInst) {
+      cmpInst.onclick = async () => {
+        const resp = await fetch(`/api/projects/${r.project_id}/save`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: r.name || r.title }) });
+        const text = await resp.text();
+        toast(resp.ok ? text : 'Error: ' + text, !resp.ok, true);
+      };
+    }
     col.querySelector('.cmp-drop').onclick = () => discardProject(r);
     body.appendChild(col);
   });
@@ -2313,13 +2473,15 @@ $('map-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('sav
 
 // =============================================================== 8. GLOBAL KEYBOARD SHORTCUTS
 document.addEventListener('keydown', (e) => {
-  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-  if (typing) return;
   if (e.key === 'Escape') {
     if ($('view-3d').classList.contains('full')) { $('view3d-full').click(); return; }
     for (const id of OVERLAY_IDS) {
       if (!$(id).classList.contains('hidden')) { closeOverlay(id); return; }
     }
+  }
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (typing) return;
+  if (e.key === 'Escape') {
     if (activeRoom === 'result' && measureMode) { toggleMeasure(false); return; }
     if (activeRoom === 'result' && activeResultMode !== 'inspect') { setResultMode('inspect'); return; }
     if (activeRoom === 'library') {
@@ -2370,10 +2532,11 @@ const HIT_PX = { base: 16, lair: 11, site: 11, place: 11, ford: 9, farm: 7 };
 const PRIORITY = { base: 0, lair: 1, site: 2, place: 3, ford: 4, farm: 5 };
 
 async function loadMarkers(result) {
+  if (result._discarding) return;
   if (result.markers) { if (result === current) renderIntel(result); return; }
   try {
-    const res = await fetch(`/api/projects/${result.project_id}/markers`);
-    if (res.ok) { result.markers = await res.json(); if (result === current) renderIntel(result); }
+    const res = await fetch(`/api/projects/${result.project_id}/markers`, { signal: projectSignal(result) });
+    if (res.ok && !result._discarding) { result.markers = await res.json(); if (result === current) renderIntel(result); }
   } catch (_) {}
 }
 
@@ -2614,7 +2777,10 @@ function renderMaps() {
             <span class="switch-track"><i></i></span>
             <span>${isOn ? 'Active' : 'Inactive'}</span>
           </button>
-          <button type="button" class="ghost danger lib-del-mini" title="Delete map (moves to 30-day Trash)" aria-label="Delete ${escapeHtml(m.folder)}">&times;</button>
+          <div class="lib-card-actions">
+            <button type="button" class="ghost lib-inspect-btn" title="Open in Forged Maps Studio (Plan, Clash Heatmap, 3D view &amp; tactical stats)">Inspect</button>
+            <button type="button" class="ghost danger lib-del-mini" title="Delete map (moves to 30-day Trash)" aria-label="Delete ${escapeHtml(m.folder)}">&times;</button>
+          </div>
         </div>
       </div>`;
 
@@ -2637,6 +2803,10 @@ function renderMaps() {
     card.querySelector('.lib-toggle-btn').onclick = (e) => {
       e.stopPropagation();
       setMapsActive([m.folder], !isOn);
+    };
+    card.querySelector('.lib-inspect-btn').onclick = (e) => {
+      e.stopPropagation();
+      inspectLibraryMap(m.folder);
     };
     card.querySelector('.lib-del-mini').onclick = async (e) => {
       e.stopPropagation();
@@ -2731,6 +2901,10 @@ async function showMap(folder, keepStatus) {
       </div>
       <button type="button" id="md-toggle-active" class="${isOn ? 'ghost' : 'primary'} small-btn">${isOn ? 'Deactivate' : 'Activate'}</button>
     </div>
+    <button type="button" id="md-inspect-studio" class="primary md-studio-cta">
+      <span>Open in Forged Maps Studio</span>
+      <small>Plan, Clash Heatmap, 3D terrain, rush timings &amp; fairness</small>
+    </button>
     <div class="md-title-edit">
       <input type="text" id="md-rename-input" value="${escapeHtml(d.folder)}" maxlength="120" title="Folder and lobby map name">
       <button type="button" id="md-rename-save" class="ghost small-btn">Rename</button>
@@ -2771,6 +2945,7 @@ async function showMap(folder, keepStatus) {
     </div>`;
 
   $('md-toggle-active').onclick = () => setMapsActive([d.folder], !isOn);
+  $('md-inspect-studio').onclick = () => inspectLibraryMap(d.folder);
   $('map-detail').querySelectorAll('.md-cam-q').forEach((c) => {
     c.onclick = () => { $('md-camera').value = c.dataset.cam; };
   });
@@ -2814,7 +2989,7 @@ async function saveMap(d) {
 function updateBulkControls() {
   const n = manageSel.size;
   $('mg-count').textContent = `${n} selected`;
-  ['mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { if ($(id)) $(id).disabled = n !== 1; });
+  ['mg-inspect-studio', 'mg-view', 'mg-rename', 'mg-use', 'mg-name'].forEach((id) => { if ($(id)) $(id).disabled = n !== 1; });
   const [one] = manageSel;
   if ($('mg-name') && document.activeElement !== $('mg-name')) $('mg-name').value = n === 1 ? one : '';
   ['mg-activate', 'mg-deactivate', 'mg-prefix-add', 'mg-prefix-remove', 'mg-export', 'mg-delete'].forEach((id) => { if ($(id)) $(id).disabled = n === 0; });
@@ -2846,6 +3021,7 @@ $('mg-deactivate').onclick = () => setMapsActive([...manageSel], false);
 $('mg-all').onclick = () => { visibleLibraryMaps().forEach((m) => manageSel.add(m.folder)); renderMaps(); };
 $('mg-none').onclick = () => { manageSel.clear(); renderMaps(); };
 $('mg-view').onclick = () => { const [folder] = manageSel; setMultiMode(false); showMap(folder); };
+$('mg-inspect-studio').onclick = () => { const [folder] = manageSel; if (folder) inspectLibraryMap(folder); };
 $('mg-rename').onclick = async () => {
   const [folder] = manageSel;
   const name = $('mg-name').value;
@@ -3037,6 +3213,163 @@ function useSettings(s) {
   setRoom('forge');
   toast(`Settings loaded into War Table (seed ${s.seed}); clear the seed in Objectives for a fresh map like it.`);
 }
+
+// =============================================================== 10b. LOAD CUSTOM MAP INTO FORGED MAPS STUDIO
+let lmStatusFilter = 'all';
+let lmKindFilter = 'all';
+
+async function inspectLibraryMap(folder) {
+  closeOverlay('load-map-modal');
+  busy(true, 1);
+  $('busy-stage').textContent = `Loading "${folder}" into Studio…`;
+  $('busy-hint').textContent = 'Rendering top-down plan, scanning objects, and analyzing walkable terrain';
+  try {
+    const res = await fetch(`/api/maps/${encodeURIComponent(folder)}/inspect`, { method: 'POST' });
+    if (!res.ok) {
+      const msg = await errorText(res);
+      toast(`Could not load "${folder}": ${msg}`, true);
+      if (activeRoom === 'library') mapsStatus(`Could not inspect "${folder}": ${msg}`, true);
+      return;
+    }
+    const result = await res.json();
+    history.unshift(result);
+    setResultMode('inspect');
+    show(result);
+    toast(`Loaded "${result.title}" into Studio — try Clash heatmap (2), Measure (M), or 3D view!`);
+  } catch (err) {
+    toast(`Could not load "${folder}": ${err.message || err}`, true);
+  } finally {
+    busy(false);
+  }
+}
+
+async function loadFileIntoStudio(file) {
+  if (!file) return;
+  closeOverlay('load-map-modal');
+  busy(true, 1);
+  $('busy-stage').textContent = `Opening "${file.name}" in Studio…`;
+  $('busy-hint').textContent = 'Inspecting map safely in a scratch session (not installed into BFME2)';
+  try {
+    const res = await fetch(`/api/studio/load-file?filename=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    if (!res.ok) {
+      toast(`Could not open "${file.name}": ${await errorText(res)}`, true);
+      return;
+    }
+    const result = await res.json();
+    history.unshift(result);
+    setResultMode('inspect');
+    show(result);
+    toast(`Loaded "${result.title}" into Studio — inspect freely or click Install into BFME2 if you like it.`);
+  } catch (err) {
+    toast(`Could not open "${file.name}": ${err.message || err}`, true);
+  } finally {
+    busy(false);
+  }
+}
+
+function renderLoadMapGrid() {
+  const grid = $('lm-grid');
+  if (!grid) return;
+  const q = ($('lm-search')?.value || '').trim().toLowerCase();
+  const list = mapsCache.filter((m) => {
+    if (lmStatusFilter === 'active' && m.active === false) return false;
+    if (lmStatusFilter === 'inactive' && m.active !== false) return false;
+    if (lmKindFilter === 'forged' && !m.forged) return false;
+    if (lmKindFilter === 'other' && m.forged) return false;
+    return !q || m.title.toLowerCase().includes(q) || m.folder.toLowerCase().includes(q);
+  });
+  grid.innerHTML = '';
+  if (!list.length) {
+    grid.innerHTML = '<p class="muted small" style="padding:1rem">No maps in your Map Library match this filter — you can still open any .zip or .map file with the button above.</p>';
+    return;
+  }
+  list.forEach((m) => {
+    const isOn = m.active !== false;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lm-card';
+    btn.dataset.folder = m.folder;
+    const tags = [];
+    if (m.forged) tags.push('<span class="forged-badge">Map Forge</span>');
+    else tags.push('<span>Custom</span>');
+    if (m.players) tags.push(`<span>${m.players}p</span>`);
+    btn.innerHTML = `
+      <div class="lm-thumb">
+        <span class="lib-status-badge ${isOn ? 'in-game' : 'stored'}"><i class="sdot ${isOn ? 'on' : 'off'}"></i>${isOn ? 'In Game' : 'Stored'}</span>
+        <img loading="lazy" src="/api/maps/${encodeURIComponent(m.folder)}/picture.png" alt="" onerror="this.style.visibility='hidden'">
+      </div>
+      <div class="lm-body">
+        <span class="lm-title" title="${escapeHtml(m.folder)}">${escapeHtml(m.title)}</span>
+        <span class="lm-meta">${tags.join('')}</span>
+      </div>`;
+    btn.onclick = () => inspectLibraryMap(m.folder);
+    grid.appendChild(btn);
+  });
+}
+
+async function openLoadMapModal() {
+  openOverlay('load-map-modal');
+  if ($('lm-grid') && !mapsCache.length) {
+    $('lm-grid').innerHTML = '<p class="muted small" style="padding:1rem">Scanning your Map Library…</p>';
+  } else {
+    renderLoadMapGrid();
+  }
+  try {
+    const res = await fetch('/api/maps');
+    if (res.ok) {
+      mapsCache = await res.json();
+      const activeCount = mapsCache.filter((m) => m.active !== false).length;
+      const badge = $('nav-lib-count');
+      if (badge) { badge.textContent = String(activeCount); badge.classList.toggle('hidden', mapsCache.length === 0); }
+    }
+  } catch (_) {}
+  renderLoadMapGrid();
+  $('lm-search')?.focus();
+}
+
+$('studio-load-btn').onclick = openLoadMapModal;
+$('empty-load-lib').onclick = openLoadMapModal;
+$('empty-go-forge').onclick = () => setRoom('forge');
+$('load-map-close').onclick = () => closeOverlay('load-map-modal');
+$('lm-search').oninput = renderLoadMapGrid;
+document.querySelectorAll('#lm-status-filter .fpill').forEach((b) => {
+  b.onclick = () => {
+    lmStatusFilter = b.dataset.lmstatus;
+    document.querySelectorAll('#lm-status-filter .fpill').forEach((x) => x.classList.toggle('on', x === b));
+    renderLoadMapGrid();
+  };
+});
+document.querySelectorAll('#lm-kind-filter .fpill').forEach((b) => {
+  b.onclick = () => {
+    lmKindFilter = b.dataset.lmkind;
+    document.querySelectorAll('#lm-kind-filter .fpill').forEach((x) => x.classList.toggle('on', x === b));
+    renderLoadMapGrid();
+  };
+});
+$('lm-file-input').onchange = (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) loadFileIntoStudio(f);
+};
+$('empty-load-file').onchange = (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) loadFileIntoStudio(f);
+};
+const lmModal = $('load-map-modal');
+lmModal.addEventListener('dragover', (e) => { e.preventDefault(); lmModal.classList.add('drag-over'); });
+lmModal.addEventListener('dragleave', (e) => { if (!lmModal.contains(e.relatedTarget)) lmModal.classList.remove('drag-over'); });
+lmModal.addEventListener('drop', (e) => {
+  e.preventDefault();
+  lmModal.classList.remove('drag-over');
+  const f = [...(e.dataTransfer?.files || [])].find((x) => /\.(zip|map)$/i.test(x.name));
+  if (!f) { toast('Drop a .zip map archive or a .map file.', true); return; }
+  loadFileIntoStudio(f);
+});
 
 // =============================================================== 11. SETTINGS, SETUP, UPDATES, TIPS, INIT
 $('settings-btn').onclick = async () => {

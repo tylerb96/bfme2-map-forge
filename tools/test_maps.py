@@ -131,6 +131,56 @@ def main():
     check('a zip climbing out of its folder is refused', refused(L.import_zip, other, zip_of({'Evil/Evil.map': b'x', 'Evil/../../x.ini': 'x'})))
     check('a zip with a program in it is refused', refused(L.import_zip, other, zip_of({'Bad/Bad.map': b'x', 'Bad/run.exe': b'MZ'})))
     check('a pack with a loose map at the top is refused', refused(L.import_zip, other, zip_of({'A/A.map': b'x', 'B.map': b'y'})))
+
+    # Studio inspection loader: active Library map, deactivated Library map, .zip upload, raw .map upload, install copy
+    from mapworkshop.mapkit import blank, sites as mw_sites
+    from companion import overlays
+    real_m = blank.create(width=180, height=180, title='Valley Test', player_count=2)
+    blank.add_object(real_m, '*Waypoints/Waypoint', 360, 360, 0.0, extra=[('waypointName', 3, 'Player_1_Start')])
+    blank.add_object(real_m, '*Waypoints/Waypoint', 1440, 1440, 0.0, extra=[('waypointName', 3, 'Player_2_Start')])
+    blank.add_object(real_m, 'FarmTemplate', 520, 420, 0.0)
+    blank.add_object(real_m, 'FarmTemplate', 1280, 1380, 0.0)
+    mw_sites.creep_lair(real_m, 'WargLair', 900, 900, 0.0)
+    mw_sites.neutral_site(real_m, 'Outpost', 900, 620, 0.0)
+    raw_bytes = real_m.encode()
+    custom_dir = maps / 'Valley Test'
+    custom_dir.mkdir(parents=True)
+    (custom_dir / 'Valley Test.map').write_bytes(raw_bytes)
+    (custom_dir / 'map.ini').write_text('Weather\nEnd\n', encoding='cp1252')
+
+    p_act = HOME / 'proj_active'
+    res_act = L.load_for_studio(maps, 'Valley Test', p_act)
+    tac_act = overlays.analyze_tactics(res_act)
+    check('load_for_studio parses an active custom map with preview, minimap, objects & tactics',
+          res_act.custom and res_act.library_active is True and len(res_act.starts) == 2
+          and len(res_act.placed_lairs) == 1 and len(res_act.placed_sites) == 1 and len(res_act.farms) == 2
+          and (p_act / 'preview.png').is_file() and (p_act / 'minimap.png').is_file()
+          and bool(tac_act.get('archetype')) and len(tac_act.get('base_intel') or []) == 2,
+          f'starts={len(res_act.starts)} lairs={len(res_act.placed_lairs)} sites={len(res_act.placed_sites)}')
+
+    L.deactivate(maps, ['Valley Test'])
+    p_inact = HOME / 'proj_inactive'
+    res_inact = L.load_for_studio(maps, 'Valley Test', p_inact)
+    check('load_for_studio also inspects deactivated (stored on PC) custom maps',
+          res_inact.library_active is False and (p_inact / 'preview.png').is_file())
+    L.activate(maps, ['Valley Test'])
+
+    p_raw = HOME / 'proj_raw'
+    res_raw = L.load_upload_for_studio('LooseMap.map', raw_bytes, p_raw)
+    check('load_upload_for_studio opens a loose .map file safely in scratch dir',
+          res_raw.source == 'upload' and len(res_raw.starts) == 2 and (p_raw / 'preview.png').is_file())
+
+    p_zip = HOME / 'proj_zip'
+    res_zip = L.load_upload_for_studio('ValleyZip.zip', zip_of({'ValleyZip/ValleyZip.map': raw_bytes}), p_zip)
+    check('load_upload_for_studio opens a .zip map archive without installing it',
+          res_zip.source == 'upload' and res_zip.title == 'Valley Test' and not (maps / 'ValleyZip').exists())
+    check('load_upload_for_studio refuses a corrupt .map file',
+          refused(L.load_upload_for_studio, 'Bad.map', b'not a map', HOME / 'proj_bad'))
+
+    installed_copy = L.install_studio_copy(other, p_raw, 'Installed From Studio')
+    check('install_studio_copy installs an inspected custom map preserving exact .map bytes',
+          (installed_copy / 'Installed From Studio.map').read_bytes() == raw_bytes)
+
     check('nothing outside the throwaway folders was touched', all(str(p).startswith(str(HOME)) for p in (maps, other, L.trash_dir())))
 
     print(f'{n - failed}/{n} map manager tests passed')

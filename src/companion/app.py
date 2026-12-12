@@ -330,6 +330,29 @@ def _taken_names():
     return taken
 
 
+def _project_payload(project_id, result):
+    """JSON payload the Forged Maps Studio consumes for both forged and loaded custom maps."""
+    has_origin = bool(getattr(result, 'has_origin', True))
+    return {
+        'project_id': project_id,
+        'title': result.title,
+        'description': getattr(result, 'description', ''),
+        'preview_url': f'/api/projects/{project_id}/preview.png',
+        'origin_url': f'/api/projects/{project_id}/origin.jpg' if has_origin else None,
+        'minimap_url': f'/api/projects/{project_id}/minimap.png',
+        'has_origin': has_origin,
+        'custom': bool(getattr(result, 'custom', False)),
+        'source': getattr(result, 'source', 'forged'),
+        'library_folder': getattr(result, 'library_folder', None),
+        'library_active': getattr(result, 'library_active', None),
+        'recipe_settings': getattr(result, 'recipe_settings', None),
+        'stats': _stats(result),
+        'summary': _summary(result),
+        'warnings': result.warnings,
+        'seed': result.seed,
+    }
+
+
 def _register(result):
     """Keep a forged map as a project (pictures now, the game's files in the background) and give the page
     what it shows. The same for one map or several forged side by side."""
@@ -340,20 +363,18 @@ def _register(result):
         pipeline.name_and_describe(result, avoid=taken)
     _PROJECTS[project_id] = project = {'result': result, 'dir': project_dir}
     _save_project(project_id, project)
+    return _project_payload(project_id, result)
 
-    stats = _stats(result)
-    return {
-        'project_id': project_id,
-        'title': result.title,
-        'description': getattr(result, 'description', ''),
-        'preview_url': f'/api/projects/{project_id}/preview.png',
-        'origin_url': f'/api/projects/{project_id}/origin.jpg',
-        'minimap_url': f'/api/projects/{project_id}/minimap.png',
-        'stats': stats,
-        'summary': _summary(result),
-        'warnings': result.warnings,
-        'seed': result.seed,
-    }
+
+def _register_custom(project_id, result, project_dir):
+    """Register an inspected custom map (from Map Library or uploaded .zip/.map) in Forged Maps Studio."""
+    done = threading.Event()
+    done.set()
+    _PROJECTS[project_id] = {'result': result, 'dir': project_dir, 'saved': done, 'custom': True}
+    _LATEST['id'] = project_id
+    _warm_scene3d(project_dir, result)
+    _start_engine_view(project_dir)
+    return _project_payload(project_id, result)
 
 
 class BatchRequest(BaseModel):
@@ -408,22 +429,29 @@ def _stats(result):
     per_base = [sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))]
     features = {k: v for k, v in result.features.items()
                 if v and k not in ('houses', 'atmosphere', 'realm', 'landform', 'waterform', 'set_pieces', 'planned',
-                                   'rock')}
+                                   'rock', 'landmass', 'farm_min', 'width_cells', 'height_cells', 'camera_height', 'pocket')}
     water = ', '.join(f"{r['kind']} ({round(r['width'])} wide)" for r in result.placed_rivers) or 'none'
     checks = result.checks
     veg = result.vegetation
+    weights = getattr(result.profile, 'weights', None) or {}
+    w_cells = result.features.get('width_cells') or (round(result.extent[0] / 10) if result.extent and result.extent[0] else None)
+    h_cells = result.features.get('height_cells') or (round(result.extent[1] / 10) if result.extent and result.extent[1] else None)
+    first_line = (
+        'Region mix: ' + ', '.join(f'{k} {round(v * 100)}%' for k, v in sorted(weights.items(), key=lambda kv: -kv[1]))
+        if weights else f'Custom map: {w_cells} x {h_cells} playable cells, {len(result.starts)} player starts'
+    )
     lines = [
-        'Region mix: ' + ', '.join(f'{k} {round(v * 100)}%' for k, v in sorted(result.profile.weights.items(), key=lambda kv: -kv[1])),
+        first_line,
         f'Lairs: {lairs_placed} ({", ".join(f"{k} x{v}" for k, v in lair_mix.items()) or "none"})',
         f'Capturable sites: {sites_placed} ({", ".join(f"{k} x{v}" for k, v in site_mix.items()) or "none"})',
-        f'AI farm sites per base: {", ".join(map(str, per_base))}',
-        f'Water: {water}',
+        f'AI farm sites per base: {", ".join(map(str, per_base)) or "none"}',
+        f'Water: {water}' + (f' ({len(getattr(result, "lakes", []) or [])} standing water areas)' if getattr(result, 'lakes', None) else ''),
         'Features: ' + (', '.join(f'{k} x{v}' for k, v in features.items()) or 'none')
         + (f" ({result.features.get('houses')} houses)" if result.features.get('houses') else ''),
         f"Realm: {result.features.get('realm', 'surface')}, landform: {result.features.get('landform', 'open')}, "
         f"land: {result.features.get('landmass', 'continent').replace('_', ' ')}, "
-        f"rock: {result.features.get('rock', 'none')}, farm sites at least {result.features.get('farm_min')} a base, "
-        f"atmosphere: {result.features.get('atmosphere', 'clear')}",
+        f"atmosphere: {result.features.get('atmosphere', 'clear')}"
+        + (f", camera height: {round(result.features['camera_height'])}" if result.features.get('camera_height') else ''),
         f"Roads: {result.roads.get('road') or 'footpaths'} - {result.roads.get('road_segments', 0)} road and "
         f"{result.roads.get('trail_segments', 0)} trail segments",
         f"Vegetation: {veg.get('tree_buffer', 0)} trees, {veg.get('shrub_buffer', 0)} shrubs "
@@ -431,7 +459,7 @@ def _stats(result):
         f"Playability: bases connected {'yes' if checks.get('starts_connected') else 'NO'}, "
         f"buildable near bases {round(checks.get('start_buildable', 0) * 100)}%"
         + (f", territory balance within {round(checks['territory_spread'] * 100)}%" if 'territory_spread' in checks else ''),
-        f'Seed: {result.seed}',
+        f'Seed: {result.seed}' if result.seed is not None else 'Source: Custom map file (no embedded forge seed)',
     ]
     return lines
 
@@ -447,15 +475,43 @@ def _summary(result):
     for kind, *_ in result.placed_sites:
         site_mix[kind] = site_mix.get(kind, 0) + 1
     feats = {k: v for k, v in result.features.items()
-             if isinstance(v, int) and v and k not in ('houses', 'set_pieces')}
+             if isinstance(v, int) and v and k not in ('houses', 'set_pieces', 'width_cells', 'height_cells', 'farm_min', 'pocket')}
     veg = result.vegetation
     amb = veg.get('ambience') or {}
+    import math as _math
+    weights = getattr(result.profile, 'weights', None) or {}
+    w_cells = result.features.get('width_cells') or (round(result.extent[0] / 10) if result.extent and result.extent[0] else None)
+    h_cells = result.features.get('height_cells') or (round(result.extent[1] / 10) if result.extent and result.extent[1] else None)
+    farms_per = [sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))]
+    core_farms = checks.get('core_farms')
+    if core_farms is None and result.starts:
+        core_farms = [
+            sum(1 for x, y, s in result.farms if s == i and _math.dist((x, y), result.starts[i]) < 1500.0)
+            for i in range(len(result.starts))
+        ]
+    flow_info = checks.get('flow') if isinstance(checks.get('flow'), dict) else None
+    front_info = flow_info.get('front') if flow_info and isinstance(flow_info.get('front'), dict) else None
+    flow_summary = None
+    if flow_info:
+        flow_summary = dict(
+            kind=flow_info.get('kind'),
+            grade=flow_info.get('grade'),
+            front_kind=front_info.get('kind') if front_info and not front_info.get('undone') else None,
+            front_gaps=front_info.get('gaps') if front_info and not front_info.get('undone') else None,
+        )
     return dict(
         regions=[dict(id=k, name=known[k].display if k in known else 'The wilds',
                       color=known[k].color if k in known else '#777', share=round(v, 3))
-                 for k, v in sorted(result.profile.weights.items(), key=lambda kv: -kv[1])],
+                 for k, v in sorted(weights.items(), key=lambda kv: -kv[1])],
         players=len(result.starts),
-        farms_per_base=[sum(1 for *_, s in result.farms if s == i) for i in range(len(result.starts))],
+        width_cells=w_cells, height_cells=h_cells,
+        camera_height=result.features.get('camera_height'),
+        farms_per_base=farms_per,
+        core_farms_per_base=core_farms or [],
+        flow=flow_summary,
+        falls=result.features.get('falls') or 0,
+        extras=list(result.features.get('extras') or []),
+        landform_spot=result.features.get('landform_spot'),
         lairs=lair_mix, sites=site_mix, features=feats, houses=result.features.get('houses', 0),
         planned=result.features.get('planned', {}),
         landform=result.features.get('landform', 'open'), realm=result.features.get('realm', 'surface'),
@@ -790,6 +846,8 @@ def _markers(result):
         return round(x / ex, 5), round(1 - y / ey, 5)
 
     def nearest_base(x, y):
+        if not starts:
+            return None, 0.0
         d, i = min((math.dist((x, y), s), i) for i, s in enumerate(starts))
         return i, d
 
@@ -809,16 +867,19 @@ def _markers(result):
         out.append(dict(kind='base', name=f"{who(i)}'s fortress", detail=' · '.join(bits), at=pos(x, y), r=0))
     for kind, x, y, _ in result.placed_lairs:
         i, d = nearest_base(x, y)
+        closest = f' Closest fortress: {who(i)}, {round(d):,} away.' if i is not None else ''
         out.append(dict(kind='lair', name=LAIR_NAMES.get(kind, kind),
-                        detail=f'Neutral creeps guard it. Closest fortress: {who(i)}, {round(d):,} away.',
+                        detail=f'Neutral creeps guard it.{closest}',
                         at=pos(x, y), r=0))
     for kind, x, y, *_ in result.placed_sites:
         name, what = SITE_NAMES.get(kind, (kind, 'A capturable site.'))
         i, d = nearest_base(x, y)
-        out.append(dict(kind='site', name=name, detail=f'{what} Closest fortress: {who(i)}, {round(d):,} away.',
+        closest = f' Closest fortress: {who(i)}, {round(d):,} away.' if i is not None else ''
+        out.append(dict(kind='site', name=name, detail=f'{what}{closest}',
                         at=pos(x, y), r=0))
     for x, y, s in result.farms:
-        out.append(dict(kind='farm', name='AI farm site', detail=f'Where the computer player {who(s)} builds a farm.',
+        owner_txt = f'Where the computer player {who(s)} builds a farm.' if starts else 'AI farm site marker.'
+        out.append(dict(kind='farm', name='AI farm site', detail=owner_txt,
                         at=pos(x, y), r=0))
     for kind, x, y in result.places:
         name, what = PLACE_NAMES.get(kind, (kind.title(), 'Scenery.'))
@@ -873,16 +934,28 @@ def suggest_name(project_id: str):
     project = _get_project(project_id)
     result = project['result']
     seed = _random.randrange(1 << 30)
+    weights = getattr(result.profile, 'weights', None) or {'neutral': 1.0}
     if getattr(result, 'facts', None):              # a name that fits this map (describe.facts), not yet in use
-        return {'name': naming.title_for(result.facts, result.profile.weights, seed, avoid=_taken_names())}
-    return {'name': naming.generate_title(result.profile.weights, seed=seed)}
+        return {'name': naming.title_for(result.facts, weights, seed, avoid=_taken_names())}
+    return {'name': naming.generate_title(weights, seed=seed)}
 
 
 @app.post('/api/projects/{project_id}/save', response_class=PlainTextResponse)
 def project_save(project_id: str, req: InstallRequest | None = None):
     project = _get_project(project_id)
-    _apply_name(project, req.name if req else None)
     result = project['result']
+    if project.get('custom'):
+        from companion import maps_library
+        target_name = (req.name or '').strip() if req and req.name else result.title
+        try:
+            target = maps_library.install_studio_copy(config.user_maps_dir(), project['dir'], target_name)
+        except maps_library.MapError as error:
+            raise HTTPException(400, str(error))
+        except Exception as error:
+            raise HTTPException(500, f'Install failed: {error}')
+        return (f'Installed "{target.name}" to {target}. It appears in the skirmish map list the next time BFME2 '
+                f'scans its Maps folder.')
+    _apply_name(project, req.name if req else None)
     from companion.bridge import build
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
     try:
@@ -901,20 +974,32 @@ def project_run(project_id: str, req: InstallRequest | None = None):
     Windows machine. Falls back to "installed, launch manually" on any
     native-launch failure rather than silently doing nothing."""
     project = _get_project(project_id)
-    _apply_name(project, req.name if req else None)
     result = project['result']
-    from companion.bridge import build
-    native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
-    try:
-        target = build.install(project['dir'], native_name)
-    except Exception as error:
-        raise HTTPException(500, f'Install failed: {error}')
+    if project.get('custom'):
+        from companion import maps_library
+        target_name = (req.name or '').strip() if req and req.name else result.title
+        try:
+            target = maps_library.install_studio_copy(config.user_maps_dir(), project['dir'], target_name)
+        except maps_library.MapError as error:
+            raise HTTPException(400, str(error))
+        except Exception as error:
+            raise HTTPException(500, f'Install failed: {error}')
+        label = target.name
+    else:
+        _apply_name(project, req.name if req else None)
+        from companion.bridge import build
+        native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
+        try:
+            target = build.install(project['dir'], native_name)
+        except Exception as error:
+            raise HTTPException(500, f'Install failed: {error}')
+        label = result.title
     try:
         from mapworkshop import game
         game.launch()
-        return f'Installed to {target} and launched BFME2 - start a skirmish and select "{result.title}" from the map list.'
+        return f'Installed to {target} and launched BFME2 - start a skirmish and select "{label}" from the map list.'
     except Exception as error:
-        return f'Installed to {target}, but could not launch BFME2 automatically ({error}) - start it manually and select "{result.title}" from the skirmish map list.'
+        return f'Installed to {target}, but could not launch BFME2 automatically ({error}) - start it manually and select "{label}" from the skirmish map list.'
 
 
 SHARE_README = r"""{title}
@@ -945,8 +1030,24 @@ def export_zip(project_id: str, name: str | None = None):
     downloads it from /api/projects/{id}/download."""
     import zipfile
     project = _get_project(project_id)
-    _apply_name(project, name)
     result = project['result']
+    if project.get('custom'):
+        folder_name = (name or '').strip() or result.library_folder or result.title or 'CustomMap'
+        folder_name = re.sub(r'[\\/:*?"<>|]+', '', folder_name).strip().rstrip('.') or 'CustomMap'
+        maps = sorted(project['dir'].glob('*.map'))
+        stem = maps[0].stem if maps else folder_name
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(project['dir'].iterdir()):
+                if path.suffix.lower() in ('.map', '.tga', '.str') or path.name == 'map.ini':
+                    dest = path.name
+                    if path.suffix.lower() in ('.map', '.tga') and (path.stem == stem or path.stem.startswith(stem + '_')):
+                        dest = folder_name + path.name[len(stem):]
+                    archive.write(path, f'{folder_name}/{dest}')
+            readme = SHARE_README.format(title=folder_name, line='=' * len(folder_name), folder=folder_name)
+            archive.writestr('README.txt', readme.replace(chr(10), chr(13) + chr(10)))
+        return f'{folder_name}.zip', buffer.getvalue()
+    _apply_name(project, name)
     native_name = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -1003,6 +1104,41 @@ def map_picture(folder: str):
 def map_details(folder: str):
     from companion import maps_library
     return _maps_call(maps_library.details, folder)
+
+
+@app.post('/api/maps/{folder}/inspect')
+def map_inspect(folder: str):
+    """Load any installed or stored custom map from Map Library into Forged Maps Studio."""
+    from companion import maps_library
+    project_id = uuid.uuid4().hex
+    project_dir = config.PROJECTS / project_id
+    try:
+        result = _maps_call(maps_library.load_for_studio, folder, project_dir)
+    except Exception:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+    return _register_custom(project_id, result, project_dir)
+
+
+@app.post('/api/studio/load-file')
+async def studio_load_file(request: Request, filename: str = 'CustomMap.map'):
+    """Load a local .zip or .map file straight into Forged Maps Studio without installing it."""
+    from companion import maps_library
+    kind = request.headers.get('content-type', '').split(';')[0].strip().lower()
+    if kind not in ('application/octet-stream', 'application/zip', 'application/x-zip-compressed'):
+        raise HTTPException(415, 'Send the map file as application/octet-stream')
+    data = await request.body()
+    project_id = uuid.uuid4().hex
+    project_dir = config.PROJECTS / project_id
+    try:
+        result = maps_library.load_upload_for_studio(filename, data, project_dir)
+    except maps_library.MapError as error:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise HTTPException(400, str(error))
+    except Exception:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+    return _register_custom(project_id, result, project_dir)
 
 
 @app.put('/api/maps/{folder}')

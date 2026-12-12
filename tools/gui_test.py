@@ -93,11 +93,36 @@ def main():
             check('the canvas draws the map picture', size and size[0] > 0 and abs(size[0] / size[1] - 1.25) < .01, str(size))
 
             # Default Random spot + Live Blueprint + Location + Expandable War Map --------
+            check('Forged Maps tab is enabled at startup and opens the custom-map Studio launcher',
+                  page.is_enabled('#nav-result'))
+            page.click('#nav-result')
+            page.wait_for_selector('#studio-empty:not(.hidden)', timeout=5000)
+            check('Empty Forged Maps Studio offers Load from Map Library and Open .zip/.map',
+                  page.is_visible('#empty-load-lib') and page.is_visible('#empty-go-forge'))
+            page.click('#empty-load-lib')
+            page.wait_for_selector('#load-map-modal:not(.hidden)', timeout=5000)
+            check('Load Custom Map modal opens from Studio launcher and closes on Esc',
+                  page.is_visible('#lm-search') and page.is_visible('#lm-grid'))
+            page.keyboard.press('Escape')
+            page.click('#empty-go-forge')
+            page.wait_for_selector('#forge-workspace:not(.hidden)', timeout=5000)
+
             check('Random spot is active by default and Forge is ready immediately',
                   page.is_enabled('#create-btn') and page.evaluate('() => randomMode === true'))
             check('Live Blueprint canvas and plain-English Forge Summary render on War Table',
                   page.is_visible('#blueprint-canvas') and 'secret random spot' in page.inner_text('#blueprint-summary').lower(),
                   page.inner_text('#blueprint-summary'))
+            bp_before = page.evaluate("() => document.querySelector('#blueprint-canvas').toDataURL()")
+            page.click('#bp-roll-seed')
+            seed_rolled = page.input_value('#seed-input')
+            bp_after = page.evaluate("() => document.querySelector('#blueprint-canvas').toDataURL()")
+            check('Roll seed on the Live Blueprint sets a random seed and updates the blueprint visually',
+                  bool(seed_rolled) and page.inner_text('#bp-seed-val').strip() == seed_rolled
+                  and bp_after != bp_before and page.is_visible('#bp-clear-seed'),
+                  f'seed={seed_rolled!r}, changed={bp_after != bp_before}')
+            page.click('#bp-clear-seed')
+            check('Auto button on Blueprint Seed Bar clears the locked seed back to random',
+                  page.input_value('#seed-input') == '' and 'Auto' in page.inner_text('#bp-seed-val'))
             page.click('#expand-map-btn')
             page.wait_for_selector('#board-modal:not(.hidden)', timeout=5000)
             check('Expand map opens the full Middle-earth War Map modal and Esc closes it',
@@ -141,8 +166,9 @@ def main():
                   page.input_value('#player-count') == '6', page.input_value('#player-count'))
             page.click('#hud-players button[data-p="4"]')
             page.click('.tab[data-tab="balance"]')
-            check('Balance tab renders the live SVG Symmetry Radar',
-                  page.eval_on_selector('#sym-radar-box svg polygon', 'el => !!el'))
+            check('Balance tab renders the live SVG Symmetry Radar without a duplicate player count slider',
+                  page.eval_on_selector('#sym-radar-box svg polygon', 'el => !!el')
+                  and not page.is_visible('.tab-panel[data-panel="balance"] #player-count'))
             page.click('#sym-presets .chip >> text=Wild')
             vals = [page.input_value(f'#sym-{k}') for k in ('terrain', 'bases', 'lairs', 'sites')]
             check('the Wild preset sets all four symmetry dials to 10', vals == ['10'] * 4, str(vals))
@@ -225,6 +251,24 @@ def main():
                 out.place = JSON.stringify([spot, points, closed, randomMode]);
                 return out; }'''
             page.click('.tab[data-tab="objectives"]')
+            if shots:
+                page.wait_for_timeout(150)
+                page.screenshot(path=str(shots / 'objectives_compact.png'))
+            compact_ok = page.evaluate('''() => {
+                const spans = [...document.querySelectorAll('#lair-inputs .counter span, #site-inputs .counter span')];
+                const inputs = [...document.querySelectorAll('#lair-inputs .counter input, #site-inputs .counter input')];
+                const boxes = ['#farm-min', '#ai-expansion', '#max-lairs', '#nests', '#max-nests'].map((s) => document.querySelector(s).getBoundingClientRect().width);
+                return {
+                    count: spans.length,
+                    minLabelW: Math.min(...spans.map((e) => e.getBoundingClientRect().width)),
+                    maxInputW: Math.max(...inputs.map((e) => e.getBoundingClientRect().width)),
+                    maxSelectW: Math.max(...boxes),
+                };
+            }''')
+            check('Lair & site counter chips show readable labels beside compact inputs and dropdowns',
+                  compact_ok['count'] >= 8 and compact_ok['minLabelW'] >= 28
+                  and compact_ok['maxInputW'] <= 68 and compact_ok['maxSelectW'] <= 170,
+                  str(compact_ok))
             page.fill('#seed-input', '777')
             page.fill('#camera-height', '800')
             set_range('#player-count', 6)
@@ -723,6 +767,70 @@ def main():
                   not page.eval_on_selector('#library-pane', 'e => e.classList.contains("multi-mode")'))
             page.keyboard.press('Escape')
             check('Second Esc returns from Map Library to the War Table', not page.is_visible('#library-pane'))
+
+            # Load Custom Map into Forged Maps Studio (from Map Library + from Studio modal/file) ----
+            inspect_target = sample.name if sample is not None else folder
+            page.click('#maps-btn')
+            page.wait_for_selector(f'#maps-list .lib-card[data-folder="{inspect_target}"]', timeout=15000)
+            page.click(f'#maps-list .lib-card[data-folder="{inspect_target}"]')
+            page.wait_for_selector('#md-inspect-studio', timeout=15000)
+            page.click('#md-inspect-studio')
+            page.wait_for_function("() => current && current.custom === true && document.querySelector('#busy').classList.contains('hidden')",
+                                   timeout=60000)
+            page.wait_for_function("() => current && current.tactics && document.querySelector('#view-preview').naturalWidth > 0",
+                                   timeout=45000)
+            page.wait_for_timeout(300)
+            origin_hidden = page.is_hidden('.vtab[data-view="origin"]')
+            custom_plan_w = page.evaluate("() => document.querySelector('#view-preview').naturalWidth")
+            custom_intel_n = len(page.query_selector_all('#intel-strip .intel-tile'))
+            check('Open in Forged Maps Studio loads any custom map with Plan, 6-tile intel & hides Origin tab',
+                  page.is_visible('#result-pane') and custom_plan_w > 100 and custom_intel_n == 6 and origin_hidden
+                  and page.inner_text('#discard-btn span').strip() == 'Close',
+                  f'planW={custom_plan_w}, intel={custom_intel_n}, originHidden={origin_hidden}')
+            if shots:
+                page.screenshot(path=str(shots / 'custom_map_studio.png'))
+            page.click('#overlay-bar button[data-overlay="pathing"]')
+            page.wait_for_function("() => document.querySelector('#view-preview').src.includes('/overlay/pathing.png')"
+                                   " && document.querySelector('#view-preview').complete"
+                                   " && document.querySelector('#view-preview').naturalWidth > 0", timeout=45000)
+            page.wait_for_timeout(200)
+            if shots:
+                page.screenshot(path=str(shots / 'custom_map_heatmap.png'))
+            check('Clash heatmap overlay and tactics work on loaded custom maps',
+                  page.is_visible('#tactics-banner') and len(page.query_selector_all('#base-table .base-row')) >= 2)
+            # Compare 2 works side-by-side between the custom map and the forged map!
+            page.click('#compare-btn')
+            page.wait_for_selector('#rmode-compare.active #compare-body .cmp-col', timeout=5000)
+            check('Compare 2 compares a loaded custom map side-by-side against a forged map',
+                  len(page.query_selector_all('#compare-body .cmp-col')) == 2)
+            page.keyboard.press('Escape')
+            # Studio "+ Load custom map" modal + file upload (.zip) without installing
+            page.click('#studio-load-btn')
+            page.wait_for_selector('#load-map-modal:not(.hidden) #lm-grid .lm-card', timeout=15000)
+            if shots:
+                page.wait_for_timeout(150)
+                page.screenshot(path=str(shots / 'load_map_modal.png'))
+            page.set_input_files('#lm-file-input', str(share_zip))
+            page.wait_for_function(
+                "() => current && current.source === 'upload' && current.tactics && current.markers"
+                " && document.querySelector('#busy').classList.contains('hidden')"
+                " && document.querySelector('#view-preview').complete"
+                " && document.querySelector('#view-preview').naturalWidth > 100"
+                " && document.querySelector('#view-minimap').complete"
+                " && document.querySelector('#view-minimap').naturalWidth > 32",
+                timeout=60000)
+            check('Load custom map modal opens a .zip file straight into Studio without installing it',
+                  page.evaluate("() => current.source === 'upload' && current.custom === true")
+                  and page.is_visible('#save-btn'))
+            # Close both loaded custom maps cleanly and verify the Library map folder is untouched!
+            page.click('#discard-btn')
+            page.wait_for_function("() => current && current.source === 'library' && current.tactics"
+                                   " && document.querySelector('#view-preview').complete", timeout=15000)
+            page.click('#discard-btn')
+            page.wait_for_function("() => current && !current.custom && current.tactics"
+                                   " && document.querySelector('#view-preview').complete", timeout=15000)
+            check('Closing a loaded custom map from Studio never touches the original map in BFME2 Maps',
+                  (maps_dir / inspect_target).is_dir() and page.evaluate("() => !current.custom"))
 
             # Name dice and New seed -----------------------------------------------------
             page.click('#nav-result')

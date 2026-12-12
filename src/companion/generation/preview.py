@@ -89,9 +89,9 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
         elif template == 'FarmTemplate':
             s = 5
             draw.rectangle((u - s, v - s, u + s, v + s), fill=(235, 200, 70, 230), outline=(60, 40, 0, 255))
-        elif template.endswith('Lair'):
+        elif template.endswith('Lair') or template.endswith('LairSnow'):
             draw.polygon([(u, v - 8), (u - 7, v + 6), (u + 7, v + 6)], fill=(200, 40, 40, 240), outline=(40, 0, 0, 255))
-        elif template in ('Outpost', 'Inn', 'SignalFire', 'ShipWright'):
+        elif template in ('Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower'):
             draw.ellipse((u - 6, v - 6, u + 6, v + 6), fill=(250, 250, 250, 240), outline=(30, 60, 160, 255), width=2)
         elif k == 'tree' or layer in ('FeatureTrees',):
             r = (32 if layer != 'FeatureTrees' else 55) * scale / 10   # crowns ~60-110 units across
@@ -99,6 +99,111 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
         elif k == 'shrub' or layer in ('GroundCover',):
             draw.ellipse((u - 1.2, v - 1.2, u + 1.2, v + 1.2), fill=(70, 110, 45, 210))
         elif 'Rock' in layer or 'Scree' in layer or 'Boulder' in layer or 'Stones' in layer:
+            r = 2.2 if layer == 'BoulderGroups' else 1.2
+            draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
+    for n, u, v in sorted(starts):
+        color = PLAYER_COLORS[(n - 1) % len(PLAYER_COLORS)]
+        draw.ellipse((u - 11, v - 11, u + 11, v + 11), fill=color, outline='white', width=2)
+        draw.text((u - 3, v - 6), str(n), fill='black')
+    return image
+
+
+def render_map(m, size=900):
+    """Render a top-down Plan picture directly from any parsed BFME2 .map
+    (community custom maps, official maps, or Map Forge maps) in the exact same
+    playable-area north-up frame as render(), so overlays and hover markers align."""
+    import re
+    from companion import overlays as ov
+    hm = m.heightmap()
+    b = int(hm['border'])
+    z = np.asarray(hm['elevations'], float) * 0.0390625
+    dy, dx = np.gradient(z * 2.4, 10.0)
+    norm = np.sqrt(dx * dx + dy * dy + 1.0)
+    light = np.clip((-.5 * dx + .55 * dy + .75) / norm, .1, 1.2)
+    inner = z[b:z.shape[0] - b, b:z.shape[1] - b] if b else z
+    lo, hi = (np.percentile(inner, 3), np.percentile(inner, 97)) if inner.size else (0.0, 1.0)
+    tint = .8 + .35 * np.clip((z - lo) / max(hi - lo, 1.0), 0.0, 1.0)
+
+    # Decode BlendTileData terrain textures when present; otherwise use an earthy elevation ramp.
+    base_rgb = None
+    try:
+        from mapworkshop.formats.terrain import decode_blend
+        chunk = m.chunk('BlendTileData')
+        blend = decode_blend(chunk.data, chunk.version, m)
+        names = [t['name'] for t in blend['textures']]
+        if names:
+            tiles = blend['arrays']['tiles'].astype(np.int32) // 4
+            starts_arr = np.array([t['cell_start'] for t in blend['textures']])
+            labels = np.clip(np.searchsorted(starts_arr, tiles, side='right') - 1, 0, len(names) - 1)
+            colors = np.array([_texture_color(n) for n in names])
+            if labels.shape == z.shape:
+                base_rgb = colors[labels]
+    except Exception:
+        base_rgb = None
+    if base_rgb is None:
+        u = np.clip((z - lo) / max(hi - lo, 1.0), 0.0, 1.0)
+        base_rgb = np.stack([92 + 52 * u, 108 + 38 * u, 68 + 36 * u], axis=-1)
+
+    rgb = base_rgb * ((.4 + .62 * light) * tint)[..., None]
+    rgb = rgb[b:z.shape[0] - b, b:z.shape[1] - b] if b else rgb
+
+    # Per-cell water depth and impassable flags from the map's actual water & blend chunks
+    try:
+        _, depth_play, imp_play = ov._grids(m)
+        if depth_play.shape == rgb.shape[:2]:
+            d_clip = np.clip(depth_play, 0.0, 30.0)
+            wet = d_clip > 0
+            if wet.any():
+                shade = (np.array([46.0, 92.0, 112.0]) * (1.0 - d_clip[..., None] / 45.0)
+                         + np.array([20.0, 45.0, 70.0]) * (d_clip[..., None] / 45.0))
+                rgb[wet] = (.35 * rgb + .65 * shade)[wet]
+        if imp_play.shape == rgb.shape[:2] and imp_play.any():
+            rgb[imp_play] = rgb[imp_play] * 0.78 + np.array([26.0, 24.0, 22.0]) * 0.22
+    except Exception:
+        pass
+
+    image = Image.fromarray(np.uint8(np.clip(rgb, 0, 255))).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    scale = size / max(1, max(image.size))
+    image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.Resampling.BILINEAR)
+    draw = ImageDraw.Draw(image, 'RGBA')
+    h_px = image.height
+
+    def px(x, y):
+        return x / 10.0 * scale, h_px - y / 10.0 * scale
+
+    site_names = {'Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower',
+                  'NeutralOutpost', 'OutpostNeutral', 'InnNeutral', 'SignalFireNeutral', 'ShipWrightNeutral'}
+    starts = []
+    for o in m.objects():
+        template = str(o.get('template', ''))
+        x, y = float(o.get('x', 0.0)), float(o.get('y', 0.0))
+        props = {k: v for k, _, v in o.get('properties', ())}
+        layer = str(props.get('objectLayer', ''))
+        u, v = px(x, y)
+        if template == '*Waypoints/Waypoint':
+            match = re.fullmatch(r'Player_(\d+)_Start', str(props.get('waypointName', '')))
+            if match:
+                starts.append((int(match.group(1)), u, v))
+            continue
+        if not (-20 <= u <= image.width + 20 and -20 <= v <= image.height + 20):
+            continue
+        k = kind(template)
+        tl = template.lower()
+        if tl == 'farmtemplate' or tl.startswith('farmtemplate'):
+            s = 5
+            draw.rectangle((u - s, v - s, u + s, v + s), fill=(235, 200, 70, 230), outline=(60, 40, 0, 255))
+        elif template.endswith('Lair') or template.endswith('LairSnow'):
+            draw.polygon([(u, v - 8), (u - 7, v + 6), (u + 7, v + 6)], fill=(200, 40, 40, 240), outline=(40, 0, 0, 255))
+        elif template in site_names:
+            draw.ellipse((u - 6, v - 6, u + 6, v + 6), fill=(250, 250, 250, 240), outline=(30, 60, 160, 255), width=2)
+        elif layer in ('Hamlet', 'Camp', 'Ruins', 'Monument', 'Landmark'):
+            draw.rectangle((u - 4, v - 4, u + 4, v + 4), fill=(170, 120, 80, 240), outline=(50, 30, 10, 255))
+        elif k == 'tree' or layer in ('FeatureTrees',):
+            r = (32 if layer != 'FeatureTrees' else 55) * scale / 10.0
+            draw.ellipse((u - r, v - r, u + r, v + r), fill=(22, 70, 26, 235), outline=(10, 30, 10, 160))
+        elif k == 'shrub' or layer in ('GroundCover',):
+            draw.ellipse((u - 1.2, v - 1.2, u + 1.2, v + 1.2), fill=(70, 110, 45, 210))
+        elif 'Rock' in layer or 'Scree' in layer or 'Boulder' in layer or 'Stones' in layer or 'rock' in tl or 'boulder' in tl:
             r = 2.2 if layer == 'BoulderGroups' else 1.2
             draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
     for n, u, v in sorted(starts):

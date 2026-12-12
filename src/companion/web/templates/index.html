@@ -31,7 +31,7 @@
         </svg>
         <span>War Table</span>
       </button>
-      <button type="button" id="nav-result" class="room-tab" data-room="result" disabled title="Forge a map first to inspect it here">
+      <button type="button" id="nav-result" class="room-tab" data-room="result" title="Inspect forged maps or load any custom BFME2 map">
         <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M2.5 11.5h11M4 11.5V9.5c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2M6.5 7.5V4l3.5-1.8v5.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
@@ -120,6 +120,8 @@
             <div class="match-top-row">
               <div class="dock-group">
                 <span class="dock-lbl">Players</span>
+                <input type="hidden" id="player-count" value="4">
+                <output id="players-out" class="hidden">4</output>
                 <div class="player-strip" id="hud-players" role="group" aria-label="Player count">
                   <button type="button" data-p="2">2</button>
                   <button type="button" data-p="3">3</button>
@@ -379,16 +381,10 @@
             </div>
 
             <div class="group-card">
-              <div class="split-2">
-                <div class="field" id="geography-field">
-                  <div class="field-label"><span>Geography fidelity <button type="button" class="tip" aria-label="What is this?" data-tip="How strongly Auto follows the Middle-earth geography around your spot (coasts, mountains, deserts). 50 gives variety with regional flavor; 100 sticks tightly to the spot.">?</button></span><output id="geography-out">50</output></div>
-                  <input type="range" id="geography" min="0" max="100" value="50">
-                  <div class="range-ends" aria-hidden="true"><span>Any map anywhere</span><span>Balanced</span><span>True to spot</span></div>
-                </div>
-                <div class="field">
-                  <div class="field-label"><span>Player count <button type="button" class="tip" aria-label="What is this?" data-tip="How many players the map seats (2-8). Also controllable directly from the top Match bar.">?</button></span><output id="players-out" class="big-out">4</output></div>
-                  <input type="range" id="player-count" min="2" max="8" value="4">
-                </div>
+              <div class="field" id="geography-field">
+                <div class="field-label"><span>Geography fidelity <button type="button" class="tip" aria-label="What is this?" data-tip="How strongly Auto follows the Middle-earth geography around your spot (coasts, mountains, deserts). 50 gives variety with regional flavor; 100 sticks tightly to the spot.">?</button></span><output id="geography-out">50</output></div>
+                <input type="range" id="geography" min="0" max="100" value="50">
+                <div class="range-ends" aria-hidden="true"><span>Any map anywhere</span><span>Balanced</span><span>True to spot</span></div>
               </div>
             </div>
           </div>
@@ -396,18 +392,18 @@
           <!-- TAB 5: OBJECTIVES & SEED -->
           <div class="tab-panel" data-panel="objectives">
             <div class="group-card">
-              <div class="split-2">
+              <div class="compact-controls-row">
                 <div class="field">
                   <div class="field-label"><span>Farm sites / base <button type="button" class="tip" aria-label="What is this?" data-tip="Minimum marked farm sites per base for AI players (default 6 yields ~11). Lower lets rock crowd in tighter.">?</button></span></div>
                   <select id="farm-min">
                     <option value="random">Random</option>
-                    <option value="1">1 (minimum)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                    <option value="1">1 (min)</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
                     <option value="5">5</option><option value="6" selected>6 (default)</option><option value="7">7</option><option value="8">8</option>
                     <option value="9">9</option><option value="10">10 (rich)</option>
                   </select>
                 </div>
                 <div class="field">
-                  <div class="field-label"><span>AI fortress sites <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible ExpansionLocator markers showing the AI where a second fortress fits.">?</button></span></div>
+                  <div class="field-label"><span>AI fortresses <button type="button" class="tip" aria-label="What is this?" data-tip="Invisible ExpansionLocator markers showing the AI where a second fortress fits.">?</button></span></div>
                   <select id="ai-expansion">
                     <option value="on" selected>On</option>
                     <option value="off">Off</option>
@@ -421,8 +417,8 @@
                 <h3>Creep lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per type. Blank = Random up to Max lairs; 0 = None.">?</button></h3>
                 <span class="muted small">Blank = Random &middot; 0 = None</span>
               </div>
-              <div id="lair-inputs" class="counter-grid cols-4"></div>
-              <div class="split-3 nested-row">
+              <div id="lair-inputs" class="counter-grid"></div>
+              <div class="compact-controls-row nested-row">
                 <div class="field">
                   <div class="field-label"><span>Max lairs <button type="button" class="tip" aria-label="What is this?" data-tip="Cap on Auto lairs (explicit typed counts aren't capped by this).">?</button></span></div>
                   <input type="number" id="max-lairs" min="0" max="40" step="1" value="16">
@@ -450,25 +446,28 @@
                 <h3>Capturable sites <button type="button" class="tip" aria-label="What is this?" data-tip="Exact counts per site type (max 10 total). Ports require deep water.">?</button></h3>
                 <span class="muted small">Max 10 total</span>
               </div>
-              <div id="site-inputs" class="counter-grid cols-4"></div>
+              <div id="site-inputs" class="counter-grid"></div>
             </div>
 
             <div class="group-card">
-              <div class="split-2">
+              <div class="compact-controls-row">
                 <div class="field">
-                  <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="Same seed + settings + spot builds the exact same map again.">?</button></span></div>
-                  <div class="inline">
-                    <input type="number" id="seed-input" placeholder="Random">
+                  <div class="field-label"><span>Seed <button type="button" class="tip" aria-label="What is this?" data-tip="Same seed + settings + spot builds the exact same map again. Rolling a seed also updates the Live Blueprint.">?</button></span></div>
+                  <div class="inline-tight">
+                    <input type="number" id="seed-input" placeholder="Auto (random)">
                     <button id="dice-btn" class="ghost small-btn" title="Pick a random seed">Roll</button>
+                    <button type="button" id="seed-clear-btn" class="ghost small-btn" title="Clear seed back to Auto">Auto</button>
                   </div>
                 </div>
                 <div class="field">
                   <div class="field-label"><span>Camera height <button type="button" class="tip" aria-label="What is this?" data-tip="Max in-game zoom-out height. Community: 650, Stock: 300.">?</button></span></div>
-                  <input type="number" id="camera-height" min="200" max="2000" step="20" placeholder="650">
-                  <div class="cam-chips">
-                    <button type="button" class="chip small-chip" data-cam="300">300 Stock</button>
-                    <button type="button" class="chip small-chip" data-cam="650">650 Std</button>
-                    <button type="button" class="chip small-chip" data-cam="900">900 Wide</button>
+                  <div class="inline-tight">
+                    <input type="number" id="camera-height" min="200" max="2000" step="20" placeholder="650">
+                    <div class="cam-chips" style="margin-top:0">
+                      <button type="button" class="chip small-chip" data-cam="300">300</button>
+                      <button type="button" class="chip small-chip" data-cam="650">650</button>
+                      <button type="button" class="chip small-chip" data-cam="900">900</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -491,11 +490,23 @@
               <i class="corner tr" aria-hidden="true"></i>
               <i class="corner bl" aria-hidden="true"></i>
               <i class="corner br" aria-hidden="true"></i>
-              <canvas id="blueprint-canvas" width="460" height="270"></canvas>
+              <canvas id="blueprint-canvas" width="460" height="285"></canvas>
               <div id="bp-world-pill" class="bp-overlay-pill">Auto terrain &middot; Auto water</div>
+            </div>
+            <div class="bp-seed-bar">
+              <span class="bp-seed-readout">
+                <span>Seed:</span>
+                <b id="bp-seed-val">Auto (random)</b>
+                <button type="button" class="tip" aria-label="How does seed affect the blueprint?" data-tip="Rolling or typing a seed deterministically rotates fortresses, shifts team formations, two-sided fronts, landforms, rivers, rock crags, and woods in this instant schematic preview. Exact in-game terrain is forged by the full engine from the same seed.">?</button>
+              </span>
+              <span class="bp-seed-btns">
+                <button type="button" id="bp-roll-seed" class="ghost small-btn" title="Roll a fresh seed to preview a new seeded variation on the blueprint">&#127922; Roll seed</button>
+                <button type="button" id="bp-clear-seed" class="ghost small-btn hidden" title="Clear locked seed back to Auto (draw a fresh random seed on Forge)">Auto</button>
+              </span>
             </div>
             <div class="bp-legend">
               <span><i class="bp-dot base"></i>Fortresses</span>
+              <span><i class="bp-dot clash"></i>Clash zone</span>
               <span><i class="bp-dot lair"></i>Lairs</span>
               <span><i class="bp-dot site"></i>Sites</span>
               <span><i class="bp-dot road"></i>Routes</span>
@@ -604,8 +615,34 @@
             <span id="history-pos" class="muted small"></span>
             <button type="button" id="hist-next" class="ghost small-btn" title="Next map (Right arrow)">&#9654;</button>
           </div>
+          <button type="button" id="studio-load-btn" class="ghost small-btn load-custom-btn" title="Load any map from your Map Library or a .zip / .map file to inspect its Plan, Clash Heatmap, 3D terrain, and stats">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5zM8 7v4M6 9h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Load custom map</span>
+          </button>
           <button type="button" id="reroll-btn" class="ghost small-btn" title="Forge another map from the same settings with a fresh seed">New seed</button>
           <button type="button" id="discard-others-btn" class="ghost small-btn danger hidden" title="Discard all unstarred maps (or every map except the current one)">Discard others</button>
+        </div>
+      </div>
+
+      <!-- EMPTY STUDIO LAUNCHER (when visiting Forged Maps before forging or loading a map) -->
+      <div id="studio-empty" class="studio-empty hidden">
+        <div class="studio-empty-card">
+          <i class="corner tl" aria-hidden="true"></i>
+          <i class="corner tr" aria-hidden="true"></i>
+          <i class="corner bl" aria-hidden="true"></i>
+          <i class="corner br" aria-hidden="true"></i>
+          <h2>Forged Maps Studio</h2>
+          <p class="muted">Inspect top-down terrain plans, <b>Clash Heatmaps</b>, walkable/buildable layers, interactive <b>3D terrain</b>, rush timings, and base fairness — for newly forged maps or any custom BFME2 map on your PC.</p>
+          <div class="studio-empty-actions">
+            <button type="button" id="empty-load-lib" class="primary">Load from Map Library</button>
+            <label class="ghost button-like" title="Inspect a .zip map archive or loose .map file without installing it">
+              <span>Open .zip or .map file&hellip;</span>
+              <input type="file" id="empty-load-file" accept=".zip,.map" hidden>
+            </label>
+            <button type="button" id="empty-go-forge" class="ghost">Go to War Table</button>
+          </div>
         </div>
       </div>
 
@@ -714,6 +751,8 @@
                 <div class="actions">
                   <button id="save-btn" class="primary">Install into BFME2</button>
                   <button id="run-btn">Install &amp; launch</button>
+                  <button id="open-in-lib-btn" class="primary hidden" title="View and edit this map in Map Library (camera, weather, activate/deactivate)">Open in Library</button>
+                  <button id="load-recipe-btn" class="ghost hidden" title="Load this map's embedded Map Forge settings into the War Table">Load recipe</button>
                   <button id="export-btn" title="Save as .zip to share before an online game">Export</button>
                   <button id="keep-seed-btn" class="ghost" title="Copy this seed into the War Table">Keep seed</button>
                 </div>
@@ -736,9 +775,10 @@
               <div class="dpanel active" data-dpanel="balance">
                 <div class="facts-top-grid">
                   <div class="fact-card">
-                    <div class="label">Region mix</div>
+                    <div class="label" id="mix-card-label">Region mix</div>
                     <div id="mix-bar" class="stack-bar"></div>
                     <div id="mix-legend" class="legend"></div>
+                    <div id="map-profile-pills" class="badges hidden"></div>
                   </div>
                   <div class="fact-card">
                     <div class="label">Playability checks</div>
@@ -935,9 +975,10 @@
                 <button id="mg-rename" class="ghost small-btn">Rename</button>
               </div>
               <div class="mg-btn-pair">
+                <button id="mg-inspect-studio" class="primary small-btn">Open in Studio</button>
                 <button id="mg-view" class="ghost small-btn">Inspect &amp; edit</button>
-                <button id="mg-use" class="ghost small-btn">Load into War Table</button>
               </div>
+              <button id="mg-use" class="ghost small-btn">Load into War Table</button>
             </div>
           </div>
 
@@ -982,6 +1023,36 @@
     <button type="button" id="board-modal-close" class="ghost small-btn">Done</button>
   </div>
   <div class="board-modal-body" id="board-modal-host"></div>
+</div>
+
+<!-- Load Custom Map into Studio Modal -->
+<div id="load-map-modal" class="load-map-modal hidden" role="dialog" aria-label="Load custom map into Forged Maps Studio">
+  <div class="map-modal-bar">
+    <strong>Load Custom Map into Studio</strong>
+    <span class="muted small">Inspect any active, stored, or local map &mdash; Plan, Clash Heatmap, 3D view &amp; tactical stats</span>
+    <div class="inline-tight" style="margin-left:auto">
+      <label class="primary button-like small-btn" title="Open a .zip map archive or loose .map file straight from your PC (does not install it)">
+        <span>Open .zip / .map file&hellip;</span>
+        <input type="file" id="lm-file-input" accept=".zip,.map" hidden>
+      </label>
+      <button type="button" id="load-map-close" class="ghost small-btn">Close</button>
+    </div>
+  </div>
+  <div class="lm-toolbar">
+    <input type="search" id="lm-search" placeholder="Search your Map Library&hellip;">
+    <div class="filter-pills" id="lm-status-filter">
+      <button type="button" class="fpill on" data-lmstatus="all">All</button>
+      <button type="button" class="fpill" data-lmstatus="active">In Game</button>
+      <button type="button" class="fpill" data-lmstatus="inactive">Stored on PC</button>
+    </div>
+    <div class="filter-pills" id="lm-kind-filter">
+      <button type="button" class="fpill on" data-lmkind="all">All types</button>
+      <button type="button" class="fpill" data-lmkind="other">Custom / Other</button>
+      <button type="button" class="fpill" data-lmkind="forged">Map Forge</button>
+    </div>
+  </div>
+  <div id="lm-drop-hint" class="lm-drop-hint">Click any map below to open it in Studio &mdash; or drag &amp; drop a <b>.zip</b> / <b>.map</b> file anywhere in this window.</div>
+  <div id="lm-grid" class="lm-grid"></div>
 </div>
 
 <!-- Settings drawer -->
