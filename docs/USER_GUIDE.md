@@ -408,10 +408,11 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   Balanced up every side gets the same pattern, mirrored. Away from the arcs the land leans to ridges, valleys and
   open ground rather than one great feature in the middle. Islands keep an island a team.
 - **The front between two sides.** On a 1v1 or a two-team map, how the two sides meet is drawn per map as well: about
-  a third stay open ground, as the land made them; the rest raise a ridge of rock along the line between the sides
+  three in ten stay open ground, as the land made them; the rest raise a ridge of rock along the line between the sides
   with *two ways* through it, *three ways*, *two narrow passes* through a thicker ridge (never on a 1v1, whose ways
   are kept wide), or a block across the middle with the ways round both its ends (*flanks*) - two or three crags
-  with lower rock saddles between them. Ridges are bold, and bolder on bigger maps. The roads go through the gaps. A
+  with lower rock saddles between them - or, instead of rock, a *river* along the line, too deep to wade, crossed
+  only at two or three wide fords. Ridges are bold, and bolder on bigger maps. The roads go through the gaps. A
   ridge is never laid where it would leave only one way between two enemies, or cut a base off: it is tried again
   with wider ways or one way fewer, and if that fails too the land is left as it was - nor where a river
   or strait already parts the sides, nor on uneven teams (their pocket has its own walls). On a fair map both sides

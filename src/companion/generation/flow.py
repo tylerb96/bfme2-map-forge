@@ -22,9 +22,9 @@ STREAM = 8100
 # P3 (owner 2026-12-11, front.py): on a map with two sides, the front between them as a goal - two or three ways
 # through a wall of rock, two narrow passes, or the ways round a block across the middle. Natural stays the
 # commonest: open ground is a kind too.
-KINDS = ('classic', 'natural', 'two', 'three', 'passes', 'flanks')
+KINDS = ('classic', 'natural', 'two', 'three', 'passes', 'flanks', 'river')
 AUTO_WEIGHTS = {'natural': 1.0}
-TWO_SIDED_WEIGHTS = {'natural': .34, 'two': .2, 'three': .16, 'passes': .12, 'flanks': .18}
+TWO_SIDED_WEIGHTS = {'natural': .3, 'two': .17, 'three': .13, 'passes': .1, 'flanks': .15, 'river': .15}
 
 
 def two_sided(player_count, teams):
