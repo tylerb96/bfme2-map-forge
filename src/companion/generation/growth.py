@@ -186,6 +186,34 @@ def ramps_at(land, spots, count, radius=None):
     return f
 
 
+def ramps_across(land, pts, every, count, reach, radius=None):
+    """Ramps (0..1) for a long feature along `pts` (a trench, a ridge): like ramps_at at every `every`-th point, but
+    each a band straight across the feature - `radius` along it, out to `reach` either side of its line - not a disc.
+    A disc on a trench wider than itself was a round mound in the floor ringed by its banks, and on a thick ridge a
+    round bowl, not a way through (2026-12-11, a 3v3's two perfect rings). The same dice as ramps_at."""
+    spots = list(pts[::every])
+    inside = [k for k, p in enumerate(spots) if 0 < p[0] < land.ex and 0 < p[1] < land.ey] or list(range(len(spots)))
+    picks = [inside[i] for i in land.rng.sample(range(len(inside)), min(count, len(inside)))] if inside else []
+    r = radius if radius is not None else land.rng.uniform(170, 260)
+    f = np.zeros(land.x.shape)
+    # its sides wander and fade over a wide band: a band with straight sides read as a cut made with a ruler
+    wob = fbm(land.x, land.y, scale=230.0, seed=land.seed + 9331, octaves=2)
+    wob2 = fbm(land.x + 900, land.y - 400, scale=300.0, seed=land.seed + 9332, octaves=2)
+    for k in picks:
+        j = k * every
+        a, c = pts[max(0, j - 1)], pts[min(len(pts) - 1, j + 1)]
+        tx, ty = c[0] - a[0], c[1] - a[1]
+        L = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / L, ty / L
+        px, py = pts[j]
+        along = np.abs((land.x - px) * tx + (land.y - py) * ty)
+        across = np.abs(-(land.x - px) * ty + (land.y - py) * tx)
+        along = along + .45 * r * wob
+        across = across + 160 * wob2
+        f = np.maximum(f, (1 - smoothstep(r * .35, r * 1.3, along)) * (1 - smoothstep(reach, reach + 300, across)))
+    return f
+
+
 def lobed(land, cx, cy, r, salt=0):
     rng = land.rng
     d = np.hypot(land.x - cx, land.y - cy) / r
@@ -240,7 +268,8 @@ def trench(land):
     depth = rng.triangular(25, 80, 35)
     floor = rng.uniform(350, 950)
     d = seg_dist(land, pts)
-    return wall(floor / 2 - d, -depth, kind, ramps_at(land, pts[::4], rng.randint(2, 4))), \
+    reach = floor / 2 + .75 * depth / RAMP_SLOPE + 60           # past the banks either side, eased as a ramp
+    return wall(floor / 2 - d, -depth, kind, ramps_across(land, pts, 4, rng.randint(2, 4), reach)), \
         dict(kind='trench', edge=kind, depth=round(depth), floor=round(floor))
 
 
@@ -259,7 +288,8 @@ def ridge(land):
     d = seg_dist(land, pts)
     body = 1 - smoothstep(width * .5, width * .5 + 1.5 * h / SLOPES_NOW['cliff'] + 40, d)
     crest = h * body * (.75 + .25 * (1 - smoothstep(0, width * .5, d)))
-    passes = ramps_at(land, pts[::3], rng.randint(2, 4), radius=rng.uniform(260, 420))
+    passes = ramps_across(land, pts, 3, rng.randint(2, 4), width * .5 + 1.5 * h / SLOPES_NOW['cliff'] + 100,
+                          radius=rng.uniform(260, 420))
     return crest * (1 - passes), dict(kind='ridge', height=round(h))
 
 

@@ -419,6 +419,10 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **Woods of a base's own.** Most bases have a wood or two near them, among the farm sites or over a road, so the
   ground round a fortress isn't the same open plain on every map; how many and where is drawn per map (on a fair
   map every base alike). Where the region has few trees, these woods are small too.
+- **Groves by the roads.** Out in the ground between the bases, a map may have a few small woods right beside its
+  roads - a few dozen trees on one side, now and then both - where units can wait hidden for whoever comes along,
+  more often by a ford. None to four a map by chance (on a fair map every share has the same); thinner in open
+  country, none where the land has almost no trees. The road itself stays clear.
 - **Life.** Each place gets the life that belongs there: livestock grazing by the hamlets (sheep in the Shire,
   horses in Rohan, goats in the hills), a village green of grass, flowers, hedges, fruit trees and a corn patch,
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
