@@ -33,6 +33,15 @@ BASE_CLEAR = 850.0         # no wall within this of a base
 MIN_SPAN = 1800.0          # a frontier shorter than this (over dry land) gets no wall
 DRY_FRONT = .6             # under this share of the frontier on dry land, the water is the front already
 TAPER = 320.0              # a wall's end narrows to a point over this
+# A 1v1's narrowest land front under 1,000 is a fault the pipeline makes the map again for (pipeline.NARROW_1V1,
+# owner 2026-11-28: 1v1s almost never meat grinders) - so a 1v1's ways are wide enough to sum past it, and it is
+# never two narrow passes (they sum to ~600: every such attempt was thrown out, 2026-12-11).
+DUEL_GAP = {'two': 620.0, 'three': 440.0}
+BOLD_AT = 6000.0           # the map width (the shorter side) at which a ridge has its middling boldness
+# When a front can't be built as drawn (it would leave one way, or its gaps fall too close), it is tried again
+# wider or with a gap fewer before the map is left open (owner 2026-12-11, from examples: "yeah take it").
+RETRIES = {'three': (('three', 1.4), ('two', 1.0), ('two', 1.5)), 'two': (('two', 1.5), ('two', .75)),
+           'passes': (('passes', 1.5), ('two', 1.2)), 'flanks': (('two', 1.2), ('two', 1.6))}
 
 
 def _why(*a):
@@ -45,7 +54,7 @@ def _smooth(a, b, v):
     return s * s * (3 - 2 * s)
 
 
-def shape(t, kind, seed, center):
+def _shape(t, kind, seed, center, gap_mult=1.0):
     """Raise the front for `kind` (one of KINDS) on terrain `t` after its roads are routed. Returns an info
     dict (what was built) or None when the map has no two sides, or no frontier long enough over land."""
     from companion.generation import terrain as T
@@ -95,6 +104,9 @@ def shape(t, kind, seed, center):
     mid, span = (lo + hi) / 2, hi - lo
 
     # the kind's shape (all its own dice)
+    duel = len(A) == 1 and len(B) == 1
+    if duel and kind == 'passes':
+        kind = 'two'                  # (a 1v1 is never narrow passes: see DUEL_GAP)
     if kind == 'two':
         a = rng.uniform(.17, .28)
         fracs, gap, half = [.5 - a, .5 + a], rng.uniform(420, 620), rng.uniform(90, 150)
@@ -108,6 +120,16 @@ def shape(t, kind, seed, center):
         b = rng.uniform(.2, .3)
         fracs, gap, half = None, None, rng.uniform(260, 420)
     height = rng.uniform(170, 250)
+    if duel and gap is not None:
+        gap = max(gap, DUEL_GAP[kind])
+    # Bold, and bolder on a bigger map (owner 2026-12-11, choosing from examples: "I like bolder and maybe scale
+    # it larger on bigger maps"): ~1.5x thicker and ~1.3x taller at a 6,000-wide map, up to ~2x / 1.6x on the
+    # largest, a little less on small ones (where a thick ridge would leave no room for its ways).
+    size = min(ex, ey) / BOLD_AT
+    half *= 1.5 * float(np.clip(size, .8, 1.35))
+    height *= 1.3 * float(np.clip(size, .9, 1.25))
+    if gap is not None:
+        gap *= gap_mult
     wander = rng.uniform(110, 230) if not fair else rng.uniform(80, 150)
     wob = fbm(nx, ny, scale=rng.uniform(380, 560), seed=seed + STREAM + 1, octaves=3)
     crag = fbm(nx, ny, scale=rng.uniform(140, 220), seed=seed + STREAM + 2, octaves=2)
@@ -197,6 +219,14 @@ def shape(t, kind, seed, center):
     fade = _smooth(BASE_CLEAR, BASE_CLEAR + 300, t.start_dist) * _smooth(40, 140, t.water_dist)
     prof = np.clip(1 - (dist - width_here) / 70, 0, 1)
     lift = height * (1 + .35 * crag) * prof * fade * keep
+    if fracs is None:
+        # The block as two or three crags (owner 2026-12-11: "the crags are good as long as the gameplay isn't
+        # affected"): peaks along it with saddles between at under half their height - still rock (over 40 high),
+        # so the ways round its ends are the only ways, as before.
+        k_ = 2 + rng.randrange(2)
+        u_ = (p - mid) / max(b * span, 1.0)
+        peaks = np.cos(math.pi * k_ * u_ / 2 + .4 * gwob) ** 2
+        lift = lift * (.42 + .58 * peaks) * (1 + .25 * crag)
     wall = (lift > 40) & keep
     if not wall.any():
         _why('no wall')
@@ -280,3 +310,19 @@ def _reroute(t, wall, A, B, centres, seed):
             made.append(l1 + l2[1:])
     t.corridors = keep + made
     t.corridor_dist = distance_to(T._rasterize(t, t.corridors)) * T.CELL
+
+
+def shape(t, kind, seed, center):
+    """Raise the front for `kind` (one of KINDS) on terrain `t` after its roads are routed: as drawn, else (when
+    that would leave one way, cut a base off, or has no room for its gaps) once or twice again with wider gaps
+    or a gap fewer (RETRIES; their own dice). Returns an info dict - `undone` set if every try was taken back,
+    `adapted` naming the try that stood - or None when the map has no front to shape."""
+    first = _shape(t, kind, seed, center)
+    if first is not None and not first.get('undone'):
+        return first
+    for k, (kind2, wider) in enumerate(RETRIES.get(kind, ())):
+        again = _shape(t, kind2, seed + 7 * (k + 1), center, gap_mult=wider)
+        if again is not None and not again.get('undone'):
+            again['adapted'] = f'{kind} -> {kind2}, gaps x{wider}'
+            return again
+    return first

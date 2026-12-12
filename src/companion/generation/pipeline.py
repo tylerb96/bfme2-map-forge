@@ -582,8 +582,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         warnings.append(f'Only {min(per_base)} farm sites fit at a base on these islands (you asked for at least '
                         f'{farm_min}) - every base gets {"an Outpost" if island_outposts == 1 else "two Outposts"} '
                         f'on its own island instead, which bring in resources quickly.')
-    economy.level_pads(t, farms)
+    economy.level_pads(t, farms)      # (only the rough core sites taken to reach the minimum: their footprint)
     t.regrade()
+    n_core = len(farms)               # (economy.settle: these may be levelled again at the end, the rest only dropped)
     per_start = [sum(1 for *_, s in farms if s == i) for i in range(len(starts))]
     # Short of a normal economy without having been asked for less (a low
     # farm setting already says so; 'another seed' wouldn't help it).
@@ -1088,8 +1089,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     more = economy.plan_more(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed, farms,
                              minimum=farm_min, avoid=[(x, y) for _, x, y, *_ in placed_lairs + placed_sites])
     if more:
-        economy.level_pads(t, more)
-        t.regrade()
+        if below:
+            economy.level_pads(t, more)   # (underground's hall floors: levelled as before; above, none is - they go
+            t.regrade()                   # only where a farm already fits)
         farms = farms + more
     # Field farms all over the map where the ground already suits one - no pad levelled (economy.plan_field).
     field = economy.plan_field(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed, farms,
@@ -1117,7 +1119,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     objectives = [(x, y, lairs.GUARD_RANGE.get(k, 250.0)) for k, x, y, _ in placed_lairs]
     objectives += [(x, y, 190.0) for k, x, y, *_ in placed_sites]
     worn = [(x, y, 270.0) for x, y in starts] + [(x, y, 85.0) for _, x, y, *_ in placed_lairs + placed_sites]
-    hard, soft = vegetation.masks(t, farms, objectives)
+    hard, soft = vegetation.masks(t, farms, objectives, builds=True)
     field_mask = np.zeros(t.z.shape, bool)
     area_factor = (width * height) / (500.0 * 500.0)
     if below:
@@ -1178,6 +1180,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Heights are final: refresh derived fields and write them ----------------------------------
     if options.rock == 'none' and not below:
         terrain.ease_impassable(t)       # (the steps since the build - pools, shores, pads - steepened some)
+    if not below:
+        # A farm site whose ground the later steps tilted (a hamlet's or scene's pad easing out beside it) - a core
+        # site gets its footprint levelled again, any other is left out (economy.settle).
+        farms, settled = economy.settle(t, farms, n_core)
+        if any(settled.values()):
+            feature_report['farms_settled'] = settled
     t.refresh()
     if eco.snowline is not None and not below:
         # The snow line stands above the map's own ground, not at one height for every map: the bases' level varies

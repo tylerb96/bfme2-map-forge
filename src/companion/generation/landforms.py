@@ -372,10 +372,20 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         z = z + (34 + 22 * rough) * rng.uniform(.9, 1.4) * crest * field * keep
     elif form == 'drumlins':
         heading = rng.uniform(0, math.pi)
-        u = sx * math.cos(heading) + sy * math.sin(heading)
-        v = -sx * math.sin(heading) + sy * math.cos(heading)
-        hills = np.clip(2 * fbm(u / 3.2, v, scale=rng.uniform(220, 330), seed=seed + 1597, octaves=2), 0, 1.2) ** 1.3
-        z = z + (60 + 40 * rough) * rng.uniform(.9, 1.3) * hills * keep
+        # A drumlin field, not rows of waves (owner 2026-12-11, of a 1v1 striped edge to edge: "Those maps with the
+        # 'waves' look weird"): the hills were one field stretched 3.2x along one heading over the whole map, 60-130
+        # high - parallel ridges whose steep sides took the rock texture. Now less stretched, their lines bending
+        # (the frame warped), in swarms over part of the land, and lower. Own dice (seed + 1601), so the landform's
+        # other draws keep.
+        drng = random.Random(seed + 1601)
+        wu = sx + drng.uniform(300, 500) * fbm(sx, sy, scale=drng.uniform(1300, 1900), seed=seed + 1602, octaves=2)
+        wv = sy + drng.uniform(300, 500) * fbm(sx + 1700, sy - 900, scale=drng.uniform(1300, 1900), seed=seed + 1603, octaves=2)
+        u = wu * math.cos(heading) + wv * math.sin(heading)
+        v = -wu * math.sin(heading) + wv * math.cos(heading)
+        hills = np.clip(2 * fbm(u / drng.uniform(1.9, 2.5), v, scale=rng.uniform(220, 330), seed=seed + 1597, octaves=2),
+                        0, 1.2) ** 1.3
+        swarm = smoothstep(-.15, .3, fbm(sx, sy, scale=drng.uniform(1400, 2000), seed=seed + 1604, octaves=2))
+        z = z + (42 + 30 * rough) * rng.uniform(.9, 1.3) * hills * swarm * keep
     elif form == 'badlands':
         gullies = (1 - np.abs(fbm(sx, sy, scale=rng.uniform(420, 650), seed=seed + 1598, octaves=4))) ** 5
         z = z - (28 + 25 * rough) * gullies * keep

@@ -35,15 +35,34 @@ FARM_TEMPLATE = 'FarmTemplate'
 FARM_GAP = 480.0                      # the stock minimum spacing between markers
 # (inner radius, outer radius, how many) per ring, from the stock map's rings.
 FARM_RINGS = ((540.0, 700.0, 3), (860.0, 1100.0, 4), (1180.0, 1460.0, 3))
-PAD_FLAT, PAD_BLEND = 165.0, 300.0    # levelled radius around a marker, and where it eases out
+PAD_FLAT, PAD_BLEND = 165.0, 300.0    # the ground round a marker judged for a farm: its broad lie, and the frame
+# The farm itself: the game builds only where its footprint (a 56 x 75 box, ini FarmInterface; any turn: within
+# FOOT of the marker) rises and falls no more than AllowedHeightVariationForBuilding (gamedata.ini: 10). Farm
+# sites go where the ground already allows it - moved a little to find such ground, or left out (owner
+# 2026-12-11: "don't change for farm sites except for core farms and even then err on the side of not leveling the
+# ground and just moving the farm a bit or not adding it"). Only a core site taken to reach a base's farm minimum
+# (plan's last, rough pass) may have its own footprint levelled - no wider than FOOT_LEVEL, eased over
+# FOOT_EASE. (Every pad was levelled to 165 and eased over 300 before: round terraces cut into the slopes.)
+FOOT = 55.0                           # the footprint's reach from the marker
+FOOT_RELIEF = 7.0                     # most rise and fall within FOOT for a site left as it is (the game: 10)
+FOOT_ROUGH = 30.0                     # ...for a core site levelled to reach the minimum
+FOOT_LEVEL, FOOT_EASE = 75.0, 130.0      # (flatten_pad is fully level to ~3/4 of its flat radius: FOOT)
 PAD_CLEAR = 270.0                     # no trees, rocks or lairs within this of a marker
 
 
-def _valid(t, starts, own, x, y, strict=True, hard=False):
+def foot_relief(t, x, y):
+    """How far the ground rises and falls under a farm at (x, y) (within FOOT)."""
+    (rs, cs), d = t.window(x, y, FOOT)
+    patch = t.z[rs, cs][d < FOOT]
+    return float(np.ptp(patch)) if patch.size else 999.0
+
+
+def _valid(t, starts, own, x, y, strict=True, hard=False, level=False):
     """Can base `own` have a farm marker at (x, y)? strict: the first
     choice's ground rules; not strict: relaxed for a crowded base; hard: the
-    last resort for a base short of its minimum - rougher ground (its pad is
-    levelled anyway) nearer roads and water."""
+    last resort for a base short of its minimum - rougher ground nearer roads
+    and water; level: (a core site, hard) its footprint may be levelled
+    (FOOT_ROUGH), else the ground under the farm must already suit it."""
     ex, ey = t.extent
     inset = 320.0
     if not (inset < x < ex - inset and inset < y < ey - inset):
@@ -72,6 +91,9 @@ def _valid(t, starts, own, x, y, strict=True, hard=False):
         (rs, cs), d = t.window(x, y, 150)
         if rock[rs, cs][d < 150].any():
             return False              # off the rock (underground: on the hall floor)
+    if not getattr(t, 'below', False) and foot_relief(t, x, y) > (FOOT_ROUGH if level else FOOT_RELIEF):
+        return False                  # the farm couldn't be built here as the ground lies (underground: its own
+                                      # hall floors, every pad levelled - see level_pads)
     (rs, cs), d = t.window(x, y, PAD_FLAT)
     patch = t.z[rs, cs][d < PAD_FLAT]
     relief = float(np.ptp(patch)) if patch.size else 999.0
@@ -163,7 +185,7 @@ def plan(t, starts, center, symmetric, seed, rings=FARM_RINGS, gap=FARM_GAP, min
                 if have >= want:
                     break
                 p = position(i, r, theta)
-                if _valid(t, starts, i, *p, strict=False, hard=hard) and spaced([p]):
+                if _valid(t, starts, i, *p, strict=False, hard=hard, level=hard) and spaced([p]):
                     chosen.append((p[0], p[1], i))
                     have += 1
     return chosen
@@ -245,7 +267,8 @@ def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
                     added.append((p[0], p[1], i))
                     got[i] += 1
     # Before the fairness trim, the bases still short of the target look again on rougher ground, nearer water
-    # and roads, a little tighter (each pad is levelled anyway) - so the trim below takes less from the others
+    # and roads, a little tighter (where the farm's own ground suits it; nothing is levelled for these) - so the
+    # trim below takes less from the others
     # (owner 2026-12-01: "there should be more farms placed around a few of the fortresses. There's empty areas
     # that appear to be able to have a farm and yet nothing is there" - the trim had cut them to the poorest + 2).
     short = [i for i in range(len(starts)) if count(i) < target]
@@ -289,7 +312,8 @@ def _field_ok(t, x, y, reach_any, avoid, start_from=FIELD_FROM):
         return False
     (rs, cs), d = t.window(x, y, FIELD_FLAT)
     inside = d < FIELD_FLAT
-    if float(np.ptp(t.z[rs, cs][inside])) > FIELD_RELIEF:
+    if float(np.ptp(t.z[rs, cs][inside])) > FIELD_RELIEF or \
+            (not getattr(t, 'below', False) and foot_relief(t, x, y) > FOOT_RELIEF):
         return False
     rock = getattr(t, 'rock', None)
     if rock is not None and rock[rs, cs][inside].any():
@@ -357,8 +381,40 @@ def plan_field(t, starts, center, symmetric, seed, chosen, avoid=()):
 
 
 def level_pads(t, farms):
+    """Level the footprint of each core site (plan's) whose ground the farm couldn't be built on as it lies - the
+    few taken on rough ground to reach a base's minimum; the rest are left alone. Underground (the designed hall
+    floors, their own rules) every pad is levelled as before. Returns how many."""
+    if getattr(t, 'below', False):
+        for x, y, _ in farms:
+            t.flatten_pad(x, y, PAD_FLAT, PAD_BLEND)
+        return len(farms)
+    n = 0
     for x, y, _ in farms:
-        t.flatten_pad(x, y, PAD_FLAT, PAD_BLEND)
+        if foot_relief(t, x, y) > FOOT_RELIEF:
+            t.flatten_pad(x, y, FOOT_LEVEL, FOOT_EASE)
+            n += 1
+    return n
+
+
+FOOT_GAME = 9.0                       # the game's AllowedHeightVariationForBuilding (10), a little in hand
+
+
+def settle(t, farms, n_core):
+    """Once the heights are final: each farm site whose ground rises and falls more than FOOT_GAME under the farm -
+    tilted since it was planned, by a pad easing out beside it - is levelled again under its own footprint if it is
+    one of the first n_core (the core sites, plan's), else left out (owner 2026-12-11: "just moving the farm a bit
+    or not adding it"). Returns (the farms kept, {'levelled': n, 'dropped': n})."""
+    kept, levelled, dropped = [], 0, 0
+    for k, (x, y, s) in enumerate(farms):
+        if foot_relief(t, x, y) <= FOOT_GAME:
+            kept.append((x, y, s))
+        elif k < n_core:
+            t.flatten_pad(x, y, FOOT_LEVEL, FOOT_EASE)
+            kept.append((x, y, s))
+            levelled += 1
+        else:
+            dropped += 1
+    return kept, dict(levelled=levelled, dropped=dropped)
 
 
 def place(m, farms):

@@ -38,6 +38,9 @@ def choose(option, seed, player_count, teams):
         return option
     rng = random.Random(seed + STREAM)
     weights = TWO_SIDED_WEIGHTS if two_sided(player_count, teams) else AUTO_WEIGHTS
+    if player_count == 2 and 'passes' in weights:
+        # a 1v1 is never narrow passes (front.DUEL_GAP): their share goes to two ways
+        weights = dict(weights, two=weights['two'] + weights['passes'], passes=0.0)
     return odds.draw('flow', list(weights), list(weights.values()), rng)
 
 

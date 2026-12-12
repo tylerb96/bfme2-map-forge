@@ -358,7 +358,12 @@ def swells(land):
     wy = land.y + warp * fbm(land.x - 2300, land.y + 900, scale=rng.uniform(800, 1400), seed=land.seed + 9361, octaves=2)
     u = (wx * math.cos(a) + wy * math.sin(a)) / wl * 2 * math.pi
     amp = rng.uniform(8, 20)
-    return amp * (np.sin(u) ** 2 * 2 - 1), dict(kind='swells', wavelength=round(wl))
+    # Swells in patches at their own wavelength (owner 2026-12-11, of a 1v1 striped edge to edge: "Those maps with
+    # the 'waves' look weird"): sin^2 ran at half the wavelength drawn (~300-550) over the whole map - rows of
+    # stripes. Now a full wave per wavelength, fading in and out over the land. Own dice (seed + 9362).
+    srng = random.Random(land.seed + 9362)
+    patch = smoothstep(-.1, .35, fbm(land.x, land.y, scale=srng.uniform(1300, 1900), seed=land.seed + 9363, octaves=2))
+    return amp * np.sin(u) * patch, dict(kind='swells', wavelength=round(wl))
 
 
 GROWERS = dict(step=step, trench=trench, ridge=ridge, raise_=raise_, sink=sink, ring=ring, cells=cells, swells=swells)

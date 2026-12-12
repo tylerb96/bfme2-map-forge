@@ -80,8 +80,10 @@ SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
 SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
 
 
-def masks(t, farms, objectives):
-    """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]."""
+def masks(t, farms, objectives, builds=False):
+    """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]. builds: the masks for hamlets, ruins, scenes
+    and landmarks, which keep off the farm sites as before (a building on a site would take it from the AI); the
+    trees don't - a farm built in a wood clears its own ground (owner 2026-12-11: "Farms override trees")."""
     # Trees may stand at the verge of a road (as on the stock maps), so the
     # solid-object exclusion is narrower than the graded corridor itself.
     # Base yards dressed like the official ones (owner 2026-11-30: "the areas around the fortresses ...
@@ -115,6 +117,12 @@ def masks(t, farms, objectives):
         (rs, cs), d = t.window(x, y, clear)
         hard[rs, cs] |= d < clear
         soft[rs, cs] |= d < clear * .6
+    if builds:
+        from companion.generation.economy import PAD_CLEAR
+        for x, y, _ in farms:
+            (rs, cs), d = t.window(x, y, PAD_CLEAR)
+            hard[rs, cs] |= d < PAD_CLEAR * .85
+            soft[rs, cs] |= d < PAD_CLEAR * .7
     footprint = np.zeros(hard.shape, bool)     # (no gap in the woods: only rocks and props keep off a farm's ground)
     for x, y, _ in farms:
         (rs, cs), d = t.window(x, y, FARM_FOOTPRINT)
