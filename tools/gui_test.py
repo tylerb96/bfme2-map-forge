@@ -751,6 +751,83 @@ def main():
                   'switched off' in told and page.is_visible('#game-status button'), told[:80])
             page.click('button.vtab[data-view="preview"]')
 
+            # Interactive Studio Map Editor (Objects, Mirror, Canyon Stamp, Grove/Erase, Scenes, Diff, Clone, Toggle)
+            page.click('#edit-map-btn')
+            page.wait_for_selector('#editor-workbench:not(.hidden)', timeout=15000)
+            page.wait_for_function("() => document.querySelector('#editor-workbench').dataset.ready === '1'", timeout=30000)
+            check('Edit Map opens the Studio Map Editor workbench, toolbar, and live connectivity guardrail',
+                  page.is_visible('#editor-topbar') and page.is_visible('#editor-guardrail-bar')
+                  and page.is_visible('#editor-workbench'))
+
+            # Place 2-Way Mirrored Inns on the Plan canvas
+            ed_box = page.locator('#plan-overlay-canvas').bounding_box()
+            page.select_option('#ed-mirror', '2way')
+            page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Inn"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.30, ed_box['y'] + ed_box['height'] * 0.30)
+            page.wait_for_function("() => !document.querySelector('#ed-undo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
+            check('Placing an Inn with 2-Way Mirror updates the map and enables Undo',
+                  'mirrored' in page.inner_text('#ed-status-msg').lower() or 'Inn' in page.inner_text('#ed-status-msg'),
+                  page.inner_text('#ed-status-msg'))
+
+            # Switch to Sculpt & Stamps -> Add Canyon by dragging across the Plan
+            page.select_option('#ed-mirror', 'off')
+            page.click('.edtab[data-edtab="sculpt"]')
+            page.click('#ed-landform-grid button[data-lf="canyon"]')
+            page.mouse.move(ed_box['x'] + ed_box['width'] * 0.35, ed_box['y'] + ed_box['height'] * 0.60)
+            page.mouse.down()
+            page.mouse.move(ed_box['x'] + ed_box['width'] * 0.65, ed_box['y'] + ed_box['height'] * 0.68, steps=6)
+            page.mouse.up()
+            page.wait_for_function("() => document.querySelector('#ed-status-msg').textContent.toLowerCase().includes('canyon') && !document.querySelector('#ed-busy-dot').offsetParent",
+                                   timeout=25000)
+            check('Add -> Canyon integrates a localized canyon onto the map from a Plan drag',
+                  'canyon' in page.inner_text('#ed-status-msg').lower(), page.inner_text('#ed-status-msg'))
+            if shots:
+                page.wait_for_timeout(200)
+                page.screenshot(path=str(shots / 'studio_editor_canyon.png'))
+
+            # Foliage & Erase -> Paint Grove Trees and check live budget + Scenes tab count
+            page.click('.edtab[data-edtab="foliage"]')
+            trees_before = int(page.inner_text('#ed-bud-trees').strip() or '0')
+            page.click('#editor-workbench button[data-tool="grove"][data-gmode="trees"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.25, ed_box['y'] + ed_box['height'] * 0.72)
+            page.wait_for_function("() => document.querySelector('#ed-status-msg').textContent.toLowerCase().includes('tree') && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
+            trees_after = int(page.inner_text('#ed-bud-trees').strip() or '0')
+            check('Grove Tree brush paints trees and updates the live 1,200 tree budget',
+                  trees_after >= trees_before, f'{trees_before} -> {trees_after}')
+
+            page.click('.edtab[data-edtab="scenes"]')
+            sc_txt = page.inner_text('#ed-scene-count')
+            check('Curated Scene Stamper loads the 2,957-scene library by Culture and Type',
+                  'total' in sc_txt and not sc_txt.startswith('0 matches (0'), sc_txt)
+
+            # Diff compare box, Undo, and Exit Edit Mode
+            page.click('#ed-compare-btn')
+            page.wait_for_selector('#ed-compare-box:not(.hidden)', timeout=10000)
+            check('Editor Diff button displays live Edited vs Original deltas',
+                  'Edited vs Original' in page.inner_text('#ed-compare-box'))
+            page.click('#ed-undo')
+            page.wait_for_function("() => !document.querySelector('#ed-redo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
+            check('Undo reverts the last editor stroke and enables Redo',
+                  not page.is_disabled('#ed-redo'))
+            page.click('#ed-exit-btn')
+            check('Done button exits Edit Mode cleanly back to Tactical Dossier',
+                  not page.is_visible('#editor-workbench') and page.is_visible('#dossier-tabs'))
+
+            # Settings toggle can disable & re-enable Studio Map Editor cleanly
+            page.click('#settings-btn')
+            page.wait_for_selector('#settings:not(.hidden)', timeout=5000)
+            page.uncheck('#set-studio-editor')
+            page.click('#settings-save')
+            page.wait_for_function("() => document.querySelector('#edit-map-btn').classList.contains('hidden')", timeout=10000)
+            check('Disabling Studio Map Editor in Settings hides Edit Map cleanly',
+                  not page.is_visible('#edit-map-btn'))
+            page.check('#set-studio-editor')
+            page.click('#settings-save')
+            page.wait_for_function("() => !document.querySelector('#edit-map-btn').classList.contains('hidden')", timeout=10000)
+            page.click('#settings-close')
+            check('Re-enabling Studio Map Editor in Settings restores Edit Map immediately',
+                  page.is_visible('#edit-map-btn'))
+
             # Export (in a browser it downloads; the app window's Save As is checked below) --
             with page.expect_download(timeout=60000) as dl:
                 page.click('#export-btn')

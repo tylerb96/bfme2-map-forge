@@ -25,6 +25,8 @@ DEFAULTS = {
     # now (owner 2026-12-01: "I dont want to force an update"). A new key, so the old 'auto_update' (on by
     # default, and saved by every Save settings) doesn't carry the countdown over.
     'auto_install': False,
+    # Interactive Studio Map Editor inside Forged Maps Studio. Toggle off in Settings to hide editor tools cleanly.
+    'studio_editor_enabled': True,
 }
 
 # BFME2 has shipped under both of these user-data folder names; which one the

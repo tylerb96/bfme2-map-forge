@@ -1419,3 +1419,34 @@ def export_group(root: Path, group_id: str) -> tuple[str, bytes]:
     _, data = export_many(root, members)
     safe = _PREFIX_FORBIDDEN.sub('', g['name']).strip().rstrip('.') or 'group'
     return f'{safe}.zip', data
+
+
+def write_studio_working_files(folder: Path, result, *, write_map: bool = True,
+                               write_origin: bool = False, clear_caches: bool = True):
+    """Persist a Studio scratch project's preview, minimap, uncompressed working .map,
+    and map.ini, invalidating cached overlays and 3D meshes."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if getattr(result, 'preview_image', None) is not None:
+        result.preview_image.convert('RGB').save(folder / 'preview.png')
+    if getattr(result, 'minimap_image', None) is not None:
+        result.minimap_image.save(folder / 'minimap.png')
+    if write_origin and getattr(result, 'schematic_image', None) is not None and getattr(result, 'has_origin', True):
+        result.schematic_image.convert('RGB').save(folder / 'origin.jpg', quality=85)
+    if write_map and getattr(result, 'map', None) is not None:
+        existing = sorted(folder.glob('*.map'))
+        if existing:
+            map_path = existing[0]
+        else:
+            native = ''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap'
+            map_path = folder / f'{native}.map'
+        _replace(map_path, result.map.encode())
+        if getattr(result, 'ini', None) is not None:
+            _replace(folder / 'map.ini', result.ini.encode('cp1252', errors='replace'))
+    if clear_caches:
+        for stale in list(folder.glob('overlay_*.png')) + [folder / 'scene3d.json', folder / 'scene3d.bin']:
+            try:
+                if stale.exists():
+                    stale.unlink()
+            except OSError:
+                pass

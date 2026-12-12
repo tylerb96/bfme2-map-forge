@@ -2135,6 +2135,7 @@ function planImgBox() {
 }
 
 function drawPlanOverlay() {
+  if (window.StudioEditor?.isEditing()) { window.StudioEditor.renderCanvas(); return; }
   const ov = $('plan-overlay-canvas');
   const frame = $('viewer-frame');
   if (!ov || !frame || !$('view-preview').classList.contains('active')) return;
@@ -2235,6 +2236,7 @@ function drawPlanOverlay() {
 }
 
 function toggleMeasure(force) {
+  if (force !== false && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
   measureMode = force !== undefined ? force : !measureMode;
   $('measure-btn').classList.toggle('on', measureMode);
   $('viewer-frame').classList.toggle('measuring', measureMode);
@@ -2363,6 +2365,7 @@ function show(result) {
   if (activeResultMode === 'inspect' && $('view-game').classList.contains('active')) openGame();
 
   renderIntel(result);
+  window.StudioEditor?.onProjectShown(result);
   const hasRegions = s.regions && s.regions.length > 0;
   if ($('mix-card-label')) $('mix-card-label').textContent = hasRegions ? 'Region mix' : 'Map profile';
   $('mix-bar').classList.toggle('hidden', !hasRegions);
@@ -2739,8 +2742,10 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('overlay-bar').classList.toggle('hidden', t.dataset.view !== 'preview');
     $('overlay-key').classList.toggle('hidden', t.dataset.view !== 'preview' || !overlayShown);
     $('measure-btn').classList.toggle('hidden', t.dataset.view !== 'preview');
+    $('edit-map-btn')?.classList.toggle('hidden', t.dataset.view !== 'preview' || !window.StudioEditor?.isEnabled());
     $('plan-overlay-canvas').classList.toggle('hidden', t.dataset.view !== 'preview');
     if (t.dataset.view !== 'preview' && measureMode) toggleMeasure(false);
+    if (t.dataset.view !== 'preview' && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
     $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
     if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
     if (t.dataset.view === 'game') openGame();
@@ -2956,6 +2961,7 @@ document.addEventListener('keydown', (e) => {
   }
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if (typing) return;
+  if (activeRoom === 'result' && window.StudioEditor?.handleKeyDown(e)) return;
   if (e.key === 'Escape') {
     if (activeRoom === 'result' && measureMode) { toggleMeasure(false); return; }
     if (activeRoom === 'result' && activeResultMode !== 'inspect') { setResultMode('inspect'); return; }
@@ -2990,6 +2996,10 @@ document.addEventListener('keydown', (e) => {
       else if (e.key === 'ArrowRight') stepHistory(1);
       else if (e.key === 'Delete' && current) { e.preventDefault(); discardProject(current); }
       else if (e.key === 'k' || e.key === 'K') $('star-btn').click();
+      else if ((e.key === 'e' || e.key === 'E') && $('view-preview').classList.contains('active') && window.StudioEditor?.isEnabled()) {
+        e.preventDefault();
+        window.StudioEditor.isEditing() ? window.StudioEditor.exit() : window.StudioEditor.enter();
+      }
       else if ((e.key === 'm' || e.key === 'M') && $('view-preview').classList.contains('active')) toggleMeasure();
       else if (['1', '2', '3', '4', '5', '6'].includes(e.key) && $('view-preview').classList.contains('active')) {
         const kinds = ['', 'pathing', 'buildable', 'walkable', 'elevation', 'water'];
@@ -3086,7 +3096,7 @@ document.querySelectorAll('#overlay-bar .ovl').forEach((b) => { b.onclick = () =
 
 function openPlan() { if (!current) return; $('modal-preview').src = $('view-preview').src; openOverlay('map-modal'); }
 $('enlarge-btn').onclick = openPlan;
-$('view-preview').addEventListener('click', () => { if (!measureMode) openPlan(); });
+$('view-preview').addEventListener('click', () => { if (!measureMode && !window.StudioEditor?.isEditing()) openPlan(); });
 $('map-modal-close').onclick = () => closeOverlay('map-modal');
 $('map-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.classList.contains('map-modal-body')) closeOverlay('map-modal'); });
 
@@ -4460,6 +4470,7 @@ $('settings-btn').onclick = async () => {
   $('set-maps-help').textContent = `Currently installing to: ${st.user_maps_dir}`;
   $('set-camera').value = s.camera_height || '';
   $('set-auto-update').checked = s.auto_install === true;
+  if ($('set-studio-editor')) $('set-studio-editor').checked = s.studio_editor_enabled !== false;
   openOverlay('settings');
 };
 $('settings-close').onclick = () => closeOverlay('settings');
@@ -4471,10 +4482,16 @@ $('settings-save').onclick = async () => {
     user_maps_override: $('set-maps').value.trim() || null,
     camera_height: parseFloat($('set-camera').value) || null,
     auto_install: $('set-auto-update').checked,
+    studio_editor_enabled: $('set-studio-editor') ? $('set-studio-editor').checked : true,
   };
   const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
-  if (res.ok) { $('camera-height').value = body.camera_height || ''; syncOverrides(); refreshStatus(); }
+  if (res.ok) {
+    $('camera-height').value = body.camera_height || '';
+    window.StudioEditor?.setEnabled(body.studio_editor_enabled);
+    syncOverrides();
+    refreshStatus();
+  }
 };
 
 $('setup-btn').onclick = async () => {
@@ -4506,6 +4523,7 @@ async function refreshStatus() {
   }
   $('setup-pane').classList.toggle('hidden', !!status.ready);
   if (status.game_dir) $('setup-path').value = status.game_dir;
+  window.StudioEditor?.setEnabled(status.studio_editor_enabled !== false);
   return status;
 }
 
@@ -4629,6 +4647,43 @@ async function init() {
   };
   mapImage.onerror = () => { $('canvas-wrap').classList.remove('loading'); };
   mapImage.src = '/api/schematic.png?' + Date.now();
+
+  // Initialize Interactive Studio Map Editor module (feature-gated via Settings)
+  if (window.StudioEditor) {
+    window.StudioEditor.init({
+      getCurrent: () => current,
+      planImgBox,
+      planUv,
+      redrawPlanOverlay: drawPlanOverlay,
+      toast,
+      ensurePlanView: () => {
+        if (measureMode) toggleMeasure(false);
+        if (!$('view-preview').classList.contains('active')) {
+          document.querySelector('.vtab[data-view="preview"]')?.click();
+        }
+      },
+      onEdited: (data) => {
+        if (!current) return;
+        if (data.summary) current.summary = data.summary;
+        if (data.stats) current.stats = data.stats;
+        if (data.markers) current._markers = data.markers;
+        const bust = `?v=${data.rev}_${Date.now()}`;
+        const src = overlayShown ? `/api/projects/${current.project_id}/overlay/${overlayShown}.png` : current.preview_url;
+        $('view-preview').src = src + bust;
+        $('view-minimap').src = current.minimap_url + bust;
+        if (view3d && view3d.id === current.project_id) close3d();
+        renderIntel(current);
+        renderHistory();
+      },
+      refreshTactics: () => { if (current) loadTactics(current); },
+      onCloned: (newProj) => {
+        history.unshift(newProj);
+        window.StudioEditor.exit();
+        show(newProj);
+        toast(`Cloned variant "${newProj.title}" into Studio.`);
+      },
+    });
+  }
 
   // Preload Map Library count quietly for the top bar badge
   loadMaps(null, true);

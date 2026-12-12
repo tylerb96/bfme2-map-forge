@@ -1,0 +1,1023 @@
+/* Interactive Forged Maps Studio Map Editor (Phases 1-3)
+ * Self-contained module gated by Settings.studio_editor_enabled.
+ * Communicates with /api/editor/* and /api/projects/{id}/editor/*.
+ */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  let host = null;           // callbacks from app.js
+  let enabled = true;
+  let active = false;
+  let busy = false;
+  let catalog = null;
+  let edState = null;        // latest /editor/state payload
+  let projectId = null;
+
+  // Active tool & parameters
+  let tool = 'select';       // select | add_obj | add_lair | add_asset | brush | grove | erase_scenery | stamp_scene | stamp_landform | add_bridge | ramp_tool | carve_pass | pinch_choke | carve_ford | deepen_channel | draw_road | move_island | cavern | biome_brush
+  let addTpl = 'Outpost';
+  let brushMode = 'raise';
+  let groveMode = 'trees';
+  let landformKind = 'canyon';
+  let cavernMode = 'carve_hall';
+  let selectedAsset = 'ShireMill';
+  let sceneVariant = null;
+
+  let selectedId = null;
+  let hoveredId = null;
+  let hoverUv = null;
+  let dragStartUv = null;
+  let dragCurUv = null;
+  let strokePts = [];
+  let draggingObj = null;
+  let pointerDown = false;
+  let tacticsTimer = null;
+
+  const LINE_TOOLS = new Set([
+    'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke',
+    'carve_ford', 'deepen_channel', 'move_island',
+  ]);
+  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road']);
+
+  function isLineTool() {
+    if (LINE_TOOLS.has(tool)) return true;
+    if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'move_room')) return true;
+    if (tool === 'stamp_landform') {
+      const lf = catalog?.landforms?.find((x) => x.id === landformKind);
+      return lf?.drag === 'line';
+    }
+    return false;
+  }
+
+  function isRadialDragTool() {
+    if (tool === 'stamp_landform' && !isLineTool()) return true;
+    return false;
+  }
+
+  function currentRadiusUnits() {
+    if (tool === 'stamp_landform') return parseFloat($('ed-stamp-radius')?.value || '340');
+    if (tool === 'grove' || tool === 'erase_scenery') return parseFloat($('ed-fol-radius')?.value || '200');
+    if (tool === 'biome_brush') return parseFloat($('ed-radius')?.value || '220');
+    return parseFloat($('ed-radius')?.value || '180');
+  }
+
+  function mirrorMode() { return $('ed-mirror')?.value || 'off'; }
+  function angleRad() { return (parseFloat($('ed-angle')?.value || '0') * Math.PI) / 180; }
+
+  function mirrorUvs(u, v) {
+    const mode = mirrorMode();
+    const out = [[u, v]];
+    if (mode === 'off') return out;
+    if (mode === '2way') out.push([1 - u, 1 - v]);
+    else if (mode === 'mirror_x') out.push([1 - u, v]);
+    else if (mode === 'mirror_y') out.push([u, 1 - v]);
+    else if (mode === 'mirror_diag') out.push([1 - v, 1 - u]);
+    else if (mode === 'rotational') {
+      const nBases = (edState?.editable_objects || []).filter((o) => o.kind === 'base').length;
+      const k = Math.max(2, Math.min(8, nBases >= 2 ? nBases : 4));
+      const dx = u - 0.5, dy = v - 0.5;
+      for (let i = 1; i < k; i++) {
+        const th = (Math.PI * 2 * i) / k;
+        const c = Math.cos(th), s = Math.sin(th);
+        out.push([0.5 + dx * c - dy * s, 0.5 + dx * s + dy * c]);
+      }
+    }
+    return out;
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // ------------------------------------------------------------------ CATALOG & UI BINDINGS
+  async function loadCatalog() {
+    if (catalog) return catalog;
+    const res = await fetch('/api/editor/catalog');
+    if (!res.ok) return null;
+    catalog = await res.json();
+    populateCatalogUi();
+    return catalog;
+  }
+
+  function populateCatalogUi() {
+    if (!catalog) return;
+    // Lair select
+    const lairSel = $('ed-lair-tpl');
+    if (lairSel && !lairSel.options.length) {
+      lairSel.innerHTML = catalog.lairs.map((l) => `<option value="${escapeHtml(l.template)}">${escapeHtml(l.label)}</option>`).join('');
+    }
+    // Landform stamps grid
+    const lfGrid = $('ed-landform-grid');
+    if (lfGrid && !lfGrid.children.length) {
+      lfGrid.innerHTML = catalog.landforms.map((lf) => (
+        `<button type="button" class="ed-tool-btn" data-tool="stamp_landform" data-lf="${escapeHtml(lf.id)}" title="${escapeHtml(lf.hint)}">${escapeHtml(lf.label)}</button>`
+      )).join('');
+    }
+    // Region dropdowns (foliage & biome)
+    const regOpts = catalog.regions.map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('');
+    if ($('ed-foliage-region') && !$('ed-foliage-region').options.length) {
+      $('ed-foliage-region').innerHTML = `<option value="">Match map region</option>${regOpts}`;
+    }
+    if ($('ed-biome-region') && !$('ed-biome-region').options.length) {
+      $('ed-biome-region').innerHTML = regOpts;
+    }
+    // Curated scene dropdowns
+    if ($('ed-scene-culture') && !$('ed-scene-culture').options.length) {
+      $('ed-scene-culture').innerHTML = catalog.scene_cultures.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c[0].toUpperCase() + c.slice(1))}</option>`).join('');
+      $('ed-scene-culture').value = catalog.scene_cultures.includes('rohan') ? 'rohan' : (catalog.scene_cultures[0] || '');
+    }
+    if ($('ed-scene-kind') && !$('ed-scene-kind').options.length) {
+      $('ed-scene-kind').innerHTML = catalog.scene_kinds.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k[0].toUpperCase() + k.slice(1))}</option>`).join('');
+      $('ed-scene-kind').value = catalog.scene_kinds.includes('village') ? 'village' : (catalog.scene_kinds[0] || '');
+    }
+    updateSceneCount();
+    // Single asset list
+    renderAssetList('');
+    // Atmosphere buttons
+    const atGrid = $('ed-atmo-grid');
+    if (atGrid && !atGrid.children.length) {
+      atGrid.innerHTML = catalog.atmospheres.map((a) => (
+        `<button type="button" class="ed-atmo-btn ghost small-btn" data-atmo="${escapeHtml(a.id)}">${escapeHtml(a.label)}</button>`
+      )).join('');
+      atGrid.querySelectorAll('.ed-atmo-btn').forEach((btn) => {
+        btn.onclick = () => runAction('set_atmosphere', { atmosphere: btn.dataset.atmo });
+      });
+    }
+    wireToolButtons();
+  }
+
+  function updateSceneCount() {
+    if (!catalog) return;
+    const c = $('ed-scene-culture')?.value || '';
+    const k = $('ed-scene-kind')?.value || '';
+    const n = (catalog.scene_counts || {})[`${k}|${c}`] || 0;
+    if ($('ed-scene-count')) $('ed-scene-count').textContent = `${n} matches (${catalog.total_scenes} total)`;
+  }
+
+  function renderAssetList(query) {
+    const box = $('ed-asset-list');
+    if (!box || !catalog) return;
+    const q = (query || '').trim().toLowerCase();
+    const list = catalog.assets.filter((a) => !q || a.label.toLowerCase().includes(q) || a.category.toLowerCase().includes(q) || a.template.toLowerCase().includes(q));
+    box.innerHTML = list.map((a) => (
+      `<button type="button" class="ed-asset-item ${tool === 'add_asset' && selectedAsset === a.template ? 'active' : ''}" data-tpl="${escapeHtml(a.template)}">`
+      + `<span>${escapeHtml(a.label)}</span><em class="muted small">${escapeHtml(a.category)}</em></button>`
+    )).join('') || '<div class="muted small" style="padding:.4rem">No matching assets.</div>';
+    box.querySelectorAll('.ed-asset-item').forEach((b) => {
+      b.onclick = () => {
+        selectedAsset = b.dataset.tpl;
+        setActiveTool('add_asset');
+        renderAssetList($('ed-asset-search')?.value || '');
+      };
+    });
+  }
+
+  function setActiveTool(nextTool, extra = {}) {
+    tool = nextTool;
+    if (extra.tpl) addTpl = extra.tpl;
+    if (extra.bmode) brushMode = extra.bmode;
+    if (extra.gmode) groveMode = extra.gmode;
+    if (extra.lf) landformKind = extra.lf;
+    if (extra.cmode) cavernMode = extra.cmode;
+    if (nextTool !== 'select') {
+      selectedId = null;
+      renderSelectedBox();
+    }
+    document.querySelectorAll('#editor-workbench .ed-tool-btn').forEach((b) => {
+      let match = b.dataset.tool === tool;
+      if (match && tool === 'add_obj') match = b.dataset.tpl === addTpl;
+      if (match && tool === 'brush') match = b.dataset.bmode === brushMode;
+      if (match && tool === 'grove') match = b.dataset.gmode === groveMode;
+      if (match && tool === 'stamp_landform') match = b.dataset.lf === landformKind;
+      if (match && tool === 'cavern') match = b.dataset.cmode === cavernMode;
+      b.classList.toggle('active', match);
+    });
+    renderCanvas();
+  }
+
+  function wireToolButtons() {
+    document.querySelectorAll('#editor-workbench .ed-tool-btn').forEach((b) => {
+      if (b.dataset.wired) return;
+      b.dataset.wired = '1';
+      b.onclick = () => {
+        setActiveTool(b.dataset.tool, {
+          tpl: b.dataset.tpl,
+          bmode: b.dataset.bmode,
+          gmode: b.dataset.gmode,
+          lf: b.dataset.lf,
+          cmode: b.dataset.cmode,
+        });
+      };
+    });
+  }
+
+  function switchEdTab(name) {
+    document.querySelectorAll('.edtab').forEach((t) => t.classList.toggle('active', t.dataset.edtab === name));
+    document.querySelectorAll('.edpanel').forEach((p) => p.classList.toggle('active', p.dataset.edpanel === name));
+  }
+
+  // ------------------------------------------------------------------ STATE & API CALLS
+  function setBusy(on) {
+    busy = on;
+    $('ed-busy-dot')?.classList.toggle('hidden', !on);
+  }
+
+  async function refreshState() {
+    if (!projectId || !enabled) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/editor/state`);
+      if (!res.ok) return;
+      edState = await res.json();
+      syncStateUi();
+      renderCanvas();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runAction(action, params = {}) {
+    if (!projectId || !enabled || busy) return null;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/editor/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          params: {
+            ...params,
+            mirror: mirrorMode(),
+            protect_bases: $('ed-protect')?.checked !== false,
+          },
+        }),
+      });
+      if (!res.ok) {
+        let msg = await res.text();
+        try { msg = JSON.parse(msg).detail || msg; } catch (_) {}
+        host?.toast?.(`Editor: ${msg}`, true);
+        return null;
+      }
+      const data = await res.json();
+      edState = data;
+      syncStateUi();
+      host?.onEdited?.(data);
+      scheduleTacticsRefresh();
+      renderCanvas();
+      return data;
+    } catch (err) {
+      host?.toast?.(`Editor error: ${err}`, true);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function scheduleTacticsRefresh() {
+    clearTimeout(tacticsTimer);
+    tacticsTimer = setTimeout(() => { host?.refreshTactics?.(); }, 950);
+  }
+
+  function syncStateUi() {
+    if (!edState) return;
+    $('ed-undo').disabled = !edState.can_undo;
+    $('ed-redo').disabled = !edState.can_redo;
+    $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
+    $('ed-redo').title = edState.redo_label ? `Redo: ${edState.redo_label} (Ctrl+Y)` : 'Nothing to redo';
+
+    // Guardrail pill & quick fixes
+    const gr = edState.guardrail || {};
+    const pill = $('ed-gr-pill');
+    const fixes = $('ed-gr-fixes');
+    if (pill) {
+      if (gr.connected && !gr.stranded_count) {
+        pill.className = 'ed-gr-pill ok';
+        pill.textContent = `✓ Bases connected · ${Math.round((gr.start_buildable || 0) * 100)}% yard buildable`;
+        fixes?.classList.add('hidden');
+      } else {
+        pill.className = 'ed-gr-pill warn';
+        pill.textContent = `⚠ ${(gr.warnings && gr.warnings[0]) || 'Connectivity warning'}`;
+        fixes?.classList.toggle('hidden', gr.connected);
+      }
+    }
+    if ($('ed-status-msg')) $('ed-status-msg').textContent = edState.message || '';
+
+    // Budgets
+    const bud = edState.budgets || {};
+    const tEl = $('ed-bud-trees'), sEl = $('ed-bud-shrubs');
+    if (tEl) {
+      tEl.textContent = bud.trees ?? 0;
+      tEl.parentElement.classList.toggle('over', (bud.trees || 0) >= 1120);
+    }
+    if (sEl) {
+      sEl.textContent = bud.shrubs ?? 0;
+      sEl.parentElement.classList.toggle('over', (bud.shrubs || 0) >= 1850);
+    }
+    const folBud = $('ed-fol-budgets');
+    if (folBud) {
+      const tPct = Math.min(100, Math.round(((bud.trees || 0) / (bud.tree_cap || 1200)) * 100));
+      const sPct = Math.min(100, Math.round(((bud.shrubs || 0) / (bud.shrub_cap || 2000)) * 100));
+      folBud.innerHTML = `
+        <div class="ed-meter"><span>Trees (${bud.trees || 0} / ${bud.tree_cap || 1200})</span><div class="ed-bar"><i style="width:${tPct}%;background:${tPct > 90 ? '#d9534f' : '#58a65c'}"></i></div></div>
+        <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${sPct > 90 ? '#d9534f' : '#d49a38'}"></i></div></div>`;
+    }
+
+    // Water controls
+    if ($('ed-water-on')) $('ed-water-on').checked = !!edState.has_water;
+    if ($('ed-water-lvl') && edState.water_level != null) {
+      const zMin = Math.max(2, Math.floor((edState.z_range?.[0] ?? 0) - 5));
+      const zMax = Math.max(120, Math.ceil((edState.z_range?.[1] ?? 180) + 15));
+      $('ed-water-lvl').min = zMin;
+      $('ed-water-lvl').max = zMax;
+      $('ed-water-lvl').value = Math.round(edState.water_level);
+      if ($('ed-water-out')) $('ed-water-out').textContent = `${Math.round(edState.water_level)}u`;
+    }
+    // Atmosphere active highlight
+    document.querySelectorAll('#ed-atmo-grid .ed-atmo-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.atmo === edState.atmosphere);
+    });
+    // Highlight Underground Cavern card if underground
+    $('ed-cavern-card')?.classList.toggle('ed-highlight-card', !!edState.below);
+    $('ed-island-card')?.classList.toggle('ed-dim-card', !!edState.below || !edState.has_water);
+
+    // Keep selectedId valid
+    if (selectedId && !(edState.editable_objects || []).some((o) => o.id === selectedId)) {
+      selectedId = null;
+    }
+    renderSelectedBox();
+  }
+
+  function renderSelectedBox() {
+    const box = $('ed-selected-box');
+    if (!box) return;
+    const obj = (edState?.editable_objects || []).find((o) => o.id === selectedId);
+    if (!obj) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    box.classList.remove('hidden');
+    const deg = Math.round((((obj.angle || 0) * 180) / Math.PI + 360) % 360);
+    let extra = '';
+    if (obj.kind === 'lair' && catalog?.lairs) {
+      const opts = catalog.lairs.map((l) => `<option value="${escapeHtml(l.template)}" ${l.template === obj.template ? 'selected' : ''}>${escapeHtml(l.label)}</option>`).join('');
+      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><select id="ed-sel-swap-lair">${opts}</select><button type="button" id="ed-sel-swap-btn" class="ghost small-btn">Swap Lair</button></div>`;
+    } else if (obj.kind === 'base') {
+      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>`;
+    }
+    const canDel = obj.kind !== 'base' || (edState.editable_objects || []).filter((o) => o.kind === 'base').length > 2;
+    box.innerHTML = `
+      <div class="ed-sel-head">
+        <strong>${escapeHtml(obj.label)}</strong>
+        <span class="muted small">${obj.x}, ${obj.y}</span>
+      </div>
+      <div class="ed-inline-row" style="margin-top:.35rem">
+        <label class="ed-inline-ctrl" style="flex:1"><span>Angle <b id="ed-sel-ang-out">${deg}&deg;</b></span>
+          <input type="range" id="ed-sel-ang" min="0" max="355" step="5" value="${deg}">
+        </label>
+        ${canDel ? '<button type="button" id="ed-sel-del" class="ghost small-btn danger">Delete</button>' : ''}
+      </div>
+      ${extra}`;
+
+    const angInput = $('ed-sel-ang');
+    if (angInput) {
+      angInput.oninput = () => { if ($('ed-sel-ang-out')) $('ed-sel-ang-out').textContent = `${angInput.value}°`; };
+      angInput.onchange = () => runAction('rotate_object', { id: obj.id, angle: (parseFloat(angInput.value) * Math.PI) / 180 });
+    }
+    if ($('ed-sel-del')) $('ed-sel-del').onclick = () => runAction('delete_object', { id: obj.id });
+    if ($('ed-sel-swap-btn')) {
+      $('ed-sel-swap-btn').onclick = () => runAction('swap_lair', { id: obj.id, template: $('ed-sel-swap-lair').value });
+    }
+    if ($('ed-sel-refit-btn')) {
+      $('ed-sel-refit-btn').onclick = () => runAction('refit_farms', { id: obj.id, count: parseInt($('ed-refit-count')?.value || '6', 10) });
+    }
+  }
+
+  // ------------------------------------------------------------------ CANVAS RENDERING (60 FPS)
+  function hitTestObject(u, v, box) {
+    const objs = edState?.editable_objects || [];
+    const hitR = 14 / Math.max(200, box.w);
+    let best = null, bestD = hitR;
+    // Prioritize bases/sites/lairs/bridges/scenes over tiny farm markers
+    const prio = { base: 0, site: 1, lair: 2, bridge: 3, scene: 4, asset: 5, farm: 6 };
+    for (const o of objs) {
+      const d = Math.hypot(o.u - u, o.v - v);
+      if (d < bestD || (best && d < hitR && (prio[o.kind] ?? 9) < (prio[best.kind] ?? 9) && d < bestD * 1.35)) {
+        best = o;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  const OBJ_STYLE = {
+    base: { col: '#f5c249', bg: '#261a0c', r: 9, tag: (o) => `P${o.player || ''}` },
+    site: { col: '#69c8ff', bg: '#0c2233', r: 7, tag: (o) => ({ Outpost: 'O', Inn: 'I', SignalFire: 'S', ShipWright: 'P' }[o.template] || 'S') },
+    lair: { col: '#ff6b52', bg: '#30120c', r: 6.5, tag: () => 'L' },
+    farm: { col: '#8de065', bg: '#15290d', r: 4.2, tag: () => '' },
+    bridge: { col: '#e2c598', bg: '#2c2214', r: 7, tag: () => 'B' },
+    scene: { col: '#d29bff', bg: '#251433', r: 8, tag: () => 'V' },
+    asset: { col: '#e6b87a', bg: '#2b1e10', r: 5.5, tag: () => 'A' },
+  };
+
+  function renderCanvas() {
+    if (!active || !host) return;
+    const cv = $('plan-overlay-canvas');
+    const frame = $('viewer-frame');
+    if (!cv || !frame) return;
+    const box = host.planImgBox();
+    const dpr = window.devicePixelRatio || 1;
+    const fw = Math.max(1, Math.round(frame.clientWidth));
+    const fh = Math.max(1, Math.round(frame.clientHeight));
+    if (cv.width !== Math.round(fw * dpr) || cv.height !== Math.round(fh * dpr)) {
+      cv.width = Math.round(fw * dpr);
+      cv.height = Math.round(fh * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, fw, fh);
+    if (!box.w || !box.h) return;
+
+    const toPx = (u, v) => [box.x + u * box.w, box.y + v * box.h];
+    const ex = edState?.extent?.[0] || 4000;
+    const pxPerUnit = box.w / Math.max(1, ex);
+
+    // 1. Draw all editable objects
+    const objs = edState?.editable_objects || [];
+    for (const o of objs) {
+      const stObj = OBJ_STYLE[o.kind] || OBJ_STYLE.asset;
+      const [px, py] = toPx(o.u, o.v);
+      const isSel = o.id === selectedId;
+      const isHov = o.id === hoveredId && tool === 'select';
+
+      // Scene group radius ring
+      if (o.kind === 'scene' && o.radius) {
+        ctx.save();
+        ctx.strokeStyle = isSel ? '#ffe28c' : 'rgba(210, 155, 255, 0.55)';
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = isSel ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(10, o.radius * pxPerUnit), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Facing vector for bases, sites, bridges, scenes
+      if (isSel || o.kind === 'base' || o.kind === 'bridge') {
+        const ang = -(o.angle || 0); // canvas y is inverted vs world y
+        const len = o.kind === 'base' ? 16 : 12;
+        ctx.strokeStyle = isSel ? '#fff3c4' : stObj.col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+
+      if (isSel || isHov) {
+        ctx.beginPath();
+        ctx.arc(px, py, stObj.r + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = isSel ? '#ffe17d' : 'rgba(255,225,125,0.65)';
+        ctx.lineWidth = isSel ? 2.4 : 1.6;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(px, py, stObj.r, 0, Math.PI * 2);
+      ctx.fillStyle = stObj.bg;
+      ctx.fill();
+      ctx.strokeStyle = stObj.col;
+      ctx.lineWidth = isSel ? 2.2 : 1.5;
+      ctx.stroke();
+
+      const t = stObj.tag(o);
+      if (t) {
+        ctx.fillStyle = stObj.col;
+        ctx.font = '700 8.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(t, px, py + 0.5);
+      }
+    }
+
+    // 2. Dragging a selected object ghost
+    if (draggingObj && dragCurUv) {
+      const [sx, sy] = toPx(draggingObj.u, draggingObj.v);
+      const [dx, dy] = toPx(dragCurUv[0], dragCurUv[1]);
+      ctx.save();
+      ctx.strokeStyle = '#ffd666';
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(dx, dy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(dx, dy, 11, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(245, 194, 73, 0.25)'; ctx.fill();
+      ctx.strokeStyle = '#ffd666'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // 3. Live drag line / radius preview
+    if (pointerDown && dragStartUv && dragCurUv) {
+      if (tool === 'draw_road' && strokePts.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = '#f2c777';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        strokePts.forEach((p, idx) => {
+          const [px, py] = toPx(p.u, p.v);
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      if (isLineTool()) {
+        const aMir = mirrorUvs(dragStartUv[0], dragStartUv[1]);
+        const bMir = mirrorUvs(dragCurUv[0], dragCurUv[1]);
+        const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[dragStartUv, dragCurUv]];
+        ctx.save();
+        pairs.forEach(([a, b], idx) => {
+          const [ax, ay] = toPx(a[0], a[1]);
+          const [bx, by] = toPx(b[0], b[1]);
+          ctx.strokeStyle = idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.55)';
+          ctx.lineWidth = tool === 'add_bridge' ? 6 : 3;
+          ctx.setLineDash(idx === 0 ? [] : [5, 4]);
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+          ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.arc(bx, by, 5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffd666'; ctx.fill();
+        });
+        ctx.restore();
+        return;
+      }
+      if (isRadialDragTool()) {
+        const [cx, cy] = toPx(dragStartUv[0], dragStartUv[1]);
+        const [ex_, ey_] = toPx(dragCurUv[0], dragCurUv[1]);
+        const rPx = Math.max(12, Math.hypot(ex_ - cx, ey_ - cy));
+        mirrorUvs(dragStartUv[0], dragStartUv[1]).forEach(([mu, mv], idx) => {
+          const [mx, my] = toPx(mu, mv);
+          ctx.save();
+          ctx.beginPath(); ctx.arc(mx, my, rPx, 0, Math.PI * 2);
+          ctx.fillStyle = idx === 0 ? 'rgba(245, 194, 73, 0.16)' : 'rgba(245, 194, 73, 0.08)';
+          ctx.fill();
+          ctx.strokeStyle = idx === 0 ? '#ffd666' : 'rgba(255,214,102,0.5)';
+          ctx.lineWidth = 2; ctx.stroke();
+          ctx.restore();
+        });
+        return;
+      }
+    }
+
+    // 4. Live brush / placement hover cursor (+ mirrored ghost cursors!)
+    if (hoverUv && tool !== 'select') {
+      const mPts = mirrorUvs(hoverUv[0], hoverUv[1]);
+      const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || (tool === 'cavern' && !isLineTool());
+      const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit) : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : 10);
+      const col = tool === 'erase_scenery' ? '#ff7066'
+        : (tool === 'grove' ? '#70e075'
+          : (tool === 'biome_brush' ? '#b88cff'
+            : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
+              : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666'))));
+      mPts.forEach(([mu, mv], idx) => {
+        const [px, py] = toPx(mu, mv);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, rPx, 0, Math.PI * 2);
+        ctx.strokeStyle = idx === 0 ? col : 'rgba(255, 220, 130, 0.52)';
+        ctx.lineWidth = idx === 0 ? 2 : 1.4;
+        if (idx > 0 || tool === 'stamp_scene') ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        if (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset') {
+          const ang = -angleRad();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + Math.cos(ang) * (rPx + 8), py + Math.sin(ang) * (rPx + 8));
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ POINTER EVENTS
+  function onPointerDown(e) {
+    if (!active || busy || e.button !== 0) return;
+    const uv = host.planUv(e);
+    const box = host.planImgBox();
+    pointerDown = true;
+    dragStartUv = uv;
+    dragCurUv = uv;
+    strokePts = [{ u: uv[0], v: uv[1] }];
+    $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+
+    if (tool === 'select') {
+      const hit = hitTestObject(uv[0], uv[1], box);
+      selectedId = hit ? hit.id : null;
+      draggingObj = hit || null;
+      renderSelectedBox();
+      renderCanvas();
+      return;
+    }
+    renderCanvas();
+  }
+
+  function onPointerMove(e) {
+    if (!active) return;
+    const uv = host.planUv(e);
+    const box = host.planImgBox();
+    hoverUv = uv;
+    if (!pointerDown) {
+      if (tool === 'select') {
+        const hit = hitTestObject(uv[0], uv[1], box);
+        hoveredId = hit ? hit.id : null;
+      } else {
+        hoveredId = null;
+      }
+      renderCanvas();
+      return;
+    }
+    dragCurUv = uv;
+    if (STROKE_TOOLS.has(tool)) {
+      const prev = strokePts[strokePts.length - 1];
+      if (!prev || Math.hypot(uv[0] - prev.u, uv[1] - prev.v) >= 0.015) {
+        strokePts.push({ u: uv[0], v: uv[1] });
+      }
+    }
+    renderCanvas();
+  }
+
+  async function onPointerUp(e) {
+    if (!active || !pointerDown) return;
+    pointerDown = false;
+    const endUv = host.planUv(e);
+    const startUv = dragStartUv || endUv;
+    dragStartUv = null;
+    dragCurUv = null;
+
+    if (tool === 'select') {
+      const obj = draggingObj;
+      draggingObj = null;
+      if (obj && Math.hypot(endUv[0] - obj.u, endUv[1] - obj.v) >= 0.01) {
+        await runAction('move_object', { id: obj.id, u: endUv[0], v: endUv[1] });
+      } else {
+        renderCanvas();
+      }
+      return;
+    }
+
+    if (tool === 'add_obj') {
+      await runAction('add_object', { template: addTpl, u: endUv[0], v: endUv[1], angle: angleRad() });
+    } else if (tool === 'add_lair') {
+      await runAction('add_object', { template: $('ed-lair-tpl')?.value || 'WargLair', u: endUv[0], v: endUv[1], angle: angleRad() });
+    } else if (tool === 'add_asset') {
+      await runAction('add_object', { template: selectedAsset, u: endUv[0], v: endUv[1], angle: angleRad() });
+    } else if (tool === 'stamp_scene') {
+      await runAction('stamp_scene', {
+        u: endUv[0], v: endUv[1], angle: angleRad(),
+        kind: $('ed-scene-kind')?.value || 'village',
+        culture: $('ed-scene-culture')?.value || 'rohan',
+        variant: sceneVariant,
+      });
+    } else if (tool === 'brush') {
+      const mode = (brushMode === 'impassable' || brushMode === 'passable') ? 'passability' : brushMode;
+      await runAction('sculpt_brush', {
+        mode,
+        pass_val: brushMode === 'passable' ? -1 : 1,
+        points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
+        radius: parseFloat($('ed-radius')?.value || '180'),
+        strength: parseFloat($('ed-strength')?.value || '70') / 100,
+        falloff: $('ed-falloff')?.value || 'soft',
+      });
+    } else if (tool === 'grove') {
+      await runAction('paint_grove', {
+        mode: groveMode,
+        points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
+        radius: parseFloat($('ed-fol-radius')?.value || '200'),
+        density: parseFloat($('ed-fol-density')?.value || '100') / 100,
+        region: $('ed-foliage-region')?.value || '',
+      });
+    } else if (tool === 'erase_scenery') {
+      const cats = [...document.querySelectorAll('.ed-er-cat:checked')].map((c) => c.value);
+      await runAction('erase_scenery', {
+        points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
+        radius: parseFloat($('ed-fol-radius')?.value || '200'),
+        categories: cats,
+      });
+    } else if (tool === 'biome_brush') {
+      await runAction('biome_brush', {
+        points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
+        radius: parseFloat($('ed-radius')?.value || '220'),
+        region: $('ed-biome-region')?.value || 'rohan',
+      });
+    } else if (tool === 'draw_road') {
+      const pts = strokePts.length >= 2 ? strokePts : [{ u: startUv[0], v: startUv[1] }, { u: endUv[0], v: endUv[1] }];
+      await runAction('draw_road', { points: pts, style: $('ed-road-style')?.value || 'paved' });
+    } else if (tool === 'stamp_landform') {
+      const ex = edState?.extent?.[0] || 4000;
+      const dragDist = Math.hypot(endUv[0] - startUv[0], endUv[1] - startUv[1]) * ex;
+      const radius = isRadialDragTool() && dragDist >= 70 ? dragDist : parseFloat($('ed-stamp-radius')?.value || '340');
+      const params = {
+        kind: landformKind,
+        u: startUv[0], v: startUv[1],
+        radius,
+        intensity: parseFloat($('ed-stamp-int')?.value || '100') / 100,
+      };
+      if (isLineTool() && dragDist >= 45) {
+        params.u1 = endUv[0];
+        params.v1 = endUv[1];
+      }
+      await runAction('stamp_landform', params);
+    } else if (LINE_TOOLS.has(tool)) {
+      await runAction(tool, {
+        u0: startUv[0], v0: startUv[1], u1: endUv[0], v1: endUv[1],
+        width: Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8),
+      });
+    } else if (tool === 'cavern') {
+      const params = { mode: cavernMode, u: startUv[0], v: startUv[1], radius: parseFloat($('ed-radius')?.value || '180') };
+      if (cavernMode === 'carve_tunnel' || cavernMode === 'move_room') {
+        params.u1 = endUv[0]; params.v1 = endUv[1];
+      }
+      await runAction('cavern_sculpt', params);
+    }
+    strokePts = [];
+    renderCanvas();
+  }
+
+  function onWheel(e) {
+    if (!active) return;
+    if (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset') {
+      e.preventDefault();
+      const el = $('ed-angle');
+      if (!el) return;
+      const cur = parseInt(el.value || '0', 10);
+      const next = (cur + (e.deltaY > 0 ? 15 : -15) + 360) % 360;
+      el.value = String(next);
+      if ($('ed-ang-out')) $('ed-ang-out').textContent = `${next}°`;
+      renderCanvas();
+    }
+  }
+
+  // ------------------------------------------------------------------ ENTER / EXIT / PUBLIC API
+  async function enter() {
+    if (!enabled) {
+      host?.toast?.('Studio Map Editor is disabled in Settings.', true);
+      return;
+    }
+    const cur = host?.getCurrent?.();
+    if (!cur) return;
+    projectId = cur.project_id;
+    // Ensure we are on Plan view & Measure mode is off
+    host?.ensurePlanView?.();
+    active = true;
+    $('edit-map-btn')?.classList.add('on');
+    $('viewer-frame')?.classList.add('editing');
+    $('editor-topbar')?.classList.remove('hidden');
+    $('editor-guardrail-bar')?.classList.remove('hidden');
+    $('editor-workbench')?.classList.remove('hidden');
+    if ($('editor-workbench')) $('editor-workbench').dataset.ready = '0';
+    if ($('ed-gr-pill')) { $('ed-gr-pill').className = 'ed-gr-pill ok'; $('ed-gr-pill').textContent = 'Loading editor…'; }
+    $('dossier-tabs')?.classList.add('hidden');
+    document.querySelector('.dossier-body')?.classList.add('hidden');
+    setActiveTool('select');
+    await Promise.all([loadCatalog(), refreshState()]);
+    if ($('editor-workbench') && active) $('editor-workbench').dataset.ready = '1';
+  }
+
+  function exit() {
+    if (!active) return;
+    active = false;
+    pointerDown = false;
+    draggingObj = null;
+    selectedId = null;
+    $('edit-map-btn')?.classList.remove('on');
+    $('viewer-frame')?.classList.remove('editing');
+    $('editor-topbar')?.classList.add('hidden');
+    $('editor-guardrail-bar')?.classList.add('hidden');
+    $('editor-workbench')?.classList.add('hidden');
+    if ($('editor-workbench')) $('editor-workbench').dataset.ready = '0';
+    $('ed-compare-box')?.classList.add('hidden');
+    $('dossier-tabs')?.classList.remove('hidden');
+    document.querySelector('.dossier-body')?.classList.remove('hidden');
+    host?.redrawPlanOverlay?.();
+  }
+
+  function setEnabled(flag) {
+    enabled = flag !== false;
+    if (!enabled && active) exit();
+    $('edit-map-btn')?.classList.toggle('hidden', !enabled);
+  }
+
+  async function toggleCompare() {
+    const box = $('ed-compare-box');
+    if (!box || !projectId) return;
+    if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
+    const res = await fetch(`/api/projects/${projectId}/editor/compare`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const d = data.deltas || {};
+    const fmt = (n, unit = '') => (n === 0 ? '0' : `${n > 0 ? '+' : ''}${n}${unit}`);
+    box.innerHTML = `
+      <div class="ed-cmp-head">
+        <strong>Edited vs Original</strong>
+        <button type="button" class="ghost small-btn" id="ed-cmp-close">&times;</button>
+      </div>
+      <div class="ed-cmp-pills">
+        <span>Infantry rush: <b>${data.current.infantry_sec}s</b> (${fmt(d.infantry_sec, 's')})</span>
+        <span>Buildable yard: <b>${Math.round(data.current.start_buildable * 100)}%</b> (${fmt(d.buildable_pct, '%')})</span>
+        <span>Sites: <b>${data.current.sites}</b> (${fmt(d.sites)})</span>
+        <span>Lairs: <b>${data.current.lairs}</b> (${fmt(d.lairs)})</span>
+        <span>Farms: <b>${data.current.farms}</b> (${fmt(d.farms)})</span>
+        <span>Bridges: <b>${data.current.bridges}</b> (${fmt(d.bridges)})</span>
+        <span>Trees: <b>${data.current.trees}</b> (${fmt(d.trees)})</span>
+      </div>`;
+    box.classList.remove('hidden');
+    $('ed-cmp-close').onclick = () => box.classList.add('hidden');
+  }
+
+  async function cloneVariant() {
+    if (!projectId || busy) return;
+    const cur = host?.getCurrent?.();
+    const defName = `${cur?.title || 'Map'} Variant`;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/editor/clone`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: defName }),
+      });
+      if (!res.ok) { host?.toast?.('Could not clone variant.', true); return; }
+      const newProj = await res.json();
+      host?.onCloned?.(newProj);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleKeyDown(e) {
+    if (!active) return false;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      runAction(e.shiftKey ? 'redo' : 'undo');
+      return true;
+    }
+    if (mod && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      runAction('redo');
+      return true;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (selectedId) { selectedId = null; renderSelectedBox(); renderCanvas(); }
+      else exit();
+      return true;
+    }
+    if (e.key === 'Delete' && selectedId) {
+      e.preventDefault();
+      runAction('delete_object', { id: selectedId });
+      return true;
+    }
+    if (e.key === '[' || e.key === ']') {
+      e.preventDefault();
+      const id = (tool === 'grove' || tool === 'erase_scenery') ? 'ed-fol-radius'
+        : (tool === 'stamp_landform' ? 'ed-stamp-radius' : 'ed-radius');
+      const el = $(id);
+      if (el) {
+        const step = parseInt(el.step || '10', 10);
+        const v = Math.max(parseInt(el.min, 10), Math.min(parseInt(el.max, 10), parseInt(el.value, 10) + (e.key === ']' ? step * 2 : -step * 2)));
+        el.value = String(v);
+        el.dispatchEvent(new Event('input'));
+      }
+      return true;
+    }
+    if (e.key.toLowerCase() === 'q' || e.key.toLowerCase() === 'e') {
+      const el = $('ed-angle');
+      if (el && (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset')) {
+        e.preventDefault();
+        const cur = parseInt(el.value || '0', 10);
+        const next = (cur + (e.key.toLowerCase() === 'e' ? 15 : -15) + 360) % 360;
+        el.value = String(next);
+        if ($('ed-ang-out')) $('ed-ang-out').textContent = `${next}°`;
+        renderCanvas();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function init(callbacks) {
+    host = callbacks;
+    const cv = $('plan-overlay-canvas');
+    if (cv) {
+      cv.addEventListener('pointerdown', onPointerDown);
+      cv.addEventListener('pointermove', onPointerMove);
+      cv.addEventListener('pointerup', onPointerUp);
+      cv.addEventListener('pointerleave', () => { hoverUv = null; hoveredId = null; if (active) renderCanvas(); });
+      cv.addEventListener('wheel', onWheel, { passive: false });
+    }
+    $('edit-map-btn')?.addEventListener('click', () => (active ? exit() : enter()));
+    $('ed-exit-btn')?.addEventListener('click', exit);
+    $('ed-undo')?.addEventListener('click', () => runAction('undo'));
+    $('ed-redo')?.addEventListener('click', () => runAction('redo'));
+    $('ed-reset-btn')?.addEventListener('click', () => runAction('reset_all'));
+    $('ed-compare-btn')?.addEventListener('click', toggleCompare);
+    $('ed-clone-btn')?.addEventListener('click', cloneVariant);
+    $('ed-refit-all-btn')?.addEventListener('click', () => runAction('refit_farms', { count: parseInt($('ed-refit-count')?.value || '6', 10) }));
+    $('ed-fix-pass')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('carve_pass'); });
+    $('ed-fix-bridge')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('add_bridge'); });
+
+    document.querySelectorAll('.edtab').forEach((t) => {
+      t.onclick = () => switchEdTab(t.dataset.edtab);
+    });
+
+    // Live slider readouts
+    const bindOut = (id, outId, suf = '') => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        if ($(outId)) $(outId).textContent = `${el.value}${suf}`;
+        if (active) renderCanvas();
+      });
+    };
+    bindOut('ed-radius', 'ed-rad-out');
+    bindOut('ed-strength', 'ed-str-out', '%');
+    bindOut('ed-stamp-radius', 'ed-st-rad-out');
+    bindOut('ed-stamp-int', 'ed-st-int-out', '%');
+    bindOut('ed-fol-radius', 'ed-fol-rad-out');
+    bindOut('ed-fol-density', 'ed-fol-den-out', '%');
+    bindOut('ed-angle', 'ed-ang-out', '°');
+    bindOut('ed-water-lvl', 'ed-water-out', 'u');
+
+    $('ed-mirror')?.addEventListener('change', () => renderCanvas());
+    $('ed-scene-culture')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
+    $('ed-scene-kind')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
+    $('ed-scene-roll')?.addEventListener('click', () => {
+      sceneVariant = Math.floor(Math.random() * 10000);
+      if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${sceneVariant % 99 + 1}`;
+      setActiveTool('stamp_scene');
+    });
+    $('ed-asset-search')?.addEventListener('input', (e) => renderAssetList(e.target.value));
+
+    $('ed-water-apply')?.addEventListener('click', () => {
+      runAction('set_water_level', {
+        enabled: $('ed-water-on')?.checked,
+        level: parseFloat($('ed-water-lvl')?.value || '40'),
+      });
+    });
+
+    $('ed-hm-export')?.addEventListener('click', () => {
+      if (!projectId) return;
+      window.open(`/api/projects/${projectId}/editor/heightmap.png`, '_blank');
+    });
+    $('ed-hm-import')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !projectId) return;
+      setBusy(true);
+      try {
+        const res = await fetch(`/api/projects/${projectId}/editor/heightmap`, {
+          method: 'POST', headers: { 'Content-Type': 'image/png' }, body: await file.arrayBuffer(),
+        });
+        if (!res.ok) { host?.toast?.(`Heightmap import failed: ${await res.text()}`, true); return; }
+        edState = await res.json();
+        syncStateUi();
+        host?.onEdited?.(edState);
+        renderCanvas();
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    window.addEventListener('resize', () => { if (active) renderCanvas(); });
+    wireToolButtons();
+  }
+
+  function onProjectShown(result) {
+    if (!result) { exit(); return; }
+    if (active && result.project_id !== projectId) {
+      projectId = result.project_id;
+      selectedId = null;
+      refreshState();
+    } else {
+      projectId = result.project_id;
+    }
+  }
+
+  window.StudioEditor = {
+    init,
+    enter,
+    exit,
+    setEnabled,
+    isEditing: () => active,
+    isEnabled: () => enabled,
+    onProjectShown,
+    renderCanvas,
+    handleKeyDown,
+    runAction,
+    setActiveTool,
+  };
+})();

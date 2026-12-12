@@ -70,6 +70,7 @@ class Settings(BaseModel):
     user_maps_override: str | None = None
     camera_height: float | None = None
     auto_install: bool = False
+    studio_editor_enabled: bool = True
 
 
 GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
@@ -111,6 +112,8 @@ def put_settings(settings: Settings) -> Settings:
     data = settings.model_dump()
     if 'auto_install' not in settings.model_fields_set:
         data.pop('auto_install')     # a save that doesn't mention it keeps the player's choice
+    if 'studio_editor_enabled' not in settings.model_fields_set:
+        data.pop('studio_editor_enabled')
     config.save(data)
     return Settings(**config.load())
 
@@ -135,6 +138,7 @@ def status():
         'game_dir_error': error_message,
         'user_maps_dir': str(config.user_maps_dir()),
         'camera_height': config.load().get('camera_height'),
+        'studio_editor_enabled': bool(config.load().get('studio_editor_enabled', True)),
     }
 
 
@@ -744,7 +748,7 @@ def project_preview(project_id: str):
     path = project['dir'] / 'preview.png'
     if not path.exists():
         raise HTTPException(404, 'No preview for this project')
-    return FileResponse(path, media_type='image/png')
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/api/projects/{project_id}/overlay/{kind}.png')
@@ -766,7 +770,7 @@ def project_overlay(project_id: str, kind: str):
                 overlays.render(image, project['result'].map, kind, result=project['result']).save(path)
         except Exception as error:
             raise HTTPException(500, f'Could not draw the overlay ({error})')
-    return FileResponse(path, media_type='image/png')
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/api/projects/{project_id}/tactics')
@@ -786,7 +790,7 @@ def project_minimap(project_id: str):
     path = project['dir'] / 'minimap.png'
     if not path.exists():
         raise HTTPException(404, 'No minimap for this project')
-    return FileResponse(path, media_type='image/png')
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/api/projects/{project_id}/origin.jpg')
@@ -951,9 +955,17 @@ def suggest_name(project_id: str):
     return {'name': naming.generate_title(weights, seed=seed)}
 
 
+def _flush_editor_if_dirty(project):
+    """RefPack-compress and re-bake minimap TGAs if this Studio map was edited."""
+    if project.get('editor_dirty'):
+        from companion import studio_editor
+        studio_editor.flush_to_disk(project, pack=_pack_in_worker)
+
+
 @app.post('/api/projects/{project_id}/save', response_class=PlainTextResponse)
 def project_save(project_id: str, req: InstallRequest | None = None):
     project = _get_project(project_id)
+    _flush_editor_if_dirty(project)
     result = project['result']
     if project.get('custom'):
         from companion import maps_library
@@ -986,6 +998,7 @@ def project_save_later(project_id: str, req: InstallRequest | None = None):
     (Stored on PC) without installing it into BFME2's live Maps folder."""
     from companion import maps_library
     project = _get_project(project_id)
+    _flush_editor_if_dirty(project)
     result = project['result']
     is_custom = bool(project.get('custom'))
     if not is_custom:
@@ -1015,6 +1028,7 @@ def project_run(project_id: str, req: InstallRequest | None = None):
     Windows machine. Falls back to "installed, launch manually" on any
     native-launch failure rather than silently doing nothing."""
     project = _get_project(project_id)
+    _flush_editor_if_dirty(project)
     result = project['result']
     if project.get('custom'):
         from companion import maps_library
@@ -1074,6 +1088,7 @@ def export_zip(project_id: str, name: str | None = None):
     downloads it from /api/projects/{id}/download."""
     import zipfile
     project = _get_project(project_id)
+    _flush_editor_if_dirty(project)
     result = project['result']
     if project.get('custom'):
         folder_name = (name or '').strip() or result.library_folder or result.title or 'CustomMap'
@@ -1110,6 +1125,126 @@ def project_download(project_id: str, name: str | None = None):
     filename, data = export_zip(project_id, name)
     return StreamingResponse(io.BytesIO(data), media_type='application/zip',
                              headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+
+# ==============================================================================
+# Interactive Studio Map Editor API (gated by Settings.studio_editor_enabled)
+# ==============================================================================
+
+def _require_editor_enabled():
+    if not config.load().get('studio_editor_enabled', True):
+        raise HTTPException(403, 'Studio Map Editor is disabled in Settings.')
+
+
+class EditorActionRequest(BaseModel):
+    action: str
+    params: dict = {}
+
+
+class CloneVariantRequest(BaseModel):
+    name: str | None = None
+
+
+@app.get('/api/editor/catalog')
+def editor_catalog():
+    _require_editor_enabled()
+    from companion import studio_editor
+    return studio_editor.catalog_payload()
+
+
+@app.get('/api/projects/{project_id}/editor/state')
+def project_editor_state(project_id: str):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.state_payload(project_id, project)
+
+
+@app.post('/api/projects/{project_id}/editor/apply')
+def project_editor_apply(project_id: str, req: EditorActionRequest):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    try:
+        st_payload = studio_editor.apply_action(project_id, project, req.action, req.params or {})
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    except Exception as error:
+        raise HTTPException(500, f'Editor action failed: {error}')
+    result = project['result']
+    st_payload['summary'] = _summary(result)
+    st_payload['stats'] = _stats(result)
+    st_payload['markers'] = _markers(result)
+    return st_payload
+
+
+@app.get('/api/projects/{project_id}/editor/compare')
+def project_editor_compare(project_id: str):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.compare_original(project_id, project)
+
+
+@app.post('/api/projects/{project_id}/editor/clone')
+def project_editor_clone(project_id: str, req: CloneVariantRequest | None = None):
+    _require_editor_enabled()
+    from companion import maps_library, studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    cloned = studio_editor.clone_variant_result(project_id, project, req.name if req else None)
+    new_id = uuid.uuid4().hex
+    new_dir = config.PROJECTS / new_id
+    maps_library.write_studio_working_files(new_dir, cloned, write_map=True, write_origin=True, clear_caches=False)
+    done = threading.Event()
+    done.set()
+    new_proj = {
+        'result': cloned,
+        'dir': new_dir,
+        'saved': done,
+        'custom': bool(project.get('custom', False)),
+        'editor_dirty': True,
+    }
+    _PROJECTS[new_id] = new_proj
+    _LATEST['id'] = new_id
+    return _project_payload(new_id, cloned)
+
+
+@app.get('/api/projects/{project_id}/editor/heightmap.png')
+def project_editor_export_heightmap(project_id: str):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    png = studio_editor.export_heightmap(project_id, project)
+    slug = re.sub(r'[^A-Za-z0-9_-]+', '_', project['result'].title).strip('_') or 'map'
+    return StreamingResponse(
+        io.BytesIO(png), media_type='image/png',
+        headers={'Content-Disposition': f'attachment; filename="{slug}_heightmap.png"'},
+    )
+
+
+@app.post('/api/projects/{project_id}/editor/heightmap')
+async def project_editor_import_heightmap(project_id: str, request: Request):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    data = await request.body()
+    if not data or len(data) > 25 * 1024 * 1024:
+        raise HTTPException(400, 'Heightmap PNG is empty or too large.')
+    try:
+        st_payload = studio_editor.import_heightmap(project_id, project, data)
+    except Exception as error:
+        raise HTTPException(400, f'Could not read heightmap PNG: {error}')
+    result = project['result']
+    st_payload['summary'] = _summary(result)
+    st_payload['stats'] = _stats(result)
+    st_payload['markers'] = _markers(result)
+    return st_payload
 
 
 # Your maps: the maps installed in the game's Maps folder ----------------------------------

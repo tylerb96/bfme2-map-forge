@@ -693,10 +693,41 @@
                 <button class="vtab" data-view="3d" title="Explore the terrain in interactive 3D">3D</button>
                 <button class="vtab" data-view="game" title="Pictures from the OpenBFME engine">Game view</button>
                 <div class="viewer-tools-right">
+                  <button type="button" id="edit-map-btn" class="ghost small-btn edit-map-btn" title="Open interactive Studio Map Editor — move bases/sites/lairs, sculpt ground, stamp canyons &amp; scenes, add bridges (E)">&#9874; Edit Map</button>
                   <button type="button" id="measure-btn" class="ghost small-btn" title="Click and drag on the plan to measure game units and march time (M)">Measure</button>
                   <button id="enlarge-btn" class="ghost small-btn enlarge" title="Open the plan nearly full screen">&#x2922; Enlarge</button>
                 </div>
               </nav>
+            </div>
+
+            <!-- Interactive Studio Map Editor Top Bar (shown only while Edit Map is active) -->
+            <div id="editor-topbar" class="editor-topbar hidden" role="toolbar" aria-label="Map editor controls">
+              <div class="ed-top-left">
+                <button type="button" id="ed-undo" class="ghost small-btn" disabled title="Undo last edit (Ctrl+Z)">&#8630; Undo</button>
+                <button type="button" id="ed-redo" class="ghost small-btn" disabled title="Redo edit (Ctrl+Y)">&#8631; Redo</button>
+                <label class="ed-inline-ctrl" title="Mirror object placement, brushes, stamps, and bridges across the map automatically">
+                  <span>Mirror</span>
+                  <select id="ed-mirror">
+                    <option value="off">Off</option>
+                    <option value="2way">2-Way (180&deg;)</option>
+                    <option value="rotational">N-Way</option>
+                    <option value="mirror_x">Left &harr; Right</option>
+                    <option value="mirror_y">Top &#8597; Bottom</option>
+                    <option value="mirror_diag">Diagonal</option>
+                  </select>
+                </label>
+                <label class="ed-check" title="Protect fortress starting yards from accidental terrain brushes and landform stamps">
+                  <input type="checkbox" id="ed-protect" checked>
+                  <span>Protect bases</span>
+                </label>
+              </div>
+              <div class="ed-top-right">
+                <span id="ed-busy-dot" class="ed-busy-dot hidden" title="Applying edit…"></span>
+                <button type="button" id="ed-compare-btn" class="ghost small-btn" title="Compare edited map against the original unedited version">Diff</button>
+                <button type="button" id="ed-clone-btn" class="ghost small-btn" title="Fork edited map as a separate variant in Studio">Clone</button>
+                <button type="button" id="ed-reset-btn" class="ghost small-btn danger" title="Revert all edits back to original map">Reset</button>
+                <button type="button" id="ed-exit-btn" class="primary small-btn" title="Exit Edit Mode and return to Tactical Dossier (Esc)">Done</button>
+              </div>
             </div>
 
             <div class="viewer-center">
@@ -727,6 +758,22 @@
                   </div>
                   <div id="game-caption" class="game-caption hidden"></div>
                   <div id="game-thumbs" class="game-thumbs"></div>
+                </div>
+              </div>
+
+              <!-- Live Connectivity Guardrail & Draw Budget Bar (Edit Mode) -->
+              <div id="editor-guardrail-bar" class="ed-guardrail-bar hidden">
+                <div class="ed-gr-left">
+                  <span id="ed-gr-pill" class="ed-gr-pill ok">&#10003; All bases connected</span>
+                  <span id="ed-gr-fixes" class="ed-gr-fixes hidden">
+                    <button type="button" id="ed-fix-pass" class="ghost small-btn">Carve Pass</button>
+                    <button type="button" id="ed-fix-bridge" class="ghost small-btn">Add Bridge</button>
+                  </span>
+                  <span id="ed-status-msg" class="ed-status-msg muted small"></span>
+                </div>
+                <div class="ed-gr-budgets">
+                  <span class="ed-bud" title="BFME2 silently drops trees past 1,200">Trees <b id="ed-bud-trees">0</b>/1200</span>
+                  <span class="ed-bud" title="BFME2 silently drops shrubs past 2,000">Shrubs <b id="ed-bud-shrubs">0</b>/2000</span>
                 </div>
               </div>
 
@@ -798,8 +845,274 @@
             <!-- 6-Tile Battlefield Intelligence Scorecard -->
             <div id="intel-strip" class="intel-strip"></div>
 
+            <!-- Interactive Studio Map Editor Workbench (replaces Dossier tabs while Edit Map is active) -->
+            <div id="editor-workbench" class="editor-workbench hidden" aria-label="Studio Map Editor Workbench">
+              <div id="ed-compare-box" class="ed-compare-box hidden"></div>
+              <nav class="tabs ed-tabs" role="tablist">
+                <button type="button" class="edtab active" data-edtab="objects">Objects &amp; AI</button>
+                <button type="button" class="edtab" data-edtab="sculpt">Sculpt &amp; Stamps</button>
+                <button type="button" class="edtab" data-edtab="foliage">Foliage &amp; Erase</button>
+                <button type="button" class="edtab" data-edtab="scenes">Scenes &amp; Assets</button>
+                <button type="button" class="edtab" data-edtab="world">World &amp; Relocate</button>
+              </nav>
+
+              <div class="ed-body">
+                <!-- TAB 1: OBJECTS & AI -->
+                <div class="edpanel active" data-edpanel="objects">
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Select &amp; Move</span>
+                      <button type="button" class="ed-tool-btn active" data-tool="select">&#9995; Select / Drag</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Click any Fortress, Outpost, Inn, Port, Lair, Farm, Bridge, or Scene on the Plan to inspect, drag to reposition, or press <kbd>Q</kbd>/<kbd>E</kbd> to rotate.</p>
+                    <div id="ed-selected-box" class="ed-selected-box hidden"></div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Add Gameplay Object</span>
+                      <span class="muted small">Click Plan to place</span>
+                    </div>
+                    <div class="ed-tool-grid">
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Outpost">+ Outpost</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Inn">+ Inn</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="SignalFire">+ Signal Fire</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="ShipWright">+ Port (Snap)</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="FarmTemplate">+ AI Farm</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Player_Start">+ Fortress</button>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.45rem">
+                      <select id="ed-lair-tpl"></select>
+                      <button type="button" class="ed-tool-btn" id="ed-add-lair-btn" data-tool="add_lair">+ Place Lair</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">AI Economy Refit</span>
+                      <span class="muted small">Fixes custom map AI</span>
+                    </div>
+                    <div class="ed-inline-row">
+                      <label class="ed-inline-ctrl"><span>Farms/base</span>
+                        <select id="ed-refit-count">
+                          <option value="4">4</option><option value="6" selected>6</option>
+                          <option value="8">8</option><option value="10">10</option>
+                        </select>
+                      </label>
+                      <button type="button" id="ed-refit-all-btn" class="ghost small-btn">Refit All Bases</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- TAB 2: SCULPT BRUSHES, PATHING & LANDFORM STAMPS -->
+                <div class="edpanel" data-edpanel="sculpt">
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Ground Sculpt Brushes</span>
+                      <span class="muted small">[ / ] resize</span>
+                    </div>
+                    <div class="ed-tool-grid cols-4">
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="raise">&#9650; Raise</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="lower">&#9660; Lower</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="smooth">&#8776; Smooth</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="flatten">&#9644; Flatten</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="mound">&#9968; Mound</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="carve_water">&#127754; Water</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="impassable">&#128683; Block</button>
+                      <button type="button" class="ed-tool-btn" data-tool="brush" data-bmode="passable">&#10003; Open</button>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Radius <b id="ed-rad-out">180</b></span><input type="range" id="ed-radius" min="40" max="600" step="10" value="180"></label>
+                      <label><span>Strength <b id="ed-str-out">70%</b></span><input type="range" id="ed-strength" min="15" max="180" step="5" value="70"></label>
+                      <label class="ed-inline-ctrl"><span>Falloff</span>
+                        <select id="ed-falloff"><option value="soft">Soft</option><option value="flat">Plateau</option><option value="sharp">Sharp</option></select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Bridges, Ramps, Passes &amp; Roads</span>
+                      <span class="muted small">Drag A &rarr; B</span>
+                    </div>
+                    <div class="ed-tool-grid cols-3">
+                      <button type="button" class="ed-tool-btn" data-tool="add_bridge">&#127753; Add Bridge</button>
+                      <button type="button" class="ed-tool-btn" data-tool="ramp_tool">&#9727; Ramp</button>
+                      <button type="button" class="ed-tool-btn" data-tool="carve_pass">&#8596; Carve Pass</button>
+                      <button type="button" class="ed-tool-btn" data-tool="pinch_choke">&#10234; Pinch Choke</button>
+                      <button type="button" class="ed-tool-btn" data-tool="carve_ford">&#8776; Carve Ford</button>
+                      <button type="button" class="ed-tool-btn" data-tool="deepen_channel">&#8595; Deepen</button>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.4rem">
+                      <button type="button" class="ed-tool-btn" data-tool="draw_road">&#128739; Draw Road</button>
+                      <select id="ed-road-style">
+                        <option value="paved">Paved stone</option>
+                        <option value="dirt">Country dirt</option>
+                        <option value="trail">Footpath trail</option>
+                        <option value="mordor">Mordor track</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Add &rarr; Landform Stamp</span>
+                      <span class="muted small">Click or drag on Plan</span>
+                    </div>
+                    <div id="ed-landform-grid" class="ed-tool-grid cols-3"></div>
+                    <div class="ed-sliders">
+                      <label><span>Stamp size <b id="ed-st-rad-out">340</b></span><input type="range" id="ed-stamp-radius" min="100" max="900" step="20" value="340"></label>
+                      <label><span>Height / Depth <b id="ed-st-int-out">100%</b></span><input type="range" id="ed-stamp-int" min="35" max="200" step="5" value="100"></label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- TAB 3: FOLIAGE GROVE BRUSHES & SELECTIVE ERASER -->
+                <div class="edpanel" data-edpanel="foliage">
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Grove, Shrub &amp; Rock Brushes</span>
+                      <span class="muted small">Auto-clears bases</span>
+                    </div>
+                    <div class="ed-tool-grid cols-3">
+                      <button type="button" class="ed-tool-btn" data-tool="grove" data-gmode="trees">&#127795; Trees (Grove)</button>
+                      <button type="button" class="ed-tool-btn" data-tool="grove" data-gmode="shrubs">&#127807; Shrubs &amp; Grass</button>
+                      <button type="button" class="ed-tool-btn" data-tool="grove" data-gmode="rocks">&#129704; Rocks</button>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.45rem">
+                      <label class="ed-inline-ctrl" style="flex:1"><span>Palette</span>
+                        <select id="ed-foliage-region"></select>
+                      </label>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Radius <b id="ed-fol-rad-out">200</b></span><input type="range" id="ed-fol-radius" min="50" max="600" step="10" value="200"></label>
+                      <label><span>Density <b id="ed-fol-den-out">100%</b></span><input type="range" id="ed-fol-density" min="25" max="180" step="5" value="100"></label>
+                    </div>
+                    <div id="ed-fol-budgets" class="ed-budget-meters"></div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Selective Scenery Eraser</span>
+                      <button type="button" class="ed-tool-btn" data-tool="erase_scenery">&#129529; Erase Brush</button>
+                    </div>
+                    <p class="help" style="margin:.2rem 0 .4rem">Sweeps only the checked layers — fortresses and capturable sites are never erased by mistake.</p>
+                    <div class="ed-erase-checks">
+                      <label><input type="checkbox" class="ed-er-cat" value="trees" checked> Trees</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="shrubs" checked> Shrubs</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="rocks" checked> Rocks</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="props"> Props / Scenes</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="roads"> Roads</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="farms"> AI Farms</label>
+                      <label><input type="checkbox" class="ed-er-cat" value="bridges"> Bridges</label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- TAB 4: CURATED SCENES (2,957) & SINGLE ASSETS -->
+                <div class="edpanel" data-edpanel="scenes">
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Curated Scene Stamper</span>
+                      <span id="ed-scene-count" class="mini-tag">0 scenes</span>
+                    </div>
+                    <div class="ed-inline-row">
+                      <label class="ed-inline-ctrl"><span>Culture</span><select id="ed-scene-culture"></select></label>
+                      <label class="ed-inline-ctrl"><span>Type</span><select id="ed-scene-kind"></select></label>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.4rem">
+                      <button type="button" class="ed-tool-btn" data-tool="stamp_scene">&#127960; Stamp Scene</button>
+                      <button type="button" id="ed-scene-roll" class="ghost small-btn" title="Roll another variation from this culture/type">&#127922; Roll variant</button>
+                      <span id="ed-scene-var-lbl" class="muted small">Auto</span>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Rotation (Q/E) <b id="ed-ang-out">0&deg;</b></span><input type="range" id="ed-angle" min="0" max="355" step="5" value="0"></label>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Landmarks &amp; Single Assets</span>
+                      <span class="muted small">Click asset, then Plan</span>
+                    </div>
+                    <input type="search" id="ed-asset-search" placeholder="Filter watermill, lighthouse, tower, tree, rock…" class="ed-search">
+                    <div id="ed-asset-list" class="ed-asset-list"></div>
+                  </div>
+                </div>
+
+                <!-- TAB 5: RELOCATION, CAVERNS, BIOME BRUSH, WATER, ATMOSPHERE & HEIGHTMAP -->
+                <div class="edpanel" data-edpanel="world">
+                  <div class="ed-card" id="ed-island-card">
+                    <div class="ed-card-head">
+                      <span class="label">Relocate Island</span>
+                      <button type="button" class="ed-tool-btn" data-tool="move_island">&#127965; Move Island</button>
+                    </div>
+                    <p class="help" style="margin:.2rem 0 0">Drag from any island above water to its new spot — lifts terrain, textures, and enclosed bases/objects cleanly.</p>
+                  </div>
+
+                  <div class="ed-card" id="ed-cavern-card">
+                    <div class="ed-card-head">
+                      <span class="label">Underground Cavern Sculptor</span>
+                      <span id="ed-cavern-badge" class="scope-badge underground">Underground</span>
+                    </div>
+                    <div class="ed-tool-grid cols-3">
+                      <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="carve_hall">Carve Hall</button>
+                      <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="carve_tunnel">Carve Tunnel</button>
+                      <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="fill_wall">Fill Wall</button>
+                      <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="carve_chasm">Carve Chasm</button>
+                      <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="move_room">Move Room</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Biome Ground Paint Brush</span>
+                      <button type="button" class="ed-tool-btn" data-tool="biome_brush">&#127912; Paint Biome</button>
+                    </div>
+                    <div class="ed-inline-row">
+                      <label class="ed-inline-ctrl" style="flex:1"><span>Region</span><select id="ed-biome-region"></select></label>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Global Water Level (Flood / Drain)</span>
+                      <label class="ed-check"><input type="checkbox" id="ed-water-on"> <span>Water on</span></label>
+                    </div>
+                    <div class="ed-inline-row">
+                      <input type="range" id="ed-water-lvl" min="5" max="260" step="1" value="40" style="flex:1">
+                      <b id="ed-water-out" class="small">40u</b>
+                      <button type="button" id="ed-water-apply" class="ghost small-btn">Apply</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Live Atmosphere &amp; Sky</span>
+                      <span class="muted small">Refreshes 3D view</span>
+                    </div>
+                    <div id="ed-atmo-grid" class="ed-tool-grid cols-3"></div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">16-Bit Heightmap PNG</span>
+                      <span class="muted small">External edit</span>
+                    </div>
+                    <div class="ed-inline-row">
+                      <button type="button" id="ed-hm-export" class="ghost small-btn">Export .png</button>
+                      <label class="ghost button-like small-btn">
+                        <span>Import .png…</span>
+                        <input type="file" id="ed-hm-import" accept=".png" hidden>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- Dossier Sub-tabs -->
-            <nav class="tabs dossier-tabs" role="tablist">
+            <nav class="tabs dossier-tabs" id="dossier-tabs" role="tablist">
               <button type="button" class="dtab active" data-dtab="balance">Tactical Balance</button>
               <button type="button" class="dtab" data-dtab="hotspots">Pathing &amp; Objectives</button>
               <button type="button" class="dtab" data-dtab="contents">Contents &amp; Budget</button>
@@ -1246,6 +1559,10 @@
         <label class="check"><input type="checkbox" id="set-auto-update"> <span>Install updates automatically</span></label>
         <p class="help">Off: a new version is only offered &mdash; click <b>Update now</b> when you like. On: installs and restarts after a cancellable countdown.</p>
       </div>
+      <div class="field" style="margin-top:.65rem;padding-top:.6rem;border-top:1px solid var(--border)">
+        <label class="check"><input type="checkbox" id="set-studio-editor" checked> <span>Enable Interactive Studio Map Editor</span></label>
+        <p class="help">Shows the <b>Edit Map</b> workbench inside Forged Maps Studio (move objects, sculpt ground, stamp landforms &amp; scenes, add bridges). Turn off anytime to keep Studio inspect-only.</p>
+      </div>
     </div>
   </div>
   <div class="drawer-foot">
@@ -1305,7 +1622,11 @@
       <div class="label">Forged Maps Studio</div>
       <ul>
         <li><kbd>&larr; / &rarr;</kbd><span>Step through forged maps</span></li>
-        <li><kbd>Del</kbd><span>Quick discard current map</span></li>
+        <li><kbd>Del</kbd><span>Quick discard current map (or delete selected object in Edit Mode)</span></li>
+        <li><kbd>E</kbd><span>Toggle Interactive Studio Map Editor</span></li>
+        <li><kbd>Ctrl+Z / Y</kbd><span>Undo / Redo in Studio Map Editor</span></li>
+        <li><kbd>[ / ]</kbd><span>Shrink / grow editor brush radius</span></li>
+        <li><kbd>Q / E</kbd><span>Rotate selected object or stamp in Edit Mode</span></li>
         <li><kbd>K</kbd><span>Star / keep favorite</span></li>
         <li><kbd>M</kbd><span>Toggle tactical distance ruler</span></li>
         <li><kbd>1 &ndash; 6</kbd><span>Switch Plan &amp; Clash heatmap layers</span></li>
@@ -1326,6 +1647,7 @@
 
 <script src="/static/icons.js"></script>
 <script src="/static/blueprint.js"></script>
+<script src="/static/studio_editor.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
