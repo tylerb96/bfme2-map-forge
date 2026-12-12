@@ -54,6 +54,9 @@ AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
 STRAIT = 420.0                 # the narrowest deep water between two islands
 FREE = 0.0                     # set by terrain.build: 0 mirrored .. 1 Wild - how far each side's sea goes its own way
 LOOSE = False                  # set by terrain.build: Natural/Wild - the inland sea well off the middle
+DIAL = 60.0                    # set by terrain.build: the Terrain dial (the inland sea's chance and reach off the middle)
+PATTERN = False                # set by terrain.build: the bases stand off the ring (an island then lies away from its
+                               # nearest neighbours, not from the middle)
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
@@ -301,10 +304,15 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         if FREE > 0:
             # Below the fold the sea needn't sit in the middle: off towards one side
             # (the bases' kept ground still holds it back; own dice).
+            # Owner 2026-12-12: "inland sea is fine for being roughly centered even at balanced, but could be off center
+            # more and more likely as we have lower fairness. the more fair the less likely it is off center": by the
+            # Terrain dial, the chance it moves well off (none at Mirror, ~3 in 8 at Balanced, 5 in 8 at Natural, all at
+            # Wild) and how far (a fifth of its radius up to most of it, farther the lower); else only a nudge.
             frng = random.Random(seed + 6391)
-            off, turn_ = frng.uniform(0, .45) * FREE * sea_r, frng.uniform(-math.pi, math.pi)
-            if LOOSE:                    # owner 2026-11-29: Natural and Wild vary much more than Balanced
-                off = sea_r * frng.uniform(.3, .75)
+            low = float(np.clip((90.0 - DIAL) / 80.0, 0, 1))
+            off, turn_ = frng.uniform(0, .1) * low * sea_r, frng.uniform(-math.pi, math.pi)
+            if frng.random() < low:
+                off = sea_r * frng.uniform(.2, .3 + .5 * low)
             ocx, ocy = center[0] + off * math.cos(turn_), center[1] + off * math.sin(turn_)
             rho_off = np.hypot(X - ocx, Y - ocy)
             rr = rr * rho_off / np.maximum(rho, 1.0)          # the stretched distance, from the new middle
@@ -386,8 +394,17 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         irng = random.Random(seed + 6330 + (0 if fair else 31 * k_))
         d = np.full(x.shape, np.inf)
         bites = []
+        others = [s_ for s_ in starts if s_ not in g]
         for px, py in g:
             away = math.atan2(py - center[1], px - center[0])
+            if PATTERN and len(others) >= 2:
+                # Bases off the ring: away from the middle put every island on the map's rim round one sea - a ring
+                # again (owner 2026-12-12). Away from its two nearest neighbours instead: the straits run between them,
+                # and the middle may hold an island as well as the sea.
+                n2 = sorted(others, key=lambda s_: math.dist(s_, (px, py)))[:2]
+                mx_, my_ = sum(s_[0] for s_ in n2) / 2, sum(s_[1] for s_ in n2) / 2
+                if math.dist((mx_, my_), (px, py)) > 1.0:
+                    away = math.atan2(py - my_, px - mx_)
             qx, qy = px + shift * math.cos(away), py + shift * math.sin(away)
             d = np.minimum(d, np.hypot(wx - qx, wy - qy))
             for _ in range(irng.randint(2, 4)):

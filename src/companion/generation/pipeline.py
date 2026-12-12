@@ -582,7 +582,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           varied=options.look == 'varied' or (options.look == 'auto' and sym['terrain'] < MIRROR),
                           rock=options.rock, farm_min=farm_min, landmass=land_kind, teams=teams,
                           pocket_strength=pocket.strength(sym['terrain']) if fold == 1 else 0.0,
-                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50,
+                          funnels=flow_kind != 'classic', loose=sym['terrain'] < 50, dial=sym['terrain'],
                           links=layout_open, blocked=layout_blocked,
                           front=flow_kind if flow_kind not in ('classic', 'natural') else None)
 

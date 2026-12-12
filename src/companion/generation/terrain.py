@@ -602,7 +602,7 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False, links=None, blocked=(), front=None):
+          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -825,6 +825,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     from companion.generation import landmass as landmass_module
     landmass_module.FREE = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2 if symmetry > 1 else 1.0
     landmass_module.LOOSE = t_loose
+    landmass_module.DIAL = 60.0 if dial is None else float(dial)
+    landmass_module.PATTERN = links is not None          # the bases off the ring (layouts.py: free, grid, dice, rows)
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
                                                    mirror >= FOLD and symmetry > 1, teams, farm_min,
                                                    second_bars=funnels)
