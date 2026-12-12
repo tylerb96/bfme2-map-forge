@@ -202,7 +202,7 @@ def choose(n, extent, rng, dial=60.0, middle_free=False, want=None, rows=True):
     from companion.generation import odds
     ex, ey = extent
     oblong = max(ex, ey) / min(ex, ey) > 1.15
-    kinds = ['ring', 'free']
+    kinds = ['ring', 'free'] if not (n >= 6 and max(ex, ey) / min(ex, ey) > 1.05) else ['free']   # (a ring of 6+ squashed: one narrow way)
     if n in (4, 6, 8) or (n == 9 and not middle_free):
         kinds.append('grid')
     if 4 <= n <= 8 and not (middle_free and n % 2):

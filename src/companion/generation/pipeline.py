@@ -448,6 +448,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # The layout turns with the seed, so bases aren't always at the same
     # compass points (a 1v1 may run corner to corner, a 3-way may point any way).
     start_angle = lay.uniform(-math.pi, math.pi)
+    if (not teams and player_count == 4 and sym['bases'] >= MIRROR and aspect == 1 and not below
+            and random.Random(seed + 3404).random() < .5):
+        # Half the 4-player Mirror maps turned so each base has a corner: the fold's mirror lines then lie along the
+        # map's own axes and diagonals - a square map of four corners, not a ring turned anyhow (roadmap Fewer rings,
+        # change 1: reflected symmetry)
+        start_angle = math.pi / 4 + math.pi / 2 * random.Random(seed + 3405).randrange(4)
     if aspect > 1 and len(teams or [1] * player_count) == 2:
         # Two sides face each other down the long side; a ring of 3+ keeps its turn (an oval of bases).
         start_angle = _long_axis_angle(start_angle, wide, ex, ey, sym['bases'] >= MIRROR)
@@ -1470,7 +1476,10 @@ def map_shape(options, seed, fold, below, width_given, mirror, ring=0):
     Underground stays square too."""
     two_sided = fold == 2
     small_ring = 3 <= ring <= 5 and mirror < terrain.FOLD
-    if options.shape != 'auto' or width_given or below or not (two_sided or small_ring):
+    # 6-8 below Mirror too since 0.9.9.2 (fewer rings): their bases needn't stand on a ring now - a free layout, grid,
+    # dice or rows fits a rectangle, and a rectangle never draws the ring for 6 or more (layouts.choose)
+    big_free = ring >= 6 and mirror < terrain.FOLD
+    if options.shape != 'auto' or width_given or below or not (two_sided or small_ring or big_free):
         return 1.0, True
     r = random.Random(seed + 2300)
     take, aspect, wide = r.random(), r.uniform(*ASPECT), r.random() < .5
