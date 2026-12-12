@@ -57,6 +57,7 @@ class Options:
     camera_height: float | None = None  # None: by map size (auto_camera)
     shape: str = 'auto'             # internal for now (roadmap 0.9-d): auto (a rectangle by chance) | square
     underdog: str = 'auto'          # uneven teams - help for the smaller side: auto (as before) | none | some | lots
+    base_layout: str = 'auto'       # where the bases stand (BASE_LAYOUTS): auto (by chance) | a free-for-all or team pattern
 
 
 @dataclass
@@ -118,6 +119,14 @@ BALANCED = 55
 # the Ring boards go to 1.6, but there water across the middle leaves too narrow a way round the short
 # side), with the same area as the square it replaces - no map gets smaller.
 SHAPE_SHARE = .35
+# Base layout (the player's pick): free-for-all patterns (layouts.py) and team patterns (team_layouts.py), by the
+# names the page shows.
+FFA_LAYOUTS = {'ring': 'ring', 'free': 'free', 'grid': 'grid', 'dice': 'dice', 'rows': 'stagger'}
+TEAM_LAYOUTS = {'arcs': 'facing', 'front': 'front', 'staggered': 'staggered', 'corners': 'corners', 'camps': 'camps',
+                'mixed': 'mixed', 'crossed': 'crossed'}
+LAYOUT_WORDS = {'ring': 'ring', 'free': 'free', 'grid': 'grid', 'dice': 'dice', 'stagger': 'rows', 'facing': 'arcs',
+                'front': 'front lines', 'staggered': 'staggered', 'corners': 'corner camps', 'camps': 'team camps',
+                'mixed': 'mixed', 'crossed': 'crossed'}
 PATTERN_EXACT = 75     # a base pattern (grid, dice, rows, team camps) keeps its exact places from here up
 # Island land kinds where a base short of farm sites is given outposts instead (capturable_sites.island_outposts).
 ISLAND_OUTPOST_KINDS = ('islands', 'island_chain', 'island_realm')
@@ -447,13 +456,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if aspect > 1:
         starts = symmetry.stretch(starts, teams, center, (ex / math.sqrt(ex * ey), ey / math.sqrt(ex * ey)))
     team_layout = None
+    want = options.base_layout if options.base_layout not in (None, 'auto') else None
+    want_team, want_ffa = TEAM_LAYOUTS.get(want), FFA_LAYOUTS.get(want)
     if teams and not below and land_kind not in ('islands', 'island_chain'):
         # where a team game's bases stand, by chance (team_layouts: arcs, front lines, staggered, corner camps; below
         # Balanced also mixed and crossed) - owner 2026-12-10: team maps "almost always very circular"
         from companion.generation import team_layouts
         team_layout, starts = team_layouts.choose(starts, center, min(radius, min(ex, ey) * .4), teams, start_angle,
                                                   (ex, ey), seed, fair=sym['bases'] >= BALANCED, land=land_kind,
-                                                  dial=sym['bases'])
+                                                  dial=sym['bases'], want=want_team)
+        if team_layout in ('camps', 'mixed') and fold > 1:
+            fold, mirror = 1, 0.0           # (not turned copies of each other: the land isn't copied between them)
     ug_layout, ug_hub = None, None
     if below:
         # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
@@ -468,14 +481,29 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # (every landmass since 0.9.9.2, owner 2026-12-12: the coasts, bays, necks and seas are laid by each base's heading
     # from the middle, so they follow a pattern as they follow the ring; an inland sea's middle is its sea - no base
     # there)
-    if not teams and not below and player_count >= 3 and max(sym.values()) < MIRROR:
+    # (a pattern the player picks is laid at any dial: a grid's equal cells are as fair at Mirror as a ring)
+    if not teams and not below and player_count >= 3 and (max(sym.values()) < MIRROR or want_ffa):
         from companion.generation import layouts
         layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301),
                                                                         dial=sym['bases'],
-                                                                        middle_free=land_kind == 'inland_sea')
+                                                                        middle_free=land_kind == 'inland_sea',
+                                                                        want=want_ffa)
         if laid is not None:
             starts = laid
             fold, mirror = 1, 0.0
+    got = team_layout if teams else layout_kind
+    if want and not below and got != (want_team if teams else want_ffa):
+        # said plainly, never refused (the player's choices are honoured as far as they fit)
+        why = ('it is a free-for-all layout and this is a team game' if teams and want_ffa else
+               'it is a team layout and this is a free-for-all' if not teams and want_team else
+               'islands keep a team on each island' if teams and land_kind in ('islands', 'island_chain') else
+               f'it doesn\'t fit {player_count} players' if not teams and want_ffa in ('grid', 'dice', 'stagger', 'free')
+               and player_count < (3 if want_ffa == 'free' else 4) else
+               "it doesn't fit these teams on this land" if teams else "it doesn't fit this map")
+        warnings.append(f"The {LAYOUT_WORDS.get(want_team or want_ffa, want)} base layout was not used - {why}; "
+                        f"the bases stand in a {LAYOUT_WORDS.get(got or 'ring', got)} layout instead.")
+    elif want and below:
+        warnings.append('Base layout applies on the surface; an underground map lays its halls out its own way.')
     symmetric = not teams
     # Fortress symmetry: at 100 the bases stand on a perfect ring (or team
     # arcs); lower, they scatter - each turned and pushed in or out at random,

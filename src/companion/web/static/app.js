@@ -390,6 +390,18 @@ function syncUnderdog() {
   const sizes = $('team-sizes').value.split(',').map((s) => parseInt(s, 10)).filter((n) => n > 0);
   const uneven = teamRow && !teamRow.classList.contains('hidden') && sizes.length > 1 && new Set(sizes).size > 1;
   $('underdog-row').classList.toggle('hidden', !uneven);
+  syncBaseLayout();
+}
+// Base layout: the free-for-all patterns for a free-for-all, the team patterns for a team game.
+function syncBaseLayout() {
+  const teamRow = $('team-row');
+  const team = teamRow && !teamRow.classList.contains('hidden');
+  const sel = $('base-layout');
+  if (!sel) return;
+  $('base-layout-ffa').hidden = team; $('base-layout-ffa').disabled = team;
+  $('base-layout-team').hidden = !team; $('base-layout-team').disabled = !team;
+  const opt = sel.selectedOptions[0];
+  if (opt && opt.parentElement && opt.parentElement.disabled) sel.value = 'auto';
 }
 
 document.querySelectorAll('.tab').forEach((tab) => {
@@ -449,6 +461,7 @@ function resetAll() {
   $('max-nests').value = '4';
   $('ai-expansion').value = 'on';
   $('underdog').value = 'auto';
+  $('base-layout').value = 'auto';
   $('seed-input').value = '';
   document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
   syncTeams();
@@ -676,6 +689,7 @@ function requestBody(seedOverride) {
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
     underdog: $('underdog').value,
+    base_layout: $('base-layout').value,
     geography: parseInt($('geography').value, 10),
   };
 }
@@ -1551,6 +1565,7 @@ function applySettings(s) {
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
   $('underdog').value = s.underdog || 'auto';
+  $('base-layout').value = s.base_layout || 'auto';
   // setSeg('layout') re-syncs the team chips, which may reset the sizes.
   syncTeams();
   if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();

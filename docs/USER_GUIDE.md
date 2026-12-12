@@ -133,6 +133,7 @@ updates; copy that file to take them to another PC.
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`) and three uneven sides (`3,2,2`, `3,3,2`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
 | **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. *Auto* and *None*: no extra help (as before). |
+| **Base layout** | Where the fortresses stand. *Auto* (the default) draws one by chance - see *Free-for-all layouts* and *Team layouts* below; the ring is one of many, and rare near *Balanced*. Or pick one. Free-for-all: *Ring*, *Free* (anywhere, each base with about the same ground), *Grid*, *Dice*, *Rows*. Teams: *Arcs*, *Front lines*, *Staggered*, *Corner camps*, *Team camps* (three or more teams), *Mixed*, *Crossed*. A pick is used at any symmetry setting, Mirror included (a grid's equal cells are as fair as a ring); one that can't work for these players or this land (a grid for 5 players, team camps for two teams, any team pattern on *Islands*) is replaced by one that can, and the result says so. |
 | **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
@@ -249,8 +250,9 @@ keep the land natural but give everyone identical lairs.
   turned, so their fords match too.
 - *About 85 and up*: the rock, water, coasts and roads are exact copies for every share;
   the land itself blends from mostly mirrored to wholly mirrored.
-- *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - the
-  hills only faintly echo each other - and from about 55 up the map is kept fair by checks instead: the balance of
+- *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - at 60 the
+  land is only about half drawn from a turned copy, and at 50 and below none of it is, so a
+  Balanced map is no ring of matching slices - and from about 55 up the map is kept fair by checks instead: the balance of
   land between players is measured and a lopsided map is made again (up to three tries),
   and every share gets the same kinds of lairs and sites at similar distances.
 - *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
@@ -311,7 +313,9 @@ players meet there, over ground worth holding.
 
 **Fortress positions** - where the bases stand.
 
-- *90 and up*: a perfect ring (or, for teams, matching arcs).
+- *90 and up*: the layout exactly as drawn - a perfect ring (or, for teams, matching arcs),
+  or the exact cells of a grid, dice or rows (see **Base layout**).
+- *About 75-89*: a ring loosens a little; a grid, dice, rows or team pattern keeps its exact places.
 - Lower: scattered more and more - turned round the map and pushed in or out at random -
   always keeping room for every base and its farms. Gentle at 60, very irregular at 0.
 
@@ -397,8 +401,11 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   another a valley floor.
 - **The frame.** Mountains, low hills, a cliff wall, or woods closing in at the edge.
 - **Size.** On Auto, each map is a little roomier or tighter than the last (up to about a fifth), never smaller than its bases, farms and water need.
-- **Free-for-all layouts.** Four or more players need not stand on a ring: below Mirror, a free-for-all on open land or
-  islands may be laid out as a grid, a dice (corners, sides, one in the middle) or staggered rows. Where some bases would
+- **Free-for-all layouts.** Three or more players need not stand on a ring: below Mirror, a free-for-all on any land may
+  be laid out *free* (each base drawn anywhere on the map, kept apart, then moved until each has about the same ground -
+  the likeliest near *Balanced* and below), as a grid, a dice (corners, sides, one in the middle; no base in an inland
+  sea's middle) or staggered rows. The ring comes up less the lower the Fortress dial - about one map in ten near 50 (one in five for 3 players, who have fewer layouts), as often as the others from 90.
+  Where some bases would
   face more enemies directly than others, a barrier of rock (a ridge, or a mass in the middle) closes just enough of those
   fronts that every base faces about as many - never fewer than two. Blocked neighbours still meet the long way round, and
   no road crosses a barrier. Each base gets its own share of sites and lairs, near it. (Rock: None means no barriers.)
@@ -406,8 +413,11 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   lines* (each team in a row along its own side, a long battle ground between), at *staggered* depths (one base
   forward, the next held back) or in *corner camps* (each team gathered towards opposite corners, a long diagonal
   between). Below Balanced two more may come up: *mixed* (each side its own shape - a row against an arc, a camp
-  against a row) and, on open land, *crossed* (teammates on opposite sides of the middle, an enemy between them). From
-  Balanced up every side gets the same pattern, mirrored. Away from the arcs the land leans to ridges, valleys and
+  against a row) and, on open land, *crossed* (teammates on opposite sides of the middle, an enemy between them).
+  Three or more teams, even or not (`2,2,2`, `2,2,3`, `3,3,1`), most often stand in *team camps*: each team
+  gathered at its own corner or side of the map, the camps placed where enemies stand farthest apart - no ring round
+  the middle. The arcs come up less the lower the Fortress dial. From Balanced up two sides get the same pattern,
+  mirrored. Away from the arcs the land leans to ridges, valleys and
   open ground rather than one great feature in the middle. Islands keep an island a team.
 - **The front between two sides.** On a 1v1 or a two-team map, how the two sides meet is drawn per map as well: about
   three in ten stay open ground, as the land made them; the rest raise a ridge of rock along the line between the sides

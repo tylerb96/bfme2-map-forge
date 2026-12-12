@@ -30,7 +30,7 @@ def options(body):
         farm_min=farm_min if farm_min == 'random' else max(1, min(10, farm_min)),
         landmass=body['landmass'], max_lairs=max(0, min(40, body['max_lairs'])),
         nests=nests if nests == 'auto' else max(0, min(8, nests)), max_nests=max(0, min(8, body['max_nests'])),
-        ai_expansion=body['ai_expansion'], underdog=body['underdog'],
+        ai_expansion=body['ai_expansion'], underdog=body['underdog'], base_layout=body.get('base_layout') or 'auto',
         geography=max(0, min(100, body['geography'])),
         camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
 

@@ -167,9 +167,10 @@ def even(starts, ls, rng):
     return sorted(open_), blocked
 
 
-def choose(n, extent, rng, dial=60.0, middle_free=False):
+def choose(n, extent, rng, dial=60.0, middle_free=False, want=None):
     """A free-for-all's layout, by chance among those that suit n bases on this map's shape: (kind, starts, open
-    links, blocked links). A rectangle leans to grids and staggered rows, a square to rings and dice."""
+    links, blocked links). A rectangle leans to grids and staggered rows, a square to rings and dice. want: the
+    player's pick, taken where it fits (else drawn as Auto; the pipeline says so)."""
     from companion.generation import odds
     ex, ey = extent
     oblong = max(ex, ey) / min(ex, ey) > 1.15
@@ -188,6 +189,8 @@ def choose(n, extent, rng, dial=60.0, middle_free=False):
     kind = odds.draw('layout', kinds, weights, rng)
     if FORCE in kinds:
         kind = FORCE
+    if want in kinds:           # the player's pick (Base layout), where it fits this many bases on this land
+        kind = want
     if kind == 'ring':
         return 'ring', None, None, []
     starts = layout(kind, n, extent, rng)

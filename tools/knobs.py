@@ -89,7 +89,7 @@ def _make(job):
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
-        same_kinds=_same_kinds(r, teams))
+        same_kinds=_same_kinds(r, teams), warnings=list(r.warnings))
 
 
 def _tally(items):
@@ -334,6 +334,20 @@ CHECKS = [
      lambda m: 'Some adds no outposts' if m['ud-some']['site_kinds'].get('Outpost', 0) - m['ud-auto']['site_kinds'].get('Outpost', 0) < 3
      else 'Lots adds fewer than Some' if m['ud-lots']['site_kinds'].get('Outpost', 0) - m['ud-auto']['site_kinds'].get('Outpost', 0) < 6
      else 'Lots has no tower at the passes' if not m['ud-lots']['site_kinds'].get('RuinedTower') else None),
+    # Owner 2026-12-12: the bases' layout as a choice (Base layout); a pick is honoured where it fits, at any dial,
+    # and one that can't work is replaced and said so.
+    ('base layout: every pick is honoured where it fits, and a misfit is said plainly',
+     [job(f'bl-{v}', players=6, base_layout=v) for v in ('free', 'grid', 'dice', 'rows')]
+     + [job('bl-grid-90', players=6, fairness=90, base_layout='grid'),
+        job('bl-camps', players=6, teams=[2, 2, 2], landmass='continent', base_layout='camps'),
+        job('bl-misfit', players=5, base_layout='grid')],
+     lambda m: next((f"{k} laid out as {v['features'].get('layout')}" for k, v in m.items()
+                     if k.startswith('bl-') and k not in ('bl-camps', 'bl-misfit')
+                     and v['features'].get('layout') != {'rows': 'stagger'}.get(k.split('-')[1], k.split('-')[1])), None)
+     or (f"team camps laid out as {m['bl-camps']['features'].get('team_layout')}"
+         if m['bl-camps']['features'].get('team_layout') != 'camps' else None)
+     or ('a grid for 5 players was not explained' if not any('base layout was not used' in w for w in m['bl-misfit']['warnings'])
+         else None)),
     ('roads, atmosphere, camera',
      [job('roads-none', roads='none'), job('roads-trails', roads='trails'), job('roads-roads', roads='roads'),
       job('atmo-snow', atmosphere='snow'), job('atmo-shadow', atmosphere='shadow'), job('cam', camera_height=1200.0)],

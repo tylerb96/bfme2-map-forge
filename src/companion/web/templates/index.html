@@ -131,6 +131,28 @@
         </select>
       </div>
       <div class="field">
+        <div class="field-label"><span>Base layout <button type="button" class="tip" aria-label="What is this?" data-tip="Where the fortresses stand. Auto: drawn by chance - a ring is only one of many, and rare near Balanced. Free-for-all: Ring (round the middle), Free (anywhere, each with about the same ground), Grid (a cell each), Dice (corners and sides, like the dots on a die), Rows (two rows set like bricks). Teams: Arcs (each team an arc on one ring), Front lines (two teams in rows facing across the map), Staggered (forward and held-back bases), Corner camps (two teams round opposite corners), Team camps (three or more teams, each in its own part of the map), Mixed and Crossed. A pick that can't work for these players or this land is replaced by one that does, and the result says so.">?</button></span></div>
+        <select id="base-layout">
+          <option value="auto" selected>Auto</option>
+          <optgroup label="Free-for-all" id="base-layout-ffa">
+            <option value="ring">Ring</option>
+            <option value="free">Free</option>
+            <option value="grid">Grid</option>
+            <option value="dice">Dice</option>
+            <option value="rows">Rows</option>
+          </optgroup>
+          <optgroup label="Teams" id="base-layout-team">
+            <option value="arcs">Arcs</option>
+            <option value="front">Front lines</option>
+            <option value="staggered">Staggered</option>
+            <option value="corners">Corner camps</option>
+            <option value="camps">Team camps</option>
+            <option value="mixed">Mixed</option>
+            <option value="crossed">Crossed</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="field">
         <div class="field-label"><span>Symmetry <button type="button" class="tip" aria-label="What is this?" data-tip="Presets for the four dials below. Mirror match 90: every share an exact turned copy, for competitive play. Balanced 60: natural land, each share its own, kept fair by balance checks - the same kinds of lairs and sites for everyone. Natural 40: freer, kinds mixed by chance. Wild 10: anything goes - bases, rock and centrepiece all over the place.">?</button></span></div>
         <div class="chips" id="sym-presets">
           <button type="button" class="chip" data-sym="90">Mirror match</button>

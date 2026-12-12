@@ -199,6 +199,12 @@ def main():
             page.fill('#team-sizes', '4,2')
             check('help for the smaller side: shown for uneven teams', page.is_visible('#underdog-row'))
             page.fill('#team-sizes', '3,3')
+            # Base layout: the team patterns for a team game, the free-for-all ones for a free-for-all
+            team_opts = page.evaluate("() => !document.getElementById('base-layout-team').disabled && document.getElementById('base-layout-ffa').disabled")
+            check('base layout: team patterns offered for a team game', team_opts)
+            page.select_option('#base-layout', 'camps')
+            check('base layout: a team pick is sent', page.evaluate('() => requestBody().base_layout') == 'camps')
+            page.select_option('#base-layout', 'auto')
             for key, value in (('terrain', 40), ('bases', 55), ('lairs', 70), ('sites', 25)):
                 set_range(f'#sym-{key}', value)
             set_range('#forest', 30)
