@@ -763,7 +763,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if nests and placed_lairs:
         nest = lairs.clusters(m, starts, placed_lairs, nests, nest_extra, seed, accept=accept, required=nests_required,
                               affinity=profile.lair_affinity, frames=frames if mirrored_lairs else None,
-                              extent=(ex, ey))
+                              extent=(ex, ey), sides=None if mirrored_lairs or sym['lairs'] < BALANCED else (
+                                  [k for k, size in enumerate(teams) for _ in range(size)] if teams
+                                  else list(range(player_count))))
         if nest:
             placed_lairs = placed_lairs + nest
             lair_fairness = lairs.fairness_report(starts, placed_lairs)
@@ -1444,6 +1446,10 @@ def _long_axis_angle(drawn, wide, ex, ey, exact):
 def _is_underground(profile, options, seed):
     if options.realm in ('surface', 'underground'):
         return options.realm == 'underground'
+    # Auto stays on the surface when the player asked for something only the surface has: a delving has no
+    # landmass, landform or surface water, so going below would quietly drop the choice.
+    if any(getattr(options, k, 'auto') not in ('auto', None) for k in ('landmass', 'landform', 'water')):
+        return False
     # Auto: the delvings lie under the mountains - likeliest under Moria and Erebor.
     chance = geo_odds.underground_chance(profile.origin, profile.weights)
     return odds.chance('underground', chance, random.Random(seed + 1200))

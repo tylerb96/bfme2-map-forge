@@ -144,7 +144,7 @@ def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_fr
         place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
         min_separation_fn=min_separation, get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        groups=groups)
+        groups=groups, own=True)
 
 
 fairness_report = fair_placement.fairness_report
@@ -274,7 +274,7 @@ def plan_clusters(counts, seed, copies, nests='auto', max_nests=4):
 
 
 def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, frames=None, extent=None,
-             required=False):
+             required=False, sides=None):
     """Grow `n` of the placed lairs into nests: `extra` more of the same kind
     each, CLUSTER_GAP from it - lairs belong to the creeps, so a nest never
     fights itself (stock Evendim has three barrow-wight lairs 354-391 apart;
@@ -283,7 +283,9 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
     region's own creatures preferred. With `frames` (a mirrored map) every
     share gets the same nest, or none does. `extra` may be a list (each
     nest's own). required: the player asked for nests - every placed lair may
-    anchor one, with more tries and a closer pack. Returns the lairs added."""
+    anchor one, with more tries and a closer pack. sides: each base's side (a fair dial): each nest grows by the side
+    with fewest lairs a head so far, so the nests don't all gather at one side (combination sweep S5).
+    Returns the lairs added."""
     import math
     rng = random.Random(seed + 7310)
     affinity = affinity or {}
@@ -314,10 +316,20 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
 
     def rank(p):
         return min(math.dist((p[1], p[2]), s) for s in starts) * (1 + .4 * affinity.get(p[0], 1.0))
+    heads = {k: sides.count(k) for k in set(sides)} if sides else {}
+    load = dict.fromkeys(heads, 0)
+    for p in placed if sides else ():
+        load[sides[owner((p[1], p[2]))]] += 1
+
+    def side_load(p):
+        k = sides[owner((p[1], p[2]))]
+        return load[k] / heads[k]
     extras = list(extra) if isinstance(extra, (list, tuple)) else [extra] * n
     for idx in range(n):
         extra_n = extras[min(idx, len(extras) - 1)]
         pool = sorted((p for p in mine if (p[1], p[2]) not in used), key=rank, reverse=True)
+        if sides:
+            pool.sort(key=side_load)                    # stable: the most contested first within a side
         for anchor in pool if required else pool[:4]:
             kind = anchor[0]
             if frames:
@@ -356,6 +368,8 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
                         creep_lair(m, k, *q, angle=0.0)
                         added.append((k, q[0], q[1], owner(q)))
                     used.update(c for c, _ in copies)
+                    if sides:
+                        load[sides[owner((anchor[1], anchor[2]))]] += len(spots)
                     done = True
                     break
             if done:

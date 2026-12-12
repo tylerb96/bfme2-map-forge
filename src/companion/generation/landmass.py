@@ -375,7 +375,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         info['tight'] = True
     from companion.generation.terrain import distance_to
     keep = start_dist < 650.0                            # only a base's own yard is never sea here
-    owned = []
+    owned, near = [], []
     # Islands of many shapes (owner 2026-12-01: "why are islands still so circular and uniform looking?"): the
     # round core that holds the base and its farms, grown by 2-4 lobes out to the sides and back (headlands,
     # long or crescent islands), bitten by inlets beyond the farms, the whole warped. On a fair map every
@@ -410,6 +410,13 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
                 tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
                 d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
         owned.append(d < land_r * (1 + .24 * coast))
+        near.append(d)
+    # Where islands overlap (a small map for its bases: 8 players on 580 cells) the ground goes to the nearer one;
+    # each kept the overlap before, so the strait below was never cut there and the islands came out one land
+    # round a lake (combination sweep S11). Ground only one island reaches is unchanged.
+    if len(owned) > 1:
+        nearest = np.argmin(np.stack(near), axis=0)
+        owned = [mine & (nearest == k) for k, mine in enumerate(owned)]
     # However the shores wander, a strait stays between any two islands.
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     land = np.zeros(x.shape, bool)
