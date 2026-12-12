@@ -416,7 +416,8 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   against a row) and, on open land, *crossed* (teammates on opposite sides of the middle, an enemy between them).
   Three or more teams, even or not (`2,2,2`, `2,2,3`, `3,3,1`), most often stand in *team camps*: each team
   gathered at its own corner or side of the map, the camps placed where enemies stand farthest apart - no ring round
-  the middle. The arcs come up less the lower the Fortress dial. From Balanced up two sides get the same pattern,
+  the middle. Camps grow rarer towards Mirror and never come at Mirror itself, where the land is copied share for
+  share. The arcs come up less the lower the Fortress dial. From Balanced up two sides get the same pattern,
   mirrored. Away from the arcs the land leans to ridges, valleys and
   open ground rather than one great feature in the middle. Islands keep an island a team.
 - **The front between two sides.** On a 1v1 or a two-team map, how the two sides meet is drawn per map as well: about

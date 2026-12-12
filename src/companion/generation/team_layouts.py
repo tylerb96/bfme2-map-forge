@@ -212,7 +212,10 @@ def choose(starts, center, radius, teams, up, extent, seed, fair, land='continen
         menu = MANY if min(teams) >= 2 and len(set(teams)) == 1 else MANY_UNEVEN
         # (camps on every landmass: a team keeps together, so a coast or bay shaped round its side never cuts it off)
     facing = FACING_LOW + (1 - FACING_LOW) * min(max((dial - 50.0) / 40.0, 0.0), 1.0)
-    menu = [(k, w * (facing if k == 'facing' else 1.0)) for k, w in menu]
+    # camps fade out toward Mirror and are gone there: they unfold the copied land (pipeline), and Mirror is copies
+    camps = min(max((90.0 - dial) / 40.0, 0.0), 1.0)
+    menu = [(k, w * (facing if k == 'facing' else camps if k == 'camps' else 1.0)) for k, w in menu]
+    menu = [(k, w) for k, w in menu if w > 0]
     kinds = [k for k, _ in menu]
     pick = FORCE if FORCE in kinds else odds.draw('team_layout', kinds, [w for _, w in menu], rng)
     if want in fits(teams, land):
