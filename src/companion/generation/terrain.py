@@ -531,9 +531,13 @@ FOLD = .92
 
 def mirror_strength(fairness):
     """How strongly free-for-all ground is mirrored between players, from the
-    Terrain dial: fully mirrored from 90 up (Mirror match), not at all at 20
-    or below, a blend between. Copies of shapes from FOLD (~75) up."""
-    return float(np.clip((fairness - 20.0) / 70.0, 0.0, 1.0))
+    Terrain dial: fully mirrored from 90 up (Mirror match), not at all at 50
+    or below, a blend between. Copies of shapes from FOLD (~87) up.
+    (Owner 2026-12-12: "balanced is still far too symmetrical and ring like ... The constant rings and symmetry is
+    not the point of the procedural generation." From 20 up, Balanced 60 was 86% the turned copy - landmass FREE
+    ((FOLD - mirror) / FOLD) ** 2 = .14; now about half, .53, and the dials near 50 copy no land at all: their
+    fairness is the even ground shares, the balance retries, the flow gates and the fair lair and site shares.)"""
+    return float(np.clip((fairness - 50.0) / 40.0, 0.0, 1.0))
 
 
 def relief_echo(mirror):

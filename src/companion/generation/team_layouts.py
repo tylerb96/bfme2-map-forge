@@ -11,6 +11,8 @@ pattern by chance (own dice, seed + 3320):
   corners    each of two teams camped round opposite corners: a long diagonal fight, the flanks open
   mixed      (Natural and Wild) each side its own shape - a row against an arc, a camp against a row
   crossed    (Natural and Wild, open land) teammates on opposite sides of the middle, an enemy between them
+  camps      (three or more teams, even or not; open land) each team camped in its own part of the map, the parts drawn
+             anywhere and evened to about the same ground - no ring round the middle (owner 2026-12-12)
 
 Fair settings (Balanced and up) draw only the patterns a half-turn copies (point mirrors: every side the same), and the
 pipeline keeps them exact there; below Balanced every pattern may come up and the scatter loosens it. A pattern that
@@ -24,12 +26,18 @@ from companion.generation import odds
 FAIR_TWO = (('facing', .3), ('front', .25), ('staggered', .2), ('corners', .2))
 LOOSE_TWO = (('facing', .18), ('front', .2), ('staggered', .12), ('corners', .15), ('mixed', .18), ('crossed', .1))
 UNEVEN_TWO = (('facing', .4), ('front', .3), ('mixed', .2))        # 2v3, 3v4, 3v5: rows of unequal length
-MANY = (('facing', .5), ('staggered', .4))                          # three or more teams
+MANY = (('facing', .5), ('staggered', .4), ('camps', .6))           # three or more teams of one size
+MANY_UNEVEN = (('facing', .4), ('camps', .6))                        # 2v2v3, 3v3v1...: every team its own camp
+# The arcs' weight by the Bases dial: a third of it at 50 and below, all of it from 90 (owner 2026-12-12: "balanced is
+# still far too symmetrical and ring like ... The constant rings and symmetry is not the point of the procedural
+# generation"; as layouts.RING_LOW).
+FACING_LOW = .3
 MARGIN = 1300.0          # a base's farm rings inside the map: this far in, or as far as the arcs stand
 ENEMY_GAP = 2300.0       # enemies apart (or 92% of what the arcs had)
 MATE_GAP = 950.0         # teammates apart (the arcs keep ~900-1,200)
 FORCE = None             # tests and studies: this pattern where it applies
-WORDS = dict(front='front lines', staggered='staggered', corners='corner camps', mixed='mixed', crossed='crossed')
+WORDS = dict(front='front lines', staggered='staggered', corners='corner camps', mixed='mixed', crossed='crossed',
+             camps='team camps')
 
 
 def _inside(p, extent, margin):
@@ -129,7 +137,47 @@ def _ok(starts, teams, extent, closest, margin):
                for i, a in enumerate(starts) for j, b in enumerate(starts) if i < j)
 
 
-def choose(starts, center, radius, teams, up, extent, seed, fair, land='continent'):
+def _camps(center, teams, up, rng, extent, margin):
+    """Each team camped in its own part of the map, at its corners and the middles of its sides (the places farthest
+    apart: a ring was the only way to keep 6-8 bases apart before) - which of them, how far along the side and how each
+    row lies, by chance among the draws that keep enemies farthest apart; each team in a short row along its edge, a
+    team of three or more in two rows, bricked."""
+    ex, ey = extent
+    cx, cy = center
+    side = [t for t, size in enumerate(teams) for _ in range(size)]
+    if len(teams) > 8:
+        return None
+
+    def draw():
+        out = []
+        for t, k in enumerate(rng.sample(range(8), len(teams))):
+            size = teams[t]
+            inset = margin + (450.0 if size <= 2 else 750.0)
+            lo_x, hi_x, lo_y, hi_y = inset, ex - inset, inset, ey - inset
+            slide = rng.uniform(-.12, .12)
+            mx, my = [(lo_x, lo_y), (hi_x, lo_y), (hi_x, hi_y), (lo_x, hi_y), (cx + slide * ex, lo_y),
+                      (hi_x, cy + slide * ey), (cx + slide * ex, hi_y), (lo_x, cy + slide * ey)][k]
+            inward = math.atan2(cy - my, cx - mx)
+            across = inward + math.pi / 2 + rng.uniform(-.3, .3)
+            gap = rng.uniform(1000, 1250)
+            front = size if size <= 2 else (size + 1) // 2
+            rows = [(front, gap * .45 if size > 2 else 0.0)] + ([(size - front, -gap * rng.uniform(.45, .55))]
+                                                                 if size > front else [])
+            for count, d in rows:
+                for i in range(count):
+                    k_ = (i - (count - 1) / 2) * gap
+                    # (a row at a corner would hang off one edge: it's pushed in along that edge, keeping its line)
+                    out.append((min(max(mx + math.cos(across) * k_ + math.cos(inward) * d, margin), ex - margin),
+                                min(max(my + math.sin(across) * k_ + math.sin(inward) * d, margin), ey - margin)))
+        return out
+
+    def apart(out):
+        return min(math.dist(a, b) for i, a in enumerate(out) for j, b in enumerate(out) if i < j and side[i] != side[j])
+    tries = [draw() for _ in range(24)]
+    return max(tries, key=lambda o: apart(o) + rng.uniform(0, 250))
+
+
+def choose(starts, center, radius, teams, up, extent, seed, fair, land='continent', dial=60.0):
     """(pattern, starts) for a team game: `starts` the teams' arcs (symmetry.mirrored_positions, stretched); `fair` =
     the Fortress dial at Balanced or up (only point mirrors); `land` the landmass kind (crossed: open land only)."""
     rng = random.Random(seed + 3320)
@@ -146,7 +194,11 @@ def choose(starts, center, radius, teams, up, extent, seed, fair, land='continen
     elif len(teams) == 2:
         menu = UNEVEN_TWO if not fair else [(k, w) for k, w in UNEVEN_TWO if k != 'mixed']
     else:
-        menu = MANY if min(teams) >= 2 and len(set(teams)) == 1 else (('facing', 1.0),)
+        menu = MANY if min(teams) >= 2 and len(set(teams)) == 1 else MANY_UNEVEN
+        if land != 'continent':
+            menu = [(k, w) for k, w in menu if k != 'camps'] or (('facing', 1.0),)
+    facing = FACING_LOW + (1 - FACING_LOW) * min(max((dial - 50.0) / 40.0, 0.0), 1.0)
+    menu = [(k, w * (facing if k == 'facing' else 1.0)) for k, w in menu]
     kinds = [k for k, _ in menu]
     pick = FORCE if FORCE in kinds else odds.draw('team_layout', kinds, [w for _, w in menu], rng)
     side = [t for t, size in enumerate(teams) for _ in range(size)]
@@ -177,6 +229,8 @@ def _try(pick, starts, center, radius, teams, up, rng, extent, margin, closest):
             out = _corners(center, teams, up, rng, extent, margin)
         elif pick == 'crossed':
             out = _crossed(center, radius, teams, up, rng)
+        elif pick == 'camps':
+            out = _camps(center, teams, up, rng, extent, margin)
         elif pick == 'mixed':
             out = _mixed(starts, center, radius, teams, up, rng, extent, margin)
         else:

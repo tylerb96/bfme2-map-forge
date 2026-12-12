@@ -118,6 +118,7 @@ BALANCED = 55
 # the Ring boards go to 1.6, but there water across the middle leaves too narrow a way round the short
 # side), with the same area as the square it replaces - no map gets smaller.
 SHAPE_SHARE = .35
+PATTERN_EXACT = 75     # a base pattern (grid, dice, rows, team camps) keeps its exact places from here up
 # Island land kinds where a base short of farm sites is given outposts instead (capturable_sites.island_outposts).
 ISLAND_OUTPOST_KINDS = ('islands', 'island_chain', 'island_realm')
 ASPECT = (1.1, 1.4)
@@ -451,7 +452,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # Balanced also mixed and crossed) - owner 2026-12-10: team maps "almost always very circular"
         from companion.generation import team_layouts
         team_layout, starts = team_layouts.choose(starts, center, min(radius, min(ex, ey) * .4), teams, start_angle,
-                                                  (ex, ey), seed, fair=sym['bases'] >= BALANCED, land=land_kind)
+                                                  (ex, ey), seed, fair=sym['bases'] >= BALANCED, land=land_kind,
+                                                  dial=sym['bases'])
     ug_layout, ug_hub = None, None
     if below:
         # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
@@ -463,9 +465,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     layout_kind, layout_open, layout_blocked = 'ring', None, []
     # (every dial below Mirror: a player who sets lairs or sites to Mirror asks for equal distances, which the ring
     # gives - on a pattern the land can't always offer them; knobs sl-100)
-    if (not teams and not below and player_count >= 4 and max(sym.values()) < MIRROR and land_kind in ('continent', 'islands', 'island_chain')):
+    # (every landmass since 0.9.9.2, owner 2026-12-12: the coasts, bays, necks and seas are laid by each base's heading
+    # from the middle, so they follow a pattern as they follow the ring; an inland sea's middle is its sea - no base
+    # there)
+    if not teams and not below and player_count >= 3 and max(sym.values()) < MIRROR:
         from companion.generation import layouts
-        layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301))
+        layout_kind, laid, layout_open, layout_blocked = layouts.choose(player_count, (ex, ey), random.Random(seed + 3301),
+                                                                        dial=sym['bases'],
+                                                                        middle_free=land_kind == 'inland_sea')
         if laid is not None:
             starts = laid
             fold, mirror = 1, 0.0
@@ -474,8 +481,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # arcs); lower, they scatter - each turned and pushed in or out at random,
     # keeping room for every base and its farms.
     # a pattern keeps its places down to Balanced; below, it loosens as a ring does (owner: Wild "all over the place")
+    # (from PATTERN_EXACT, not Balanced, since 0.9.9.2: a grid or dice in exact squares at Balanced read as copied as the
+    # ring did - owner 2026-12-12 "balanced is still far too symmetrical")
     exact_bases = sym['bases'] >= MIRROR or ((layout_kind != 'ring' or team_layout not in (None, 'facing'))
-                                             and sym['bases'] >= BALANCED)
+                                             and sym['bases'] >= PATTERN_EXACT)
     # Gentle near the top of the dial (Balanced, 85, barely moves them),
     # strong towards 0.
     # How far the bases leave the regular ring: gentle at Balanced (~.48), more at Natural (~.66),
