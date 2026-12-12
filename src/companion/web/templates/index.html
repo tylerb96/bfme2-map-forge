@@ -364,9 +364,33 @@
                     <button type="button" class="chip" data-sym="40">Natural</button>
                     <button type="button" class="chip" data-sym="10">Wild</button>
                   </div>
-                  <div class="field surface-only" id="look-field" style="margin-top:.65rem">
-                    <div class="field-label"><span>Mirrored look <span class="scope-badge surface" title="Surface only, at Terrain symmetry 85+ with even shares">Surface &middot; 85+</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only, at Terrain symmetry 85+ with even shares: exact copies vs each share dressed uniquely while playing identically. Choosing Mirrored or Varied raises Terrain symmetry to 90.">?</button></span></div>
-                    <div class="seg" data-name="look" data-scope="surface" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
+                  <div class="compact-controls-row" style="margin-top:.65rem">
+                    <div class="field surface-only" id="base-layout-field">
+                      <div class="field-label"><span>Base layout <span class="scope-badge surface" title="Surface only — underground delvings lay out halls their own way">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: where the fortresses stand. Auto picks by chance. FFA: Ring, Free (anywhere with equal land), Grid (4/6/8p), Dice (4-8p), Rows (4+p). Teams: Arcs, Front lines, Staggered, Corner camps (2 even teams), Team camps (3+ teams), Mixed, and Crossed (2 even teams of 2+, open land). Incompatible options dim automatically.">?</button></span></div>
+                      <select id="base-layout">
+                        <option value="auto" selected>Auto</option>
+                        <optgroup label="Free-for-all" id="base-layout-ffa">
+                          <option value="ring">Ring</option>
+                          <option value="free">Free</option>
+                          <option value="grid">Grid</option>
+                          <option value="dice">Dice</option>
+                          <option value="rows">Rows</option>
+                        </optgroup>
+                        <optgroup label="Teams" id="base-layout-team">
+                          <option value="arcs">Arcs</option>
+                          <option value="front">Front lines</option>
+                          <option value="staggered">Staggered</option>
+                          <option value="corners">Corner camps</option>
+                          <option value="camps">Team camps</option>
+                          <option value="mixed">Mixed</option>
+                          <option value="crossed">Crossed</option>
+                        </optgroup>
+                      </select>
+                    </div>
+                    <div class="field surface-only" id="look-field">
+                      <div class="field-label"><span>Mirrored look <span class="scope-badge surface" title="Surface only, at Terrain symmetry 85+ with even shares">Surface &middot; 85+</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only, at Terrain symmetry 85+ with even shares: exact copies vs each share dressed uniquely while playing identically. Choosing Mirrored or Varied raises Terrain symmetry to 90.">?</button></span></div>
+                      <div class="seg" data-name="look" data-scope="surface" data-options="auto:Auto,mirrored:Mirrored,varied:Varied"></div>
+                    </div>
                   </div>
                 </div>
               </div>

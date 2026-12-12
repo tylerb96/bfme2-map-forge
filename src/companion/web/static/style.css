@@ -2272,6 +2272,7 @@ select option { background: #1a1610; color: var(--text); }
 .compact-controls-row select#max-nests { width: 6.2rem; }
 .compact-controls-row select#farm-min { width: 8.4rem; }
 .compact-controls-row select#ai-expansion { width: 5.8rem; }
+.compact-controls-row select#base-layout { width: 9.2rem; }
 .compact-controls-row input#seed-input { width: 9.6rem; }
 .compact-controls-row input#camera-height { width: 5.8rem; text-align: center; }
 

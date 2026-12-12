@@ -282,6 +282,53 @@ def main():
             check('Picking Mirrored look (Varied) automatically raises Terrain symmetry to 90',
                   page.evaluate("() => state.look === 'varied' && document.querySelector('#sym-terrain').value === '90'"))
 
+            # Base layout: FFA vs Teams fit, Realm -> Surface binding, Blueprint update, Crossed vs sea
+            page.click('#hud-players button[data-p="4"]')
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            page.click('.tab[data-tab="world"]')
+            page.click('.seg[data-name="realm"] button[data-value="underground"]')
+            page.click('.tab[data-tab="balance"]')
+            bl_ffa = page.evaluate('''() => ({
+                ffaHidden: document.querySelector('#base-layout-ffa').hidden,
+                teamHidden: document.querySelector('#base-layout-team').hidden,
+                gridDis: document.querySelector('#base-layout option[value="grid"]').disabled,
+            })''')
+            page.select_option('#base-layout', 'grid')
+            check('Base layout shows FFA choices in FFA, enables Grid at 4p, forces Surface, and updates Blueprint',
+                  not bl_ffa['ffaHidden'] and bl_ffa['teamHidden'] and not bl_ffa['gridDis']
+                  and page.evaluate("() => state.realm === 'surface' && document.querySelector('#base-layout').value === 'grid'")
+                  and 'Grid' in page.inner_text('#bp-world-pill')
+                  and 'Grid' in page.inner_text('#override-bar'),
+                  f'{bl_ffa} world={page.inner_text("#bp-world-pill")!r}')
+            if shots:
+                page.wait_for_timeout(180)
+                page.screenshot(path=str(shots / 'balance_base_layout.png'))
+            page.click('#hud-players button[data-p="5"]')
+            check('Changing to 5p FFA disables Grid and resets Base layout to Auto with Binding Banner',
+                  page.evaluate("() => document.querySelector('#base-layout option[value=\"grid\"]').disabled && document.querySelector('#base-layout').value === 'auto'")
+                  and page.is_visible('#binding-banner'))
+            page.click('.seg[data-name="layout"] button[data-value="team"]')
+            page.fill('#team-sizes', '2,2,2')
+            bl_team3 = page.evaluate('''() => ({
+                ffaHidden: document.querySelector('#base-layout-ffa').hidden,
+                teamHidden: document.querySelector('#base-layout-team').hidden,
+                campsDis: document.querySelector('#base-layout option[value="camps"]').disabled,
+                cornersDis: document.querySelector('#base-layout option[value="corners"]').disabled,
+            })''')
+            check('Teams mode switches Base layout to Team patterns (3 teams enables Team camps, disables Corner camps)',
+                  bl_team3['ffaHidden'] and not bl_team3['teamHidden']
+                  and not bl_team3['campsDis'] and bl_team3['cornersDis'], str(bl_team3))
+            page.fill('#team-sizes', '2,2')
+            page.click('.tab[data-tab="water"]')
+            page.click('.seg[data-name="landmass"] button[data-value="coast"]')
+            page.click('.tab[data-tab="balance"]')
+            page.select_option('#base-layout', 'crossed')
+            check('Picking Crossed teams while on a sea landmass switches Land and sea to Continent automatically',
+                  page.evaluate("() => document.querySelector('#base-layout').value === 'crossed' && state.landmass === 'continent'"),
+                  str(page.evaluate("() => [document.querySelector('#base-layout').value, state.landmass]")))
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            page.click('#hud-players button[data-p="4"]')
+
             # Port (ShipWright) forces Surface + Rivers & lakes when Water is Dry
             page.click('.tab[data-tab="water"]')
             page.click('.seg[data-name="water"] button[data-value="none"]')
@@ -313,7 +360,7 @@ def main():
             snapshot = '''() => {
                 const out = {};
                 document.querySelectorAll('.seg').forEach((s) => { if (s.dataset.name !== 'pick') out[s.dataset.name] = state[s.dataset.name]; });
-                ['player-count', 'team-sizes', 'sym-terrain', 'sym-bases', 'sym-lairs', 'sym-sites', 'forest', 'settlements',
+                ['player-count', 'team-sizes', 'base-layout', 'sym-terrain', 'sym-bases', 'sym-lairs', 'sym-sites', 'forest', 'settlements',
                  'ruins', 'farm-min', 'camera-height', 'seed-input'].forEach((id) => { out[id] = document.getElementById(id).value; });
                 document.querySelectorAll('.counter input').forEach((i) => { out['count ' + i.dataset.type] = i.value; });
                 out.place = JSON.stringify([spot, points, closed, randomMode]);
@@ -354,6 +401,7 @@ def main():
             page.fill('#team-sizes', '4,2')
             check('help for the smaller side: shown for uneven teams', page.is_visible('#underdog-row'))
             page.fill('#team-sizes', '3,3')
+            page.select_option('#base-layout', 'front')
             for key, value in (('terrain', 40), ('bases', 55), ('lairs', 70), ('sites', 25)):
                 set_range(f'#sym-{key}', value)
             set_range('#forest', 30)
@@ -519,6 +567,18 @@ def main():
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
             page.click('.tab[data-tab="balance"]')
+            page.click('#hud-players button[data-p="4"]')
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
+            page.select_option('#base-layout', 'grid')
+            if forge_body().get('base_layout') != 'grid':
+                wrong.append(f'base_layout grid sent {forge_body().get("base_layout")!r}')
+            page.click('.seg[data-name="layout"] button[data-value="team"]')
+            page.fill('#team-sizes', '2,2,2')
+            page.select_option('#base-layout', 'camps')
+            if forge_body().get('base_layout') != 'camps':
+                wrong.append(f'base_layout camps sent {forge_body().get("base_layout")!r}')
+            page.select_option('#base-layout', 'auto')
+            page.click('.seg[data-name="layout"] button[data-value="ffa"]')
             if forge_body().get('geography') != 50:
                 wrong.append(f'geography default {forge_body().get("geography")}')
             page.fill('#geography', '30')

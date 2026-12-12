@@ -133,21 +133,36 @@
     const twoSided = (teamSizes && teamSizes.length === 2) || (!teamSizes && n === 2);
     const jitter = (1 - symB / 100) * 26;
 
-    // Team formation drawn by seed (mirrors team_layouts.py: facing / front / staggered / corners / mixed / crossed)
+    // Base layout: honor explicit cfg.baseLayout or draw by seed (mirrors layouts.py & team_layouts.py)
+    const wantLayout = cfg.baseLayout && cfg.baseLayout !== 'auto' ? cfg.baseLayout : null;
+    const teamMap = { arcs: 'facing', front: 'front', staggered: 'staggered', corners: 'corners', camps: 'camps', mixed: 'mixed', crossed: 'crossed' };
+    const ffaSet = new Set(['ring', 'free', 'grid', 'dice', 'rows']);
     let formation = teamSizes ? 'facing' : 'ring';
-    if (teamSizes && !underground && landmass !== 'islands') {
-      const fRoll = rLayout();
-      if (teamSizes.length === 2 && !uneven) {
-        if (symB < 55) {
-          formation = fRoll < 0.2 ? 'facing' : fRoll < 0.42 ? 'front' : fRoll < 0.56 ? 'staggered'
-            : fRoll < 0.72 ? 'corners' : fRoll < 0.88 ? 'mixed' : 'crossed';
-        } else {
-          formation = fRoll < 0.3 ? 'facing' : fRoll < 0.56 ? 'front' : fRoll < 0.78 ? 'staggered' : 'corners';
-        }
-      } else if (teamSizes.length === 2 && uneven) {
-        formation = fRoll < 0.48 ? 'facing' : fRoll < 0.8 ? 'front' : 'mixed';
+    if (teamSizes && !underground && landmass !== 'islands' && landmass !== 'island_chain') {
+      if (wantLayout && teamMap[wantLayout]) {
+        formation = teamMap[wantLayout];
       } else {
-        formation = fRoll < 0.55 ? 'facing' : 'staggered';
+        const fRoll = rLayout();
+        if (teamSizes.length === 2 && !uneven) {
+          if (symB < 55) {
+            formation = fRoll < 0.2 ? 'facing' : fRoll < 0.42 ? 'front' : fRoll < 0.56 ? 'staggered'
+              : fRoll < 0.72 ? 'corners' : fRoll < 0.88 ? 'mixed' : 'crossed';
+          } else {
+            formation = fRoll < 0.3 ? 'facing' : fRoll < 0.56 ? 'front' : fRoll < 0.78 ? 'staggered' : 'corners';
+          }
+        } else if (teamSizes.length === 2 && uneven) {
+          formation = fRoll < 0.48 ? 'facing' : fRoll < 0.8 ? 'front' : 'mixed';
+        } else {
+          formation = fRoll < 0.35 ? 'facing' : fRoll < 0.52 ? 'staggered' : 'camps';
+        }
+      }
+    } else if (!teamSizes && !underground) {
+      if (wantLayout && ffaSet.has(wantLayout)) {
+        formation = wantLayout;
+      } else if (explicitSeed !== null && n >= 4 && symB < 85) {
+        const fr = rLayout();
+        formation = fr < 0.28 ? 'ring' : fr < 0.52 ? 'free' : fr < 0.68 && (n === 4 || n === 6 || n === 8) ? 'grid'
+          : fr < 0.84 ? 'dice' : 'rows';
       }
     }
 
@@ -192,6 +207,19 @@
             [bx, by] = clampBase(bx, by);
             bases.push({ x: bx, y: by, team: tIdx, player: ++pIdx, smallSide: isSmall });
           }
+        } else if (formation === 'camps' && tCount >= 3) {
+          const campAng = axis + tIdx * ((Math.PI * 2) / tCount) + (rLayout() - 0.5) * 0.45;
+          const campRad = 0.54 + (rLayout() - 0.5) * 0.16;
+          const anchorX = cx + Math.cos(campAng) * halfW * campRad;
+          const anchorY = cy + Math.sin(campAng) * halfH * campRad;
+          for (let k = 0; k < size; k++) {
+            const a = campAng + (k / Math.max(1, size)) * Math.PI * 2;
+            const spread = size === 1 ? 0 : 22;
+            let bx = anchorX + Math.cos(a) * spread + (rLayout() - 0.5) * jitter * 0.6;
+            let by = anchorY + Math.sin(a) * spread * 0.85 + (rLayout() - 0.5) * jitter * 0.6;
+            [bx, by] = clampBase(bx, by);
+            bases.push({ x: bx, y: by, team: tIdx, player: ++pIdx, smallSide: isSmall });
+          }
         } else if (tCount === 2 && formation === 'crossed') {
           for (let k = 0; k < size; k++) {
             const slot = k * 2 + tIdx;
@@ -215,6 +243,55 @@
           }
         }
       });
+    } else if (formation === 'grid' && (n === 4 || n === 6 || n === 8)) {
+      const cols = n === 4 ? 2 : (n === 6 ? 3 : 4);
+      const rows = 2;
+      let idxP = 0;
+      for (let ry = 0; ry < rows; ry++) {
+        for (let rx = 0; rx < cols; rx++) {
+          let bx = padX + innerW * ((rx + 0.5) / cols) + (rLayout() - 0.5) * jitter * 0.45;
+          let by = padY + innerH * ((ry + 0.5) / rows) + (rLayout() - 0.5) * jitter * 0.45;
+          [bx, by] = clampBase(bx, by);
+          bases.push({ x: bx, y: by, team: idxP, player: ++idxP, smallSide: false });
+        }
+      }
+    } else if (formation === 'dice' && n >= 4) {
+      const loX = padX + innerW * 0.2, hiX = padX + innerW * 0.8;
+      const loY = padY + innerH * 0.22, hiY = padY + innerH * 0.78;
+      const corners = [[loX, loY], [hiX, loY], [hiX, hiY], [loX, hiY]];
+      const sides = [[cx, loY], [hiX, cy], [cx, hiY], [loX, cy]];
+      const odd = n % 2 === 1;
+      const k = n - (odd ? 1 : 0);
+      let pts = k === 4 ? corners : k === 6 ? [...corners, sides[0], sides[2]] : [...corners, ...sides];
+      if (odd) pts = [...pts, [cx, cy]];
+      pts.forEach(([px, py], i) => {
+        const [bx, by] = clampBase(px + (rLayout() - 0.5) * jitter * 0.4, py + (rLayout() - 0.5) * jitter * 0.4);
+        bases.push({ x: bx, y: by, team: i, player: i + 1, smallSide: false });
+      });
+    } else if (formation === 'rows' && n >= 4) {
+      const top = Math.ceil(n / 2), bot = n - top;
+      const loX = padX + innerW * 0.18, hiX = padX + innerW * 0.82;
+      const yTop = padY + innerH * 0.24, yBot = padY + innerH * 0.76;
+      const pts = [];
+      for (let i = 0; i < top; i++) pts.push([loX + (hiX - loX) * (i + 0.25) / Math.max(top - 0.5, 1), yTop]);
+      for (let i = 0; i < bot; i++) pts.push([loX + (hiX - loX) * (i + 0.75) / Math.max(top - 0.5, 1), yBot]);
+      pts.forEach(([px, py], i) => {
+        const [bx, by] = clampBase(px + (rLayout() - 0.5) * jitter * 0.45, py + (rLayout() - 0.5) * jitter * 0.45);
+        bases.push({ x: bx, y: by, team: i, player: i + 1, smallSide: false });
+      });
+    } else if (formation === 'free' && n >= 3) {
+      // Spread non-ring points organically across the canvas
+      for (let i = 0; i < n; i++) {
+        let best = [cx, cy], bestD = -1;
+        for (let t = 0; t < 18; t++) {
+          const px = padX + 34 + rLayout() * (innerW - 68);
+          const py = padY + 30 + rLayout() * (innerH - 60);
+          const md = bases.length ? Math.min(...bases.map((b) => Math.hypot(b.x - px, b.y - py))) : 999;
+          if (md > bestD) { bestD = md; best = [px, py]; }
+        }
+        const [bx, by] = clampBase(best[0], best[1]);
+        bases.push({ x: bx, y: by, team: i, player: i + 1, smallSide: false });
+      }
     } else {
       for (let i = 0; i < n; i++) {
         const ang = (i / n) * Math.PI * 2 + startAngle;

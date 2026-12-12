@@ -522,6 +522,7 @@ function captureControlSnapshot() {
     ruins: $('ruins')?.value,
     symTerrain: $('sym-terrain')?.value,
     aiExpansion: $('ai-expansion')?.value,
+    baseLayout: $('base-layout')?.value,
     sites: collectCounts('site-inputs'),
   };
 }
@@ -538,10 +539,12 @@ function restoreControlSnapshot(snap) {
     if ($('ruins') && snap.ruins !== undefined) { $('ruins').value = snap.ruins; refreshRuins(); }
     if ($('sym-terrain') && snap.symTerrain !== undefined) { $('sym-terrain').value = snap.symTerrain; refreshSym[0](); }
     if ($('ai-expansion') && snap.aiExpansion !== undefined) $('ai-expansion').value = snap.aiExpansion;
+    if ($('base-layout') && snap.baseLayout !== undefined) $('base-layout').value = snap.baseLayout;
     document.querySelectorAll('#site-inputs input').forEach((i) => {
       const v = (snap.sites || {})[i.dataset.type];
       i.value = v === undefined || v === null ? '' : v;
     });
+    syncBaseLayout();
     syncRealm();
     syncOverrides();
   });
@@ -573,6 +576,7 @@ function activeSurfaceSummary() {
   if ($('forest') && parseInt($('forest').value, 10) >= 0) active.push('Forest');
   if ($('settlements') && parseInt($('settlements').value, 10) !== 100) active.push('Settlements');
   if ($('ruins') && parseInt($('ruins').value, 10) !== 100) active.push('Ruins');
+  if ($('base-layout') && $('base-layout').value !== 'auto') active.push('Base layout');
   return active;
 }
 
@@ -584,6 +588,7 @@ function clearSurfaceOverrides() {
   if ($('forest') && parseInt($('forest').value, 10) >= 0) { cleared.push('Forest'); $('forest').value = -1; refreshForest(); }
   if ($('settlements') && parseInt($('settlements').value, 10) !== 100) { cleared.push('Settlements'); $('settlements').value = 100; refreshSettlements(); }
   if ($('ruins') && parseInt($('ruins').value, 10) !== 100) { cleared.push('Ruins'); $('ruins').value = 100; refreshRuins(); }
+  if ($('base-layout') && $('base-layout').value !== 'auto') { cleared.push('Base layout'); $('base-layout').value = 'auto'; }
   const portInp = document.querySelector('#site-inputs input[data-type="ShipWright"]');
   if (portInp && parseInt(portInp.value, 10) > 0) { cleared.push('Ports'); portInp.value = ''; }
   return cleared;
@@ -841,6 +846,22 @@ function setSeg(name, value, isUser = false) {
       setSegRaw('water', 'auto');
       notes.push('Water set to Auto — Inland sea already fills the map center with deep water.');
     }
+    // 4b. Team Base layout vs Islands/Island chain & Crossed vs sea landmass (feat/fewer-rings)
+    const curBL = $('base-layout')?.value || 'auto';
+    if (name === 'landmass' && curBL !== 'auto' && state.layout === 'team') {
+      if ((OPTION_RULES.island_team_clash || ['islands', 'island_chain']).includes(value)) {
+        $('base-layout').value = 'auto';
+        notes.push(`Base layout reset to Auto — ${chosenLabel} puts each team on its own island.`);
+      } else if (curBL === 'crossed' && (OPTION_RULES.sea_landmasses || []).includes(value)) {
+        $('base-layout').value = 'auto';
+        notes.push(`Base layout reset to Auto — Crossed teams require open land (not ${chosenLabel}).`);
+      }
+    }
+    if (name === 'landmass' && curBL === 'dice' && state.layout !== 'team' && value === 'inland_sea'
+        && parseInt($('player-count')?.value || '4', 10) % 2 === 1) {
+      $('base-layout').value = 'auto';
+      notes.push('Base layout reset to Auto — odd-player Dice places a base in the middle where Inland sea sits.');
+    }
     // 5. Mirrored look requires Terrain symmetry >= 85 and even shares (terrain.py:705)
     if (name === 'look' && value !== 'auto') {
       if (isUnevenTeams()) {
@@ -995,6 +1016,10 @@ function syncOverrides() {
     push('balance', 'Symmetry', mode === 'Custom' ? symVals.join('/') : mode, () => { setSymmetry(60); setSeg('look', 'auto'); });
   }
   if (state.look && state.look !== 'auto') push('balance', 'Look', segLabel('look'), () => setSeg('look', 'auto'));
+  if ($('base-layout') && $('base-layout').value !== 'auto' && state.realm !== 'underground') {
+    const blOpt = $('base-layout').selectedOptions[0];
+    push('balance', 'Base layout', blOpt ? blOpt.textContent.trim() : $('base-layout').value, () => { $('base-layout').value = 'auto'; syncOverrides(); });
+  }
   const geo = parseInt($('geography').value, 10);
   if (geo !== 50) push('balance', 'Geography', `${geo}`, () => { $('geography').value = 50; refreshGeography(); });
   if ($('underdog') && !$('underdog-row').classList.contains('hidden') && $('underdog').value !== 'auto') {
@@ -1080,6 +1105,7 @@ function renderBlueprint() {
     symBases: parseInt($('sym-bases')?.value || '60', 10),
     symLairs: parseInt($('sym-lairs')?.value || '60', 10),
     symSites: parseInt($('sym-sites')?.value || '60', 10),
+    baseLayout: $('base-layout')?.value || 'auto',
     maxLairs: parseInt($('max-lairs')?.value || '16', 10),
     lairCount,
     siteCount,
@@ -1106,9 +1132,10 @@ function renderBlueprint() {
     worldBits.push(cfg.water === 'auto' ? 'Auto water' : segLabel('water'));
     if (cfg.atmosphere !== 'auto') worldBits.push(segLabel('atmosphere'));
   }
-  const formNames = { front: 'Front lines', staggered: 'Staggered', corners: 'Corner camps', mixed: 'Mixed', crossed: 'Crossed' };
+  const formNames = { ring: 'Ring', facing: 'Arcs', front: 'Front lines', staggered: 'Staggered', corners: 'Corner camps', camps: 'Team camps', mixed: 'Mixed', crossed: 'Crossed', free: 'Free', grid: 'Grid', dice: 'Dice', rows: 'Rows' };
   const frontNames = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
-  if (seedRaw !== '' && bpMeta.formation && formNames[bpMeta.formation]) worldBits.push(formNames[bpMeta.formation]);
+  const showForm = (cfg.baseLayout && cfg.baseLayout !== 'auto') || (seedRaw !== '' && bpMeta.formation !== 'ring' && bpMeta.formation !== 'facing');
+  if (showForm && bpMeta.formation && formNames[bpMeta.formation]) worldBits.push(formNames[bpMeta.formation]);
   if (seedRaw !== '' && bpMeta.frontKind && frontNames[bpMeta.frontKind]) worldBits.push(frontNames[bpMeta.frontKind]);
   $('bp-world-pill').textContent = worldBits.join(' · ');
 
@@ -1130,7 +1157,7 @@ function renderBlueprint() {
     + `<b>${escapeHtml(symName)}</b> symmetry${pocketTxt}, drawn from ${locTxt}${seedTxt}.`;
 }
 
-['farm-min', 'ai-expansion', 'max-lairs', 'nests', 'max-nests', 'underdog', 'seed-input', 'camera-height', 'team-sizes'].forEach((id) => {
+['farm-min', 'ai-expansion', 'base-layout', 'max-lairs', 'nests', 'max-nests', 'underdog', 'seed-input', 'camera-height', 'team-sizes'].forEach((id) => {
   const el = $(id);
   if (!el) return;
   const onChange = () => {
@@ -1140,6 +1167,33 @@ function renderBlueprint() {
       if (state.cave !== 'auto') setSegRaw('cave', 'auto');
       syncRealm();
       showBindingBanner(['Realm set to Surface — AI fortresses only apply to Surface maps.'], snap);
+    }
+    if (id === 'base-layout' && !bindingGuard && el.value !== 'auto') {
+      const snap = captureControlSnapshot();
+      const notes = [];
+      const val = el.value;
+      const lbl = el.selectedOptions[0]?.textContent?.trim() || val;
+      if (state.realm !== 'surface') {
+        setSegRaw('realm', 'surface');
+        if (state.cave !== 'auto') setSegRaw('cave', 'auto');
+        notes.push(`Realm set to Surface — Base layout (${lbl}) is Surface only.`);
+      }
+      if (state.layout === 'team' && (OPTION_RULES.island_team_clash || ['islands', 'island_chain']).includes(state.landmass)) {
+        const oldM = segLabel('landmass');
+        setSegRaw('landmass', 'auto');
+        notes.push(`Land and sea set to Auto — ${lbl} clashes with ${oldM}.`);
+      }
+      if (val === 'crossed' && (OPTION_RULES.sea_landmasses || []).includes(state.landmass)) {
+        const oldM = segLabel('landmass');
+        setSegRaw('landmass', 'continent');
+        notes.push(`Land and sea set to Continent — Crossed teams require open land (not ${oldM}).`);
+      }
+      if (val === 'dice' && state.layout !== 'team' && state.landmass === 'inland_sea'
+          && parseInt($('player-count')?.value || '4', 10) % 2 === 1) {
+        setSegRaw('landmass', 'auto');
+        notes.push('Land and sea set to Auto — odd-player Dice places a base in the middle where Inland sea sits.');
+      }
+      if (notes.length) { syncRealm(); showBindingBanner(notes, snap); }
     }
     syncOverrides();
   };
@@ -1305,6 +1359,52 @@ $('team-sizes').addEventListener('input', () => {
   renderTeamBuilder();
   syncUnderdog();
 });
+// Base layout: FFA patterns in FFA, Team patterns in Teams, and live player-count / lineup fit (feat/fewer-rings)
+function syncBaseLayout() {
+  const sel = $('base-layout');
+  if (!sel) return;
+  const team = state.layout === 'team';
+  const n = parseInt($('player-count')?.value || '4', 10);
+  const sizes = team ? parseTeamSizes() : [];
+  const uneven = team && sizes.length > 1 && new Set(sizes).size > 1;
+  const ffaGroup = $('base-layout-ffa');
+  const teamGroup = $('base-layout-team');
+  if (ffaGroup) { ffaGroup.hidden = team; ffaGroup.disabled = team; }
+  if (teamGroup) { teamGroup.hidden = !team; teamGroup.disabled = !team; }
+
+  const ffaFits = new Set(['ring']);
+  if (n >= 3) ffaFits.add('free');
+  if (n === 4 || n === 6 || n === 8) ffaFits.add('grid');
+  if (n >= 4 && n <= 8) ffaFits.add('dice');
+  if (n >= 4) ffaFits.add('rows');
+
+  const teamFits = new Set(['arcs']);
+  if (sizes.length === 2 && !uneven) {
+    teamFits.add('front'); teamFits.add('corners'); teamFits.add('mixed');
+    if (sizes[0] >= 2) { teamFits.add('staggered'); teamFits.add('crossed'); }
+  } else if (sizes.length === 2 && uneven) {
+    teamFits.add('front'); teamFits.add('mixed');
+  } else if (sizes.length >= 3) {
+    teamFits.add('camps');
+    if (!uneven && Math.min(...sizes) >= 2) teamFits.add('staggered');
+  }
+
+  if (ffaGroup) {
+    [...ffaGroup.querySelectorAll('option')].forEach((o) => { o.disabled = team || !ffaFits.has(o.value); });
+  }
+  if (teamGroup) {
+    [...teamGroup.querySelectorAll('option')].forEach((o) => { o.disabled = !team || !teamFits.has(o.value); });
+  }
+  const cur = sel.selectedOptions[0];
+  if (cur && (cur.disabled || (cur.parentElement && cur.parentElement.disabled))) {
+    const oldLbl = cur.textContent.trim();
+    sel.value = 'auto';
+    if (!bindingGuard) {
+      showBindingBanner([`Base layout reset to Auto — ${oldLbl} does not fit ${team ? `Teams (${sizes.join('v')})` : `${n}p FFA`}.`], null);
+    }
+  }
+}
+
 function syncUnderdog() {
   const teamRow = $('team-row');
   const sizes = parseTeamSizes();
@@ -1315,6 +1415,7 @@ function syncUnderdog() {
     setSegRaw('look', 'auto');
     showBindingBanner(['Mirrored look reset to Auto — uneven teams have no mirrored shares.'], snap);
   }
+  syncBaseLayout();
   syncRealm();
 }
 
@@ -1411,6 +1512,7 @@ function resetAll() {
     $('max-nests').value = '4';
     $('ai-expansion').value = 'on';
     $('underdog').value = 'auto';
+    if ($('base-layout')) $('base-layout').value = 'auto';
     $('seed-input').value = '';
     document.querySelectorAll('.counter input').forEach((i) => { i.value = ''; });
     syncTeams();
@@ -1481,6 +1583,7 @@ function applyBuiltInPreset(name, chip) {
     $('forest').value = -1; refreshForest();
     $('settlements').value = 100; refreshSettlements();
     $('ruins').value = 100; refreshRuins();
+    if ($('base-layout')) $('base-layout').value = 'auto';
     if (p.players) { $('player-count').value = p.players; refreshPlayers(); syncTeams(); }
     ['layout', 'map_size', 'landform', 'relief', 'water', 'realm', 'cave'].forEach((k) => { if (p[k]) setSegRaw(k, p[k]); });
     if (p.teams) { $('team-sizes').value = p.teams; syncHudTeamPill(); syncUnderdog(); }
@@ -1665,6 +1768,7 @@ function requestBody(seedOverride) {
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
     underdog: $('underdog').value,
+    base_layout: $('base-layout')?.value || 'auto',
     geography: parseInt($('geography').value, 10),
   };
 }
@@ -4156,10 +4260,13 @@ function applySettings(s) {
     $('max-nests').value = String(s.max_nests ?? 4);
     $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
     $('underdog').value = s.underdog || 'auto';
+    if ($('base-layout')) $('base-layout').value = s.base_layout || 'auto';
     syncTeams();
     if (s.teams) $('team-sizes').value = s.teams.join(',');
     syncHudTeamPill();
     syncUnderdog();
+    if ($('base-layout') && s.base_layout) $('base-layout').value = s.base_layout;
+    syncBaseLayout();
     syncRealm();
     syncSymVisuals();
     syncOverrides();

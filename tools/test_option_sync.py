@@ -69,10 +69,11 @@ def main() -> int:
             print(f'FAIL {label}' + (f'  -- {detail}' if detail else ''))
 
     # 1. Every field on pipeline.Options must be known (either in OPTION_SCOPES or INTERNAL_OPTIONS).
+    # FORWARD_COMPAT_OPTIONS are permitted before their generator branch merges onto main.
     opt_fields = {f.name for f in dataclasses.fields(pipeline.Options)}
     known_fields = set(option_rules.OPTION_SCOPES) | set(option_rules.INTERNAL_OPTIONS)
     unknown_opts = sorted(opt_fields - known_fields)
-    stale_opts = sorted(known_fields - opt_fields)
+    stale_opts = sorted((known_fields - option_rules.FORWARD_COMPAT_OPTIONS) - opt_fields)
     check(
         'pipeline.Options fields are all accounted for in option_rules.py',
         not unknown_opts and not stale_opts,
@@ -113,6 +114,17 @@ def main() -> int:
             html_vals == req_vals,
             f'html_only={sorted(html_vals - req_vals)}, req_only={sorted(req_vals - html_vals)}',
         )
+
+    # 5b. Base layout select in index.html matches GenerateRequest.base_layout and option_rules.
+    bl_match = re.search(r'<select[^>]*id="base-layout"[^>]*>(.*?)</select>', html, re.S)
+    bl_html = set(re.findall(r'<option\s+value="([^"]+)"', bl_match.group(1))) if bl_match else set()
+    bl_rules = {'auto', *option_rules.FFA_BASE_LAYOUTS, *option_rules.TEAM_BASE_LAYOUTS}
+    bl_req = _literal_values('base_layout')
+    check(
+        'GenerateRequest.base_layout matches index.html #base-layout and option_rules',
+        bl_html == bl_rules == bl_req,
+        f'html={sorted(bl_html)}, rules={sorted(bl_rules)}, req={sorted(bl_req)}',
+    )
 
     # 6. SIZE_CELLS and RELIEF keys match pipeline constants.
     check(
