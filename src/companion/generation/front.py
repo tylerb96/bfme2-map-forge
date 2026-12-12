@@ -306,7 +306,7 @@ def _river(t, kind, rng, seed, A, B, tid, centres, dist, width_here, ends, half,
     t.bars = (bars if bars is not None and bars.shape == fords.shape else np.zeros(fords.shape, bool)) | fords
     t.fords = list(t.fords) + [tuple(g) for g in centres]
     wall = t.deep & channel
-    _reroute(t, wall, A, B, centres, seed)
+    _reroute(t, wall, A, B, centres, seed, zone=channel & ~fords)
     pairs = flowmeasure.measure(t, t.starts, tid)
     if not wall.any() or not _all_reach(t) or any(flowmeasure.single_way(q) or q.get('lanes') == 0 for q in pairs):
         t.z, t.water_level, t.fords, bars_, t.corridors, t.corridor_dist = before
@@ -328,14 +328,23 @@ def _all_reach(t):
     return all(reached[t.cell(x, y)] for x, y in t.starts)
 
 
-def _reroute(t, wall, A, B, centres, seed):
+def _reroute(t, wall, A, B, centres, seed, zone=None):
     """Every road that crosses the new wall is routed again round it (through a gap); a road that ended inside
     it is dropped; and each gap gets a road through it, from the nearest base of one side to the nearest of the
-    other, so the ways read on the ground."""
+    other, so the ways read on the ground. `zone` (a river's whole channel but its fords) is walled as well, a
+    road may not end on its bank, and none may touch the wall at all (a ridge's fuzzy edge allows 3 cells): a road
+    to the map's middle, which fell on the river's edge, crossed the deep water to it (review 2026-12-12)."""
     from companion.generation import terrain as T
+    slack, near = 3, None
+    if zone is not None:
+        wall = wall | zone | t.deep
+        slack = 0
+        near = distance_to(zone) * T.CELL < 250        # (nor end on its bank: a road to nowhere)
     cost = 1 + 12 * T._coarse(t, t.slope) + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall)
     keep, redo = [], []
     for ln in t.corridors:
+        if near is not None and (near[t.cell(*ln[0])] or near[t.cell(*ln[-1])]):
+            continue
         cells = T._rasterize(t, [ln], 2)
         if not (cells & wall).any():
             keep.append(ln)
@@ -351,7 +360,7 @@ def _reroute(t, wall, A, B, centres, seed):
             return None
         line = [T._from_coarse(t, r, c) for r, c in path]
         line = T.chaikin(line[::3] + [line[-1]], 3)
-        if (T._rasterize(t, [line], 1) & wall).sum() > 3:
+        if (T._rasterize(t, [line], 1) & wall).sum() > slack:
             return None
         return line
     made = []
