@@ -4,6 +4,7 @@ water tinted by depth, with trees, shrubs and rocks, farm markers, lairs,
 capturable sites and the starts drawn over it. Not an in-game screenshot,
 but close enough to judge a map before installing it."""
 from functools import lru_cache
+import math
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -173,6 +174,54 @@ def render_map(m, size=900):
 
     site_names = {'Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower',
                   'NeutralOutpost', 'OutpostNeutral', 'InnNeutral', 'SignalFireNeutral', 'ShipWrightNeutral'}
+    bridge_lengths = {'IronHillsBridge01': (474.0, 167.0), 'ShireBridge': (258.0, 124.0)}
+    all_objs = list(m.objects())
+    # Draw road segment pairs (flags 2=START -> 4=END) cleanly underneath bridges and objectives.
+    road_w = max(2, round(size / 260))
+    for i in range(len(all_objs) - 1):
+        oa = all_objs[i]
+        if not (int(oa.get('flags', 0)) & 2):
+            continue
+        ob = all_objs[i + 1]
+        if not (int(ob.get('flags', 0)) & 4):
+            continue
+        pa = px(float(oa.get('x', 0.0)), float(oa.get('y', 0.0)))
+        pb = px(float(ob.get('x', 0.0)), float(ob.get('y', 0.0)))
+        tpl_r = str(oa.get('template', '')).lower()
+        r_col = (145, 118, 92, 165) if 'mordor' in tpl_r else ((205, 185, 140, 140) if 'rohan' in tpl_r else (206, 178, 124, 175))
+        draw.line([pa, pb], fill=(60, 46, 30, 140), width=road_w + 2)
+        draw.line([pa, pb], fill=r_col, width=road_w)
+
+    # Draw bridges next (stone deck with dark parapets) so they stand cleanly over rivers/lakes/chasms.
+    for o in all_objs:
+        template = str(o.get('template', ''))
+        if template not in bridge_lengths:
+            continue
+        x, y = float(o.get('x', 0.0)), float(o.get('y', 0.0))
+        ang = float(o.get('angle', 0.0))
+        props = {k: v for k, _, v in o.get('properties', ())}
+        sc = max(0.5, min(2.0, float(props.get('objectPrototypeScale', 1.0) or 1.0)))
+        blen, bwid = bridge_lengths[template]
+        ux, uy = -math.sin(ang), math.cos(ang)
+        vx, vy = -uy, ux
+        hl = 0.5 * blen * sc
+        hw = max(0.5 * bwid * sc, 55.0)
+        p_out = [
+            px(x - ux * hl - vx * (hw + 14), y - uy * hl - vy * (hw + 14)),
+            px(x + ux * hl - vx * (hw + 14), y + uy * hl - vy * (hw + 14)),
+            px(x + ux * hl + vx * (hw + 14), y + uy * hl + vy * (hw + 14)),
+            px(x - ux * hl + vx * (hw + 14), y - uy * hl + vy * (hw + 14)),
+        ]
+        p_in = [
+            px(x - ux * (hl - 8) - vx * (hw * 0.72), y - uy * (hl - 8) - vy * (hw * 0.72)),
+            px(x + ux * (hl - 8) - vx * (hw * 0.72), y + uy * (hl - 8) - vy * (hw * 0.72)),
+            px(x + ux * (hl - 8) + vx * (hw * 0.72), y + uy * (hl - 8) + vy * (hw * 0.72)),
+            px(x - ux * (hl - 8) + vx * (hw * 0.72), y - uy * (hl - 8) + vy * (hw * 0.72)),
+        ]
+        deck_fill = (210, 194, 166, 255) if template == 'IronHillsBridge01' else (196, 168, 126, 255)
+        draw.polygon(p_out, fill=(44, 36, 28, 255))
+        draw.polygon(p_in, fill=deck_fill)
+
     starts = []
     for o in m.objects():
         template = str(o.get('template', ''))

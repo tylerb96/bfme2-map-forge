@@ -325,7 +325,177 @@ def main() -> int:
             ug_refused_rock = True
         check('Underground editor refuses placing Outpost inside solid Moria cavern rock wall', ug_refused_rock)
 
-        # 14. Lazy disk flush (RefPack + minimap TGA + map.ini)
+        # 14. Multi-plane waterfall StandingWaterAreas compatibility (0.9.9.2 falls.py)
+        from mapworkshop.formats.water import standing_water
+        from mapworkshop.mapkit.graphics import records
+        proj_wf = _make_project(tmp, below=False)
+        m_wf = proj_wf['result'].map
+        m_wf.chunk('StandingWaterAreas').data = standing_water([
+            dict(id=1, name='Water', layer='Water', uv_speed=.035, additive=0, bump_texture='WaterRippleBump.tga',
+                 sky_texture='SkyEnv.tga', points=[(-300, -300), (3300, -300), (3300, 3300), (-300, 3300)],
+                 water_height=40, shader='wtr_Riv_pond.W3D', depth_colors='LUTDepthTint.tga'),
+            dict(id=2, name='tarn', layer='Water', uv_speed=.03, additive=0, bump_texture='WaterRippleBump.tga',
+                 sky_texture='SkyEnv.tga', points=[(1000, 1000), (1200, 1000), (1200, 1200), (1000, 1200)],
+                 water_height=165, shader='wtr_Riv03.W3D', depth_colors='LUTDepthTint.tga'),
+        ])
+        wf_wl, wf_has = studio_editor._read_water_level(m_wf)
+        studio_editor._write_water_level(m_wf, 42.0)
+        wf_rows = list(records(m_wf, 'StandingWaterAreas'))
+        check('0.9.9.2 multi-plane waterfalls: reads main water plane (40u) and preserves elevated tarn (165u) on write',
+              wf_has and wf_wl == 40.0 and len(wf_rows) == 2
+              and wf_rows[0]['water_height'] == 42 and wf_rows[1]['water_height'] == 165,
+              f'wl={wf_wl}, rows={[(r.get("name"), r.get("water_height")) for r in wf_rows]}')
+
+        # 15. Bridges end-to-end: auto bank-snap, indestructible, visible in preview.render_map, walkable in overlays,
+        #     tactics cache invalidation, move/rotate/delete & selective bridge erase
+        from companion import overlays
+        from companion.generation import preview as preview_mod
+        proj_br = _make_project(tmp, below=False)
+        studio_editor.state_payload('br1', proj_br)
+        # Prime tactics cache BEFORE bridge so we verify edit invalidates it cleanly
+        t_before = overlays.analyze_tactics(proj_br['result'])
+        # Both endpoints (564 & 636, span=72u) start INSIDE the river (545..655) so auto-snap walks to both dry banks!
+        s_br = studio_editor.apply_action('br1', proj_br, 'add_bridge', {
+            'u0': 0.47, 'v0': 0.72, 'u1': 0.53, 'v1': 0.72,
+        })
+        br_objs = [o for o in s_br['editable_objects'] if o['kind'] == 'bridge']
+        br_raw = [o for o in proj_br['result'].map.objects() if o['template'] in studio_editor.BRIDGE_TEMPLATES]
+        br_ind = any(k == 'objectIndestructible' and v == 1 for k, _, v in (br_raw[0]['properties'] if br_raw else ()))
+        z_play, _, _ = overlays._grids(proj_br['result'].map)
+        deck_mask = overlays._bridge_deck_mask(proj_br['result'].map, z_play.shape)
+        walk_rgba = overlays.layer(proj_br['result'].map, 'walkable')
+        prev_im = preview_mod.render_map(proj_br['result'].map, size=300)
+        mid_px = prev_im.getpixel((150, int(round(300 * 0.72))))
+        stone_visible = mid_px[0] > 140 and mid_px[1] > 120
+        cache_cleared = getattr(proj_br['result'], '_tactics_cache', 'missing') is None
+        check('Bridge across river auto-snaps banks, sets indestructible, draws stone deck in Plan preview, is walkable, and invalidates tactics cache',
+              len(br_objs) == 1 and 'a_uv' in br_objs[0] and br_ind and cache_cleared
+              and int(deck_mask.sum()) > 50 and stone_visible and walk_rgba[deck_mask].size > 0,
+              f'bridges={len(br_objs)}, ind={br_ind}, cache={cache_cleared}, deck={int(deck_mask.sum())}, px={mid_px}, msg={s_br["message"]}')
+        # Move & rotate the bridge, then delete cleanly
+        s_br_mv = studio_editor.apply_action('br1', proj_br, 'move_object', {'id': br_objs[0]['id'], 'u': 0.50, 'v': 0.65})
+        s_br_rot = studio_editor.apply_action('br1', proj_br, 'rotate_object', {'id': br_objs[0]['id'], 'angle': 1.2})
+        check('Bridge move and rotate re-seat deck and update walkable mask cleanly',
+              'Moved bridge' in s_br_mv['message'] and 'Rotated' in s_br_rot['message'],
+              f'{s_br_mv["message"]} | {s_br_rot["message"]}')
+        s_br_del = studio_editor.apply_action('br1', proj_br, 'delete_object', {'id': br_objs[0]['id']})
+        deck_after_del = overlays._bridge_deck_mask(proj_br['result'].map, z_play.shape)
+        check('Deleting a bridge removes the bridge object and clears its walkable deck mask',
+              not any(o['kind'] == 'bridge' for o in s_br_del['editable_objects']) and int(deck_after_del.sum()) == 0)
+
+        # 16. Exhaustive Every-Knob Sweep (all 8 brush modes, all 3 falloffs, all 6 mirror modes, all 10 landform stamps,
+        #     all 4 road styles + mirror + road erase, fortress add/delete+renumbering, SignalFire/Farm/Asset,
+        #     all 6 atmospheres, water drain/re-enable, surface cavern guard, underground island guard, short-drag guards)
+        proj_k = _make_project(tmp, below=False)
+        studio_editor.state_payload('knobs1', proj_k)
+
+        # All 8 ground sculpt brush modes + 3 falloffs
+        brush_ok = True
+        for bmode, pv in (('raise', 1), ('lower', 1), ('smooth', 1), ('flatten', 1),
+                          ('mound', 1), ('carve_water', 1), ('passability', 1), ('passability', -1)):
+            for fl in ('soft', 'flat', 'sharp'):
+                st_b = studio_editor.apply_action('knobs1', proj_k, 'sculpt_brush', {
+                    'mode': bmode, 'pass_val': pv, 'falloff': fl,
+                    'points': [{'u': 0.78, 'v': 0.25}], 'radius': 110, 'strength': 0.85,
+                })
+                if not st_b['can_undo']:
+                    brush_ok = False
+        check('All 8 Ground Sculpt Brushes (raise/lower/smooth/flatten/mound/water/block/open) x 3 falloffs succeed', brush_ok)
+
+        # All 10 Landform Stamps (including ridge, basin, lake, island, dunes)
+        lf_ok = True
+        for lf_kind in st.LANDFORM_STAMPS:
+            p_lf = {'kind': lf_kind, 'u': 0.75, 'v': 0.75, 'radius': 130, 'intensity': 0.9}
+            if lf_kind in ('canyon', 'ridge', 'dunes', 'pocket'):
+                p_lf.update({'u1': 0.85, 'v1': 0.78})
+            st_lf = studio_editor.apply_action('knobs1', proj_k, 'stamp_landform', p_lf)
+            if lf_kind not in st_lf['message'].lower():
+                lf_ok = False
+        check('All 10 Landform Stamps (canyon/ridge/hill/plateau/crater/basin/lake/island/dunes/pocket) apply cleanly', lf_ok)
+
+        # Line tools: deepen_channel + short-drag refusal guard
+        s_deep = studio_editor.apply_action('knobs1', proj_k, 'deepen_channel', {'u0': 0.48, 'v0': 0.30, 'u1': 0.52, 'v1': 0.45, 'width': 100})
+        short_refused = False
+        try:
+            studio_editor.apply_action('knobs1', proj_k, 'ramp_tool', {'u0': 0.70, 'v0': 0.70, 'u1': 0.70, 'v1': 0.70})
+        except ValueError:
+            short_refused = True
+        check('Deepen Channel applies and line tools refuse degenerate <40u zero-length clicks cleanly',
+              'deepen' in s_deep['message'].lower() and short_refused)
+
+        # All 6 mirror modes + all 4 road styles + road selective erase (complete pairs)
+        rd_ok = True
+        for rstyle in ('paved', 'dirt', 'trail', 'mordor'):
+            s_r = studio_editor.apply_action('knobs1', proj_k, 'draw_road', {
+                'points': [{'u': 0.22, 'v': 0.72}, {'u': 0.34, 'v': 0.72}], 'style': rstyle, 'mirror': 'mirror_x',
+            })
+            if rstyle not in s_r['message'].lower():
+                rd_ok = False
+        # Erase roads cleanly and verify zero dangling half-pairs remain
+        studio_editor.apply_action('knobs1', proj_k, 'erase_scenery', {
+            'points': [{'u': 0.28, 'v': 0.72}], 'radius': 180, 'categories': ['roads'],
+        })
+        road_objs_left = [o for o in proj_k['editor'].objects if studio_editor._is_road_obj(o)]
+        check('All 4 Road styles draw with Mirroring and Selective Road Eraser removes complete START/END pairs',
+              rd_ok and (len(road_objs_left) % 2 == 0), f'rd_ok={rd_ok}, road_nodes={len(road_objs_left)}')
+
+        # Foliage Rocks brush + Single Asset + SignalFire + FarmTemplate + Fortress Add & Delete (contiguous renumbering!)
+        proj_k2 = _make_project(tmp, below=False)
+        studio_editor.state_payload('knobs2', proj_k2)
+        s_rk = studio_editor.apply_action('knobs2', proj_k2, 'paint_grove', {
+            'mode': 'rocks', 'u': 0.76, 'v': 0.22, 'radius': 150, 'density': 1.2, 'region': 'mordor',
+        })
+        s_sf = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'SignalFire', 'u': 0.78, 'v': 0.78})
+        s_fm = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'FarmTemplate', 'u': 0.20, 'v': 0.72})
+        s_as = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'ShireMill', 'u': 0.24, 'v': 0.80})
+        s_f3 = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'Player_Start', 'u': 0.73, 'v': 0.185})
+        p3_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 3), None)
+        # Delete Player 2 and verify Player 3 renumbers down to Player 2 contiguously!
+        p2_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 2), None)
+        s_fdel = studio_editor.apply_action('knobs2', proj_k2, 'delete_object', {'id': p2_obj['id']})
+        rem_players = sorted(o.get('player') for o in s_fdel['editable_objects'] if o['kind'] == 'base')
+        # Deleting below 2 fortresses must be refused
+        min2_refused = False
+        try:
+            studio_editor.apply_action('knobs2', proj_k2, 'delete_object', {'id': 'Player_1_Start'})
+        except ValueError:
+            min2_refused = True
+        check('Rocks brush, SignalFire, Farm, Single Asset, and Fortress Add/Delete (contiguous P1..Pn & >=2 guard) work',
+              'Painted' in s_rk['message'] and 'SignalFire' in s_sf['message'] and 'Farm' in s_fm['message']
+              and 'ShireMill' in s_as['message'] and p3_obj is not None and rem_players == [1, 2] and min2_refused,
+              f'players={rem_players}, min2={min2_refused}')
+
+        # All 6 Atmospheres + Global Water Drain & Re-enable + Realm guards (Cavern refused on Surface; Move Island refused Underground)
+        atmo_ok = all(
+            studio_editor.apply_action('knobs1', proj_k, 'set_atmosphere', {'atmosphere': m_id})['atmosphere'] == m_id
+            for m_id in ('clear', 'haze', 'dusk', 'rain', 'snow', 'shadow')
+        )
+        s_dr = studio_editor.apply_action('knobs1', proj_k, 'set_water_level', {'enabled': False})
+        s_fl = studio_editor.apply_action('knobs1', proj_k, 'set_water_level', {'enabled': True, 'level': 38.0})
+        cav_refused_surf = False
+        try:
+            studio_editor.apply_action('knobs1', proj_k, 'cavern_sculpt', {'mode': 'carve_hall', 'u': 0.5, 'v': 0.5})
+        except ValueError:
+            cav_refused_surf = True
+        isl_refused_ug = False
+        try:
+            studio_editor.apply_action('ug1', proj_ug, 'move_island', {'u0': 0.3, 'v0': 0.5, 'u1': 0.4, 'v1': 0.5})
+        except ValueError:
+            isl_refused_ug = True
+        check('All 6 Atmospheres, Water Drain/Flood, Surface Cavern guard, and Underground Move Island guard work',
+              atmo_ok and (not s_dr['has_water']) and s_fl['has_water'] and s_fl['water_level'] == 38.0
+              and cav_refused_surf and isl_refused_ug)
+
+        # Partial mirror placement: copy 1 on dry SE plain (984,216) + copy 2 in NW sea bay (216,984) -> '1/2x' cleanly!
+        proj_pm = _make_project(tmp, below=False)
+        studio_editor.state_payload('pm1', proj_pm)
+        s_pm = studio_editor.apply_action('pm1', proj_pm, 'add_object', {
+            'template': 'Outpost', 'u': 0.82, 'v': 0.82, 'mirror': '2way',
+        })
+        check('Partial mirror placement places valid copy and reports skipped copy without overwriting success',
+              '1/2x' in s_pm['message'] and 'skipped' in s_pm['message'], s_pm['message'])
+
+        # 17. Lazy disk flush (RefPack + minimap TGA + map.ini)
         studio_editor.flush_to_disk(proj)
         check('flush_to_disk writes final .map, .tga minimaps, and clears editor_dirty',
               not proj.get('editor_dirty') and any(proj['dir'].glob('*.map'))

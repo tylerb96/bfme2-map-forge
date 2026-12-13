@@ -862,6 +862,11 @@ function setSeg(name, value, isUser = false) {
       $('base-layout').value = 'auto';
       notes.push('Base layout reset to Auto — odd-player Dice places a base in the middle where Inland sea sits.');
     }
+    const rowsClash = OPTION_RULES.rows_landmass_clash || ['coast', 'bay', 'isthmus', 'island_realm', 'inland_sea'];
+    if (name === 'landmass' && curBL === 'rows' && state.layout !== 'team' && rowsClash.includes(value)) {
+      $('base-layout').value = 'auto';
+      notes.push(`Base layout reset to Auto — Rows hugs two edges where ${chosenLabel} puts sea.`);
+    }
     // 5. Mirrored look requires Terrain symmetry >= 85 and even shares (terrain.py:705)
     if (name === 'look' && value !== 'auto') {
       if (isUnevenTeams()) {
@@ -1192,6 +1197,12 @@ function renderBlueprint() {
           && parseInt($('player-count')?.value || '4', 10) % 2 === 1) {
         setSegRaw('landmass', 'auto');
         notes.push('Land and sea set to Auto — odd-player Dice places a base in the middle where Inland sea sits.');
+      }
+      const rowsClash = OPTION_RULES.rows_landmass_clash || ['coast', 'bay', 'isthmus', 'island_realm', 'inland_sea'];
+      if (val === 'rows' && state.layout !== 'team' && rowsClash.includes(state.landmass)) {
+        const oldM = segLabel('landmass');
+        setSegRaw('landmass', 'auto');
+        notes.push(`Land and sea set to Auto — Rows requires open edges (not ${oldM}).`);
       }
       if (notes.length) { syncRealm(); showBindingBanner(notes, snap); }
     }

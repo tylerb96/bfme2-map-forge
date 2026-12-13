@@ -77,6 +77,40 @@ def _grids(m):
     return z[crop], (level - z)[crop], imp[crop]
 
 
+def _bridge_deck_mask(m, shape):
+    """Boolean mask (playable area, row 0 = south) of walk-on-top BFME2 bridge decks."""
+    h_play, w_play = shape
+    kits = {'IronHillsBridge01': (474.0, 167.0), 'ShireBridge': (258.0, 124.0)}
+    im = None
+    draw = None
+    for o in m.objects():
+        tpl = str(o.get('template', ''))
+        if tpl not in kits:
+            continue
+        if im is None:
+            im = Image.new('1', (w_play, h_play), 0)
+            draw = ImageDraw.Draw(im)
+        cx, cy = float(o.get('x', 0.0)), float(o.get('y', 0.0))
+        ang = float(o.get('angle', 0.0))
+        props = {k: v for k, _, v in o.get('properties', ())}
+        sc = max(0.5, min(2.0, float(props.get('objectPrototypeScale', 1.0) or 1.0)))
+        blen, bwid = kits[tpl]
+        ux, uy = -math.sin(ang), math.cos(ang)
+        vx, vy = -uy, ux
+        hl = 0.5 * blen * sc + 18.0
+        hw = 0.5 * bwid * sc * 0.95
+        pts = [
+            ((cx - ux * hl - vx * hw) / 10.0, (cy - uy * hl - vy * hw) / 10.0),
+            ((cx + ux * hl - vx * hw) / 10.0, (cy + uy * hl - vy * hw) / 10.0),
+            ((cx + ux * hl + vx * hw) / 10.0, (cy + uy * hl + vy * hw) / 10.0),
+            ((cx - ux * hl + vx * hw) / 10.0, (cy - uy * hl + vy * hw) / 10.0),
+        ]
+        draw.polygon(pts, fill=1)
+    if im is None:
+        return np.zeros(shape, bool)
+    return np.asarray(im, bool)
+
+
 def _hex(c):
     return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
 
@@ -196,7 +230,8 @@ def _compute_pathing(m, result=None):
     slope = np.hypot(dx, dy)
     wet_full = depth > 0
     deep_full = depth > DEEP
-    blocked_full = imp | deep_full | (slope > IMPASSABLE_SLOPE)
+    bridges_full = _bridge_deck_mask(m, z.shape)
+    blocked_full = (imp | deep_full | (slope > IMPASSABLE_SLOPE)) & ~bridges_full
 
     step = max(1, max(h_full, w_full) // 88)
     gh, gw = h_full // step, w_full // step
@@ -206,8 +241,9 @@ def _compute_pathing(m, result=None):
     def blk_mean(arr):
         return arr[:h_trim, :w_trim].reshape(gh, step, gw, step).mean(axis=(1, 3))
 
-    blocked = blk_mean(blocked_full.astype(np.float32)) >= 0.62
-    wet_g = blk_mean(wet_full.astype(np.float32)) > 0.35
+    bridge_g = bridges_full[:h_trim, :w_trim].reshape(gh, step, gw, step).any(axis=(1, 3))
+    blocked = (blk_mean(blocked_full.astype(np.float32)) >= 0.62) & ~bridge_g
+    wet_g = (blk_mean((wet_full & ~bridges_full).astype(np.float32)) > 0.35) & ~bridge_g
     steep_g = blk_mean((slope > MAX_BUILD_SLOPE).astype(np.float32)) > 0.45
     z_g = blk_mean(z.astype(np.float32))
     cost = (1.0 + 0.35 * wet_g + 0.25 * steep_g).astype(np.float32)
@@ -613,6 +649,7 @@ def layer(m, kind, result=None):
     slope = np.hypot(dx, dy)
     wet = depth > 0
     deep = depth > DEEP
+    bridges = _bridge_deck_mask(m, z.shape)
     blocked = imp | deep | (slope > IMPASSABLE_SLOPE)
     out = np.zeros(z.shape + (4,), np.uint8)
 
@@ -623,9 +660,12 @@ def layer(m, kind, result=None):
         paint(~blocked & ~wet & (slope <= MAX_BUILD_SLOPE), '#3fbf5a', 95)
         paint(blocked, '#c8423a', 140)
     elif kind == 'walkable':
-        paint(~blocked & ~wet, '#4aa3df', 80)
-        paint(~blocked & wet, '#7fd6d0', 150)
-        paint(blocked, '#c8423a', 150)
+        walk_blocked = blocked & ~bridges
+        walk_wet = wet & ~bridges
+        paint(~walk_blocked & ~walk_wet, '#4aa3df', 80)
+        paint(~walk_blocked & walk_wet, '#7fd6d0', 150)
+        paint(bridges, '#e5d4a8', 190)
+        paint(walk_blocked, '#c8423a', 150)
     elif kind == 'water':
         paint(wet & ~deep, '#7fd6d0', 190)
         paint(deep, '#1d3f8f', 170)

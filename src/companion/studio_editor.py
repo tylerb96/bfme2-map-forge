@@ -236,8 +236,33 @@ def _decode_palette_and_labels(m) -> tuple[list[str], np.ndarray, np.ndarray]:
         return palette, np.zeros(shape, dtype=np.int16), np.zeros(shape, dtype=bool)
 
 
+def _primary_water_index(areas: list[dict]) -> int | None:
+    """Index of the map's main water plane, ignoring elevated waterfall tarns/streams (0.9.9.2 falls.py)."""
+    if not areas:
+        return None
+    for i, a in enumerate(areas):
+        if a.get('id') == 1 or str(a.get('name', '')).lower() in ('water', 'editorwater'):
+            if 'water_height' in a:
+                return i
+    best_i, best_span = None, -1.0
+    for i, a in enumerate(areas):
+        if 'water_height' not in a:
+            continue
+        pts = a.get('points') or ()
+        if len(pts) >= 3:
+            xs = [float(p[0]) for p in pts]
+            ys = [float(p[1]) for p in pts]
+            span = (max(xs) - min(xs)) * (max(ys) - min(ys))
+        else:
+            span = 0.0
+        if span > best_span:
+            best_span = span
+            best_i = i
+    return best_i
+
+
 def _read_water_level(m) -> tuple[float | None, bool]:
-    """Read primary water elevation if map has StandingWaterAreas."""
+    """Read the primary water plane elevation if map has StandingWaterAreas (safe on 0.9.9.2 waterfalls)."""
     from mapworkshop.mapkit.graphics import records
 
     names = {m.names[c.name_id] for c in m.chunks}
@@ -245,27 +270,39 @@ def _read_water_level(m) -> tuple[float | None, bool]:
         return None, False
     try:
         areas = records(m, 'StandingWaterAreas')
-        if areas:
-            heights = [float(a['water_height']) for a in areas if 'water_height' in a]
-            if heights:
-                return max(heights), True
+        idx = _primary_water_index(areas)
+        if idx is not None:
+            return float(areas[idx]['water_height']), True
     except Exception:
         pass
     return None, False
 
 
 def _write_water_level(m, water_level: float | None):
-    """Update or create the map's global StandingWaterAreas plane cleanly."""
+    """Update the map's primary StandingWaterAreas plane while preserving waterfall pools/streams."""
+    from mapworkshop.formats.water import standing_water
     from mapworkshop.mapkit import blank
+    from mapworkshop.mapkit.graphics import records
 
     names = {m.names[c.name_id] for c in m.chunks}
     if water_level is None:
         if 'StandingWaterAreas' in names:
-            m.chunk('StandingWaterAreas').data = blank.standing_water([])
+            m.chunk('StandingWaterAreas').data = standing_water([])
         return
-    if 'StandingWaterAreas' not in names:
-        blank.add_chunk(m, 'StandingWaterAreas', version=2, data=blank.standing_water([]))
-    blank.water_plane(m, 'EditorWater', int(round(float(water_level))))
+    new_h = int(round(float(water_level)))
+    if 'StandingWaterAreas' in names:
+        try:
+            areas = [dict(a) for a in records(m, 'StandingWaterAreas')]
+            idx = _primary_water_index(areas)
+            if idx is not None:
+                areas[idx]['water_height'] = new_h
+                m.chunk('StandingWaterAreas').data = standing_water(areas)
+                return
+        except Exception:
+            pass
+    else:
+        blank.add_chunk(m, 'StandingWaterAreas', version=2, data=standing_water([]))
+    blank.water_plane(m, 'Water', new_h, uv_speed=0.035, shader='wtr_Riv_pond.W3D')
 
 
 def mirror_points(x: float, y: float, angle: float, mode: str,
@@ -449,6 +486,14 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
             uid = f'Obj_{idx + 1}_{uuid.uuid4().hex[:5]}'
             _set_prop(o, 'uniqueID', 3, uid)
         seen_ids.add(uid)
+
+    # Mark any existing bridges walkable in imp_ov so guardrails & overlays recognize them immediately
+    for o in objs:
+        if o.get('template') in BRIDGE_TEMPLATES:
+            p = _prop_dict(o)
+            sc = float(p.get('objectPrototypeScale', 1.0) or 1.0)
+            deck = st.bridge_deck_mask_xy(x, y, float(o['x']), float(o['y']), float(o.get('angle', 0.0)), o['template'], sc)
+            imp_ov[deck] = -1
 
     sess = EditorSession(
         project_id=project_id,
@@ -834,8 +879,22 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.placed_lairs = placed_lairs
     result.placed_sites = placed_sites
     result.farms = farms
+    lair_cnt = {}
+    for tpl_l, *_ in placed_lairs:
+        lair_cnt[tpl_l] = lair_cnt.get(tpl_l, 0) + 1
+    site_cnt = {}
+    for tpl_s, *_ in placed_sites:
+        site_cnt[tpl_s] = site_cnt.get(tpl_s, 0) + 1
+    result.lair_counts = lair_cnt
+    result.site_counts = site_cnt
+    road_nodes = sum(1 for o in sess.objects if _is_road_obj(o))
+    if isinstance(getattr(result, 'roads', None), dict):
+        result.roads['road_segments'] = road_nodes // 2
     result.ini = sess.ini
     result.features['atmosphere'] = sess.atmosphere
+    # Invalidate cached pathing / clash heatmap so overlays & tactics reflect edits immediately!
+    if hasattr(result, '_tactics_cache'):
+        result._tactics_cache = None
 
     sess.guardrail = _run_guardrail(sess)
     sess.budgets = _compute_budgets(sess)
@@ -980,9 +1039,18 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
                 'u': u, 'v': v, 'x': round(ox, 1), 'y': round(oy, 1), 'angle': round(ang, 3),
             })
         elif tpl in BRIDGE_TEMPLATES:
+            sc = float(props.get('objectPrototypeScale', 1.0) or 1.0)
+            geom = st.bridge_geometry(ox, oy, ang, tpl, sc)
+            au = round(geom['a'][0] / max(1.0, sess.ex), 4)
+            av = round(1.0 - geom['a'][1] / max(1.0, sess.ey), 4)
+            bu = round(geom['b'][0] / max(1.0, sess.ex), 4)
+            bv = round(1.0 - geom['b'][1] / max(1.0, sess.ey), 4)
             out.append({
-                'id': uid, 'kind': 'bridge', 'template': tpl, 'label': 'Stone Bridge' if 'Iron' in tpl else 'Shire Bridge',
+                'id': uid, 'kind': 'bridge', 'template': tpl,
+                'label': 'Stone Bridge' if 'Iron' in tpl else 'Shire Bridge',
                 'u': u, 'v': v, 'x': round(ox, 1), 'y': round(oy, 1), 'angle': round(ang, 3),
+                'scale': round(sc, 3), 'length': round(geom['length'], 1), 'width': round(geom['width'], 1),
+                'a_uv': [au, av], 'b_uv': [bu, bv],
             })
         elif str(props.get('objectLayer') or '') in ('EditorAsset', 'Landmarks'):
             out.append({
@@ -1507,12 +1575,21 @@ def _do_refit_farms(sess: EditorSession, base_id: str | None, count: int = 6) ->
     walk = _walkable_grid(sess)
     sl = st.slope_of(sess.z)
     buildable = walk & (sl <= 0.55)
+    span_m = min(sess.ex, sess.ey)
+    obj_clear = min(175.0, span_m * 0.12)
+    base_sep = min(300.0, span_m * 0.22)
+    farm_sep = min(240.0, span_m * 0.18)
+    avoid_objs = [
+        (float(o['x']), float(o['y']), obj_clear)
+        for o in sess.objects
+        if _classify_template(o['template']) in ('site', 'lair', 'bridge')
+    ]
     placed_total = 0
 
     for wp, sx, sy in targets:
         placed_pts = []
-        # Search concentric rings 340..920u from fortress
-        for ring_r in (380.0, 520.0, 680.0, 840.0):
+        # Search concentric rings around fortress (matches economy.py rings)
+        for ring_r in (340.0, 480.0, 640.0, 820.0):
             if len(placed_pts) >= count:
                 break
             steps = 24
@@ -1524,7 +1601,11 @@ def _do_refit_farms(sess: EditorSession, base_id: str | None, count: int = 6) ->
                 fy = sy + ring_r * math.sin(ang)
                 if not (140.0 <= fx <= sess.ex - 140.0 and 140.0 <= fy <= sess.ey - 140.0):
                     continue
-                if any(math.hypot(fx - ox, fy - oy) < 260.0 for ox, oy in placed_pts):
+                if any(math.hypot(fx - ox, fy - oy) < farm_sep for ox, oy in placed_pts):
+                    continue
+                if any(math.hypot(fx - bsx, fy - bsy) < base_sep for bsx, bsy in all_starts if (bsx, bsy) != (sx, sy)):
+                    continue
+                if any(math.hypot(fx - ax, fy - ay) < ar for ax, ay, ar in avoid_objs):
                     continue
                 rr, cc = sess.cell(fx, fy)
                 if not buildable[rr, cc]:
@@ -1623,24 +1704,41 @@ def _do_paint_grove(sess: EditorSession, mode: str, strokes: list[tuple[float, f
 
 
 def _do_erase_scenery(sess: EditorSession, strokes: list[tuple[float, float]],
-                      radius: float, categories: set[str]) -> tuple[bool, str]:
-    """Selective Eraser Brush: remove only checked categories (trees, shrubs, rocks, props, roads, farms)."""
+                      radius: float, categories: set[str]) -> tuple[bool, bool, str]:
+    """Selective Eraser Brush: remove checked categories cleanly (including paired road nodes & bridge decks)."""
     r = max(30.0, min(850.0, float(radius)))
     r2 = r * r
     removed = 0
     kept = []
     removed_groups = set()
+    cleared_bridge = False
 
-    for o in sess.objects:
+    # Collect complete road pair indices when either START or END falls in the brush
+    drop_road_idx = set()
+    if 'roads' in categories:
+        n_objs = len(sess.objects)
+        for i, o in enumerate(sess.objects):
+            if not _is_road_obj(o):
+                continue
+            ox, oy = float(o['x']), float(o['y'])
+            if any((ox - sx) ** 2 + (oy - sy) ** 2 <= r2 for sx, sy in strokes):
+                drop_road_idx.add(i)
+                flags = int(o.get('flags', 0))
+                if (flags & 2) and i + 1 < n_objs and (int(sess.objects[i + 1].get('flags', 0)) & 4):
+                    drop_road_idx.add(i + 1)
+                elif (flags & 4) and i - 1 >= 0 and (int(sess.objects[i - 1].get('flags', 0)) & 2):
+                    drop_road_idx.add(i - 1)
+
+    for idx, o in enumerate(sess.objects):
+        if idx in drop_road_idx:
+            removed += 1
+            continue
+        if _is_road_obj(o):
+            kept.append(o)
+            continue
         ox, oy = float(o['x']), float(o['y'])
         in_brush = any((ox - sx) ** 2 + (oy - sy) ** 2 <= r2 for sx, sy in strokes)
         if not in_brush:
-            kept.append(o)
-            continue
-        if _is_road_obj(o):
-            if 'roads' in categories:
-                removed += 1
-                continue
             kept.append(o)
             continue
         k = _classify_template(o['template'])
@@ -1649,6 +1747,14 @@ def _do_erase_scenery(sess: EditorSession, strokes: list[tuple[float, float]],
             'prop': 'props', 'farm': 'farms', 'bridge': 'bridges',
         }
         if cat_map.get(k) in categories:
+            if k == 'bridge' and o['template'] in BRIDGE_TEMPLATES:
+                sc = float(_prop_dict(o).get('objectPrototypeScale', 1.0) or 1.0)
+                deck = st.bridge_deck_mask_xy(
+                    sess.x, sess.y, ox, oy, float(o.get('angle', 0.0)),
+                    o['template'], sc, extra_len=35.0, width_mult=1.25,
+                )
+                sess.imp_ov[deck] = 0
+                cleared_bridge = True
             grp = _object_group(o)
             if grp:
                 removed_groups.add(grp)
@@ -1657,12 +1763,12 @@ def _do_erase_scenery(sess: EditorSession, strokes: list[tuple[float, float]],
         kept.append(o)
 
     if removed == 0:
-        return False, 'Nothing matching the selected erase filters inside brush.'
+        return False, False, 'Nothing matching the selected erase filters inside brush.'
     sess.objects = kept
     for gid in removed_groups:
         if not any(_object_group(o) == gid for o in sess.objects):
             sess.scene_groups.pop(gid, None)
-    return True, f'Erased {removed} object(s).'
+    return True, cleared_bridge, f'Erased {removed} object(s).'
 
 
 def _do_stamp_scene(sess: EditorSession, wx: float, wy: float, angle: float,
@@ -1737,6 +1843,7 @@ def _do_draw_road(sess: EditorSession, points: list[tuple[float, float]], style:
     sl = st.slope_of(sess.z)
     wl = sess.water_level
     segs = 0
+    placed_pts = []
     tag = f'EdRoad_{uuid.uuid4().hex[:5]}'
     for idx, (a, b) in enumerate(zip(dense, dense[1:]), start=1):
         ra, ca = sess.cell(*a)
@@ -1753,9 +1860,21 @@ def _do_draw_road(sess: EditorSession, points: list[tuple[float, float]], style:
             tpl, b[0], b[1], float(sess.z[rb, cb]), 0.0,
             layer='Roads', owner='/team', flags=mk_roads.END, uid=f'{tag}_{idx}_e',
         ))
+        placed_pts.append(((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5))
         segs += 1
     if segs == 0:
         return False, 'Road skipped (over cliffs or deep water).'
+    # Clear trees/rocks standing in the road corridor
+    if placed_pts:
+        r2 = 55.0 * 55.0
+        kept = []
+        for o in sess.objects:
+            if not _is_road_obj(o) and _classify_template(o['template']) in ('tree', 'rock'):
+                ox, oy = float(o['x']), float(o['y'])
+                if any((ox - px) ** 2 + (oy - py) ** 2 <= r2 for px, py in placed_pts):
+                    continue
+            kept.append(o)
+        sess.objects = kept
     return True, f'Laid {segs} {style} road segment(s).'
 
 
@@ -1875,32 +1994,64 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 from mapworkshop.mapkit import sites as mk_sites
 
                 tpl = obj['template']
-                is_base = str(_prop_dict(obj).get('waypointName') or '').startswith('Player_')
-                kind = 'base' if is_base else ('port' if tpl == 'ShipWright' else ('site' if tpl in SITE_TEMPLATES else ('lair' if tpl in LAIR_TEMPLATES else ('farm' if tpl == 'FarmTemplate' else 'asset'))))
-                old_xy = (float(obj['x']), float(obj['y']))
-                cur_ang = float(obj.get('angle', 0.0))
+                if tpl in BRIDGE_TEMPLATES:
+                    # Re-seat bridge cleanly at the new drop center along its current heading
+                    sc = float(_prop_dict(obj).get('objectPrototypeScale', 1.0) or 1.0)
+                    old_ang = float(obj.get('angle', 0.0))
+                    geom = st.bridge_geometry(wx, wy, old_ang, tpl, sc)
+                    sess.push_undo(f'Move {tpl}')
+                    old_deck = st.bridge_deck_mask_xy(
+                        sess.x, sess.y, float(obj['x']), float(obj['y']),
+                        old_ang, tpl, sc, extra_len=35.0, width_mult=1.25,
+                    )
+                    sess.imp_ov[old_deck] = 0
+                    new_z, b_obj, b_changed, b_msg = st.add_bridge_between(
+                        sess.z, sess.x, sess.y, sess.imp_ov, geom['a'], geom['b'],
+                        border=sess.border, water_level=sess.water_level, below=sess.below,
+                    )
+                    if b_obj is None:
+                        snap = sess.undo_stack.pop()
+                        sess.restore(snap)
+                        raise ValueError(b_msg)
+                    sess.z = new_z
+                    obj['x'], obj['y'], obj['z'] = b_obj['x'], b_obj['y'], b_obj['z']
+                    obj['angle'] = b_obj['angle']
+                    obj['template'] = b_obj['template']
+                    _set_prop(obj, 'objectPrototypeScale', 2, float(b_obj['scale']))
+                    if b_changed.any():
+                        sess.labels = st.auto_retexture_changed(
+                            sess.labels, sess.palette, sess.z, b_changed, sess.water_level, sess.below, sess.x, sess.y,
+                        )
+                    terrain_changed = True
+                    msg = f'Moved bridge: {b_msg}'
+                else:
+                    is_base = str(_prop_dict(obj).get('waypointName') or '').startswith('Player_')
+                    kind = 'base' if is_base else ('port' if tpl == 'ShipWright' else ('site' if tpl in SITE_TEMPLATES else ('lair' if tpl in LAIR_TEMPLATES else ('farm' if tpl == 'FarmTemplate' else 'asset'))))
+                    old_xy = (float(obj['x']), float(obj['y']))
+                    cur_ang = float(obj.get('angle', 0.0))
 
-                if tpl == 'ShipWright':
-                    sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)
-                    if not snap_ok:
-                        raise ValueError('No valid shoreline found near drop spot for Port (ShipWright).')
-                    wx, wy, cur_ang = sx, sy, sang
+                    if tpl == 'ShipWright':
+                        sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)
+                        if not snap_ok:
+                            raise ValueError('No valid shoreline found near drop spot for Port (ShipWright).')
+                        wx, wy, cur_ang = sx, sy, sang
 
-                ok_m, adj_ang, reason = _validate_placement(sess, kind, tpl, wx, wy, cur_ang, exclude_id=oid)
-                if not ok_m:
-                    raise ValueError(reason)
+                    ok_m, adj_ang, reason = _validate_placement(sess, kind, tpl, wx, wy, cur_ang, exclude_id=oid)
+                    if not ok_m:
+                        raise ValueError(reason)
 
-                sess.push_undo(f'Move {tpl}')
-                obj['x'], obj['y'], obj['angle'] = wx, wy, adj_ang
-                if tpl in SITE_TEMPLATES:
-                    fi = _paired_flag_index(sess, obj)
-                    fx, fy = mk_sites.flag_position(tpl, wx, wy, adj_ang)
-                    if fi is not None:
-                        sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
-                        sess.objects[fi]['angle'] = adj_ang
-                _resculpt_object_spot(sess, kind, tpl, wx, wy, adj_ang, old_xy=old_xy, exclude_uid=oid)
-                terrain_changed = True
-                msg = f'Moved {tpl} and re-graded terrain to generator rules.'
+                    sess.push_undo(f'Move {tpl}')
+                    obj['x'], obj['y'], obj['angle'] = wx, wy, adj_ang
+                    if tpl in SITE_TEMPLATES:
+                        fi = _paired_flag_index(sess, obj)
+                        fx, fy = mk_sites.flag_position(tpl, wx, wy, adj_ang)
+                        if fi is not None:
+                            sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
+                            sess.objects[fi]['angle'] = adj_ang
+                    _resculpt_object_spot(sess, kind, tpl, wx, wy, adj_ang, old_xy=old_xy, exclude_uid=oid)
+                    terrain_changed = True
+                    msg = (f'Moved fortress and graded start yard (click Refit AI Farms Here to update farms).'
+                           if is_base else f'Moved {tpl} and re-graded terrain to generator rules.')
 
         elif action == 'rotate_object':
             oid = str(params.get('id') or '')
@@ -1927,28 +2078,42 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 if obj is None:
                     raise ValueError('Object not found.')
                 from mapworkshop.mapkit import sites as mk_sites
-                if obj['template'] in SITE_TEMPLATES:
-                    fx, fy = mk_sites.flag_position(obj['template'], float(obj['x']), float(obj['y']), ang)
-                    imp = _effective_impassable(sess)
-                    wdist = st.water_distance(sess.z, sess.water_level, below=sess.below)
-                    f_inset = min(140.0, min(sess.ex, sess.ey) * 0.08)
-                    ok_f, f_reason = _spot_is_dry_walkable(sess, fx, fy, imp, wdist, f_inset, 20.0, foot_r=30.0)
-                    if not ok_f:
-                        raise ValueError(f'Cannot rotate there — Capture Flag would land on invalid ground ({f_reason})')
-                sess.push_undo(f"Rotate {obj['template']}")
-                obj['angle'] = ang
-                if obj['template'] in SITE_TEMPLATES:
-                    fi = _paired_flag_index(sess, obj)
-                    if fi is not None:
+                if obj['template'] in BRIDGE_TEMPLATES:
+                    tpl_b = obj['template']
+                    sc = float(_prop_dict(obj).get('objectPrototypeScale', 1.0) or 1.0)
+                    old_ang = float(obj.get('angle', 0.0))
+                    ox, oy = float(obj['x']), float(obj['y'])
+                    sess.push_undo(f'Rotate {tpl_b}')
+                    old_deck = st.bridge_deck_mask_xy(sess.x, sess.y, ox, oy, old_ang, tpl_b, sc, extra_len=35.0, width_mult=1.25)
+                    sess.imp_ov[old_deck] = 0
+                    obj['angle'] = ang
+                    new_deck = st.bridge_deck_mask_xy(sess.x, sess.y, ox, oy, ang, tpl_b, sc, extra_len=20.0, width_mult=0.95)
+                    sess.imp_ov[new_deck] = -1
+                    terrain_changed = True
+                    msg = f'Rotated {tpl_b} and updated walkable deck.'
+                else:
+                    if obj['template'] in SITE_TEMPLATES:
                         fx, fy = mk_sites.flag_position(obj['template'], float(obj['x']), float(obj['y']), ang)
-                        sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
-                        sess.objects[fi]['angle'] = ang
-                        if obj['template'] != 'ShipWright':
-                            sess.z, _, ch_f = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 45.0, 95.0,
-                                                             imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
-                            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_f, sess.water_level, sess.below, sess.x, sess.y)
-                            terrain_changed = True
-                msg = f"Rotated {obj['template']}."
+                        imp = _effective_impassable(sess)
+                        wdist = st.water_distance(sess.z, sess.water_level, below=sess.below)
+                        f_inset = min(140.0, min(sess.ex, sess.ey) * 0.08)
+                        ok_f, f_reason = _spot_is_dry_walkable(sess, fx, fy, imp, wdist, f_inset, 20.0, foot_r=30.0)
+                        if not ok_f:
+                            raise ValueError(f'Cannot rotate there — Capture Flag would land on invalid ground ({f_reason})')
+                    sess.push_undo(f"Rotate {obj['template']}")
+                    obj['angle'] = ang
+                    if obj['template'] in SITE_TEMPLATES:
+                        fi = _paired_flag_index(sess, obj)
+                        if fi is not None:
+                            fx, fy = mk_sites.flag_position(obj['template'], float(obj['x']), float(obj['y']), ang)
+                            sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
+                            sess.objects[fi]['angle'] = ang
+                            if obj['template'] != 'ShipWright':
+                                sess.z, _, ch_f = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 45.0, 95.0,
+                                                                 imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+                                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_f, sess.water_level, sess.below, sess.x, sess.y)
+                                terrain_changed = True
+                    msg = f"Rotated {obj['template']}."
 
         elif action == 'auto_fix_objectives':
             sess.push_undo('Fix stranded objectives')
@@ -1974,6 +2139,9 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 if obj is None:
                     raise ValueError('Object not found.')
                 tpl = obj['template']
+                is_base = bool(re.fullmatch(r'Player_\d+_Start', str(_prop_dict(obj).get('waypointName') or '')))
+                if is_base and len(sess.starts()) <= 2:
+                    raise ValueError('BFME2 requires at least 2 player fortresses on a skirmish map.')
                 sess.push_undo(f'Delete {tpl}')
                 drop_indices = {idx}
                 if tpl in SITE_TEMPLATES:
@@ -1981,18 +2149,36 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                     if fi is not None:
                         drop_indices.add(fi)
                 if tpl in BRIDGE_TEMPLATES:
-                    # Restore impassable gap under removed bridge
-                    d = np.hypot(sess.x - float(obj['x']), sess.y - float(obj['y']))
-                    sess.imp_ov[d <= 150.0] = 0
+                    # Restore impassable gap under the full oriented bridge deck
+                    sc = float(_prop_dict(obj).get('objectPrototypeScale', 1.0) or 1.0)
+                    deck = st.bridge_deck_mask_xy(
+                        sess.x, sess.y, float(obj['x']), float(obj['y']),
+                        float(obj.get('angle', 0.0)), tpl, sc, extra_len=35.0, width_mult=1.25,
+                    )
+                    sess.imp_ov[deck] = 0
                     terrain_changed = True
-                elif tpl in SITE_TEMPLATES or tpl in LAIR_TEMPLATES:
-                    # Gently heal the bare trampled ground where the deleted objective stood
+                elif tpl in SITE_TEMPLATES or tpl in LAIR_TEMPLATES or is_base:
+                    # Gently heal the bare trampled ground where the deleted objective/base stood
                     ox, oy = float(obj['x']), float(obj['y'])
-                    sess.z, _ = st.relax_vacated_pad(sess.z, sess.x, sess.y, ox, oy, 110.0, sess.water_level, sess.below)
-                    sess.labels = st.heal_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, ox, oy, 110.0, sess.water_level, sess.below)
+                    rad_h = 220.0 if is_base else 110.0
+                    sess.z, _ = st.relax_vacated_pad(sess.z, sess.x, sess.y, ox, oy, rad_h, sess.water_level, sess.below)
+                    sess.labels = st.heal_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, ox, oy, rad_h, sess.water_level, sess.below)
                     terrain_changed = True
                 sess.objects = [o for i, o in enumerate(sess.objects) if i not in drop_indices]
-                msg = f'Deleted {tpl}.'
+                if is_base:
+                    # Renumber remaining Player_1_Start..Player_K_Start contiguously for BFME2
+                    base_objs = []
+                    for o in sess.objects:
+                        m_b = re.fullmatch(r'Player_(\d+)_Start', str(_prop_dict(o).get('waypointName') or ''))
+                        if m_b:
+                            base_objs.append((int(m_b.group(1)), o))
+                    base_objs.sort(key=lambda t: t[0])
+                    for new_n, (_, bo) in enumerate(base_objs, start=1):
+                        wp_n = f'Player_{new_n}_Start'
+                        _set_prop(bo, 'waypointID', 1, new_n)
+                        _set_prop(bo, 'waypointName', 3, wp_n)
+                        _set_prop(bo, 'uniqueID', 3, wp_n)
+                msg = f'Deleted {("fortress and renumbered players" if is_base else tpl)}.'
 
         elif action == 'add_object':
             tpl = str(params.get('template') or 'Outpost')
@@ -2002,18 +2188,25 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             pts = mirror_points(wx, wy, ang, mirror, sess.ex, sess.ey, n_players)
             sess.push_undo(f'Add {tpl}')
             placed_n = 0
-            last_m = ''
+            ok_msg = ''
+            skip_msg = ''
             for px, py, pa in pts:
                 s_ok, s_msg = _do_add_site_or_lair(sess, tpl, px, py, pa)
                 if s_ok:
                     placed_n += 1
-                last_m = s_msg
+                    ok_msg = s_msg
+                else:
+                    skip_msg = s_msg
             if placed_n == 0:
                 sess.undo_stack.pop()
-                raise ValueError(last_m or f'Cannot place {tpl} here.')
+                raise ValueError(skip_msg or f'Cannot place {tpl} here.')
             else:
                 terrain_changed = True
-                msg = last_m if placed_n == 1 else f'Added {placed_n}x {tpl} (mirrored).'
+                if placed_n == len(pts):
+                    msg = ok_msg if placed_n == 1 else f'Added {placed_n}x {tpl} (mirrored).'
+                else:
+                    skipped = len(pts) - placed_n
+                    msg = f'Added {placed_n}/{len(pts)}x {tpl} ({skipped} mirrored skipped: {skip_msg})'
 
         elif action == 'swap_lair':
             oid = str(params.get('id') or '')
@@ -2064,9 +2257,11 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 for mx, my, _ in mirror_points(wx, wy, 0.0, mirror, sess.ex, sess.ey, n_players):
                     strokes.append((mx, my))
             sess.push_undo('Erase scenery')
-            ok, msg = _do_erase_scenery(sess, strokes, radius, cats)
+            ok, cleared_br, msg = _do_erase_scenery(sess, strokes, radius, cats)
             if not ok:
                 sess.undo_stack.pop()
+            elif cleared_br:
+                terrain_changed = True
 
         elif action == 'stamp_scene':
             u, v = float(params.get('u', 0.5)), float(params.get('v', 0.5))
@@ -2078,18 +2273,24 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             pts = mirror_points(wx, wy, ang, mirror, sess.ex, sess.ey, n_players)
             sess.push_undo(f'Stamp {culture} {kind}')
             stamped = 0
-            last_m = ''
+            ok_msg = ''
+            skip_msg = ''
             for px, py, pa in pts:
                 s_ok, s_msg = _do_stamp_scene(sess, px, py, pa, kind, culture, variant_index=var_i)
                 if s_ok:
                     stamped += 1
-                last_m = s_msg
+                    ok_msg = s_msg
+                else:
+                    skip_msg = s_msg
             if stamped == 0:
                 sess.undo_stack.pop()
-                raise ValueError(last_m or 'Cannot stamp scene here.')
+                raise ValueError(skip_msg or 'Cannot stamp scene here.')
             else:
                 terrain_changed = True
-                msg = last_m if stamped == 1 else f'Stamped {stamped}x {culture.title()} {kind} (mirrored).'
+                if stamped == len(pts):
+                    msg = ok_msg if stamped == 1 else f'Stamped {stamped}x {culture.title()} {kind} (mirrored).'
+                else:
+                    msg = f'Stamped {stamped}/{len(pts)}x {culture.title()} {kind} ({len(pts) - stamped} mirrored skipped: {skip_msg})'
 
         # -------------------- GROUND BRUSHES, RAMP, PASS, CHOKE, FORD --------------------
         elif action == 'sculpt_brush':
@@ -2124,6 +2325,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
         elif action in ('ramp_tool', 'carve_pass', 'pinch_choke', 'carve_ford', 'deepen_channel'):
             a = _uv_to_world(sess, params['u0'], params['v0'])
             b = _uv_to_world(sess, params['u1'], params['v1'])
+            if math.dist(a, b) < 40.0:
+                raise ValueError(f"Drag a line (at least 40u) to apply {action.replace('_', ' ')}.")
             width = float(params.get('width', 145.0))
             height = float(params.get('height', 110.0))
             segs = mirror_segments(a, b, mirror, sess.ex, sess.ey, n_players)
@@ -2131,9 +2334,11 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             all_changed = np.zeros(sess.z.shape, dtype=bool)
             for sa_pt, sb_pt in segs:
                 if action == 'ramp_tool':
-                    sess.z, ch = st.apply_ramp(sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt, width=width)
+                    sess.z, ch = st.apply_ramp(sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt, width=width,
+                                               starts=sess.starts(), protect_bases=protect)
                 elif action == 'carve_pass':
-                    sess.z, ch = st.apply_carve_pass(sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt, width=width)
+                    sess.z, ch = st.apply_carve_pass(sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt, width=width,
+                                                     starts=sess.starts(), protect_bases=protect)
                 elif action == 'pinch_choke':
                     sess.z, ch = st.apply_pinch_choke(sess.z, sess.x, sess.y, sa_pt, sb_pt, gap_width=width, height=height,
                                                       starts=sess.starts(), protect_bases=protect)
@@ -2141,6 +2346,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                     sess.z, ch, new_wl = st.apply_ford_or_channel(
                         sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt, width=width,
                         water_level=sess.water_level, deepen=(action == 'deepen_channel'),
+                        starts=sess.starts(), protect_bases=protect,
                     )
                     if new_wl is not None:
                         sess.water_level = new_wl
@@ -2184,41 +2390,103 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
 
         # -------------------- BRIDGES, ROADS & WATER LEVEL --------------------
         elif action == 'add_bridge':
-            a = _uv_to_world(sess, params['u0'], params['v0'])
-            b = _uv_to_world(sess, params['u1'], params['v1'])
+            a = _uv_to_world_strict(sess, params['u0'], params['v0'])
+            b = _uv_to_world_strict(sess, params['u1'], params['v1'])
             segs = mirror_segments(a, b, mirror, sess.ex, sess.ey, n_players)
             sess.push_undo('Add Bridge')
             built = 0
-            last_m = ''
+            ok_msg = ''
+            skip_msg = ''
+            starts = sess.starts()
+            base_clear = min(165.0, min(sess.ex, sess.ey) * 0.11)
             for sa_pt, sb_pt in segs:
-                new_z, b_obj, b_msg = st.add_bridge_between(
-                    sess.z, sess.x, sess.y, sess.imp_ov, sa_pt, sb_pt,
+                imp_copy = sess.imp_ov.copy()
+                new_z, b_obj, b_changed, b_msg = st.add_bridge_between(
+                    sess.z, sess.x, sess.y, imp_copy, sa_pt, sb_pt,
                     border=sess.border, water_level=sess.water_level, below=sess.below,
                 )
-                last_m = b_msg
                 if b_obj is not None:
+                    # Validate the ACTUAL seated bridge deck & ramps against fortresses & existing bridges
+                    b_pts = [(b_obj['x'], b_obj['y']), b_obj['a'], b_obj['b']]
+                    if any(math.hypot(px - sx, py - sy) < base_clear for px, py in b_pts for sx, sy in starts):
+                        skip_msg = f'Too close to a player fortress (keep bridge decks at least {int(base_clear)}u away).'
+                        continue
+                    if any(math.hypot(b_obj['x'] - float(o['x']), b_obj['y'] - float(o['y'])) < 110.0
+                           for o in sess.objects if o['template'] in BRIDGE_TEMPLATES):
+                        skip_msg = 'Overlaps an existing bridge — pick a clear stretch of bank.'
+                        continue
                     sess.z = new_z
+                    sess.imp_ov = imp_copy
+                    if b_changed.any():
+                        sess.labels = st.auto_retexture_changed(
+                            sess.labels, sess.palette, sess.z, b_changed, sess.water_level, sess.below, sess.x, sess.y,
+                        )
+                    # Gently blend ramp mouths into worn dirt/gravel and clear trees/rocks blocking the ramps
+                    for end_pt in (b_obj['a'], b_obj['b']):
+                        sess.labels = st.paint_worn_spot(
+                            sess.labels, sess.palette, sess.z, sess.x, sess.y,
+                            end_pt[0], end_pt[1], 75.0, sess.water_level, sess.below,
+                        )
+                    clear_mask = st.bridge_deck_mask_xy(
+                        sess.x, sess.y, b_obj['x'], b_obj['y'], b_obj['angle'],
+                        b_obj['template'], b_obj['scale'], extra_len=90.0, width_mult=1.45,
+                    )
+                    kept = []
+                    for o in sess.objects:
+                        k = _classify_template(o['template'])
+                        if k in ('tree', 'shrub', 'rock'):
+                            rr, cc = sess.cell(float(o['x']), float(o['y']))
+                            if clear_mask[rr, cc]:
+                                continue
+                        kept.append(o)
+                    sess.objects = kept
                     sess.objects.append(_new_obj(
                         b_obj['template'], b_obj['x'], b_obj['y'], b_obj['z'], b_obj['angle'],
                         layer='Bridges', owner='PlyrCivilian/teamPlyrCivilian', scale=b_obj['scale'],
+                        extra=[('objectIndestructible', 0, 1)],
                     ))
                     built += 1
+                    ok_msg = b_msg
+                else:
+                    skip_msg = b_msg
             if built == 0:
                 sess.undo_stack.pop()
                 ok = False
-                msg = last_m
+                msg = skip_msg
             else:
                 terrain_changed = True
-                msg = last_m if built == 1 else f'Built {built} mirrored bridges.'
+                if built == len(segs):
+                    msg = ok_msg if built == 1 else f'Built {built} mirrored bridges.'
+                else:
+                    msg = f'Built {built}/{len(segs)} bridges ({len(segs) - built} mirrored skipped: {skip_msg})'
 
         elif action == 'draw_road':
             raw_pts = params.get('points') or []
             style = str(params.get('style') or 'paved')
             world_pts = [_uv_to_world(sess, p['u'], p['v']) for p in raw_pts]
+            # Mirror entire road polyline across symmetry mode cleanly
+            mir_paths = []
+            if world_pts:
+                first_m = mirror_points(world_pts[0][0], world_pts[0][1], 0.0, mirror, sess.ex, sess.ey, n_players)
+                mir_paths = [[] for _ in range(len(first_m))]
+                for wx_p, wy_p in world_pts:
+                    mp = mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players)
+                    for mi in range(min(len(mir_paths), len(mp))):
+                        mir_paths[mi].append((mp[mi][0], mp[mi][1]))
             sess.push_undo(f'Draw {style} road')
-            ok, msg = _do_draw_road(sess, world_pts, style=style)
-            if not ok:
+            laid_paths = 0
+            last_m = 'Drag a line to draw a road.'
+            for path_pts in mir_paths:
+                r_ok, r_msg = _do_draw_road(sess, path_pts, style=style)
+                last_m = r_msg
+                if r_ok:
+                    laid_paths += 1
+            if laid_paths == 0:
                 sess.undo_stack.pop()
+                ok = False
+                msg = last_m
+            else:
+                msg = last_m if laid_paths == 1 else f'Laid {laid_paths} mirrored {style} roads.'
 
         elif action == 'set_water_level':
             enabled = bool(params.get('enabled', True))
@@ -2235,6 +2503,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
 
         # -------------------- PHASE 3: MOVE ISLAND, CAVERNS, BIOME, ATMOSPHERE --------------------
         elif action == 'move_island':
+            if sess.below:
+                raise ValueError('Move Island is for Surface maps with water (use Move Room in Underground Cavern Sculptor).')
             src = _uv_to_world(sess, params['u0'], params['v0'])
             dst = _uv_to_world(sess, params['u1'], params['v1'])
             sess.push_undo('Move Island')
@@ -2249,16 +2519,20 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             else:
                 sess.z, sess.labels, sess.objects = new_z, new_lbl, new_objs
                 changed_all = np.ones(sess.z.shape, dtype=bool)
-                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed_all, sess.water_level, sess.below)
+                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed_all, sess.water_level, sess.below, sess.x, sess.y)
+                _cull_invalid_vegetation_and_reseat(sess, changed_all)
                 terrain_changed = True
                 msg = m_msg
 
         elif action == 'cavern_sculpt':
+            if not sess.below:
+                raise ValueError('Underground Cavern Sculptor is for Underground realms (use Sculpt & Stamps on Surface maps).')
             mode = str(params.get('mode') or 'carve_hall')
             a = _uv_to_world(sess, params['u'], params['v'])
             b = _uv_to_world(sess, params['u1'], params['v1']) if params.get('u1') is not None else None
             radius = float(params.get('radius', 180.0))
             sess.push_undo(f'Cavern: {mode}')
+            old_z = sess.z.copy()
             new_z, new_lbl, new_objs, c_msg = st.apply_cavern_sculpt(
                 sess.z, sess.labels, sess.imp_ov, sess.x, sess.y, sess.border,
                 mode, a, b, radius, sess.objects,
@@ -2269,6 +2543,10 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 msg = c_msg
             else:
                 sess.z, sess.labels, sess.objects = new_z, new_lbl, new_objs
+                ch_cav = np.abs(sess.z - old_z) > 1.0
+                if ch_cav.any():
+                    sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_cav, sess.water_level, True, sess.x, sess.y)
+                    _cull_invalid_vegetation_and_reseat(sess, ch_cav)
                 terrain_changed = True
                 msg = c_msg
 

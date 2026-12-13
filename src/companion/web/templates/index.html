@@ -722,6 +722,11 @@
                 </label>
               </div>
               <div class="ed-top-right">
+                <span class="ed-zoom-grp" role="group" aria-label="Editor map zoom">
+                  <button type="button" id="ed-zoom-out" class="ghost small-btn" title="Zoom out (-)">&minus;</button>
+                  <button type="button" id="ed-zoom-reset" class="ghost small-btn" title="Reset zoom (0) · Right-drag to pan">1&times;</button>
+                  <button type="button" id="ed-zoom-in" class="ghost small-btn" title="Zoom in (+)">+</button>
+                </span>
                 <span id="ed-busy-dot" class="ed-busy-dot hidden" title="Applying edit…"></span>
                 <button type="button" id="ed-compare-btn" class="ghost small-btn" title="Compare edited map against the original unedited version">Diff</button>
                 <button type="button" id="ed-clone-btn" class="ghost small-btn" title="Fork edited map as a separate variant in Studio">Clone</button>
@@ -937,7 +942,7 @@
                       <span class="muted small">Drag A &rarr; B</span>
                     </div>
                     <div class="ed-tool-grid cols-3">
-                      <button type="button" class="ed-tool-btn" data-tool="add_bridge">&#127753; Add Bridge</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_bridge" title="Drag Bank A -> Bank B (or click Bank A then click Bank B) to build a stone or Shire bridge across water or a chasm">&#127753; Add Bridge</button>
                       <button type="button" class="ed-tool-btn" data-tool="ramp_tool">&#9727; Ramp</button>
                       <button type="button" class="ed-tool-btn" data-tool="carve_pass">&#8596; Carve Pass</button>
                       <button type="button" class="ed-tool-btn" data-tool="pinch_choke">&#10234; Pinch Choke</button>
@@ -1072,6 +1077,9 @@
                     </div>
                     <div class="ed-inline-row">
                       <label class="ed-inline-ctrl" style="flex:1"><span>Region</span><select id="ed-biome-region"></select></label>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Brush / Cavern size <b id="ed-wrad-out">220</b></span><input type="range" id="ed-world-radius" min="60" max="650" step="10" value="220"></label>
                     </div>
                   </div>
 

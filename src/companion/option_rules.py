@@ -19,9 +19,8 @@ from companion.generation import capturable_sites, lairs, landforms, landmass, p
 # GENERATOR-BINDING-SYNC: If a field moves into the GUI, move it into OPTION_SCOPES below.
 INTERNAL_OPTIONS = frozenset({'flow', 'shape'})
 
-# Options wired ahead in the GUI for an incoming generator branch (feat/fewer-rings) that may not yet
-# exist on older main's pipeline.Options; test_option_sync allows them whether present or pending.
-FORWARD_COMPAT_OPTIONS = frozenset({'base_layout'})
+# Options wired ahead in the GUI for an incoming generator branch (empty when fully synced with main).
+FORWARD_COMPAT_OPTIONS = frozenset()
 
 # Map each user-facing War Table option to its real realm scope:
 #   'surface'     -> only applies outdoors (selecting forces Realm -> Surface)
@@ -172,11 +171,12 @@ SIZE_CELLS = dict(pipeline.SIZE_CELLS)                      # small:400, medium:
 MIN_CELLS_BASE = 260                                        # pipeline.py:392 least = 260 + 40 * player_count
 MIN_CELLS_PER_PLAYER = 40
 
-# Base layout sets matching feat/fewer-rings (pipeline.FFA_LAYOUTS / TEAM_LAYOUTS).
+# Base layout sets read directly from pipeline.FFA_LAYOUTS / TEAM_LAYOUTS (0.9.9.2+).
 # GENERATOR-BINDING-SYNC: Checked against app.GenerateRequest.base_layout and index.html.
-FFA_BASE_LAYOUTS = ('ring', 'free', 'grid', 'dice', 'rows')
-TEAM_BASE_LAYOUTS = ('arcs', 'front', 'staggered', 'corners', 'camps', 'mixed', 'crossed')
+FFA_BASE_LAYOUTS = tuple(pipeline.FFA_LAYOUTS.keys())
+TEAM_BASE_LAYOUTS = tuple(pipeline.TEAM_LAYOUTS.keys())
 ISLAND_TEAM_CLASH = ('islands', 'island_chain')
+ROWS_LANDMASS_CLASH = ('coast', 'bay', 'isthmus', 'island_realm', 'inland_sea')  # pipeline.py:505
 
 # Expected underground.build non-surface parameters (used by tools/test_option_sync.py to detect
 # if a future generator change adds underground landform/water/landmass/atmosphere support!).
@@ -207,4 +207,5 @@ def payload() -> dict:
         'ffa_base_layouts': list(FFA_BASE_LAYOUTS),
         'team_base_layouts': list(TEAM_BASE_LAYOUTS),
         'island_team_clash': list(ISLAND_TEAM_CLASH),
+        'rows_landmass_clash': list(ROWS_LANDMASS_CLASH),
     }

@@ -131,9 +131,24 @@ def _weather(atmosphere):
 def _water_level(m):
     try:
         from mapworkshop.mapkit.checks.analyze import records
-        levels = [float(a['water_height']) for a in records(m, 'StandingWaterAreas')]
-        levels += [float(a['water_height']) - 1.0 for a in records(m, 'RiverAreas')]
-        return max(levels) if levels else None
+        areas = list(records(m, 'StandingWaterAreas'))
+        for a in areas:
+            if (a.get('id') == 1 or str(a.get('name', '')).lower() in ('water', 'editorwater')) and 'water_height' in a:
+                return float(a['water_height'])
+        if areas:
+            best = max(
+                (a for a in areas if 'water_height' in a),
+                key=lambda a: (
+                    (max(p[0] for p in a['points']) - min(p[0] for p in a['points']))
+                    * (max(p[1] for p in a['points']) - min(p[1] for p in a['points']))
+                    if len(a.get('points') or ()) >= 3 else 0.0
+                ),
+                default=None,
+            )
+            if best is not None:
+                return float(best['water_height'])
+        rivers = [float(a['water_height']) - 1.0 for a in records(m, 'RiverAreas') if 'water_height' in a]
+        return min(rivers) if rivers else None
     except Exception:
         return None
 

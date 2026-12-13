@@ -277,9 +277,11 @@ def apply_sculpt_brush(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
 
 # ====================================================================== 2. RAMP, PASS, CHOKE & FORD
 def apply_ramp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
-               a: tuple[float, float], b: tuple[float, float], width: float = 130.0):
+               a: tuple[float, float], b: tuple[float, float], width: float = 130.0,
+               starts=(), protect_bases: bool = True):
     """WorldBuilder-style Ramp Tool: grades a guaranteed-walkable incline from A to B."""
     out = z.astype(np.float32).copy()
+    prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(40.0, float(width) * 0.5)
     feather = w_half * 0.75
     t, dist, along, across, L = _segment_projection(x, y, a, b)
@@ -295,19 +297,23 @@ def apply_ramp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
     # Keep ends slightly feathered beyond [0, L]
     end_fade = _smoothstep(-feather, 0.0, along) * _smoothstep(L + feather, L, along)
     blend = w_deck * end_fade
+    if prot is not None:
+        blend = blend * prot
     out = out * (1.0 - blend) + ramp_z * blend
 
-    # Clear impassability along the ramp deck itself
-    imp_ov[(dist <= w_half * 0.9) & (along >= -20.0) & (along <= L + 20.0)] = -1
+    # Clear forced impassable flags along the graded ramp without marking deep water walkable
+    imp_ov[(dist <= w_half * 0.9) & (along >= -20.0) & (along <= L + 20.0) & (blend > 0.3)] = 0
     changed = blend > 0.02
     out = local_thermal_erosion(out, changed, iterations=2, talus=9.0)
     return np.clip(out, MIN_Z, MAX_Z), changed
 
 
 def apply_carve_pass(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
-                     a: tuple[float, float], b: tuple[float, float], width: float = 160.0):
+                     a: tuple[float, float], b: tuple[float, float], width: float = 160.0,
+                     starts=(), protect_bases: bool = True):
     """Blast a natural walkable valley pass through hills/mountains from A to B."""
     out = z.astype(np.float32).copy()
+    prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(55.0, float(width) * 0.5)
     feather = w_half * 1.1
     t, dist, along, across, L = _segment_projection(x, y, a, b)
@@ -321,10 +327,12 @@ def apply_carve_pass(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.nda
     wobbled = dist + noise * (w_half * 0.25)
     floor_z = za + (zb - za) * t
     blend = _smoothstep(w_half + feather, w_half * 0.72, wobbled) * _smoothstep(-feather, 0.0, along) * _smoothstep(L + feather, L, along)
+    if prot is not None:
+        blend = blend * prot
     # Only carve downward (don't raise deep water into a bridge; ramp/ford handles that)
     target = np.minimum(out, floor_z)
     out = out * (1.0 - blend) + target * blend
-    imp_ov[(wobbled <= w_half * 0.85) & (along >= -20.0) & (along <= L + 20.0)] = 0
+    imp_ov[(wobbled <= w_half * 0.85) & (along >= -20.0) & (along <= L + 20.0) & (blend > 0.3)] = 0
     changed = blend > 0.02
     out = local_thermal_erosion(out, changed, iterations=3, talus=10.5)
     return np.clip(out, MIN_Z, MAX_Z), changed
@@ -356,13 +364,17 @@ def apply_pinch_choke(z: np.ndarray, x: np.ndarray, y: np.ndarray, a: tuple[floa
 
 def apply_ford_or_channel(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                           a: tuple[float, float], b: tuple[float, float], width: float,
-                          water_level: float | None, deepen: bool = False):
+                          water_level: float | None, deepen: bool = False,
+                          starts=(), protect_bases: bool = True):
     """Raise a walkable shallow ford across water, or deepen a channel to naval-only."""
     out = z.astype(np.float32).copy()
+    prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(45.0, float(width) * 0.5)
     feather = w_half * 0.85
     _, dist, along, _, L = _segment_projection(x, y, a, b)
     blend = _smoothstep(w_half + feather, w_half * 0.7, dist) * _smoothstep(-feather, 0.0, along) * _smoothstep(L + feather, L, along)
+    if prot is not None:
+        blend = blend * prot
 
     wl = float(water_level) if water_level is not None else max(15.0, float(np.percentile(out, 25)) - 4.0)
     new_water = wl if water_level is None else None
@@ -374,7 +386,7 @@ def apply_ford_or_channel(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: n
         target = max(MIN_Z, wl - 3.2)
         in_water = out < wl + 4.0
         out = np.where(in_water, out * (1.0 - blend) + np.maximum(out, target) * blend, out)
-        imp_ov[(dist <= w_half * 0.9) & (along >= -20.0) & (along <= L + 20.0)] = 0
+        imp_ov[(dist <= w_half * 0.9) & (along >= -20.0) & (along <= L + 20.0) & (blend > 0.3)] = 0
     return np.clip(out, MIN_Z, MAX_Z), (blend > 0.02), new_water
 
 
@@ -438,8 +450,8 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
         uy = (b_pt[1] - a_pt[1]) / max(1.0, L)
         env = _smoothstep(r * 1.1, r * 0.2, d_rad)
         wave = np.sin((x * ux + y * uy) / 55.0 + n1 * 2.4)
-        # Asymmetric wind-blown dune profile
-        dune = np.where(wave > 0, wave ** 0.75, -((-wave) ** 1.4))
+        # Asymmetric wind-blown dune profile (safe against negative fractional powers)
+        dune = np.where(wave > 0, np.maximum(wave, 0.0) ** 0.75, -(np.maximum(-wave, 0.0) ** 1.4))
         delta = env * dune * (26.0 * amp)
         changed = env > 0.02
     elif kind == 'hill':
@@ -473,16 +485,31 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
         out = local_thermal_erosion(out, changed, iterations=2, talus=9.5)
         return np.clip(out, MIN_Z, MAX_Z), changed, new_water
     elif kind == 'island':
-        wl = float(water_level) if water_level is not None else max(18.0, float(np.percentile(out, 25)) - 5.0)
-        if water_level is None:
-            new_water = wl
-        env = _smoothstep(r, r * 0.45, warped_r)
-        land_h = wl + (32.0 * amp) + n2 * (14.0 * amp)
+        if water_level is not None:
+            wl = float(water_level)
+            env = _smoothstep(r, r * 0.45, warped_r)
+            land_h = wl + (32.0 * amp) + n2 * (14.0 * amp)
+            if prot is not None:
+                env = env * prot
+            out = np.maximum(out, out * (1.0 - env) + land_h * env)
+            changed = env > 0.02
+            imp_ov[(warped_r < r * 0.55) & (env > 0.35)] = 0
+            out = local_thermal_erosion(out, changed, iterations=3, talus=9.0)
+            return np.clip(out, MIN_Z, MAX_Z), changed, new_water
+        # Dry map: establish water safely below natural low ground and carve a moat ring around the island
+        wl = max(14.0, float(np.percentile(out, 5)) - 6.0)
+        new_water = wl
+        moat = _smoothstep(r * 1.45, r * 1.05, warped_r) * _smoothstep(r * 0.62, r * 0.92, warped_r)
+        isl = _smoothstep(r * 0.86, r * 0.48, warped_r)
         if prot is not None:
-            env = env * prot
-        out = np.maximum(out, out * (1.0 - env) + land_h * env)
-        changed = env > 0.02
-        imp_ov[warped_r < r * 0.55] = 0
+            moat = moat * prot
+            isl = isl * prot
+        moat_bed = max(MIN_Z, wl - 20.0)
+        land_h = wl + (32.0 * amp) + n2 * (14.0 * amp)
+        out = np.where(moat > 0.02, np.minimum(out, out * (1.0 - moat) + moat_bed * moat), out)
+        out = np.maximum(out, out * (1.0 - isl) + land_h * isl)
+        changed = (moat > 0.02) | (isl > 0.02)
+        imp_ov[(warped_r < r * 0.55) & (isl > 0.35)] = 0
         out = local_thermal_erosion(out, changed, iterations=3, talus=9.0)
         return np.clip(out, MIN_Z, MAX_Z), changed, new_water
     elif kind == 'pocket':
@@ -509,83 +536,267 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
 
 
 # ====================================================================== 4. BRIDGES (seat_bridges)
+BRIDGE_KITS = {
+    'IronHillsBridge01': dict(length=474.0, width=167.0, base=-1.0),
+    'ShireBridge': dict(length=258.0, width=124.0, base=9.0),
+}
+
+
+def bridge_geometry(cx: float, cy: float, angle: float, template: str, scale: float = 1.0) -> dict:
+    """Compute authentic BFME2 bridge deck axis & ramp endpoints matching underground.seat_bridges."""
+    kit = BRIDGE_KITS.get(template, BRIDGE_KITS['IronHillsBridge01'])
+    sc = max(0.5, min(2.0, float(scale or 1.0)))
+    # underground.py:313 stores angle = atan2(-ux, uy), so deck unit vector is (-sin(angle), cos(angle)).
+    ux, uy = -math.sin(float(angle)), math.cos(float(angle))
+    length = kit['length'] * sc
+    width = kit['width'] * sc
+    half = length * 0.5
+    return {
+        'ux': ux, 'uy': uy,
+        'length': length, 'width': width, 'half': half, 'hw': width * 0.5,
+        'a': (float(cx) - ux * half, float(cy) - uy * half),
+        'b': (float(cx) + ux * half, float(cy) + uy * half),
+        'base': kit['base'] * sc,
+    }
+
+
+def bridge_deck_mask_xy(x: np.ndarray, y: np.ndarray, cx: float, cy: float, angle: float,
+                        template: str, scale: float = 1.0,
+                        extra_len: float = 15.0, width_mult: float = 0.95) -> np.ndarray:
+    """Boolean mask of grid cells covered by an oriented BFME2 walk-on-top bridge deck."""
+    g = bridge_geometry(cx, cy, angle, template, scale)
+    rx, ry = x - float(cx), y - float(cy)
+    along = np.abs(rx * g['ux'] + ry * g['uy'])
+    across = np.abs(-rx * g['uy'] + ry * g['ux'])
+    return (along <= g['half'] + float(extra_len)) & (across <= g['hw'] * float(width_mult))
+
+
 def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                        a: tuple[float, float], b: tuple[float, float], border: int,
                        water_level: float | None, below: bool = False):
-    """Seat a BFME2 walk-on-top bridge across water or a chasm from Bank A to Bank B.
+    """Seat a BFME2 walk-on-top bridge across water, a chasm, or a gully from Bank A to Bank B.
 
-    Uses generation.underground.seat_bridges directly when a gap exists, or builds
-    a gentle channel/chasm under the bridge if placed across a shallow river.
-    Returns (new_z, bridge_obj_dict_or_None, message).
+    - Auto-snaps endpoints clicked inside water/chasm outward onto dry banks (up to 450u).
+    - Uses ShireBridge for narrow surface crossings (<=235u) and IronHillsBridge01 for wide/underground crossings.
+    - Builds smooth rock causeway jetties if the water gap exceeds 80% of the bridge length (up to 1,050u).
+    - Levels both ramp mouths cleanly above water, clears under-span depth, and marks deck cells walkable.
+    Returns (new_z, bridge_obj_dict_or_None, changed_mask, message).
     """
-    from companion.generation import underground
+    H, W = z.shape
+    ex = float((W - 2 * border) * CELL)
+    ey = float((H - 2 * border) * CELL)
+    empty = np.zeros(z.shape, dtype=bool)
 
-    L = math.dist(a, b)
+    ax, ay = float(a[0]), float(a[1])
+    bx, by = float(b[0]), float(b[1])
+    L = math.hypot(bx - ax, by - ay)
     if L < 60.0:
-        return z, None, 'Drag a longer span (at least 60 units) from Bank A to Bank B.'
+        return z, None, empty, 'Span too short — drag (or click Bank A then Bank B) at least 60u apart.'
+    if L > 1250.0:
+        return z, None, empty, 'Crossing is too wide (>1,250u) — build land closer or pick a narrower strait.'
+    edge = 60.0
+    if not (edge <= ax <= ex - edge and edge <= ay <= ey - edge and edge <= bx <= ex - edge and edge <= by <= ey - edge):
+        return z, None, empty, 'Both bridge banks must stay inside the playable map area.'
 
     out = z.astype(np.float32).copy()
+    ux, uy = (bx - ax) / L, (by - ay) / L
+    has_water = (water_level is not None) and (not below)
+    wl = float(water_level) if has_water else None
+
     if below:
-        gap = out < UNDERGROUND_FLOOR - 35.0
-        level = np.abs(out - UNDERGROUND_FLOOR) < 35.0
+        gap = out < (UNDERGROUND_FLOOR - 35.0)
+        dry = (out >= UNDERGROUND_FLOOR - 35.0) & (out <= UNDERGROUND_FLOOR + 40.0)
         low = UNDERGROUND_CHASM
-    else:
-        wl = float(water_level) if water_level is not None else float(np.percentile(out, 25)) - 6.0
-        gap = out < wl - 2.0
-        level = (~gap) & (slope_of(out) < 0.75)
+    elif has_water:
+        gap = out < (wl - 0.5)
+        dry = out >= (wl + 1.0)
         low = max(MIN_Z, wl - 18.0)
+    else:
+        gap = np.zeros(z.shape, dtype=bool)
+        dry = np.ones(z.shape, dtype=bool)
+        low = max(MIN_Z, float(np.percentile(out, 20)) - 18.0)
 
-    # Check whether the A->B line actually crosses a gap; if not, check if user dragged across a dry dip
-    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
-    H, W = out.shape
-    has_gap = False
-    for s in np.arange(0, L, 10.0):
-        rr = int(round((a[1] + uy * s) / CELL)) + border
-        cc = int(round((a[0] + ux * s) / CELL)) + border
-        if 0 <= rr < H and 0 <= cc < W and gap[rr, cc]:
-            has_gap = True
-            break
-    if not has_gap:
-        # Carve a local narrow depression along the middle 50% of the span so the bridge seats cleanly
-        _, dist, along, _, _ = _segment_projection(x, y, a, b)
-        mid_mask = (dist < 48.0) & (along > L * 0.24) & (along < L * 0.76)
-        out[mid_mask] = np.minimum(out[mid_mask], low)
-        gap = gap | mid_mask
-        level = (~gap) & (slope_of(out) < 0.85)
+    def _cell(px: float, py: float):
+        rr = int(round(py / CELL)) + border
+        cc = int(round(px / CELL)) + border
+        return rr, cc
 
-    new_z, deck, placed, _filled = underground.seat_bridges(
-        out, x, y, [(a, b)], gap, level, low, border, below=below
-    )
-    if not placed:
-        # Fallback: seat a direct centered bridge with ramp pads leveled cleanly
-        tpl = 'IronHillsBridge01' if below or L > 190.0 else 'ShireBridge'
-        kit = underground.BRIDGE_KITS[tpl]
-        sc = max(0.85, min(1.25, L / kit['length']))
-        mx, my = (a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5
-        angle = math.atan2(-ux, uy)
-        ma = np.hypot(x - a[0], y - a[1]) <= 60.0
-        mb = np.hypot(x - b[0], y - b[1]) <= 60.0
-        bank_h = 0.5 * ((float(np.median(out[ma])) if ma.any() else 50.0) + (float(np.median(out[mb])) if mb.any() else 50.0))
-        new_z, _, _ = flatten_pad(out, x, y, a[0], a[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
-        new_z, _, _ = flatten_pad(new_z, x, y, b[0], b[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
-        _, dist, along, _, _ = _segment_projection(x, y, a, b)
-        deck = (dist <= kit['width'] * sc * 0.55) & (along >= -20.0) & (along <= L + 20.0)
-        imp_ov[deck] = -1
-        new_z = np.clip(new_z, MIN_Z, MAX_Z)
-        mr = max(0, min(H - 1, int(round(my / CELL)) + border))
-        mc = max(0, min(W - 1, int(round(mx / CELL)) + border))
-        rel_z = float(bank_h + kit['base'] * sc - float(new_z[mr, mc]))
-        obj = dict(template=tpl, x=float(mx), y=float(my), z=rel_z, angle=float(angle), scale=float(sc))
-        return new_z, obj, f'Placed {tpl} bridge.'
+    def _in_play(px: float, py: float) -> bool:
+        return edge <= px <= ex - edge and edge <= py <= ey - edge
 
-    tpl, bx, by, ang, sc, base_h, *_ = placed[0]
+    def _is_gap(px: float, py: float) -> bool:
+        rr, cc = _cell(px, py)
+        return 0 <= rr < H and 0 <= cc < W and bool(gap[rr, cc])
+
+    def _is_dry(px: float, py: float) -> bool:
+        rr, cc = _cell(px, py)
+        return 0 <= rr < H and 0 <= cc < W and bool(dry[rr, cc])
+
+    # Auto-extend if the user clicked an endpoint slightly inside water/chasm, walking outward to find the real bank
+    if _is_gap(ax, ay):
+        found = None
+        for step in np.arange(15.0, 460.0, 15.0):
+            tx, ty = ax - ux * step, ay - uy * step
+            if not _in_play(tx, ty):
+                break
+            if _is_dry(tx, ty):
+                # Step slightly inland onto dry bank
+                tx2, ty2 = tx - ux * 45.0, ty - uy * 45.0
+                found = (tx2, ty2) if (_in_play(tx2, ty2) and _is_dry(tx2, ty2)) else (tx, ty)
+                break
+        if found is None:
+            return z, None, empty, 'Could not find dry land behind Bank A — start closer to a shore.'
+        ax, ay = found
+
+    if _is_gap(bx, by):
+        found = None
+        for step in np.arange(15.0, 460.0, 15.0):
+            tx, ty = bx + ux * step, by + uy * step
+            if not _in_play(tx, ty):
+                break
+            if _is_dry(tx, ty):
+                tx2, ty2 = tx + ux * 45.0, ty + uy * 45.0
+                found = (tx2, ty2) if (_in_play(tx2, ty2) and _is_dry(tx2, ty2)) else (tx, ty)
+                break
+        if found is None:
+            return z, None, empty, 'Could not find dry land behind Bank B — end closer to a shore.'
+        bx, by = found
+
+    L = math.hypot(bx - ax, by - ay)
+    if L > 1250.0:
+        return z, None, empty, 'Distance between dry banks exceeds 1,250u — build land closer first.'
+    ux, uy = (bx - ax) / L, (by - ay) / L
+
+    # Sample the line A -> B to locate the actual gap [g0, g1]
+    samples = np.arange(0.0, L + 1.0, 10.0)
+    wet_idx = [k for k, s in enumerate(samples) if _is_gap(ax + ux * s, ay + uy * s)]
+
+    if wet_idx:
+        g0 = float(samples[wet_idx[0]])
+        g1 = float(samples[wet_idx[-1]]) + 10.0
+        carved_gully = False
+    else:
+        # No existing water/chasm along span: carve a clean narrow channel/gully across the middle 46%
+        g0 = L * 0.27
+        g1 = L * 0.73
+        carved_gully = True
+
+    gap_w = max(40.0, g1 - g0)
+    if gap_w > 1050.0:
+        return z, None, empty, 'Open water gap is too wide (>1,050u) — build an island or narrow the strait first.'
+
+    # Pick authentic BFME2 bridge kit matching underground.seat_bridges
+    if (not below) and gap_w <= 235.0:
+        tpl = 'ShireBridge'
+    else:
+        tpl = 'IronHillsBridge01'
+    kit = BRIDGE_KITS[tpl]
+    sc = max(0.85, min(1.15, gap_w / (0.68 * kit['length'])))
+    length = kit['length'] * sc
+    half = length * 0.5
+    hw = kit['width'] * sc * 0.5
+    most_span = 0.80 * length
+
+    mid = 0.5 * (g0 + g1)
+    cx = ax + ux * mid
+    cy = ay + uy * mid
+    lo, hi = mid - half, mid + half
+    if gap_w > most_span:
+        j0 = mid - most_span * 0.5
+        j1 = mid + most_span * 0.5
+        used_jetties = True
+    else:
+        j0, j1 = g0, g1
+        used_jetties = False
+
+    # Measure shared bank height strictly from dry bank ground near both shores (NEVER underwater!)
+    def _bank_height(s_pos: float) -> float | None:
+        px = ax + ux * max(0.0, min(L, s_pos))
+        py = ay + uy * max(0.0, min(L, s_pos))
+        m = (np.hypot(x - px, y - py) <= 65.0) & dry
+        if m.any():
+            return float(np.median(out[m]))
+        rr, cc = _cell(px, py)
+        if 0 <= rr < H and 0 <= cc < W:
+            return float(out[rr, cc])
+        return None
+
+    ha = _bank_height(max(0.0, g0 - 35.0))
+    hb = _bank_height(min(L, g1 + 35.0))
+    vals = [v for v in (ha, hb) if v is not None]
+    if below:
+        bank_h = UNDERGROUND_FLOOR
+    else:
+        bank_h = float(np.mean(vals)) if vals else ((wl + 10.0) if has_water else float(np.median(out)))
+        if has_water:
+            # Ensure bridge banks sit cleanly above the water plane (matching stock river bridges)
+            bank_h = max(bank_h, wl + 8.0)
+
+    # Coordinate frame along & across the crossing line A -> B
+    rx, ry = x - ax, y - ay
+    along = rx * ux + ry * uy
+    across = np.abs(-rx * uy + ry * ux)
+
+    # 1. Level approach ramps and (if wide gap) rock causeway jetties to bank_h with smooth side slopes
+    # Side A: from min(lo, g0) - 95 up to j0; Side B: from j1 up to max(hi, g1) + 95
+    a_outer = min(lo, g0) - 90.0
+    b_outer = max(hi, g1) + 90.0
+    side_a = (along >= a_outer) & (along <= j0 + 6.0)
+    side_b = (along >= j1 - 6.0) & (along <= b_outer)
+    approach_band = side_a | side_b
+
+    # Flat core under ramp & jetty, smooth organic taper outward to surrounding banks
+    core_w = hw + 22.0
+    fade_w = hw + 85.0
+    w_across = _smoothstep(fade_w, core_w, across)
+    w_end_a = _smoothstep(a_outer, min(lo, g0) - 20.0, along)
+    w_end_b = _smoothstep(b_outer, max(hi, g1) + 20.0, along)
+    w_approach = np.where(side_a, w_across * w_end_a, np.where(side_b, w_across * w_end_b, 0.0))
+
+    # Avoid filling water outside the actual jetty corridor when gap fits without jetties
+    if has_water and not used_jetties:
+        outside_ramp = (along > g0 - 8.0) & (along < g1 + 8.0)
+        w_approach = np.where(outside_ramp, 0.0, w_approach)
+    if below:
+        # Don't accidentally bulldoze distant cavern walls outside approach width
+        w_approach = np.where(out > UNDERGROUND_FLOOR + 45.0, w_approach * _smoothstep(hw + 55.0, hw + 15.0, across), w_approach)
+
+    out = out * (1.0 - w_approach) + bank_h * w_approach
+    changed = w_approach > 0.03
+
+    # 2. Carve clean open water/chasm clearance strictly under the span so ground NEVER pokes through the deck
+    under_target = min(low, bank_h - 18.0)
+    if carved_gully and has_water and (bank_h - wl > 50.0):
+        # High plateau dry gully: carve dry ravine 24u under bridge rather than plunging down to distant sea level
+        under_target = max(MIN_Z, bank_h - 24.0)
+    span_w = _smoothstep(hw + 48.0, hw + 14.0, across) * _smoothstep(j0 - 12.0, j0 + 18.0, along) * _smoothstep(j1 + 12.0, j1 - 18.0, along)
+    span_mask = span_w > 0.02
+    if span_mask.any():
+        carved_z = out * (1.0 - span_w) + under_target * span_w
+        out = np.where(span_mask, np.minimum(out, carved_z), out)
+        changed |= span_mask
+
+    out = local_thermal_erosion(out, changed & (~(w_approach > 0.75)) & (~(span_w > 0.75)), iterations=2, talus=10.5)
+    out = np.clip(out, MIN_Z, MAX_Z)
+
+    # 3. Clear impassability on approach ramps/jetties and mark the bridge deck explicitly walkable (-1)
+    imp_ov[w_approach > 0.45] = 0
+    angle = math.atan2(-ux, uy)
+    deck = bridge_deck_mask_xy(x, y, cx, cy, angle, tpl, sc, extra_len=20.0, width_mult=0.95)
     imp_ov[deck] = -1
-    new_z = np.clip(new_z, MIN_Z, MAX_Z)
-    mr = max(0, min(H - 1, int(round(by / CELL)) + border))
-    mc = max(0, min(W - 1, int(round(bx / CELL)) + border))
-    rel_z = float(base_h - float(new_z[mr, mc]))
-    obj = dict(template=tpl, x=float(bx), y=float(by), z=rel_z, angle=float(ang), scale=float(sc))
-    return new_z, obj, f'Seated {tpl} bridge ({round(sc, 2)}x).'
+
+    mr = max(0, min(H - 1, int(round(cy / CELL)) + border))
+    mc = max(0, min(W - 1, int(round(cx / CELL)) + border))
+    base_h = bank_h + kit['base'] * sc
+    rel_z = float(base_h - float(out[mr, mc]))
+    geom = bridge_geometry(cx, cy, angle, tpl, sc)
+    obj = dict(
+        template=tpl, x=float(cx), y=float(cy), z=rel_z, angle=float(angle), scale=float(round(sc, 3)),
+        a=geom['a'], b=geom['b'], length=float(geom['length']), width=float(geom['width']),
+    )
+    label = 'Shire Bridge' if tpl == 'ShireBridge' else 'Stone Bridge'
+    extra_note = ' with rock jetties' if used_jetties else (' over carved gully' if carved_gully else '')
+    return out, obj, changed, f'Built {label}{extra_note} ({int(round(length))}u span).'
 
 
 # ====================================================================== 5. MOVE ISLAND & CAVERN TOOLS

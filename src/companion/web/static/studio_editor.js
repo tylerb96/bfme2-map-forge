@@ -30,10 +30,19 @@
   let hoverUv = null;
   let dragStartUv = null;
   let dragCurUv = null;
+  let pendingBridgeA = null;  // supports both click-A -> click-B AND drag-A -> B for bridges
   let strokePts = [];
   let draggingObj = null;
   let pointerDown = false;
   let tacticsTimer = null;
+
+  // Editor Map Zoom & Pan (1x..4x, crisp untransformed canvas over transformed preview image)
+  let zoom = 1.0;
+  let panX = 0.0;
+  let panY = 0.0;
+  let panning = false;
+  let panStartPt = null;
+  let panStartOff = null;
 
   const LINE_TOOLS = new Set([
     'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke',
@@ -59,7 +68,7 @@
   function currentRadiusUnits() {
     if (tool === 'stamp_landform') return parseFloat($('ed-stamp-radius')?.value || '340');
     if (tool === 'grove' || tool === 'erase_scenery') return parseFloat($('ed-fol-radius')?.value || '200');
-    if (tool === 'biome_brush') return parseFloat($('ed-radius')?.value || '220');
+    if (tool === 'biome_brush' || tool === 'cavern') return parseFloat($('ed-world-radius')?.value || '220');
     return parseFloat($('ed-radius')?.value || '180');
   }
 
@@ -153,7 +162,11 @@
     const c = $('ed-scene-culture')?.value || '';
     const k = $('ed-scene-kind')?.value || '';
     const n = (catalog.scene_counts || {})[`${k}|${c}`] || 0;
-    if ($('ed-scene-count')) $('ed-scene-count').textContent = `${n} matches (${catalog.total_scenes} total)`;
+    if ($('ed-scene-count')) {
+      $('ed-scene-count').textContent = n > 0
+        ? `${n} matches (${catalog.total_scenes} total)`
+        : `0 exact · auto-fallback (${catalog.total_scenes} total)`;
+    }
   }
 
   function renderAssetList(query) {
@@ -176,6 +189,7 @@
 
   function setActiveTool(nextTool, extra = {}) {
     tool = nextTool;
+    pendingBridgeA = null;
     if (extra.tpl) addTpl = extra.tpl;
     if (extra.bmode) brushMode = extra.bmode;
     if (extra.gmode) groveMode = extra.gmode;
@@ -184,6 +198,9 @@
     if (nextTool !== 'select') {
       selectedId = null;
       renderSelectedBox();
+    }
+    if (nextTool === 'add_bridge' && $('ed-status-msg')) {
+      $('ed-status-msg').textContent = 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build a bridge.';
     }
     document.querySelectorAll('#editor-workbench .ed-tool-btn').forEach((b) => {
       let match = b.dataset.tool === tool;
@@ -330,6 +347,7 @@
 
     // Water controls
     if ($('ed-water-on')) $('ed-water-on').checked = !!edState.has_water;
+    if ($('ed-water-lvl')) $('ed-water-lvl').disabled = !edState.has_water;
     if ($('ed-water-lvl') && edState.water_level != null) {
       const zMin = Math.max(2, Math.floor((edState.z_range?.[0] ?? 0) - 5));
       const zMax = Math.max(120, Math.ceil((edState.z_range?.[1] ?? 180) + 15));
@@ -342,9 +360,13 @@
     document.querySelectorAll('#ed-atmo-grid .ed-atmo-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.atmo === edState.atmosphere);
     });
-    // Highlight Underground Cavern card if underground
+    // Enable/dim realm-specific cards & buttons cleanly
     $('ed-cavern-card')?.classList.toggle('ed-highlight-card', !!edState.below);
-    $('ed-island-card')?.classList.toggle('ed-dim-card', !!edState.below || !edState.has_water);
+    $('ed-cavern-card')?.classList.toggle('ed-dim-card', !edState.below);
+    document.querySelectorAll('#ed-cavern-card .ed-tool-btn').forEach((b) => { b.disabled = !edState.below; });
+    const islandDisabled = !!edState.below || !edState.has_water;
+    $('ed-island-card')?.classList.toggle('ed-dim-card', islandDisabled);
+    document.querySelectorAll('#ed-island-card .ed-tool-btn').forEach((b) => { b.disabled = islandDisabled; });
 
     // Keep selectedId valid
     if (selectedId && !(edState.editable_objects || []).some((o) => o.id === selectedId)) {
@@ -399,14 +421,90 @@
     }
   }
 
+  function baseImgBox() {
+    return host?.planImgBox?.() || { x: 0, y: 0, w: 1, h: 1 };
+  }
+
+  function clampPan() {
+    const frame = $('viewer-frame');
+    if (!frame || zoom <= 1.001) {
+      zoom = 1.0;
+      panX = 0.0;
+      panY = 0.0;
+      return;
+    }
+    const fw = Math.max(1, frame.clientWidth);
+    const fh = Math.max(1, frame.clientHeight);
+    const base = baseImgBox();
+    const minX = Math.min(base.x, fw - (base.x + base.w) * zoom);
+    const maxX = Math.max(0, base.x) - base.x * zoom;
+    const minY = Math.min(base.y, fh - (base.y + base.h) * zoom);
+    const maxY = Math.max(0, base.y) - base.y * zoom;
+    panX = Math.max(Math.min(minX, maxX), Math.min(Math.max(minX, maxX), panX));
+    panY = Math.max(Math.min(minY, maxY), Math.min(Math.max(minY, maxY), panY));
+  }
+
+  function applyZoomTransform() {
+    clampPan();
+    const img = $('view-preview');
+    if (img) {
+      if (active && zoom > 1.001) {
+        img.style.transformOrigin = '0 0';
+        img.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${zoom.toFixed(4)})`;
+      } else {
+        img.style.transform = '';
+      }
+    }
+    const lbl = $('ed-zoom-reset');
+    if (lbl) lbl.textContent = `${zoom === 1 ? '1' : zoom.toFixed(1).replace(/\.0$/, '')}×`;
+    if ($('ed-zoom-out')) $('ed-zoom-out').disabled = zoom <= 1.001;
+    if ($('ed-zoom-in')) $('ed-zoom-in').disabled = zoom >= 3.99;
+  }
+
+  function setZoom(nextZoom, anchorX = null, anchorY = null) {
+    const frame = $('viewer-frame');
+    if (!frame) return;
+    const clamped = Math.max(1.0, Math.min(4.0, Math.round(nextZoom * 20) / 20));
+    const oldZoom = zoom;
+    if (clamped <= 1.001) {
+      zoom = 1.0;
+      panX = 0.0;
+      panY = 0.0;
+    } else {
+      const ax = anchorX !== null ? anchorX : frame.clientWidth * 0.5;
+      const ay = anchorY !== null ? anchorY : frame.clientHeight * 0.5;
+      const ratio = clamped / oldZoom;
+      panX = ax - (ax - panX) * ratio;
+      panY = ay - (ay - panY) * ratio;
+      zoom = clamped;
+    }
+    applyZoomTransform();
+    if (active) renderCanvas();
+  }
+
+  function viewBox() {
+    const base = baseImgBox();
+    return {
+      x: base.x * zoom + panX,
+      y: base.y * zoom + panY,
+      w: base.w * zoom,
+      h: base.h * zoom,
+    };
+  }
+
   function rawPlanUv(e) {
     const frame = $('viewer-frame')?.getBoundingClientRect();
-    const box = host?.planImgBox?.();
+    const box = viewBox();
     if (!frame || !box || !box.w || !box.h) return [0.5, 0.5];
     return [
       (e.clientX - frame.left - box.x) / box.w,
       (e.clientY - frame.top - box.y) / box.h,
     ];
+  }
+
+  function clampedPlanUv(e) {
+    const [u, v] = rawPlanUv(e);
+    return [Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, v))];
   }
 
   function placementKindFor(t, tpl) {
@@ -524,6 +622,13 @@
   }
 
   // ------------------------------------------------------------------ CANVAS RENDERING (60 FPS)
+  function ptSegDist(px, py, ax, ay, bx, by) {
+    const vx = bx - ax, vy = by - ay;
+    const l2 = vx * vx + vy * vy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2));
+    return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+  }
+
   function hitTestObject(u, v, box) {
     const objs = edState?.editable_objects || [];
     const hitR = 14 / Math.max(200, box.w);
@@ -531,13 +636,60 @@
     // Prioritize bases/sites/lairs/bridges/scenes over tiny farm markers
     const prio = { base: 0, site: 1, lair: 2, bridge: 3, scene: 4, asset: 5, farm: 6 };
     for (const o of objs) {
-      const d = Math.hypot(o.u - u, o.v - v);
+      let d = Math.hypot(o.u - u, o.v - v);
+      if (o.kind === 'bridge' && o.a_uv && o.b_uv) {
+        d = Math.min(d, ptSegDist(u, v, o.a_uv[0], o.a_uv[1], o.b_uv[0], o.b_uv[1]));
+      }
       if (d < bestD || (best && d < hitR && (prio[o.kind] ?? 9) < (prio[best.kind] ?? 9) && d < bestD * 1.35)) {
         best = o;
         bestD = d;
       }
     }
     return best;
+  }
+
+  function drawBridgeDeck(ctx, ax, ay, bx, by, widthPx, isShire, isGhost, valid, isSel, isHov) {
+    const dx = bx - ax, dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    if (len < 3) return;
+    const ang = Math.atan2(dy, dx);
+    const w = Math.max(8, widthPx);
+    ctx.save();
+    ctx.translate((ax + bx) * 0.5, (ay + by) * 0.5);
+    ctx.rotate(ang);
+    if (isSel || isHov) {
+      ctx.fillStyle = isSel ? 'rgba(255, 225, 125, 0.32)' : 'rgba(255, 225, 125, 0.18)';
+      ctx.strokeStyle = isSel ? '#ffe17d' : 'rgba(255, 225, 125, 0.72)';
+      ctx.lineWidth = isSel ? 2.4 : 1.5;
+      ctx.fillRect(-len * 0.5 - 4, -w * 0.5 - 4, len + 8, w + 8);
+      ctx.strokeRect(-len * 0.5 - 4, -w * 0.5 - 4, len + 8, w + 8);
+    }
+    if (isGhost) {
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = valid ? 'rgba(222, 198, 152, 0.72)' : 'rgba(235, 76, 68, 0.45)';
+      ctx.strokeStyle = valid ? '#ffd666' : '#ff5e57';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(-len * 0.5, -w * 0.5, len, w);
+      ctx.strokeRect(-len * 0.5, -w * 0.5, len, w);
+      // Deck plank ticks
+      ctx.strokeStyle = valid ? 'rgba(40, 28, 16, 0.55)' : 'rgba(80, 12, 10, 0.6)';
+      ctx.lineWidth = 1;
+      for (let x = -len * 0.42; x <= len * 0.42; x += Math.max(8, len / 7)) {
+        ctx.beginPath(); ctx.moveTo(x, -w * 0.45); ctx.lineTo(x, w * 0.45); ctx.stroke();
+      }
+    } else {
+      // Parapets + warm stone / Shire timber deck
+      ctx.fillStyle = '#2d2318';
+      ctx.fillRect(-len * 0.5, -w * 0.5, len, w);
+      ctx.fillStyle = isShire ? '#cca975' : '#dfd0b4';
+      ctx.fillRect(-len * 0.5 + 1.5, -w * 0.34, Math.max(2, len - 3), w * 0.68);
+      ctx.strokeStyle = 'rgba(54, 42, 28, 0.55)';
+      ctx.lineWidth = 1;
+      for (let x = -len * 0.38; x <= len * 0.38; x += Math.max(7, len / 6)) {
+        ctx.beginPath(); ctx.moveTo(x, -w * 0.34); ctx.lineTo(x, w * 0.34); ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   const OBJ_STYLE = {
@@ -555,7 +707,7 @@
     const cv = $('plan-overlay-canvas');
     const frame = $('viewer-frame');
     if (!cv || !frame) return;
-    const box = host.planImgBox();
+    const box = viewBox();
     const dpr = window.devicePixelRatio || 1;
     const fw = Math.max(1, Math.round(frame.clientWidth));
     const fh = Math.max(1, Math.round(frame.clientHeight));
@@ -570,6 +722,7 @@
 
     const toPx = (u, v) => [box.x + u * box.w, box.y + v * box.h];
     const ex = edState?.extent?.[0] || 4000;
+    const ey = edState?.extent?.[1] || 4000;
     const pxPerUnit = box.w / Math.max(1, ex);
 
     // 1. Draw all editable objects
@@ -579,6 +732,13 @@
       const [px, py] = toPx(o.u, o.v);
       const isSel = o.id === selectedId;
       const isHov = o.id === hoveredId && tool === 'select';
+
+      // Oriented bridge deck drawn directly across water / chasm
+      if (o.kind === 'bridge' && o.a_uv && o.b_uv) {
+        const [ax, ay] = toPx(o.a_uv[0], o.a_uv[1]);
+        const [bx, by] = toPx(o.b_uv[0], o.b_uv[1]);
+        drawBridgeDeck(ctx, ax, ay, bx, by, (o.width || 150) * pxPerUnit, o.template === 'ShireBridge', false, true, isSel, isHov);
+      }
 
       // Scene group radius ring
       if (o.kind === 'scene' && o.radius) {
@@ -592,8 +752,8 @@
         ctx.restore();
       }
 
-      // Facing vector for bases, sites, bridges, scenes
-      if (isSel || o.kind === 'base' || o.kind === 'bridge') {
+      // Facing vector for bases, sites, scenes (bridges already show full oriented deck!)
+      if (o.kind !== 'bridge' && (isSel || o.kind === 'base')) {
         const ang = -(o.angle || 0); // canvas y is inverted vs world y
         const len = o.kind === 'base' ? 16 : 12;
         ctx.strokeStyle = isSel ? '#fff3c4' : stObj.col;
@@ -632,6 +792,18 @@
 
     // 2. Dragging a selected object ghost (with live GREEN/RED generator playability validation!)
     if (draggingObj && dragCurUv) {
+      if (draggingObj.kind === 'bridge') {
+        const u = Math.max(0, Math.min(1, dragCurUv[0])), v = Math.max(0, Math.min(1, dragCurUv[1]));
+        const inMap = dragCurUv[0] >= 0.04 && dragCurUv[0] <= 0.96 && dragCurUv[1] >= 0.04 && dragCurUv[1] <= 0.96;
+        const [dx, dy] = toPx(u, v);
+        const ux = -Math.sin(draggingObj.angle || 0), uy = Math.cos(draggingObj.angle || 0);
+        const hl = 0.5 * (draggingObj.length || 360) * pxPerUnit;
+        const ax = dx - ux * hl, ay = dy + uy * hl;
+        const bx = dx + ux * hl, by = dy - uy * hl;
+        drawBridgeDeck(ctx, ax, ay, bx, by, (draggingObj.width || 150) * pxPerUnit, draggingObj.template === 'ShireBridge', true, inMap, true, false);
+        drawCursorTag(ctx, dx, dy, inMap ? '✓ Re-seat bridge here' : '✕ Inside playable map only', inMap, fw);
+        return;
+      }
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
       drawPlayableMarginBox(ctx, box, dKind);
       const chk = checkSpotLocal(dKind, draggingObj.template, dragCurUv[0], dragCurUv[1], draggingObj.id);
@@ -660,7 +832,37 @@
       return;
     }
 
-    // 3. Live drag line / radius preview
+    // 3. Live drag line / radius preview (+ two-click Add Bridge preview!)
+    const bridgeA = tool === 'add_bridge' ? (pointerDown && dragStartUv ? dragStartUv : pendingBridgeA) : null;
+    const bridgeB = tool === 'add_bridge' ? (pointerDown && dragCurUv ? dragCurUv : (pendingBridgeA && hoverUv ? [Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1]))] : null)) : null;
+    if (tool === 'add_bridge' && bridgeA && bridgeB) {
+      const spanU = Math.hypot((bridgeB[0] - bridgeA[0]) * ex, (bridgeB[1] - bridgeA[1]) * ey);
+      const valid = spanU >= 60 && spanU <= 1250;
+      const isShire = !edState?.below && spanU <= 260;
+      const aMir = mirrorUvs(bridgeA[0], bridgeA[1]);
+      const bMir = mirrorUvs(bridgeB[0], bridgeB[1]);
+      const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[bridgeA, bridgeB]];
+      pairs.forEach(([a, b], idx) => {
+        const [ax, ay] = toPx(a[0], a[1]);
+        const [bx, by] = toPx(b[0], b[1]);
+        drawBridgeDeck(ctx, ax, ay, bx, by, (isShire ? 124 : 167) * pxPerUnit, isShire, true, valid, idx === 0, false);
+        ctx.save();
+        ctx.beginPath(); ctx.arc(ax, ay, 5.5, 0, Math.PI * 2); ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = valid ? '#ffd666' : '#ff5e57'; ctx.fill();
+        ctx.strokeStyle = '#1d140a'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.restore();
+      });
+      const [bx0, by0] = toPx(bridgeB[0], bridgeB[1]);
+      const tag = spanU < 60
+        ? 'Drag or click Bank B across water (min 60u)'
+        : (spanU > 1250
+          ? `✕ Span too wide (${Math.round(spanU)}u > 1,250u)`
+          : (spanU > 450
+            ? `✓ Stone Bridge + rock jetties · ${Math.round(spanU)}u`
+            : `✓ ${isShire ? 'Shire Bridge' : 'Stone Bridge'} · ${Math.round(spanU)}u`));
+      drawCursorTag(ctx, bx0, by0, tag, valid, fw);
+      return;
+    }
     if (pointerDown && dragStartUv && dragCurUv) {
       if (tool === 'draw_road' && strokePts.length >= 2) {
         ctx.save();
@@ -762,9 +964,28 @@
 
   // ------------------------------------------------------------------ POINTER EVENTS
   function onPointerDown(e) {
-    if (!active || busy || e.button !== 0) return;
-    const uv = host.planUv(e);
-    const box = host.planImgBox();
+    if (!active || busy) return;
+    // Right-click or Middle-click pans when zoomed (or cancels pending Bridge Bank A on plain right-click)
+    if (e.button === 1 || e.button === 2) {
+      e.preventDefault();
+      if (e.button === 2 && pendingBridgeA) {
+        pendingBridgeA = null;
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Bridge placement cancelled.';
+        renderCanvas();
+        return;
+      }
+      if (zoom > 1.001) {
+        panning = true;
+        panStartPt = [e.clientX, e.clientY];
+        panStartOff = [panX, panY];
+        $('viewer-frame')?.classList.add('panning');
+        $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+    const uv = clampedPlanUv(e);
+    const box = viewBox();
     pointerDown = true;
     dragStartUv = uv;
     dragCurUv = uv;
@@ -784,9 +1005,16 @@
 
   function onPointerMove(e) {
     if (!active) return;
+    if (panning && panStartPt && panStartOff) {
+      panX = panStartOff[0] + (e.clientX - panStartPt[0]);
+      panY = panStartOff[1] + (e.clientY - panStartPt[1]);
+      applyZoomTransform();
+      renderCanvas();
+      return;
+    }
     const rawUv = rawPlanUv(e);
-    const uv = host.planUv(e);
-    const box = host.planImgBox();
+    const uv = clampedPlanUv(e);
+    const box = viewBox();
     hoverUv = rawUv;
     if (!pointerDown) {
       if (tool === 'select') {
@@ -809,10 +1037,17 @@
   }
 
   async function onPointerUp(e) {
+    if (panning) {
+      panning = false;
+      panStartPt = null;
+      panStartOff = null;
+      $('viewer-frame')?.classList.remove('panning');
+      return;
+    }
     if (!active || !pointerDown) return;
     pointerDown = false;
     const rawEnd = rawPlanUv(e);
-    const endUv = host.planUv(e);
+    const endUv = clampedPlanUv(e);
     const startUv = dragStartUv || endUv;
     dragStartUv = null;
     dragCurUv = null;
@@ -821,13 +1056,15 @@
       const obj = draggingObj;
       draggingObj = null;
       if (obj && Math.hypot(rawEnd[0] - obj.u, rawEnd[1] - obj.v) >= 0.01) {
-        const dKind = obj.template === 'ShipWright' ? 'port' : obj.kind;
-        const chk = checkSpotLocal(dKind, obj.template, rawEnd[0], rawEnd[1], obj.id);
-        if (!chk.ok) {
-          if ($('ed-status-msg')) $('ed-status-msg').textContent = `Move blocked: ${chk.reason}`;
-          host?.toast?.(`Move blocked: ${chk.reason}`, true);
-          renderCanvas();
-          return;
+        if (obj.kind !== 'bridge') {
+          const dKind = obj.template === 'ShipWright' ? 'port' : obj.kind;
+          const chk = checkSpotLocal(dKind, obj.template, rawEnd[0], rawEnd[1], obj.id);
+          if (!chk.ok) {
+            if ($('ed-status-msg')) $('ed-status-msg').textContent = `Move blocked: ${chk.reason}`;
+            host?.toast?.(`Move blocked: ${chk.reason}`, true);
+            renderCanvas();
+            return;
+          }
         }
         await runAction('move_object', { id: obj.id, u: rawEnd[0], v: rawEnd[1] });
       } else {
@@ -889,7 +1126,7 @@
     } else if (tool === 'biome_brush') {
       await runAction('biome_brush', {
         points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
-        radius: parseFloat($('ed-radius')?.value || '220'),
+        radius: parseFloat($('ed-world-radius')?.value || '220'),
         region: $('ed-biome-region')?.value || 'rohan',
       });
     } else if (tool === 'draw_road') {
@@ -910,13 +1147,36 @@
         params.v1 = endUv[1];
       }
       await runAction('stamp_landform', params);
+    } else if (tool === 'add_bridge') {
+      const ex = edState?.extent?.[0] || 4000;
+      const ey = edState?.extent?.[1] || 4000;
+      const dragU = Math.hypot((endUv[0] - startUv[0]) * ex, (endUv[1] - startUv[1]) * ey);
+      let ptA = startUv, ptB = endUv;
+      if (dragU < 55) {
+        if (!pendingBridgeA) {
+          pendingBridgeA = endUv;
+          if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Bank A pinned — click Bank B across water/chasm (Esc or Right-click to cancel).';
+          renderCanvas();
+          return;
+        }
+        ptA = pendingBridgeA;
+        ptB = endUv;
+        pendingBridgeA = null;
+      } else {
+        pendingBridgeA = null;
+      }
+      await runAction('add_bridge', {
+        u0: ptA[0], v0: ptA[1], u1: ptB[0], v1: ptB[1],
+        width: Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8),
+      });
     } else if (LINE_TOOLS.has(tool)) {
       await runAction(tool, {
         u0: startUv[0], v0: startUv[1], u1: endUv[0], v1: endUv[1],
         width: Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8),
+        height: Math.round(115 * (parseFloat($('ed-strength')?.value || '70') / 70)),
       });
     } else if (tool === 'cavern') {
-      const params = { mode: cavernMode, u: startUv[0], v: startUv[1], radius: parseFloat($('ed-radius')?.value || '180') };
+      const params = { mode: cavernMode, u: startUv[0], v: startUv[1], radius: parseFloat($('ed-world-radius')?.value || '220') };
       if (cavernMode === 'carve_tunnel' || cavernMode === 'move_room') {
         params.u1 = endUv[0]; params.v1 = endUv[1];
       }
@@ -928,7 +1188,8 @@
 
   function onWheel(e) {
     if (!active) return;
-    if (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset') {
+    const isRotTool = (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset');
+    if (isRotTool && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       const el = $('ed-angle');
       if (!el) return;
@@ -937,7 +1198,15 @@
       el.value = String(next);
       if ($('ed-ang-out')) $('ed-ang-out').textContent = `${next}°`;
       renderCanvas();
+      return;
     }
+    // Smooth zoom toward cursor (Ctrl+Wheel always zooms; plain Wheel zooms in select/sculpt/bridge tools)
+    e.preventDefault();
+    const frame = $('viewer-frame')?.getBoundingClientRect();
+    const ax = frame ? (e.clientX - frame.left) : null;
+    const ay = frame ? (e.clientY - frame.top) : null;
+    const factor = e.deltaY < 0 ? 1.25 : 0.8;
+    setZoom(zoom * factor, ax, ay);
   }
 
   // ------------------------------------------------------------------ ENTER / EXIT / PUBLIC API
@@ -952,6 +1221,9 @@
     // Ensure we are on Plan view & Measure mode is off
     host?.ensurePlanView?.();
     active = true;
+    pendingBridgeA = null;
+    setZoom(1.0);
+    $('result-pane')?.classList.add('editing-mode');
     $('edit-map-btn')?.classList.add('on');
     $('viewer-frame')?.classList.add('editing');
     $('editor-topbar')?.classList.remove('hidden');
@@ -964,16 +1236,24 @@
     setActiveTool('select');
     await Promise.all([loadCatalog(), refreshState()]);
     if ($('editor-workbench') && active) $('editor-workbench').dataset.ready = '1';
+    requestAnimationFrame(() => { applyZoomTransform(); renderCanvas(); });
   }
 
   function exit() {
     if (!active) return;
     active = false;
     pointerDown = false;
+    panning = false;
+    pendingBridgeA = null;
     draggingObj = null;
     selectedId = null;
+    zoom = 1.0;
+    panX = 0.0;
+    panY = 0.0;
+    applyZoomTransform();
+    $('result-pane')?.classList.remove('editing-mode');
     $('edit-map-btn')?.classList.remove('on');
-    $('viewer-frame')?.classList.remove('editing');
+    $('viewer-frame')?.classList.remove('editing', 'panning');
     $('editor-topbar')?.classList.add('hidden');
     $('editor-guardrail-bar')?.classList.add('hidden');
     $('editor-workbench')?.classList.add('hidden');
@@ -1051,8 +1331,24 @@
     }
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (selectedId) { selectedId = null; renderSelectedBox(); renderCanvas(); }
+      if (pendingBridgeA) { pendingBridgeA = null; renderCanvas(); }
+      else if (selectedId) { selectedId = null; renderSelectedBox(); renderCanvas(); }
       else exit();
+      return true;
+    }
+    if (e.key === '=' || e.key === '+') {
+      e.preventDefault();
+      setZoom(zoom * 1.35);
+      return true;
+    }
+    if (e.key === '-') {
+      e.preventDefault();
+      setZoom(zoom / 1.35);
+      return true;
+    }
+    if (e.key === '0') {
+      e.preventDefault();
+      setZoom(1.0);
       return true;
     }
     if (e.key === 'Delete' && selectedId) {
@@ -1063,7 +1359,8 @@
     if (e.key === '[' || e.key === ']') {
       e.preventDefault();
       const id = (tool === 'grove' || tool === 'erase_scenery') ? 'ed-fol-radius'
-        : (tool === 'stamp_landform' ? 'ed-stamp-radius' : 'ed-radius');
+        : (tool === 'stamp_landform' ? 'ed-stamp-radius'
+          : ((tool === 'biome_brush' || tool === 'cavern') ? 'ed-world-radius' : 'ed-radius'));
       const el = $(id);
       if (el) {
         const step = parseInt(el.step || '10', 10);
@@ -1074,11 +1371,22 @@
       return true;
     }
     if (e.key.toLowerCase() === 'q' || e.key.toLowerCase() === 'e') {
+      const deltaDeg = e.key.toLowerCase() === 'e' ? 15 : -15;
+      if (tool === 'select' && selectedId) {
+        const obj = (edState?.editable_objects || []).find((o) => o.id === selectedId);
+        if (obj) {
+          e.preventDefault();
+          const curDeg = Math.round((((obj.angle || 0) * 180) / Math.PI + 360) % 360);
+          const nextDeg = (curDeg + deltaDeg + 360) % 360;
+          runAction('rotate_object', { id: obj.id, angle: (nextDeg * Math.PI) / 180 });
+          return true;
+        }
+      }
       const el = $('ed-angle');
       if (el && (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset')) {
         e.preventDefault();
         const cur = parseInt(el.value || '0', 10);
-        const next = (cur + (e.key.toLowerCase() === 'e' ? 15 : -15) + 360) % 360;
+        const next = (cur + deltaDeg + 360) % 360;
         el.value = String(next);
         if ($('ed-ang-out')) $('ed-ang-out').textContent = `${next}°`;
         renderCanvas();
@@ -1097,7 +1405,11 @@
       cv.addEventListener('pointerup', onPointerUp);
       cv.addEventListener('pointerleave', () => { hoverUv = null; hoveredId = null; if (active) renderCanvas(); });
       cv.addEventListener('wheel', onWheel, { passive: false });
+      cv.addEventListener('contextmenu', (e) => { if (active) e.preventDefault(); });
     }
+    $('ed-zoom-in')?.addEventListener('click', () => setZoom(zoom * 1.35));
+    $('ed-zoom-out')?.addEventListener('click', () => setZoom(zoom / 1.35));
+    $('ed-zoom-reset')?.addEventListener('click', () => setZoom(1.0));
     $('edit-map-btn')?.addEventListener('click', () => (active ? exit() : enter()));
     $('ed-exit-btn')?.addEventListener('click', exit);
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
@@ -1131,13 +1443,17 @@
     bindOut('ed-fol-density', 'ed-fol-den-out', '%');
     bindOut('ed-angle', 'ed-ang-out', '°');
     bindOut('ed-water-lvl', 'ed-water-out', 'u');
+    bindOut('ed-world-radius', 'ed-wrad-out');
+    $('ed-water-on')?.addEventListener('change', () => {
+      if ($('ed-water-lvl')) $('ed-water-lvl').disabled = !$('ed-water-on').checked;
+    });
 
     $('ed-mirror')?.addEventListener('change', () => renderCanvas());
     $('ed-scene-culture')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
     $('ed-scene-kind')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
     $('ed-scene-roll')?.addEventListener('click', () => {
-      sceneVariant = Math.floor(Math.random() * 10000);
-      if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${sceneVariant % 99 + 1}`;
+      sceneVariant = sceneVariant === null ? 1 : (sceneVariant + 1) % 9999;
+      if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${(sceneVariant % 99) + 1}`;
       setActiveTool('stamp_scene');
     });
     $('ed-asset-search')?.addEventListener('input', (e) => renderAssetList(e.target.value));
@@ -1172,7 +1488,7 @@
       }
     });
 
-    window.addEventListener('resize', () => { if (active) renderCanvas(); });
+    window.addEventListener('resize', () => { if (active) { applyZoomTransform(); renderCanvas(); } });
     wireToolButtons();
   }
 
@@ -1181,6 +1497,8 @@
     if (active && result.project_id !== projectId) {
       projectId = result.project_id;
       selectedId = null;
+      pendingBridgeA = null;
+      setZoom(1.0);
       refreshState();
     } else {
       projectId = result.project_id;

@@ -751,16 +751,56 @@ def main():
                   'switched off' in told and page.is_visible('#game-status button'), told[:80])
             page.click('button.vtab[data-view="preview"]')
 
-            # Interactive Studio Map Editor (Objects, Mirror, Canyon Stamp, Grove/Erase, Scenes, Diff, Clone, Toggle)
+            # Interactive Studio Map Editor — Exhaustive Every-Knob E2E Verification
+            normal_frame_w = page.locator('#viewer-frame').bounding_box()['width']
             page.click('#edit-map-btn')
             page.wait_for_selector('#editor-workbench:not(.hidden)', timeout=15000)
             page.wait_for_function("() => document.querySelector('#editor-workbench').dataset.ready === '1'", timeout=30000)
+            page.wait_for_timeout(150)
+            edit_frame_w = page.locator('#viewer-frame').bounding_box()['width']
             check('Edit Map opens the Studio Map Editor workbench, toolbar, and live connectivity guardrail',
                   page.is_visible('#editor-topbar') and page.is_visible('#editor-guardrail-bar')
                   and page.is_visible('#editor-workbench'))
+            check('Edit Map enlarges the map viewer significantly for comfortable editing',
+                  edit_frame_w > normal_frame_w + 80 and edit_frame_w >= 580,
+                  f'normal={normal_frame_w:.0f}px -> edit={edit_frame_w:.0f}px')
 
-            # Strict placement guard: clicking border margin to add an Outpost must be refused cleanly!
+            # Topbar Zoom controls (+ / - / 1x)
+            page.click('#ed-zoom-in')
+            zoomed_lbl = page.inner_text('#ed-zoom-reset').strip()
+            page.click('#ed-zoom-out')
+            page.click('#ed-zoom-in')
+            page.click('#ed-zoom-reset')
+            reset_lbl = page.inner_text('#ed-zoom-reset').strip()
+            check('Editor zoom controls (+ / - / 1x) zoom smoothly and reset cleanly',
+                  zoomed_lbl != '1×' and reset_lbl == '1×', f'{zoomed_lbl} -> {reset_lbl}')
+
             ed_box = page.locator('#plan-overlay-canvas').bounding_box()
+
+            def wait_ed_idle():
+                page.wait_for_function("() => !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
+
+            def find_valid_uvs(count=4):
+                return page.evaluate('''(cnt) => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(st => {
+                    const pg = st.play_grid, ex = st.extent[0], ey = st.extent[1];
+                    const bases = (st.editable_objects || []).filter(o => o.kind === 'base');
+                    const others = (st.editable_objects || []).filter(o => o.kind === 'site' || o.kind === 'lair');
+                    const picked = [];
+                    for (let r = 14; r < pg.size - 14 && picked.length < cnt; r += 3) {
+                        for (let c = 14; c < pg.size - 14 && picked.length < cnt; c += 3) {
+                            if (pg.rows[r][c] !== '0') continue;
+                            const u = (c + 0.5) / pg.size, v = (r + 0.5) / pg.size;
+                            const wx = u * ex, wy = (1 - v) * ey;
+                            if (bases.some(b => Math.hypot(wx - b.x, wy - b.y) < 580)) continue;
+                            if (others.some(o => Math.hypot(wx - o.x, wy - o.y) < 300)) continue;
+                            if (picked.some(([pu, pv]) => Math.hypot((pu - u) * ex, (pv - v) * ey) < 420)) continue;
+                            picked.push([u, v]);
+                        }
+                    }
+                    return picked.length ? picked : [[0.30, 0.30]];
+                })''', count)
+
+            # TAB 1: Objects & AI — border guard, 2-Way Mirror Inn, Lair, SignalFire, Select + Q/E rotate, Refit AI Farms
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Outpost"]')
             page.mouse.click(ed_box['x'] + ed_box['width'] * 0.02, ed_box['y'] + ed_box['height'] * 0.50)
             page.wait_for_timeout(200)
@@ -769,34 +809,56 @@ def main():
                                                     or 'border' in page.inner_text('#ed-status-msg').lower()),
                   page.inner_text('#ed-status-msg'))
 
-            # Place 2-Way Mirrored Inns on a guaranteed valid dry playable cell from play_grid
-            valid_uv = page.evaluate('''() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(st => {
-                const pg = st.play_grid, ex = st.extent[0], ey = st.extent[1];
-                const bases = (st.editable_objects || []).filter(o => o.kind === 'base');
-                const others = (st.editable_objects || []).filter(o => o.kind === 'site' || o.kind === 'lair');
-                for (let r = 12; r < pg.size - 12; r++) {
-                    for (let c = 12; c < pg.size - 12; c++) {
-                        if (pg.rows[r][c] !== '0') continue;
-                        const u = (c + 0.5) / pg.size, v = (r + 0.5) / pg.size;
-                        const wx = u * ex, wy = (1 - v) * ey;
-                        if (bases.some(b => Math.hypot(wx - b.x, wy - b.y) < 560)) continue;
-                        if (others.some(o => Math.hypot(wx - o.x, wy - o.y) < 280)) continue;
-                        return [u, v];
-                    }
-                }
-                return [0.30, 0.30];
-            })''')
+            spots = find_valid_uvs(4)
+            u_inn, v_inn = spots[0]
             page.select_option('#ed-mirror', '2way')
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Inn"]')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * valid_uv[0], ed_box['y'] + ed_box['height'] * valid_uv[1])
+            page.mouse.click(ed_box['x'] + ed_box['width'] * u_inn, ed_box['y'] + ed_box['height'] * v_inn)
             page.wait_for_function("() => !document.querySelector('#ed-undo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
             check('Placing an Inn on valid dry ground with 2-Way Mirror grades terrain and enables Undo',
                   'mirrored' in page.inner_text('#ed-status-msg').lower() or 'Inn' in page.inner_text('#ed-status-msg'),
                   page.inner_text('#ed-status-msg'))
 
-            # Switch to Sculpt & Stamps -> Add Canyon by dragging across the Plan
+            # Select the newly placed Inn, rotate it via keyboard 'e', and verify #ed-selected-box
             page.select_option('#ed-mirror', 'off')
+            page.click('#editor-workbench button[data-tool="select"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * u_inn, ed_box['y'] + ed_box['height'] * v_inn)
+            page.wait_for_selector('#ed-selected-box:not(.hidden)', timeout=5000)
+            page.keyboard.press('e')
+            wait_ed_idle()
+            check('Selecting an object opens inspector and pressing E rotates it in place',
+                  page.is_visible('#ed-selected-box') and 'rotated' in page.inner_text('#ed-status-msg').lower(),
+                  page.inner_text('#ed-status-msg'))
+
+            # Place a Creep Lair & Refit AI Farms
+            u_lair, v_lair = spots[1] if len(spots) > 1 else (0.72, 0.30)
+            page.select_option('#ed-lair-tpl', 'WargLair')
+            page.click('#ed-add-lair-btn')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * u_lair, ed_box['y'] + ed_box['height'] * v_lair)
+            wait_ed_idle()
+            page.select_option('#ed-refit-count', '4')
+            page.click('#ed-refit-all-btn')
+            wait_ed_idle()
+            check('Place Lair and Refit AI Farms knobs execute cleanly',
+                  'refit' in page.inner_text('#ed-status-msg').lower(), page.inner_text('#ed-status-msg'))
+
+            # TAB 2: Sculpt & Stamps — Brushes (Raise/Smooth/Falloff/Radius/Strength), Canyon, Bridge, Ramp, Draw Road
             page.click('.edtab[data-edtab="sculpt"]')
+            set_range('#ed-radius', 140)
+            set_range('#ed-strength', 90)
+            page.select_option('#ed-falloff', 'flat')
+            page.click('#editor-workbench button[data-tool="brush"][data-bmode="raise"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.50, ed_box['y'] + ed_box['height'] * 0.32)
+            wait_ed_idle()
+            page.click('#editor-workbench button[data-tool="brush"][data-bmode="smooth"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.50, ed_box['y'] + ed_box['height'] * 0.32)
+            wait_ed_idle()
+            check('Ground Sculpt brushes (Raise + Smooth with Radius/Strength/Falloff knobs) apply cleanly',
+                  'smooth' in page.inner_text('#ed-status-msg').lower(), page.inner_text('#ed-status-msg'))
+
+            # Landform stamp: Canyon drag
+            set_range('#ed-stamp-radius', 300)
+            set_range('#ed-stamp-int', 110)
             page.click('#ed-landform-grid button[data-lf="canyon"]')
             page.mouse.move(ed_box['x'] + ed_box['width'] * 0.35, ed_box['y'] + ed_box['height'] * 0.60)
             page.mouse.down()
@@ -806,12 +868,47 @@ def main():
                                    timeout=25000)
             check('Add -> Canyon integrates a localized canyon onto the map from a Plan drag',
                   'canyon' in page.inner_text('#ed-status-msg').lower(), page.inner_text('#ed-status-msg'))
+
+            # Add Bridge using two-click placement across the central area (guaranteed clear of fortresses)
+            br_span = page.evaluate('''() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(st => {
+                const bases = (st.editable_objects || []).filter(o => o.kind === 'base');
+                const ex = st.extent[0], ey = st.extent[1];
+                for (const [u0, v0, u1, v1] of [[0.44, 0.50, 0.56, 0.50], [0.50, 0.44, 0.50, 0.56], [0.35, 0.40, 0.47, 0.40]]) {
+                    const mx = (u0 + u1) * 0.5 * ex, my = (1 - (v0 + v1) * 0.5) * ey;
+                    if (!bases.some(b => Math.hypot(mx - b.x, my - b.y) < 340)) return [u0, v0, u1, v1];
+                }
+                return [0.44, 0.50, 0.56, 0.50];
+            })''')
+            br_before = page.evaluate("() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(s => (s.editable_objects || []).filter(o => o.kind === 'bridge').length)")
+            page.click('#editor-workbench button[data-tool="add_bridge"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * br_span[0], ed_box['y'] + ed_box['height'] * br_span[1])
+            page.wait_for_timeout(120)
+            page.mouse.click(ed_box['x'] + ed_box['width'] * br_span[2], ed_box['y'] + ed_box['height'] * br_span[3])
+            page.wait_for_function("() => document.querySelector('#ed-status-msg').textContent.toLowerCase().includes('bridge') && !document.querySelector('#ed-busy-dot').offsetParent",
+                                   timeout=25000)
+            br_after = page.evaluate("() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(s => (s.editable_objects || []).filter(o => o.kind === 'bridge').length)")
+            check('Add Bridge builds a visible stone/Shire bridge via click-to-click and updates editable objects',
+                  br_after == br_before + 1 and 'built' in page.inner_text('#ed-status-msg').lower(),
+                  f'{br_before} -> {br_after} ({page.inner_text("#ed-status-msg")})')
+
+            # Draw Road (country dirt)
+            page.select_option('#ed-road-style', 'dirt')
+            page.click('#editor-workbench button[data-tool="draw_road"]')
+            page.mouse.move(ed_box['x'] + ed_box['width'] * 0.30, ed_box['y'] + ed_box['height'] * 0.36)
+            page.mouse.down()
+            page.mouse.move(ed_box['x'] + ed_box['width'] * 0.45, ed_box['y'] + ed_box['height'] * 0.36, steps=5)
+            page.mouse.up()
+            wait_ed_idle()
+            check('Draw Road lays visible road segments cleanly',
+                  'road' in page.inner_text('#ed-status-msg').lower(), page.inner_text('#ed-status-msg'))
             if shots:
-                page.wait_for_timeout(200)
+                page.wait_for_timeout(250)
                 page.screenshot(path=str(shots / 'studio_editor_canyon.png'))
 
-            # Foliage & Erase -> Paint Grove Trees and check live budget + Scenes tab count
+            # TAB 3: Foliage & Erase — Trees Grove + Shrubs + Selective Eraser
             page.click('.edtab[data-edtab="foliage"]')
+            set_range('#ed-fol-radius', 180)
+            set_range('#ed-fol-density', 120)
             trees_before = int(page.inner_text('#ed-bud-trees').strip() or '0')
             page.click('#editor-workbench button[data-tool="grove"][data-gmode="trees"]')
             page.mouse.click(ed_box['x'] + ed_box['width'] * 0.25, ed_box['y'] + ed_box['height'] * 0.72)
@@ -819,24 +916,57 @@ def main():
             trees_after = int(page.inner_text('#ed-bud-trees').strip() or '0')
             check('Grove Tree brush paints trees and updates the live 1,200 tree budget',
                   trees_after >= trees_before, f'{trees_before} -> {trees_after}')
+            page.click('#editor-workbench button[data-tool="erase_scenery"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.25, ed_box['y'] + ed_box['height'] * 0.72)
+            wait_ed_idle()
+            check('Selective Scenery Eraser sweeps checked layers cleanly',
+                  'erased' in page.inner_text('#ed-status-msg').lower() or 'nothing' in page.inner_text('#ed-status-msg').lower(),
+                  page.inner_text('#ed-status-msg'))
 
+            # TAB 4: Scenes & Assets — Library count, Roll variant, Angle slider, Asset search + stamp
             page.click('.edtab[data-edtab="scenes"]')
             sc_txt = page.inner_text('#ed-scene-count')
-            check('Curated Scene Stamper loads the 2,957-scene library by Culture and Type',
-                  'total' in sc_txt and not sc_txt.startswith('0 matches (0'), sc_txt)
+            page.click('#ed-scene-roll')
+            roll_lbl = page.inner_text('#ed-scene-var-lbl').strip()
+            set_range('#ed-angle', 45)
+            page.fill('#ed-asset-search', 'mill')
+            asset_hits = len(page.query_selector_all('#ed-asset-list .ed-asset-item'))
+            page.fill('#ed-asset-search', '')
+            check('Curated Scene Stamper, Roll variant, Rotation, and Asset Search all work cleanly',
+                  'total' in sc_txt and not sc_txt.startswith('0 matches (0') and roll_lbl.startswith('#') and asset_hits >= 1,
+                  f'sc={sc_txt}, roll={roll_lbl}, hits={asset_hits}')
 
-            # Diff compare box, Undo, and Exit Edit Mode
+            # TAB 5: World & Relocate — Cavern buttons disabled on Surface, Biome brush + size slider, Atmosphere, Water Apply
+            page.click('.edtab[data-edtab="world"]')
+            cav_disabled = page.evaluate("() => [...document.querySelectorAll('#ed-cavern-card .ed-tool-btn')].every(b => b.disabled)")
+            set_range('#ed-world-radius', 200)
+            page.select_option('#ed-biome-region', 'mordor')
+            page.click('#editor-workbench button[data-tool="biome_brush"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.72, ed_box['y'] + ed_box['height'] * 0.28)
+            wait_ed_idle()
+            biome_msg = page.inner_text('#ed-status-msg')
+            page.click('#ed-atmo-grid button[data-atmo="dusk"]')
+            wait_ed_idle()
+            atmo_msg = page.inner_text('#ed-status-msg')
+            check('World tab disables Cavern Sculptor on Surface, paints Biome ground, and switches Atmosphere',
+                  cav_disabled and 'mordor' in biome_msg.lower() and 'dusk' in atmo_msg.lower(),
+                  f'cav_dis={cav_disabled}, biome={biome_msg}, atmo={atmo_msg}')
+
+            # Diff compare box, Undo, Redo, Reset, and Exit Edit Mode
             page.click('#ed-compare-btn')
             page.wait_for_selector('#ed-compare-box:not(.hidden)', timeout=10000)
             check('Editor Diff button displays live Edited vs Original deltas',
                   'Edited vs Original' in page.inner_text('#ed-compare-box'))
             page.click('#ed-undo')
             page.wait_for_function("() => !document.querySelector('#ed-redo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
-            check('Undo reverts the last editor stroke and enables Redo',
-                  not page.is_disabled('#ed-redo'))
+            page.click('#ed-redo')
+            wait_ed_idle()
+            check('Undo and Redo step cleanly through edit history',
+                  page.is_disabled('#ed-redo') and not page.is_disabled('#ed-undo'))
             page.click('#ed-exit-btn')
             check('Done button exits Edit Mode cleanly back to Tactical Dossier',
-                  not page.is_visible('#editor-workbench') and page.is_visible('#dossier-tabs'))
+                  not page.is_visible('#editor-workbench') and page.is_visible('#dossier-tabs')
+                  and not page.eval_on_selector('#result-pane', 'e => e.classList.contains("editing-mode")'))
 
             # Settings toggle can disable & re-enable Studio Map Editor cleanly
             page.click('#settings-btn')

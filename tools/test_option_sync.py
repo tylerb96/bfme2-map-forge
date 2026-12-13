@@ -115,15 +115,16 @@ def main() -> int:
             f'html_only={sorted(html_vals - req_vals)}, req_only={sorted(req_vals - html_vals)}',
         )
 
-    # 5b. Base layout select in index.html matches GenerateRequest.base_layout and option_rules.
+    # 5b. Base layout select in index.html matches GenerateRequest.base_layout, option_rules, and pipeline.
     bl_match = re.search(r'<select[^>]*id="base-layout"[^>]*>(.*?)</select>', html, re.S)
     bl_html = set(re.findall(r'<option\s+value="([^"]+)"', bl_match.group(1))) if bl_match else set()
     bl_rules = {'auto', *option_rules.FFA_BASE_LAYOUTS, *option_rules.TEAM_BASE_LAYOUTS}
+    bl_pipe = {'auto', *pipeline.FFA_LAYOUTS.keys(), *pipeline.TEAM_LAYOUTS.keys()}
     bl_req = _literal_values('base_layout')
     check(
-        'GenerateRequest.base_layout matches index.html #base-layout and option_rules',
-        bl_html == bl_rules == bl_req,
-        f'html={sorted(bl_html)}, rules={sorted(bl_rules)}, req={sorted(bl_req)}',
+        'GenerateRequest.base_layout matches index.html #base-layout, option_rules, and pipeline',
+        bl_html == bl_rules == bl_req == bl_pipe,
+        f'html={sorted(bl_html)}, rules={sorted(bl_rules)}, pipe={sorted(bl_pipe)}, req={sorted(bl_req)}',
     )
 
     # 6. SIZE_CELLS and RELIEF keys match pipeline constants.
@@ -158,15 +159,16 @@ def main() -> int:
         f'underground.build now accepts {unexpected_ug} -> update option_rules.py, index.html, and app.js!',
     )
 
-    # 9. Verify pipeline.py structural invariants for key bindings (surface-only branches & GREAT_LAKE_CLASH).
+    # 9. Verify pipeline.py structural invariants for key bindings (surface-only branches, GREAT_LAKE_CLASH, rows).
     pipe_ast = ast.parse(pipe_src)
     check(
-        'pipeline.py still guards GREAT_LAKE_CLASH and underground-only cave variant',
+        'pipeline.py still guards GREAT_LAKE_CLASH, rows landmass rule, and underground-only cave variant',
         'GREAT_LAKE_CLASH' in pipe_src and 'variant=options.cave' in pipe_src
         and 'if options.ai_expansion and not below:' in pipe_src
         and 'least = 260 + 40 * player_count' in pipe_src
+        and "rows=land_kind in ('continent', 'islands', 'island_chain')" in pipe_src
         and bool(pipe_ast.body),
-        'Check pipeline.py: GREAT_LAKE_CLASH, cave variant, ai_expansion, or min-size formula changed!',
+        'Check pipeline.py: GREAT_LAKE_CLASH, cave variant, ai_expansion, rows rule, or min-size formula changed!',
     )
 
     # 10. Verify index.html includes explicit scope metadata hooks on the War Table.
