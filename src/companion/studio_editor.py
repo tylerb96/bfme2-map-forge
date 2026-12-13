@@ -554,7 +554,8 @@ def _effective_impassable(sess: EditorSession) -> np.ndarray:
     sl = st.slope_of(sess.z)
     imp = sl > st.IMPASSABLE_SLOPE
     if sess.below:
-        imp = imp | (sess.z > st.UNDERGROUND_FLOOR + 35.0) | (sess.z < st.UNDERGROUND_FLOOR - 35.0)
+        # Never clip raised Moria terraces/shelves! Only abyss pits + BlendTileData rock mask (imp_ov==1) + steep cliffs.
+        imp = imp | (sess.z < st.UNDERGROUND_FLOOR - 65.0)
     imp = np.where(sess.imp_ov == 1, True, np.where(sess.imp_ov == -1, False, imp))
     return imp
 
@@ -806,10 +807,11 @@ def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray
                 o['z'] = float(sess.z[rr, cc])
             kept.append(o)
             continue
-        if in_change and k in ('tree', 'shrub', 'rock'):
-            if sl[rr, cc] > st.IMPASSABLE_SLOPE or (k != 'rock' and imp[rr, cc]):
+        if in_change and k in ('tree', 'shrub', 'rock', 'prop'):
+            if sl[rr, cc] > st.IMPASSABLE_SLOPE or (k not in ('rock', 'prop') and imp[rr, cc]):
                 continue
             if wl is not None and not sess.below and sess.z[rr, cc] < float(wl) - (1.2 if k != 'rock' else 5.0):
+                # Never delete player-placed scene groups automatically? Still cull submerged loose props/ruins!
                 continue
         kept.append(o)
     sess.objects = kept
@@ -942,8 +944,13 @@ def _make_minimap_terrain(sess: EditorSession):
     else:
         water = np.zeros(sess.z.shape, dtype=bool)
         depth = np.zeros(sess.z.shape, dtype=np.float32)
-    rock = (sess.z > st.UNDERGROUND_FLOOR + 35.0) if sess.below else None
-    abyss = (sess.z < st.UNDERGROUND_FLOOR - 35.0) if sess.below else np.zeros(sess.z.shape, dtype=bool)
+    if sess.below:
+        _, rock_m, abyss_m = st.underground_masks(sess.z, sess.imp_ov)
+        rock = rock_m
+        abyss = abyss_m
+    else:
+        rock = None
+        abyss = np.zeros(sess.z.shape, dtype=bool)
     return SimpleNamespace(
         z=sess.z, slope=sl, border=sess.border, start_dist=sd,
         water=water, depth=depth, water_level=sess.water_level,
@@ -1205,10 +1212,10 @@ def _spot_is_dry_walkable(sess: EditorSession, wx: float, wy: float,
         return False, f'Too close to the map border (keep at least {int(round(inset))}u inside playable edge).'
     rr, cc = sess.cell(wx, wy)
     if sess.below:
-        if sess.z[rr, cc] > st.UNDERGROUND_FLOOR + 30.0:
-            return False, 'Blocked: solid underground cavern rock wall (carve a hall here first).'
-        if sess.z[rr, cc] < st.UNDERGROUND_FLOOR - 30.0:
+        if sess.z[rr, cc] < st.UNDERGROUND_FLOOR - 65.0:
             return False, 'Blocked: underground abyss chasm.'
+        if imp[rr, cc]:
+            return False, 'Blocked: solid underground cavern rock wall (carve a hall here first).'
     if sess.water_level is not None and not sess.below:
         if sess.z[rr, cc] < float(sess.water_level) + 0.5:
             return False, 'Blocked: underwater (land structures require dry ground).'
@@ -1657,6 +1664,7 @@ def _do_paint_grove(sess: EditorSession, mode: str, strokes: list[tuple[float, f
     existing = [(float(o['x']), float(o['y'])) for o in sess.objects
                 if _classify_template(o['template']) == ('tree' if mode == 'trees' else ('shrub' if mode == 'shrubs' else 'rock'))]
     sl = st.slope_of(sess.z)
+    imp_now = _effective_impassable(sess) if sess.below else None
     wl = sess.water_level
     added = 0
     per_stroke = max(4, min(60, int((math.pi * r * r) / (gap * gap) * 0.72)))
@@ -1671,6 +1679,8 @@ def _do_paint_grove(sess: EditorSession, mode: str, strokes: list[tuple[float, f
             if not (40.0 <= px <= sess.ex - 40.0 and 40.0 <= py <= sess.ey - 40.0):
                 continue
             rr, cc = sess.cell(px, py)
+            if imp_now is not None and imp_now[rr, cc]:
+                continue
             if sl[rr, cc] > (0.72 if mode != 'rocks' else 0.92):
                 continue
             if wl is not None and not sess.below and sess.z[rr, cc] < float(wl) + 2.0:
@@ -1821,17 +1831,21 @@ def _do_stamp_scene(sess: EditorSession, wx: float, wy: float, angle: float,
 
 
 def _do_draw_road(sess: EditorSession, points: list[tuple[float, float]], style: str = 'paved') -> tuple[bool, str]:
-    """Chain authentic BFME2 road segment pairs along a dragged polyline."""
+    """Chain authentic BFME2 road segment pairs along a smoothly curved Chaikin spline."""
+    from companion.generation.terrain import chaikin
     from mapworkshop.mapkit import roads as mk_roads
 
     if len(points) < 2:
         return False, 'Drag a line to draw a road.'
     tpl = ROAD_TEMPLATES.get(style, ROAD_TEMPLATES['paved'])
-    step = 110.0 if style != 'trail' else 62.0
+    step = 105.0 if style != 'trail' else 62.0
 
-    # Resample polyline cleanly
-    dense = [points[0]]
-    for a, b in zip(points, points[1:]):
+    # Smooth sharp polyline corners with 2 passes of Chaikin spline (matches terrain.py roads!)
+    smooth_pts = chaikin(points, 2) if len(points) >= 3 else list(points)
+
+    # Resample smoothly
+    dense = [smooth_pts[0]]
+    for a, b in zip(smooth_pts, smooth_pts[1:]):
         L = math.hypot(b[0] - a[0], b[1] - a[1])
         if L < 8.0:
             continue
@@ -2300,27 +2314,38 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             strength = float(params.get('strength', 0.7))
             falloff = str(params.get('falloff') or 'soft')
             pass_val = int(params.get('pass_val', 1))
-            strokes = []
-            for p in raw_pts:
-                wx, wy = _uv_to_world(sess, p['u'], p['v'])
-                for mx, my, _ in mirror_points(wx, wy, 0.0, mirror, sess.ex, sess.ey, n_players):
-                    strokes.append((mx, my))
+            # Mirror polyline cleanly per mirror copy so continuous capsule strokes never cross-connect!
+            world_pts = [_uv_to_world(sess, p['u'], p['v']) for p in raw_pts]
+            mir_paths = []
+            if world_pts:
+                first_m = mirror_points(world_pts[0][0], world_pts[0][1], 0.0, mirror, sess.ex, sess.ey, n_players)
+                mir_paths = [[] for _ in range(len(first_m))]
+                for wx_p, wy_p in world_pts:
+                    mp = mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players)
+                    for mi in range(min(len(mir_paths), len(mp))):
+                        mir_paths[mi].append((mp[mi][0], mp[mi][1]))
             sess.push_undo(f'Brush: {mode}')
-            new_z, changed, new_wl = st.apply_sculpt_brush(
-                sess.z, sess.x, sess.y, sess.imp_ov, mode, strokes, radius, strength,
-                starts=sess.starts(), protect_bases=protect, water_level=sess.water_level,
-                falloff=falloff, pass_val=pass_val,
-            )
-            sess.z = new_z
-            if new_wl is not None:
-                sess.water_level = new_wl
-                sess.has_water = True
-                water_changed = True
-            if mode != 'passability':
-                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
-                _cull_invalid_vegetation_and_reseat(sess, changed)
+            all_changed = np.zeros(sess.z.shape, dtype=bool)
+            for path_pts in mir_paths:
+                new_z, changed, new_wl = st.apply_sculpt_brush(
+                    sess.z, sess.x, sess.y, sess.imp_ov, mode, path_pts, radius, strength,
+                    starts=sess.starts(), protect_bases=protect, water_level=sess.water_level,
+                    falloff=falloff, pass_val=pass_val,
+                )
+                sess.z = new_z
+                all_changed |= changed
+                if new_wl is not None:
+                    sess.water_level = new_wl
+                    sess.has_water = True
+                    water_changed = True
+            if mode != 'passability' or pass_val < 0:
+                sess.labels = st.auto_retexture_changed(
+                    sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below, sess.x, sess.y,
+                    force_land=(mode == 'passability' and pass_val < 0),
+                )
+                _cull_invalid_vegetation_and_reseat(sess, all_changed)
             terrain_changed = True
-            msg = f'Applied {mode.replace("_", " ")} brush.'
+            msg = f'Applied {("open pass" if mode == "passability" and pass_val < 0 else ("block area" if mode == "passability" else mode.replace("_", " ")))} brush.'
 
         elif action in ('ramp_tool', 'carve_pass', 'pinch_choke', 'carve_ford', 'deepen_channel'):
             a = _uv_to_world(sess, params['u0'], params['v0'])
@@ -2508,6 +2533,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             src = _uv_to_world(sess, params['u0'], params['v0'])
             dst = _uv_to_world(sess, params['u1'], params['v1'])
             sess.push_undo('Move Island')
+            old_z = sess.z.copy()
             new_z, new_lbl, new_objs, m_msg = st.move_island(
                 sess.z, sess.labels, sess.imp_ov, sess.x, sess.y, sess.border,
                 src, dst, sess.water_level, sess.objects,
@@ -2518,9 +2544,22 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 msg = m_msg
             else:
                 sess.z, sess.labels, sess.objects = new_z, new_lbl, new_objs
-                changed_all = np.ones(sess.z.shape, dtype=bool)
-                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed_all, sess.water_level, sess.below, sess.x, sess.y)
-                _cull_invalid_vegetation_and_reseat(sess, changed_all)
+                # Sync scene_groups centers with any translated scene objects
+                for gid, g in sess.scene_groups.items():
+                    g_objs = [o for o in sess.objects if _object_group(o) == gid]
+                    if g_objs:
+                        g['cx'] = float(sum(float(o['x']) for o in g_objs) / len(g_objs))
+                        g['cy'] = float(sum(float(o['y']) for o in g_objs) / len(g_objs))
+                ch_isl = np.abs(sess.z - old_z) > 0.4
+                # Retexture ONLY vacated seabed & new shoreline seams (keep moved island's & other islands' biomes intact!)
+                wl_f = float(sess.water_level) if sess.water_level is not None else 0.0
+                retex = ch_isl & ((sess.z < wl_f + 4.8) | (old_z > wl_f + 0.5) & (sess.z < wl_f + 0.5))
+                if retex.any():
+                    sess.labels = st.auto_retexture_changed(
+                        sess.labels, sess.palette, sess.z, retex, sess.water_level, sess.below, sess.x, sess.y,
+                    )
+                if ch_isl.any():
+                    _cull_invalid_vegetation_and_reseat(sess, ch_isl)
                 terrain_changed = True
                 msg = m_msg
 
@@ -2530,14 +2569,14 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             mode = str(params.get('mode') or 'carve_hall')
             a = _uv_to_world(sess, params['u'], params['v'])
             b = _uv_to_world(sess, params['u1'], params['v1']) if params.get('u1') is not None else None
-            radius = float(params.get('radius', 180.0))
+            radius = float(params.get('radius', 220.0))
             sess.push_undo(f'Cavern: {mode}')
             old_z = sess.z.copy()
             new_z, new_lbl, new_objs, c_msg = st.apply_cavern_sculpt(
                 sess.z, sess.labels, sess.imp_ov, sess.x, sess.y, sess.border,
-                mode, a, b, radius, sess.objects,
+                mode, a, b, radius, sess.objects, palette=sess.palette,
             )
-            if new_z is sess.z and mode == 'move_room':
+            if new_z is sess.z:
                 sess.undo_stack.pop()
                 ok = False
                 msg = c_msg
@@ -2545,8 +2584,17 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 sess.z, sess.labels, sess.objects = new_z, new_lbl, new_objs
                 ch_cav = np.abs(sess.z - old_z) > 1.0
                 if ch_cav.any():
-                    sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_cav, sess.water_level, True, sess.x, sess.y)
-                    _cull_invalid_vegetation_and_reseat(sess, ch_cav)
+                    # Cull props/rubble/farms buried inside newly filled walls or plunged into new abyss chasms
+                    imp_now = _effective_impassable(sess)
+                    kept = []
+                    for o in sess.objects:
+                        k = _classify_template(o['template'])
+                        if k in ('tree', 'shrub', 'rock', 'prop', 'farm'):
+                            rr, cc = sess.cell(float(o['x']), float(o['y']))
+                            if ch_cav[rr, cc] and imp_now[rr, cc]:
+                                continue
+                        kept.append(o)
+                    sess.objects = kept
                 terrain_changed = True
                 msg = c_msg
 
@@ -2554,15 +2602,20 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             raw_pts = params.get('points') or [{'u': params.get('u', 0.5), 'v': params.get('v', 0.5)}]
             radius = float(params.get('radius', 240.0))
             region_id = str(params.get('region') or 'rohan')
-            strokes = []
-            for p in raw_pts:
-                wx, wy = _uv_to_world(sess, p['u'], p['v'])
-                for mx, my, _ in mirror_points(wx, wy, 0.0, mirror, sess.ex, sess.ey, n_players):
-                    strokes.append((mx, my))
+            world_pts = [_uv_to_world(sess, p['u'], p['v']) for p in raw_pts]
+            mir_paths = []
+            if world_pts:
+                first_m = mirror_points(world_pts[0][0], world_pts[0][1], 0.0, mirror, sess.ex, sess.ey, n_players)
+                mir_paths = [[] for _ in range(len(first_m))]
+                for wx_p, wy_p in world_pts:
+                    mp = mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players)
+                    for mi in range(min(len(mir_paths), len(mp))):
+                        mir_paths[mi].append((mp[mi][0], mp[mi][1]))
             sess.push_undo(f'Biome brush ({region_id})')
-            sess.labels, sess.palette = st.paint_biome_textures(
-                sess.labels, sess.palette, sess.z, sess.x, sess.y, strokes, radius, region_id, sess.water_level,
-            )
+            for path_pts in mir_paths:
+                sess.labels, sess.palette = st.paint_biome_textures(
+                    sess.labels, sess.palette, sess.z, sess.x, sess.y, path_pts, radius, region_id, sess.water_level,
+                )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
 

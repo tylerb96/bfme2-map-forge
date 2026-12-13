@@ -85,7 +85,7 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
             if name.startswith('Player_') and name.endswith('_Start'):
                 starts.append((int(name.split('_')[1]), u, v))
             continue
-        if layer in ('Hamlet', 'Camp', 'Ruins', 'Monument'):
+        if layer in ('Hamlet', 'Camp', 'Ruins', 'Monument', 'Landmark'):
             draw.rectangle((u - 4, v - 4, u + 4, v + 4), fill=(170, 120, 80, 240), outline=(50, 30, 10, 255))
         elif template == 'FarmTemplate':
             s = 5
@@ -102,6 +102,10 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
         elif 'Rock' in layer or 'Scree' in layer or 'Boulder' in layer or 'Stones' in layer:
             r = 2.2 if layer == 'BoulderGroups' else 1.2
             draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
+        elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
+            if template not in ('CaptureFlag', 'IronHillsBridge01', 'ShireBridge') and 'sky' not in template.lower():
+                s = 4.5 if layer == 'EditorAsset' else 4.0
+                draw.rectangle((u - s, v - s, u + s, v + s), fill=(182, 130, 82, 245), outline=(52, 30, 12, 255))
     for n, u, v in sorted(starts):
         color = PLAYER_COLORS[(n - 1) % len(PLAYER_COLORS)]
         draw.ellipse((u - 11, v - 11, u + 11, v + 11), fill=color, outline='white', width=2)
@@ -255,6 +259,10 @@ def render_map(m, size=900):
         elif 'Rock' in layer or 'Scree' in layer or 'Boulder' in layer or 'Stones' in layer or 'rock' in tl or 'boulder' in tl:
             r = 2.2 if layer == 'BoulderGroups' else 1.2
             draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
+        elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
+            if (int(o.get('flags', 0)) & 6) == 0 and template not in bridge_lengths and template != 'CaptureFlag' and 'sky' not in tl:
+                s = 4.5 if layer == 'EditorAsset' else 4.0
+                draw.rectangle((u - s, v - s, u + s, v + s), fill=(182, 130, 82, 245), outline=(52, 30, 12, 255))
     for n, u, v in sorted(starts):
         color = PLAYER_COLORS[(n - 1) % len(PLAYER_COLORS)]
         draw.ellipse((u - 11, v - 11, u + 11, v + 11), fill=color, outline='white', width=2)

@@ -52,7 +52,7 @@
 
   function isLineTool() {
     if (LINE_TOOLS.has(tool)) return true;
-    if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'move_room')) return true;
+    if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'move_room' || cavernMode === 'carve_chasm')) return true;
     if (tool === 'stamp_landform') {
       const lf = catalog?.landforms?.find((x) => x.id === landformKind);
       return lf?.drag === 'line';
@@ -1177,7 +1177,9 @@
       });
     } else if (tool === 'cavern') {
       const params = { mode: cavernMode, u: startUv[0], v: startUv[1], radius: parseFloat($('ed-world-radius')?.value || '220') };
-      if (cavernMode === 'carve_tunnel' || cavernMode === 'move_room') {
+      const ex = edState?.extent?.[0] || 4000;
+      const dragU = Math.hypot((endUv[0] - startUv[0]) * ex, (endUv[1] - startUv[1]) * (edState?.extent?.[1] || ex));
+      if (cavernMode === 'carve_tunnel' || cavernMode === 'move_room' || (cavernMode === 'carve_chasm' && dragU >= 45)) {
         params.u1 = endUv[0]; params.v1 = endUv[1];
       }
       await runAction('cavern_sculpt', params);

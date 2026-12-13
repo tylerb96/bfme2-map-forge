@@ -495,7 +495,53 @@ def main() -> int:
         check('Partial mirror placement places valid copy and reports skipped copy without overwriting success',
               '1/2x' in s_pm['message'] and 'skipped' in s_pm['message'], s_pm['message'])
 
-        # 17. Lazy disk flush (RefPack + minimap TGA + map.ini)
+        # 17. Generator-grade regression checks from visual audit:
+        #   a) Multi-level Moria terrace (raised open floor z=560u, rock z=635u) stays buildable & editable
+        proj_ug2 = _make_project(tmp, below=True)
+        m_ug2 = proj_ug2['result'].map
+        hm2 = m_ug2.heightmap()
+        x2, y2 = st.world_coords(hm2['height'], hm2['width'], hm2['border'])
+        open_m2 = (np.hypot(x2 - 320, y2 - 580) < 300) | (np.hypot(x2 - 880, y2 - 580) < 300) | (
+            (np.abs(y2 - 580) < 110) & (x2 >= 300) & (x2 <= 900)
+        )
+        # Smooth ramp from 500u west hall up to 560u east raised terrace (matches underground.py:floor_levels)
+        ramp_t = np.clip((x2 - 480.0) / 240.0, 0.0, 1.0)
+        ramp_t = ramp_t * ramp_t * (3.0 - 2.0 * ramp_t)
+        floor2 = 500.0 + 60.0 * ramp_t
+        z2 = np.where(open_m2, floor2, floor2 + 80.0).astype(np.float32)
+        blank.set_heights(m_ug2, z2)
+        blank.set_materials(m_ug2, ['DirtMordor04', 'RockMirkWood01', 'CliffMoria01'],
+                            np.where(open_m2, 0, 2).astype(np.int16), blocked=~open_m2, blend_edges=True)
+        ug2_s0 = studio_editor.state_payload('ug_terrace', proj_ug2)
+        ug2_mv = studio_editor.apply_action('ug_terrace', proj_ug2, 'cavern_sculpt', {
+            'mode': 'move_room', 'u': 880.0 / 1200.0, 'v': 1.0 - 580.0 / 1200.0, 'u1': 0.72, 'v1': 0.35, 'radius': 220,
+        })
+        check('Multi-level Moria terrace (raised z=560u hall) stays buildable/connected and Move Room succeeds',
+              ug2_s0['guardrail']['connected'] and ug2_s0['guardrail']['start_buildable'] >= 0.40
+              and not ug2_s0['guardrail']['warnings'] and 'Relocated' in ug2_mv['message'],
+              f"gr={ug2_s0['guardrail']}, msg={ug2_mv['message']}")
+
+        #   b) Biome brush preserves the map's cliff texture strictly LAST in BlendTileData palette
+        cliff_before = proj_k['editor'].palette[-1]
+        studio_editor.apply_action('knobs1', proj_k, 'biome_brush', {
+            'points': [{'u': 0.72, 'v': 0.25}, {'u': 0.82, 'v': 0.32}], 'radius': 180, 'region': 'ettenmoors',
+        })
+        check('Biome Paint keeps cliff texture strictly LAST in palette after inserting new region textures',
+              proj_k['editor'].palette[-1] == cliff_before and len(proj_k['editor'].palette) > 4,
+              f"before={cliff_before}, after={proj_k['editor'].palette[-1]}, n={len(proj_k['editor'].palette)}")
+
+        #   c) Stamped Curated Scene & Single Asset render visibly in preview.render_map(m)
+        proj_vis = _make_project(tmp, below=False)
+        studio_editor.state_payload('vis1', proj_vis)
+        im_pre = np.asarray(preview_mod.render_map(proj_vis['result'].map, size=300), dtype=np.int16)
+        studio_editor.apply_action('vis1', proj_vis, 'add_object', {'template': 'ShireMill', 'u': 0.78, 'v': 0.22})
+        im_post = np.asarray(preview_mod.render_map(proj_vis['result'].map, size=300), dtype=np.int16)
+        cx_p, cy_p = int(round(300 * 0.78)), int(round(300 * 0.22))
+        patch_diff = np.abs(im_post[cy_p - 10:cy_p + 10, cx_p - 10:cx_p + 10] - im_pre[cy_p - 10:cy_p + 10, cx_p - 10:cx_p + 10])
+        check('Single Asset (EditorAsset) & Curated Scene markers render visibly in preview.render_map',
+              int(patch_diff.max()) > 25, f'max_px_diff={int(patch_diff.max())}')
+
+        # 18. Lazy disk flush (RefPack + minimap TGA + map.ini)
         studio_editor.flush_to_disk(proj)
         check('flush_to_disk writes final .map, .tga minimaps, and clears editor_dirty',
               not proj.get('editor_dirty') and any(proj['dir'].glob('*.map'))
