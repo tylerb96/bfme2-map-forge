@@ -16,7 +16,8 @@ CELL = 10.0
 MIN_Z = 2.0
 MAX_Z = 2400.0
 IMPASSABLE_SLOPE = 0.95
-CLIFF_SLOPE = 0.78
+CLIFF_SLOPE = 0.80              # texturing.CLIFF_SLOPE
+MAX_BUILD_SLOPE = 0.55          # terrain.MAX_BUILD_SLOPE
 DEEP_WATER = 6.0
 UNDERGROUND_FLOOR = 500.0
 UNDERGROUND_WALL = 570.0
@@ -78,21 +79,95 @@ def local_thermal_erosion(z: np.ndarray, mask: np.ndarray, iterations: int = 4, 
     return np.clip(out, MIN_Z, MAX_Z)
 
 
+def _wobble(dx: np.ndarray, dy: np.ndarray, seed: int) -> np.ndarray:
+    """Organic directional wobble matching terrain._wobble so pads never look like stamped discs."""
+    rng = np.random.default_rng(seed & 0x7FFFFFFF)
+    ang = np.arctan2(dy, dx)
+    w = np.zeros_like(ang, dtype=np.float32)
+    for k, amp in ((2, 0.35), (3, 0.30), (5, 0.20)):
+        ph = float(rng.uniform(0.0, 2.0 * math.pi))
+        w += amp * np.cos(k * ang + ph)
+    return w
+
+
+def water_distance(z: np.ndarray, water_level: float | None, below: bool = False) -> np.ndarray:
+    """Distance in BFME2 world units from every cell to the nearest water cell (1e6 if dry)."""
+    if water_level is None or below:
+        return np.full(z.shape, 1e6, dtype=np.float32)
+    wet = z < (float(water_level) + 0.5)
+    if not wet.any():
+        return np.full(z.shape, 1e6, dtype=np.float32)
+    from mapworkshop.mapkit.relief import distance_to
+    return (distance_to(wet) * CELL).astype(np.float32)
+
+
 def flatten_pad(z: np.ndarray, x: np.ndarray, y: np.ndarray, cx: float, cy: float,
                 flat_r: float, blend_r: float, target_z: float | None = None,
-                imp_ov: np.ndarray | None = None) -> tuple[np.ndarray, float]:
-    """Level a circular build pad around (cx, cy) with smooth cosine blending."""
-    d = np.hypot(x - cx, y - cy)
-    inner = d <= flat_r
+                imp_ov: np.ndarray | None = None,
+                water_level: float | None = None, below: bool = False) -> tuple[np.ndarray, float, np.ndarray]:
+    """Generator-grade organic pad leveling (matching generation/terrain.py:flatten_pad):
+    - Directionally wobbled outline so pads blend naturally into hillsides instead of round shelves.
+    - Never fills or dams water: banks within 60u of water ease smoothly back to their real height.
+    Returns (new_z, target_z, changed_mask).
+    """
+    out = z.astype(np.float32).copy()
+    dx = x - cx
+    dy = y - cy
+    d = np.hypot(dx, dy)
+    patch_mask = d <= (blend_r * 1.15)
+    if not patch_mask.any():
+        return out, float(np.median(out)), patch_mask
+
+    ys, xs = np.nonzero(patch_mask)
+    r0, r1 = int(ys.min()), int(ys.max()) + 1
+    c0, c1 = int(xs.min()), int(xs.max()) + 1
+    sub_z = out[r0:r1, c0:c1]
+    sub_d = d[r0:r1, c0:c1]
+    sub_dx = dx[r0:r1, c0:c1]
+    sub_dy = dy[r0:r1, c0:c1]
+
     if target_z is None:
-        sample = z[d <= max(flat_r * 0.55, 40.0)]
-        target_z = float(np.median(sample)) if sample.size else float(z[z.shape[0] // 2, z.shape[1] // 2])
-    w = np.clip(1.0 - (d - flat_r) / max(1.0, blend_r - flat_r), 0.0, 1.0)
-    w = w * w * (3.0 - 2.0 * w)
-    out = z * (1.0 - w) + target_z * w
+        core = sub_z[sub_d < max(flat_r * 0.6, 40.0)]
+        target_z = float(np.median(core)) if core.size else float(np.median(sub_z))
+    if water_level is not None and not below:
+        target_z = max(float(target_z), float(water_level) + 2.5)
+
+    shape = _wobble(sub_dx, sub_dy, int(abs(cx * 7.3 + cy * 13.1)))
+    reach = sub_d - ((blend_r - flat_r) * 0.5 + flat_r * 0.15) * np.clip(shape, -1.0, 1.0) * _smoothstep(flat_r * 0.7, flat_r, sub_d)
+    wgt = 1.0 - _smoothstep(flat_r, blend_r, reach)
+    wgt = wgt * (1.0 - 0.30 * _smoothstep(flat_r * 0.75, flat_r * 1.1, sub_d) * (shape * 0.5 + 0.5))
+
+    if water_level is not None and not below:
+        wet = sub_z < (float(water_level) + 0.5)
+        if wet.any():
+            from mapworkshop.mapkit.relief import distance_to
+            near_water = distance_to(wet) * CELL
+            wgt = wgt * _smoothstep(0.0, 60.0, near_water) * (~wet)
+
+    out[r0:r1, c0:c1] = sub_z * (1.0 - wgt) + float(target_z) * wgt
+    changed = np.zeros(z.shape, dtype=bool)
+    changed[r0:r1, c0:c1] = wgt > 0.015
     if imp_ov is not None:
+        inner = np.zeros(z.shape, dtype=bool)
+        inner[r0:r1, c0:c1] = (sub_d <= flat_r * 0.92) & (wgt > 0.45)
         imp_ov[inner] = 0
-    return np.clip(out, MIN_Z, MAX_Z), target_z
+    return np.clip(out, MIN_Z, MAX_Z), float(target_z), changed
+
+
+def relax_vacated_pad(z: np.ndarray, x: np.ndarray, y: np.ndarray,
+                      cx: float, cy: float, radius: float,
+                      water_level: float | None = None, below: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Gently soften a vacated object footprint so moving an outpost/base leaves natural ground."""
+    out = z.astype(np.float32).copy()
+    r = max(80.0, float(radius))
+    d = np.hypot(x - cx, y - cy)
+    mask = d <= r
+    if not mask.any():
+        return out, mask
+    if water_level is not None and not below:
+        mask = mask & (out >= float(water_level) + 1.5)
+    out = local_thermal_erosion(out, mask, iterations=3, talus=6.5)
+    return out, mask
 
 
 def _segment_projection(x: np.ndarray, y: np.ndarray, a: tuple[float, float], b: tuple[float, float]):
@@ -491,8 +566,8 @@ def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
         ma = np.hypot(x - a[0], y - a[1]) <= 60.0
         mb = np.hypot(x - b[0], y - b[1]) <= 60.0
         bank_h = 0.5 * ((float(np.median(out[ma])) if ma.any() else 50.0) + (float(np.median(out[mb])) if mb.any() else 50.0))
-        new_z, _ = flatten_pad(out, x, y, a[0], a[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
-        new_z, _ = flatten_pad(new_z, x, y, b[0], b[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
+        new_z, _, _ = flatten_pad(out, x, y, a[0], a[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
+        new_z, _, _ = flatten_pad(new_z, x, y, b[0], b[1], 45.0, 85.0, target_z=bank_h, imp_ov=imp_ov)
         _, dist, along, _, _ = _segment_projection(x, y, a, b)
         deck = (dist <= kit['width'] * sc * 0.55) & (along >= -20.0) & (along <= L + 20.0)
         imp_ov[deck] = -1
@@ -736,31 +811,212 @@ def paint_biome_textures(labels: np.ndarray, palette: list[str], z: np.ndarray,
     return out_lbl, pal
 
 
+def _palette_roles(palette: list[str]) -> dict[str, int]:
+    """Map semantic terrain roles (bed, shore, grass, grass_alt, dirt, rock, cliff)
+    onto actual indices of any forged or custom map's BlendTileData palette."""
+    from companion.generation import texturing
+    n = len(palette)
+    if n == 0:
+        return dict(bed=0, shore=0, grass=0, grass_alt=0, dirt=0, rock=0, cliff=0)
+    cliff_i = n - 1
+    by_kind = {'grass': [], 'dirt': [], 'rock': [], 'sand': [], 'cliff': [], 'other': []}
+    for i, name in enumerate(palette):
+        k = texturing.texture_kind(name)
+        by_kind.setdefault(k, []).append(i)
+    grass_i = by_kind['grass'][0] if by_kind['grass'] else min(2, cliff_i)
+    grass_alt_i = by_kind['grass'][1] if len(by_kind['grass']) > 1 else grass_i
+    dirt_i = by_kind['dirt'][0] if by_kind['dirt'] else (by_kind['sand'][0] if by_kind['sand'] else min(1, cliff_i))
+    shore_i = by_kind['sand'][0] if by_kind['sand'] else (by_kind['dirt'][0] if by_kind['dirt'] else min(1, cliff_i))
+    bed_i = 0
+    rock_i = by_kind['rock'][0] if by_kind['rock'] else (cliff_i - 1 if cliff_i > 0 else 0)
+    return dict(
+        bed=bed_i, shore=shore_i, grass=grass_i, grass_alt=grass_alt_i,
+        dirt=dirt_i, rock=rock_i, cliff=cliff_i,
+    )
+
+
+def paint_worn_spot(labels: np.ndarray, palette: list[str], z: np.ndarray,
+                    x: np.ndarray, y: np.ndarray, px: float, py: float, radius: float,
+                    water_level: float | None = None, below: bool = False) -> np.ndarray:
+    """Organic warped bare/trampled ground around a fortress, site, or lair (texturing.py:_wear)."""
+    if below or not palette:
+        return labels
+    roles = _palette_roles(palette)
+    d = np.hypot(x - px, y - py)
+    mask = d <= radius * 1.85
+    if not mask.any():
+        return labels
+    ys, xs = np.nonzero(mask)
+    r0, r1, c0, c1 = int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
+    out = labels.copy()
+    sx, sy = x[r0:r1, c0:c1], y[r0:r1, c0:c1]
+    sl = slope_of(z)[r0:r1, c0:c1]
+    h = (math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1.0
+    ang, stretch = h * math.pi, 1.0 + 0.55 * ((h * 7.31) % 1.0)
+    ca, sa = math.cos(ang), math.sin(ang)
+    u = ((sx - px) * ca + (sy - py) * sa) / stretch
+    v = (-(sx - px) * sa + (sy - py) * ca) * (stretch ** 0.5)
+    scale = max(60.0, radius * 1.3)
+    wx = fastnoise.fbm(sx, sy, scale=scale, seed=41, octaves=2)
+    wy = fastnoise.fbm(sx + 700, sy - 300, scale=scale, seed=42, octaves=2)
+    fine = fastnoise.fbm(sx, sy + 3000, scale=85.0, seed=3, octaves=2)
+    mid = fastnoise.fbm(sx + 3000, sy, scale=280.0, seed=2, octaves=2)
+    dd = np.hypot(u + 0.65 * radius * wx, v + 0.65 * radius * wy) / max(1.0, radius)
+    score = 1.0 - dd + 0.50 * fine + 0.25 * mid
+    flat = sl < 0.48
+    if water_level is not None:
+        flat = flat & (z[r0:r1, c0:c1] > float(water_level) + 3.0)
+    sub = out[r0:r1, c0:c1]
+    sub[(score > 0.28) & flat] = roles['dirt']
+    sub[(score > 0.0) & (score <= 0.28) & (fine > 0.0) & flat] = roles['grass_alt']
+    out[r0:r1, c0:c1] = sub
+    return out
+
+
+def heal_worn_spot(labels: np.ndarray, palette: list[str], z: np.ndarray,
+                   x: np.ndarray, y: np.ndarray, px: float, py: float, radius: float,
+                   water_level: float | None = None, below: bool = False) -> np.ndarray:
+    """Restore natural grass/rock blend over a vacated spot after an object moves away."""
+    if below or not palette:
+        return labels
+    d = np.hypot(x - px, y - py)
+    mask = d <= radius * 1.85
+    if not mask.any():
+        return labels
+    return auto_retexture_changed(labels, palette, z, mask, water_level, below=below, x=x, y=y, force_land=True)
+
+
 def auto_retexture_changed(labels: np.ndarray, palette: list[str], z: np.ndarray,
                            changed: np.ndarray, water_level: float | None,
-                           below: bool = False) -> np.ndarray:
-    """Update shore/bed/cliff texture labels only where terrain changed."""
+                           below: bool = False, x: np.ndarray | None = None,
+                           y: np.ndarray | None = None, force_land: bool = False) -> np.ndarray:
+    """Generator-grade multi-role terrain re-texturing (matching generation/texturing.py)
+    applied locally to changed cells: seabed, shoreline, noise-varied grass, steep rock, and cliff UVs."""
     if not changed.any() or not palette:
         return labels
     out = labels.copy()
     sl = slope_of(z)
-    cliff_i = len(palette) - 1
-    bed_i = 0
-    shore_i = min(1, cliff_i)
-    land_i = min(2, cliff_i)
+    roles = _palette_roles(palette)
+    cliff_i = roles['cliff']
+    rock_i = roles['rock']
+    bed_i = roles['bed']
+    shore_i = roles['shore']
+    grass_i = roles['grass']
+    grass_alt_i = roles['grass_alt']
 
-    # Restore dry land texture where land was lifted out of old shore/bed/cliff
-    dry = changed & (sl < CLIFF_SLOPE)
-    if water_level is not None and not below:
-        dry = dry & (z > float(water_level) + 6.0)
-        bed = changed & (z < float(water_level) - 4.0)
-        shore = changed & (z >= float(water_level) - 4.0) & (z <= float(water_level) + 6.0)
-        out[bed] = bed_i
-        out[shore] = shore_i
-    out[dry & ((out == cliff_i) | (out == bed_i) | (out == shore_i))] = land_i
-    # Steep slopes get the cliff texture (last palette entry for BlendTileData cliff mapping)
-    out[changed & (sl >= CLIFF_SLOPE)] = cliff_i
+    if below:
+        out[changed & (sl >= CLIFF_SLOPE)] = cliff_i
+        out[changed & (z > UNDERGROUND_FLOOR + 35.0)] = cliff_i
+        out[changed & (z < UNDERGROUND_FLOOR - 35.0)] = cliff_i
+        out[changed & (np.abs(z - UNDERGROUND_FLOOR) <= 35.0) & (sl < CLIFF_SLOPE)] = bed_i
+        return out
+
+    ys, xs = np.nonzero(changed)
+    r0, r1 = int(ys.min()), int(ys.max()) + 1
+    c0, c1 = int(xs.min()), int(xs.max()) + 1
+    sub_ch = changed[r0:r1, c0:c1]
+    sub_z = z[r0:r1, c0:c1]
+    sub_sl = sl[r0:r1, c0:c1]
+    sub_lbl = out[r0:r1, c0:c1]
+
+    if x is not None and y is not None:
+        sx, sy = x[r0:r1, c0:c1], y[r0:r1, c0:c1]
+    else:
+        sy, sx = np.mgrid[r0:r1, c0:c1].astype(np.float32) * CELL
+    fine = fastnoise.fbm(sx, sy + 3000, scale=85.0, seed=3, octaves=2)
+    mid = fastnoise.fbm(sx + 3000, sy, scale=280.0, seed=2, octaves=2)
+
+    # Multi-tone natural dry land texture
+    land_tex = np.where(mid + 0.45 * fine > 0.14, grass_alt_i, grass_i)
+    dry = sub_ch & (sub_sl < 0.42 + 0.10 * fine)
+    if water_level is not None:
+        wl = float(water_level)
+        dry = dry & (sub_z > wl + 3.5)
+    needs_land = dry if force_land else (dry & ((sub_lbl == cliff_i) | (sub_lbl == bed_i) | (sub_lbl == shore_i) | (sub_lbl == rock_i)))
+    sub_lbl[needs_land] = land_tex[needs_land]
+
+    # Rocky transition on steeper hills (texturing.py:80)
+    rocky = sub_ch & (sub_sl >= 0.42 + 0.10 * fine) & (sub_sl < CLIFF_SLOPE)
+    if water_level is not None:
+        rocky = rocky & (sub_z > float(water_level) + 1.0)
+    sub_lbl[rocky] = rock_i
+
+    # Shoreline & seabed (texturing.py:89-91)
+    if water_level is not None:
+        wl = float(water_level)
+        wdist = water_distance(z, wl, below=False)[r0:r1, c0:c1]
+        shore = sub_ch & (wdist < 24.0 + 16.0 * fine) & (sub_sl < 0.65) & (sub_z >= wl - 0.4)
+        bed = sub_ch & (sub_z < wl - 0.4)
+        sub_lbl[shore] = shore_i
+        sub_lbl[bed] = bed_i
+
+    # Cliff faces (last palette entry for BFME2 cliff UV mapping)
+    sub_lbl[sub_ch & (sub_sl >= CLIFF_SLOPE)] = cliff_i
+    out[r0:r1, c0:c1] = sub_lbl
     return out
+
+
+def build_playability_grid(z: np.ndarray, imp_ov: np.ndarray, water_level: float | None,
+                           below: bool, border: int, ex: float, ey: float,
+                           size: int = 80) -> dict:
+    """Compact 80x80 playability classification grid (north-up) for 60fps canvas validation:
+      '0' = flat buildable dry ground (valid for fortresses, sites, lairs, farms, scenes)
+      '1' = walkable sloped dry ground (valid for sites/lairs with local pad leveling, rough for farms)
+      '2' = water or within 90u of water (invalid for land sites/lairs/fortresses)
+      '3' = impassable cliff, impassable rock, or underground cavern rock wall / chasm
+      '4' = map edge margin (<260u from border; off-limits for bases/sites/lairs)
+      '5' = valid Port (ShipWright) shoreline cell
+    """
+    H, W = z.shape
+    ph = max(1, H - 2 * border)
+    pw = max(1, W - 2 * border)
+    sl = slope_of(z)
+    wdist = water_distance(z, water_level, below=below)
+
+    # Effective impassable matching studio_editor._effective_impassable
+    imp = sl > IMPASSABLE_SLOPE
+    if below:
+        imp = imp | (z > UNDERGROUND_FLOOR + 35.0) | (z < UNDERGROUND_FLOOR - 35.0)
+    imp = np.where(imp_ov == 1, True, np.where(imp_ov == -1, False, imp))
+
+    rows = []
+    wl = float(water_level) if (water_level is not None and not below) else None
+    shore_mask = np.zeros(z.shape, dtype=bool)
+    if wl is not None:
+        wet = z < (wl - 1.5)
+        if wet.any():
+            wet_nb = np.zeros_like(wet)
+            wet_nb[1:, :] |= wet[:-1, :]
+            wet_nb[:-1, :] |= wet[1:, :]
+            wet_nb[:, 1:] |= wet[:, :-1]
+            wet_nb[:, :-1] |= wet[:, 1:]
+            shore_mask = (np.abs(z - wl) <= 6.0) | ((z >= wl - 1.5) & (z <= wl + 24.0) & wet_nb)
+
+    edge_m = min(240.0, min(ex, ey) * 0.12)
+    for gr in range(size):
+        # v in [0, 1], north up (gr=0 -> north -> highest world y)
+        v = (gr + 0.5) / size
+        wy = (1.0 - v) * ey
+        rr = max(0, min(H - 1, int(round(wy / CELL)) + border))
+        chars = []
+        for gc in range(size):
+            u = (gc + 0.5) / size
+            wx = u * ex
+            cc = max(0, min(W - 1, int(round(wx / CELL)) + border))
+            if wx < edge_m or wx > ex - edge_m or wy < edge_m or wy > ey - edge_m:
+                chars.append('4')
+            elif imp[rr, cc]:
+                chars.append('3')
+            elif wl is not None and shore_mask[rr, cc]:
+                chars.append('5')
+            elif wl is not None and (z[rr, cc] < wl + 0.5 or wdist[rr, cc] < 80.0):
+                chars.append('2')
+            elif sl[rr, cc] > MAX_BUILD_SLOPE:
+                chars.append('1')
+            else:
+                chars.append('0')
+        rows.append(''.join(chars))
+    return {'size': size, 'rows': rows}
 
 
 # ====================================================================== 7. 16-BIT HEIGHTMAP PNG I/O

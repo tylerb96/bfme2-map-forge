@@ -257,6 +257,7 @@
       if (!res.ok) {
         let msg = await res.text();
         try { msg = JSON.parse(msg).detail || msg; } catch (_) {}
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = msg;
         host?.toast?.(`Editor: ${msg}`, true);
         return null;
       }
@@ -299,7 +300,10 @@
       } else {
         pill.className = 'ed-gr-pill warn';
         pill.textContent = `⚠ ${(gr.warnings && gr.warnings[0]) || 'Connectivity warning'}`;
-        fixes?.classList.toggle('hidden', gr.connected);
+        fixes?.classList.remove('hidden');
+        $('ed-fix-pass')?.classList.toggle('hidden', !!gr.connected);
+        $('ed-fix-bridge')?.classList.toggle('hidden', !!gr.connected);
+        $('ed-fix-stranded')?.classList.toggle('hidden', !(gr.stranded_count > 0));
       }
     }
     if ($('ed-status-msg')) $('ed-status-msg').textContent = edState.message || '';
@@ -393,6 +397,130 @@
     if ($('ed-sel-refit-btn')) {
       $('ed-sel-refit-btn').onclick = () => runAction('refit_farms', { id: obj.id, count: parseInt($('ed-refit-count')?.value || '6', 10) });
     }
+  }
+
+  function rawPlanUv(e) {
+    const frame = $('viewer-frame')?.getBoundingClientRect();
+    const box = host?.planImgBox?.();
+    if (!frame || !box || !box.w || !box.h) return [0.5, 0.5];
+    return [
+      (e.clientX - frame.left - box.x) / box.w,
+      (e.clientY - frame.top - box.y) / box.h,
+    ];
+  }
+
+  function placementKindFor(t, tpl) {
+    if (t === 'add_obj') {
+      if (tpl === 'Player_Start') return 'base';
+      if (tpl === 'ShipWright') return 'port';
+      if (tpl === 'FarmTemplate') return 'farm';
+      return 'site';
+    }
+    if (t === 'add_lair') return 'lair';
+    if (t === 'add_asset') return 'asset';
+    if (t === 'stamp_scene') return ($('ed-scene-kind')?.value === 'dock') ? 'dock' : 'scene';
+    return null;
+  }
+
+  function gridCodeAt(u, v) {
+    const pg = edState?.play_grid;
+    if (!pg || !pg.rows || !pg.size) return '0';
+    const sz = pg.size;
+    const gr = Math.max(0, Math.min(sz - 1, Math.floor(v * sz)));
+    const gc = Math.max(0, Math.min(sz - 1, Math.floor(u * sz)));
+    return pg.rows[gr]?.[gc] || '0';
+  }
+
+  function checkSpotLocal(kind, tpl, u, v, excludeId = null) {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return { ok: false, reason: 'Outside playable map boundary' };
+    const ex = edState?.extent?.[0] || 4000;
+    const ey = edState?.extent?.[1] || 4000;
+    const wx = u * ex, wy = (1 - v) * ey;
+    const insets = edState?.edge_insets || {};
+    const inset = insets[kind] ?? insets.site ?? 240;
+    if (wx < inset || wx > ex - inset || wy < inset || wy > ey - inset) {
+      return { ok: false, reason: `Too close to map edge (${Math.round(inset)}u border)` };
+    }
+    if (kind === 'port' || tpl === 'ShipWright') {
+      if (edState?.below) return { ok: false, reason: 'Ports are Surface only' };
+      if (!edState?.has_water) return { ok: false, reason: 'Ports require water on map' };
+      // Search nearby cells in play_grid for a shoreline cell ('5')
+      const pg = edState?.play_grid;
+      if (pg?.rows?.length) {
+        const sz = pg.size;
+        const gr0 = Math.floor(v * sz), gc0 = Math.floor(u * sz);
+        const rad = Math.max(3, Math.ceil((550 / ex) * sz));
+        let foundShore = false;
+        for (let dr = -rad; dr <= rad && !foundShore; dr++) {
+          for (let dc = -rad; dc <= rad && !foundShore; dc++) {
+            const rr = gr0 + dr, cc = gc0 + dc;
+            if (rr >= 0 && rr < sz && cc >= 0 && cc < sz && pg.rows[rr][cc] === '5') foundShore = true;
+          }
+        }
+        if (!foundShore) return { ok: false, reason: 'Move closer to a lake or sea shoreline' };
+      }
+      return { ok: true, reason: 'Snaps to shoreline' };
+    }
+    const code = gridCodeAt(u, v);
+    if (code === '4') return { ok: false, reason: 'Too close to map border' };
+    if (code === '3') return { ok: false, reason: edState?.below ? 'Blocked: cavern rock / chasm' : 'Blocked: impassable cliff / rock' };
+    const isShoreAsset = tpl === 'LB_LightHouse' || tpl === 'LBBoatRepairShack' || tpl === 'ElvenShipWreck01' || tpl === 'ShireMill' || kind === 'dock';
+    if (!isShoreAsset && (code === '2' || code === '5')) {
+      return { ok: false, reason: 'Blocked: water or shoreline' };
+    }
+    // Quick clearance against existing fortresses & sites/lairs
+    const span = Math.min(ex, ey);
+    const baseClear = (kind === 'site' || kind === 'lair') ? Math.min(480, span * 0.19) : (kind === 'base' ? Math.min(850, span * 0.32) : 0);
+    const siteSep = Math.min(220, span * 0.10);
+    for (const o of (edState?.editable_objects || [])) {
+      if (excludeId && o.id === excludeId) continue;
+      const d = Math.hypot(wx - o.x, wy - o.y);
+      if (o.kind === 'base' && baseClear && d < baseClear) {
+        return { ok: false, reason: 'Too close to player fortress' };
+      }
+      if ((o.kind === 'site' || o.kind === 'lair') && (kind === 'site' || kind === 'lair') && d < siteSep) {
+        return { ok: false, reason: 'Too close to another site / lair' };
+      }
+      if (o.kind === 'farm' && kind === 'farm' && d < Math.min(210, span * 0.10)) {
+        return { ok: false, reason: 'Too close to another farm site' };
+      }
+    }
+    return { ok: true, reason: 'Valid · will grade ground' };
+  }
+
+  function drawCursorTag(ctx, px, py, text, ok, fw) {
+    ctx.save();
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    const padX = 7;
+    const tw = ctx.measureText(text).width + padX * 2;
+    const lx = Math.max(6, Math.min(fw - tw - 6, px - tw / 2));
+    const ly = py > 34 ? py - 28 : py + 18;
+    ctx.fillStyle = ok ? 'rgba(14, 28, 16, 0.92)' : 'rgba(42, 12, 10, 0.94)';
+    ctx.strokeStyle = ok ? '#6de079' : '#ff645c';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(lx, ly, tw, 19, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ok ? '#d8ffd8' : '#ffd5d2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, lx + tw / 2, ly + 9.5);
+    ctx.restore();
+  }
+
+  function drawPlayableMarginBox(ctx, box, kind) {
+    const ex = edState?.extent?.[0] || 4000;
+    const ey = edState?.extent?.[1] || 4000;
+    const inset = (edState?.edge_insets || {})[kind] ?? 240;
+    const ix = (inset / Math.max(1, ex)) * box.w;
+    const iy = (inset / Math.max(1, ey)) * box.h;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 194, 73, 0.34)';
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(box.x + ix, box.y + iy, Math.max(0, box.w - ix * 2), Math.max(0, box.h - iy * 2));
+    ctx.restore();
   }
 
   // ------------------------------------------------------------------ CANVAS RENDERING (60 FPS)
@@ -502,20 +630,33 @@
       }
     }
 
-    // 2. Dragging a selected object ghost
+    // 2. Dragging a selected object ghost (with live GREEN/RED generator playability validation!)
     if (draggingObj && dragCurUv) {
+      const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
+      drawPlayableMarginBox(ctx, box, dKind);
+      const chk = checkSpotLocal(dKind, draggingObj.template, dragCurUv[0], dragCurUv[1], draggingObj.id);
       const [sx, sy] = toPx(draggingObj.u, draggingObj.v);
-      const [dx, dy] = toPx(dragCurUv[0], dragCurUv[1]);
+      const [dx, dy] = toPx(Math.max(0, Math.min(1, dragCurUv[0])), Math.max(0, Math.min(1, dragCurUv[1])));
+      const col = chk.ok ? '#6be878' : '#ff5e57';
       ctx.save();
-      ctx.strokeStyle = '#ffd666';
+      ctx.strokeStyle = col;
       ctx.setLineDash([5, 4]);
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(dx, dy); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(dx, dy, 11, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(245, 194, 73, 0.25)'; ctx.fill();
-      ctx.strokeStyle = '#ffd666'; ctx.lineWidth = 2; ctx.stroke();
+      const padR = dKind === 'base' ? Math.max(14, 220 * pxPerUnit) : (dKind === 'scene' ? Math.max(12, (draggingObj.radius || 110) * pxPerUnit) : Math.max(10, 110 * pxPerUnit));
+      ctx.beginPath(); ctx.arc(dx, dy, padR, 0, Math.PI * 2);
+      ctx.fillStyle = chk.ok ? 'rgba(92, 220, 108, 0.16)' : 'rgba(255, 86, 78, 0.20)';
+      ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+      if (!chk.ok) {
+        ctx.beginPath();
+        ctx.moveTo(dx - 6, dy - 6); ctx.lineTo(dx + 6, dy + 6);
+        ctx.moveTo(dx + 6, dy - 6); ctx.lineTo(dx - 6, dy + 6);
+        ctx.strokeStyle = '#ff6b63'; ctx.lineWidth = 2.4; ctx.stroke();
+      }
       ctx.restore();
+      drawCursorTag(ctx, dx, dy, chk.ok ? `✓ ${chk.reason}` : `✕ ${chk.reason}`, chk.ok, fw);
       return;
     }
 
@@ -571,21 +712,33 @@
       }
     }
 
-    // 4. Live brush / placement hover cursor (+ mirrored ghost cursors!)
+    // 4. Live brush / placement hover cursor (+ mirrored ghost cursors & live placement validation!)
     if (hoverUv && tool !== 'select') {
+      const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
+      if (pKind) drawPlayableMarginBox(ctx, box, pKind);
+      const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
+      const pCheck = pKind ? checkSpotLocal(pKind, pTpl, hoverUv[0], hoverUv[1]) : null;
       const mPts = mirrorUvs(hoverUv[0], hoverUv[1]);
       const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || (tool === 'cavern' && !isLineTool());
-      const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit) : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : 10);
-      const col = tool === 'erase_scenery' ? '#ff7066'
-        : (tool === 'grove' ? '#70e075'
-          : (tool === 'biome_brush' ? '#b88cff'
-            : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
-              : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666'))));
+      const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit)
+        : (pKind === 'base' ? Math.max(14, 220 * pxPerUnit)
+          : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : Math.max(10, 110 * pxPerUnit)));
+      const col = pCheck
+        ? (pCheck.ok ? '#6be878' : '#ff5e57')
+        : (tool === 'erase_scenery' ? '#ff7066'
+          : (tool === 'grove' ? '#70e075'
+            : (tool === 'biome_brush' ? '#b88cff'
+              : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
+                : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666')))));
       mPts.forEach(([mu, mv], idx) => {
         const [px, py] = toPx(mu, mv);
         ctx.save();
         ctx.beginPath();
         ctx.arc(px, py, rPx, 0, Math.PI * 2);
+        if (pCheck) {
+          ctx.fillStyle = pCheck.ok ? 'rgba(92, 220, 108, 0.14)' : 'rgba(255, 86, 78, 0.18)';
+          ctx.fill();
+        }
         ctx.strokeStyle = idx === 0 ? col : 'rgba(255, 220, 130, 0.52)';
         ctx.lineWidth = idx === 0 ? 2 : 1.4;
         if (idx > 0 || tool === 'stamp_scene') ctx.setLineDash([4, 3]);
@@ -600,6 +753,10 @@
         }
         ctx.restore();
       });
+      if (pCheck) {
+        const [px0, py0] = toPx(Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1])));
+        drawCursorTag(ctx, px0, py0, pCheck.ok ? `✓ ${pCheck.reason}` : `✕ ${pCheck.reason}`, pCheck.ok, fw);
+      }
     }
   }
 
@@ -627,9 +784,10 @@
 
   function onPointerMove(e) {
     if (!active) return;
+    const rawUv = rawPlanUv(e);
     const uv = host.planUv(e);
     const box = host.planImgBox();
-    hoverUv = uv;
+    hoverUv = rawUv;
     if (!pointerDown) {
       if (tool === 'select') {
         const hit = hitTestObject(uv[0], uv[1], box);
@@ -640,7 +798,7 @@
       renderCanvas();
       return;
     }
-    dragCurUv = uv;
+    dragCurUv = draggingObj ? rawUv : uv;
     if (STROKE_TOOLS.has(tool)) {
       const prev = strokePts[strokePts.length - 1];
       if (!prev || Math.hypot(uv[0] - prev.u, uv[1] - prev.v) >= 0.015) {
@@ -653,6 +811,7 @@
   async function onPointerUp(e) {
     if (!active || !pointerDown) return;
     pointerDown = false;
+    const rawEnd = rawPlanUv(e);
     const endUv = host.planUv(e);
     const startUv = dragStartUv || endUv;
     dragStartUv = null;
@@ -661,23 +820,43 @@
     if (tool === 'select') {
       const obj = draggingObj;
       draggingObj = null;
-      if (obj && Math.hypot(endUv[0] - obj.u, endUv[1] - obj.v) >= 0.01) {
-        await runAction('move_object', { id: obj.id, u: endUv[0], v: endUv[1] });
+      if (obj && Math.hypot(rawEnd[0] - obj.u, rawEnd[1] - obj.v) >= 0.01) {
+        const dKind = obj.template === 'ShipWright' ? 'port' : obj.kind;
+        const chk = checkSpotLocal(dKind, obj.template, rawEnd[0], rawEnd[1], obj.id);
+        if (!chk.ok) {
+          if ($('ed-status-msg')) $('ed-status-msg').textContent = `Move blocked: ${chk.reason}`;
+          host?.toast?.(`Move blocked: ${chk.reason}`, true);
+          renderCanvas();
+          return;
+        }
+        await runAction('move_object', { id: obj.id, u: rawEnd[0], v: rawEnd[1] });
       } else {
         renderCanvas();
       }
       return;
     }
 
+    const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
+    if (pKind) {
+      const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
+      const chk = checkSpotLocal(pKind, pTpl, rawEnd[0], rawEnd[1]);
+      if (!chk.ok) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = `Blocked: ${chk.reason}`;
+        host?.toast?.(`Cannot place here: ${chk.reason}`, true);
+        renderCanvas();
+        return;
+      }
+    }
+
     if (tool === 'add_obj') {
-      await runAction('add_object', { template: addTpl, u: endUv[0], v: endUv[1], angle: angleRad() });
+      await runAction('add_object', { template: addTpl, u: rawEnd[0], v: rawEnd[1], angle: angleRad() });
     } else if (tool === 'add_lair') {
-      await runAction('add_object', { template: $('ed-lair-tpl')?.value || 'WargLair', u: endUv[0], v: endUv[1], angle: angleRad() });
+      await runAction('add_object', { template: $('ed-lair-tpl')?.value || 'WargLair', u: rawEnd[0], v: rawEnd[1], angle: angleRad() });
     } else if (tool === 'add_asset') {
-      await runAction('add_object', { template: selectedAsset, u: endUv[0], v: endUv[1], angle: angleRad() });
+      await runAction('add_object', { template: selectedAsset, u: rawEnd[0], v: rawEnd[1], angle: angleRad() });
     } else if (tool === 'stamp_scene') {
       await runAction('stamp_scene', {
-        u: endUv[0], v: endUv[1], angle: angleRad(),
+        u: rawEnd[0], v: rawEnd[1], angle: angleRad(),
         kind: $('ed-scene-kind')?.value || 'village',
         culture: $('ed-scene-culture')?.value || 'rohan',
         variant: sceneVariant,
@@ -929,6 +1108,7 @@
     $('ed-refit-all-btn')?.addEventListener('click', () => runAction('refit_farms', { count: parseInt($('ed-refit-count')?.value || '6', 10) }));
     $('ed-fix-pass')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('carve_pass'); });
     $('ed-fix-bridge')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('add_bridge'); });
+    $('ed-fix-stranded')?.addEventListener('click', () => runAction('auto_fix_objectives'));
 
     document.querySelectorAll('.edtab').forEach((t) => {
       t.onclick = () => switchEdTab(t.dataset.edtab);

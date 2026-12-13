@@ -759,13 +759,38 @@ def main():
                   page.is_visible('#editor-topbar') and page.is_visible('#editor-guardrail-bar')
                   and page.is_visible('#editor-workbench'))
 
-            # Place 2-Way Mirrored Inns on the Plan canvas
+            # Strict placement guard: clicking border margin to add an Outpost must be refused cleanly!
             ed_box = page.locator('#plan-overlay-canvas').bounding_box()
+            page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Outpost"]')
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.02, ed_box['y'] + ed_box['height'] * 0.50)
+            page.wait_for_timeout(200)
+            check('Studio Editor blocks placing an Outpost on the unplayable map border edge',
+                  page.is_disabled('#ed-undo') and ('edge' in page.inner_text('#ed-status-msg').lower()
+                                                    or 'border' in page.inner_text('#ed-status-msg').lower()),
+                  page.inner_text('#ed-status-msg'))
+
+            # Place 2-Way Mirrored Inns on a guaranteed valid dry playable cell from play_grid
+            valid_uv = page.evaluate('''() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(st => {
+                const pg = st.play_grid, ex = st.extent[0], ey = st.extent[1];
+                const bases = (st.editable_objects || []).filter(o => o.kind === 'base');
+                const others = (st.editable_objects || []).filter(o => o.kind === 'site' || o.kind === 'lair');
+                for (let r = 12; r < pg.size - 12; r++) {
+                    for (let c = 12; c < pg.size - 12; c++) {
+                        if (pg.rows[r][c] !== '0') continue;
+                        const u = (c + 0.5) / pg.size, v = (r + 0.5) / pg.size;
+                        const wx = u * ex, wy = (1 - v) * ey;
+                        if (bases.some(b => Math.hypot(wx - b.x, wy - b.y) < 560)) continue;
+                        if (others.some(o => Math.hypot(wx - o.x, wy - o.y) < 280)) continue;
+                        return [u, v];
+                    }
+                }
+                return [0.30, 0.30];
+            })''')
             page.select_option('#ed-mirror', '2way')
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Inn"]')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.30, ed_box['y'] + ed_box['height'] * 0.30)
+            page.mouse.click(ed_box['x'] + ed_box['width'] * valid_uv[0], ed_box['y'] + ed_box['height'] * valid_uv[1])
             page.wait_for_function("() => !document.querySelector('#ed-undo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
-            check('Placing an Inn with 2-Way Mirror updates the map and enables Undo',
+            check('Placing an Inn on valid dry ground with 2-Way Mirror grades terrain and enables Undo',
                   'mirrored' in page.inner_text('#ed-status-msg').lower() or 'Inn' in page.inner_text('#ed-status-msg'),
                   page.inner_text('#ed-status-msg'))
 

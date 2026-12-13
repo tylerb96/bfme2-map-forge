@@ -133,7 +133,7 @@ def main() -> int:
 
         # 3. Object Add (mirrored 2-way Inn), Move + paired flag, Rotate, Swap Lair, Delete, Port shoreline snap
         s2 = studio_editor.apply_action(pid, proj, 'add_object', {
-            'template': 'Inn', 'u': 0.25, 'v': 0.25, 'mirror': '2way'
+            'template': 'Inn', 'u': 0.20, 'v': 0.80, 'mirror': '2way'
         })
         check('Add Inn with 2-Way Mirror places 2 Inns with paired CaptureFlags',
               s2['budgets']['sites'] == s1['budgets']['sites'] + 2,
@@ -147,10 +147,36 @@ def main() -> int:
               port_st['message'])
 
         outpost = next(o for o in port_st['editable_objects'] if o['template'] == 'Outpost')
-        s_mv = studio_editor.apply_action(pid, proj, 'move_object', {'id': outpost['id'], 'u': 0.35, 'v': 0.72})
+        # Strict generator placement validation: must refuse off-map, edge border, river water, and fortress overlap!
+        def _refuses(action, params):
+            try:
+                studio_editor.apply_action(pid, proj, action, params)
+                return False
+            except ValueError:
+                return True
+
+        check('Move Outpost refuses off-map coordinates, border margin, river water, and fortress overlap',
+              _refuses('move_object', {'id': outpost['id'], 'u': -0.05, 'v': 0.50})
+              and _refuses('move_object', {'id': outpost['id'], 'u': 0.02, 'v': 0.50})
+              and _refuses('move_object', {'id': outpost['id'], 'u': 0.50, 'v': 0.50})
+              and _refuses('move_object', {'id': outpost['id'], 'u': 0.27, 'v': 0.52}))
+
+        s_mv = studio_editor.apply_action(pid, proj, 'move_object', {'id': outpost['id'], 'u': 0.35, 'v': 0.80})
         moved_out = next(o for o in s_mv['editable_objects'] if o['id'] == outpost['id'])
-        check('Move Outpost updates coordinates and preserves object ID',
-              abs(moved_out['u'] - 0.35) < 0.02 and abs(moved_out['v'] - 0.72) < 0.02, str(moved_out))
+        check('Move Outpost to valid dry playable spot succeeds, preserves ID, and updates play_grid',
+              abs(moved_out['u'] - 0.35) < 0.02 and abs(moved_out['v'] - 0.80) < 0.02
+              and 'play_grid' in s_mv and s_mv['play_grid']['size'] == 80, str(moved_out))
+
+        # Auto-fix stranded objectives repairs an objective stranded by terrain sculpting
+        proj_fix = _make_project(tmp, below=False)
+        studio_editor.state_payload('fix1', proj_fix)
+        # Raise a steep impassable peak right over the Outpost at (360, 360) -> u=0.30, v=0.70
+        studio_editor.apply_action('fix1', proj_fix, 'sculpt_brush', {
+            'mode': 'passability', 'pass_val': 1, 'points': [{'u': 0.30, 'v': 0.70}], 'radius': 95
+        })
+        s_fixed = studio_editor.apply_action('fix1', proj_fix, 'auto_fix_objectives', {})
+        check('Auto-Fix Objectives nudges stranded objective onto valid dry ground and re-grades pad',
+              'Repaired' in s_fixed['message'], s_fixed['message'])
 
         lair = next(o for o in s_mv['editable_objects'] if o['kind'] == 'lair')
         s_sw = studio_editor.apply_action(pid, proj, 'swap_lair', {'id': lair['id'], 'template': 'FireDrakeLair'})
@@ -162,12 +188,12 @@ def main() -> int:
         check('Refit AI Farms places buildable FarmTemplate markers cleanly',
               s_rf['budgets']['farms'] >= 4, f"farms={s_rf['budgets']['farms']}")
 
-        # 5. Grove / Shrub / Rock paint & Selective Eraser
+        # 5. Grove / Shrub / Rock paint & Selective Eraser (open NE dry plain clear of sites/bases)
         s_gr = studio_editor.apply_action(pid, proj, 'paint_grove', {
-            'mode': 'trees', 'u': 0.28, 'v': 0.75, 'radius': 180, 'density': 1.2, 'region': 'lothlorien'
+            'mode': 'trees', 'u': 0.76, 'v': 0.24, 'radius': 180, 'density': 1.2, 'region': 'lothlorien'
         })
         s_sh = studio_editor.apply_action(pid, proj, 'paint_grove', {
-            'mode': 'shrubs', 'u': 0.28, 'v': 0.75, 'radius': 180, 'density': 1.2, 'region': 'lothlorien'
+            'mode': 'shrubs', 'u': 0.76, 'v': 0.24, 'radius': 180, 'density': 1.2, 'region': 'lothlorien'
         })
         check('Grove & Shrub brushes paint region trees & shrubs and update live budgets',
               s_gr['budgets']['trees'] > s_rf['budgets']['trees']
@@ -175,7 +201,7 @@ def main() -> int:
               f"trees={s_gr['budgets']['trees']}, shrubs={s_sh['budgets']['shrubs']}")
 
         s_er = studio_editor.apply_action(pid, proj, 'erase_scenery', {
-            'u': 0.28, 'v': 0.75, 'radius': 240, 'categories': ['trees']
+            'u': 0.76, 'v': 0.24, 'radius': 240, 'categories': ['trees']
         })
         check('Selective Eraser removes trees without erasing shrubs in the same brush area',
               s_er['budgets']['trees'] < s_sh['budgets']['trees']
@@ -218,7 +244,7 @@ def main() -> int:
         # 8. Landform Stamps (Canyon, Crater, Plateau, Pocket)
         z_pre_can = proj['editor'].z.copy()
         s_can = studio_editor.apply_action(pid, proj, 'stamp_landform', {
-            'kind': 'canyon', 'u': 0.62, 'v': 0.35, 'u1': 0.86, 'v1': 0.45, 'radius': 180, 'intensity': 1.1
+            'kind': 'canyon', 'u': 0.68, 'v': 0.18, 'u1': 0.88, 'v1': 0.24, 'radius': 180, 'intensity': 1.2
         })
         check('Add -> Canyon integrates meandering gorge cleanly into heightmap',
               float(np.min(proj['editor'].z - z_pre_can)) < -25.0,
@@ -290,6 +316,14 @@ def main() -> int:
               and 'chasm' in ug3['message'] and 'wall' in ug4['message']
               and 'Relocated' in ug5['message'],
               f"{ug0['below']} | {ug1['message']} | {ug5['message']}")
+
+        # Underground placement validation: Outpost inside solid cavern rock wall must be refused!
+        ug_refused_rock = False
+        try:
+            studio_editor.apply_action('ug1', proj_ug, 'add_object', {'template': 'Outpost', 'u': 0.85, 'v': 0.15})
+        except ValueError:
+            ug_refused_rock = True
+        check('Underground editor refuses placing Outpost inside solid Moria cavern rock wall', ug_refused_rock)
 
         # 14. Lazy disk flush (RefPack + minimap TGA + map.ini)
         studio_editor.flush_to_disk(proj)

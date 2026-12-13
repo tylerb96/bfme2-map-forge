@@ -574,19 +574,24 @@ def _run_guardrail(sess: EditorSession) -> dict:
                     f'Fortress {", ".join(f"P{i}" for i in isolated_bases)} cannot reach P1 on foot{note}.'
                 )
 
-            # Check capturable sites & lairs reachability
+            # Check capturable sites & lairs reachability + dry/buildable playability
+            sl_g = st.slope_of(sess.z)
+            imp_g = _effective_impassable(sess)
             for o in sess.objects:
                 k = _classify_template(o['template'])
                 if k not in ('site', 'lair'):
                     continue
                 if o['template'] == 'ShipWright':
                     continue
+                rr, cc = sess.cell(float(o['x']), float(o['y']))
+                wet_bad = sess.water_level is not None and not sess.below and sess.z[rr, cc] < float(sess.water_level) + 0.5
+                steep_bad = bool(imp_g[rr, cc]) or float(sl_g[rr, cc]) > 0.68
                 pt = nearest_walk(*to_inner(o['x'], o['y']))
-                if pt is None or not reached[pt]:
+                if wet_bad or steep_bad or pt is None or not reached[pt]:
                     stranded.append({'uid': _object_uid(o), 'template': o['template'],
                                      'x': float(o['x']), 'y': float(o['y'])})
             if stranded:
-                warnings.append(f'{len(stranded)} objective(s)/lair(s) stranded on unreachable ground.')
+                warnings.append(f'{len(stranded)} objective(s)/lair(s) stranded on unplayable or unreachable ground.')
 
     # Check buildable fraction around bases
     sl = st.slope_of(sess.z)
@@ -638,35 +643,46 @@ def _quick_metrics(sess: EditorSession) -> dict:
 
 def _find_shoreline_snap(sess: EditorSession, wx: float, wy: float,
                          search_r: float = 550.0) -> tuple[float, float, float, bool]:
-    """Find nearest valid Port (ShipWright) spot near (wx, wy) on water_level shoreline.
+    """Find nearest valid Port (ShipWright) spot near (wx, wy) along a land-water shoreline.
 
     Returns (snap_x, snap_y, water_angle, valid).
     """
-    if sess.water_level is None:
+    if sess.water_level is None or sess.below:
         return wx, wy, 0.0, False
     wl = float(sess.water_level)
     d = np.hypot(sess.x - wx, sess.y - wy)
-    shore = (d <= search_r) & (np.abs(sess.z - wl) <= 5.5)
-    # Keep inside playable bounds with margin
-    shore &= (sess.x >= 160.0) & (sess.x <= sess.ex - 160.0) & (sess.y >= 160.0) & (sess.y <= sess.ey - 160.0)
+    wet = sess.z < (wl - 1.5)
+    if not wet.any():
+        return wx, wy, 0.0, False
+    # True shoreline: land or waterline cell immediately adjacent to wet water (handles both gentle beaches and steeper banks)
+    wet_nb = np.zeros_like(wet)
+    wet_nb[1:, :] |= wet[:-1, :]
+    wet_nb[:-1, :] |= wet[1:, :]
+    wet_nb[:, 1:] |= wet[:, :-1]
+    wet_nb[:, :-1] |= wet[:, 1:]
+    shore = (d <= search_r) & ((np.abs(sess.z - wl) <= 5.5) | ((sess.z >= wl - 1.5) & (sess.z <= wl + 24.0) & wet_nb))
+    inset = _edge_inset(sess, 'port')
+    shore &= (sess.x >= inset) & (sess.x <= sess.ex - inset) & (sess.y >= inset) & (sess.y <= sess.ey - inset)
     ys, xs = np.nonzero(shore)
     if ys.size == 0:
         return wx, wy, 0.0, False
     # Sort candidate shoreline cells by proximity to click (subsample for speed)
-    step = max(1, ys.size // 220)
+    step = max(1, ys.size // 240)
     ys, xs = ys[::step], xs[::step]
     cx = sess.x[ys, xs]
     cy = sess.y[ys, xs]
     order = np.argsort(np.hypot(cx - wx, cy - wy))
 
-    for idx in order[:45]:
+    for idx in order[:55]:
         px, py = float(cx[idx]), float(cy[idx])
         best_ang, best_depth = None, 0.0
         for k in range(16):
             ang = (2.0 * math.pi * k) / 16.0
-            tx, ty = px + 120.0 * math.cos(ang), py + 120.0 * math.sin(ang)
+            tx, ty = px + 115.0 * math.cos(ang), py + 115.0 * math.sin(ang)
             bx, by = px - 105.0 * math.cos(ang), py - 105.0 * math.sin(ang)
             if not (40.0 <= tx <= sess.ex - 40.0 and 40.0 <= ty <= sess.ey - 40.0):
+                continue
+            if not (40.0 <= bx <= sess.ex - 40.0 and 40.0 <= by <= sess.ey - 40.0):
                 continue
             depth = wl - sess.z_at(tx, ty)
             back_h = sess.z_at(bx, by) - wl
@@ -704,9 +720,31 @@ def _cull_overlapping_scenery(sess: EditorSession, cx: float, cy: float, radius:
 
 
 def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray | None = None):
-    """Remove flooded/sheer-cliff trees & shrubs and keep all objects grounded to new z."""
+    """Generator finish hygiene pass (finish.py / vegetation.py rules):
+    - Removes trees, shrubs, and loose rocks that ended up underwater or on impassable cliffs.
+    - Prunes broken road pairs that ended up submerged or on sheer cliffs (>1.0) and reseats road Z.
+    - Keeps every gameplay object grounded cleanly.
+    """
     sl = st.slope_of(sess.z)
+    imp = _effective_impassable(sess)
     wl = sess.water_level
+
+    # Track broken road segment IDs (remove START+END pairs together so BFME2 never sees an orphan road node)
+    broken_road_prefixes = set()
+    for o in sess.objects:
+        if not _is_road_obj(o):
+            continue
+        rr, cc = sess.cell(float(o['x']), float(o['y']))
+        in_change = changed is None or bool(changed[rr, cc])
+        if not in_change:
+            continue
+        bad_slope = sl[rr, cc] > 1.02
+        bad_water = wl is not None and not sess.below and sess.z[rr, cc] < float(wl) - 4.0
+        if bad_slope or bad_water:
+            uid = _object_uid(o)
+            if uid.endswith(('_s', '_e', '_start', '_end')):
+                broken_road_prefixes.add(uid.rsplit('_', 1)[0])
+
     kept = []
     for o in sess.objects:
         k = _classify_template(o['template'])
@@ -715,15 +753,19 @@ def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray
             continue
         rr, cc = sess.cell(float(o['x']), float(o['y']))
         in_change = changed is None or bool(changed[rr, cc])
-        if in_change and k in ('tree', 'shrub') and not _is_road_obj(o):
-            if sl[rr, cc] > st.IMPASSABLE_SLOPE:
+        if _is_road_obj(o):
+            uid = _object_uid(o)
+            if broken_road_prefixes and uid.rsplit('_', 1)[0] in broken_road_prefixes:
                 continue
-            if wl is not None and not sess.below and sess.z[rr, cc] < float(wl) - 1.5:
-                continue
-        if in_change and k != 'bridge':
-            # BFME2 stores z=0 for terrain-snapped objects; road/bridge/custom z stay intact
-            if _is_road_obj(o):
+            if in_change:
                 o['z'] = float(sess.z[rr, cc])
+            kept.append(o)
+            continue
+        if in_change and k in ('tree', 'shrub', 'rock'):
+            if sl[rr, cc] > st.IMPASSABLE_SLOPE or (k != 'rock' and imp[rr, cc]):
+                continue
+            if wl is not None and not sess.below and sess.z[rr, cc] < float(wl) - (1.2 if k != 'rock' else 5.0):
+                continue
         kept.append(o)
     sess.objects = kept
 
@@ -1040,15 +1082,315 @@ def state_payload(project_id: str, project: dict) -> dict:
             'guardrail': sess.guardrail,
             'budgets': sess.budgets,
             'editable_objects': editable_objects_payload(sess),
+            'play_grid': st.build_playability_grid(
+                sess.z, sess.imp_ov, sess.water_level, sess.below, sess.border, sess.ex, sess.ey, size=80,
+            ),
+            'edge_insets': {
+                'base': round(_edge_inset(sess, 'base'), 1),
+                'site': round(_edge_inset(sess, 'site'), 1),
+                'port': round(_edge_inset(sess, 'port'), 1),
+                'lair': round(_edge_inset(sess, 'lair'), 1),
+                'farm': round(_edge_inset(sess, 'farm'), 1),
+                'scene': round(_edge_inset(sess, 'scene'), 1),
+                'asset': round(_edge_inset(sess, 'asset'), 1),
+            },
         }
 
 
-# ====================================================================== ACTION HANDLERS
+# ====================================================================== GENERATOR PLACEMENT RULES & RESCULPTING
 def _uv_to_world(sess: EditorSession, u: float, v: float) -> tuple[float, float]:
     return (
         max(10.0, min(sess.ex - 10.0, float(u) * sess.ex)),
         max(10.0, min(sess.ey - 10.0, (1.0 - float(v)) * sess.ey)),
     )
+
+
+def _uv_to_world_strict(sess: EditorSession, u: float, v: float) -> tuple[float, float]:
+    """Reject coordinates outside [0, 1] rather than clamping objects onto the map edge."""
+    fu, fv = float(u), float(v)
+    if not (0.0 <= fu <= 1.0 and 0.0 <= fv <= 1.0):
+        raise ValueError('Cannot place or move outside the playable map boundary.')
+    return fu * sess.ex, (1.0 - fv) * sess.ey
+
+
+def _edge_inset(sess: EditorSession, kind: str, radius: float = 110.0) -> float:
+    """Playable edge margin matching pipeline / economy / capturable_sites insets."""
+    span = min(sess.ex, sess.ey)
+    if kind == 'base':
+        return min(480.0, span * 0.18)
+    if kind == 'farm':
+        return min(280.0, span * 0.14)
+    if kind in ('site', 'lair'):
+        return min(260.0, span * 0.13)
+    if kind == 'port':
+        return min(200.0, span * 0.11)
+    if kind == 'scene':
+        return min(max(200.0, float(radius) + 40.0), span * 0.18)
+    return min(140.0, span * 0.08)
+
+
+def _spot_is_dry_walkable(sess: EditorSession, wx: float, wy: float,
+                          imp: np.ndarray, wdist: np.ndarray,
+                          inset: float, min_water: float, foot_r: float = 65.0) -> tuple[bool, str]:
+    """Check bounds, impassability, water clearance, and underground rock/chasm over a footprint."""
+    if not (inset <= wx <= sess.ex - inset and inset <= wy <= sess.ey - inset):
+        return False, f'Too close to the map border (keep at least {int(round(inset))}u inside playable edge).'
+    rr, cc = sess.cell(wx, wy)
+    if sess.below:
+        if sess.z[rr, cc] > st.UNDERGROUND_FLOOR + 30.0:
+            return False, 'Blocked: solid underground cavern rock wall (carve a hall here first).'
+        if sess.z[rr, cc] < st.UNDERGROUND_FLOOR - 30.0:
+            return False, 'Blocked: underground abyss chasm.'
+    if sess.water_level is not None and not sess.below:
+        if sess.z[rr, cc] < float(sess.water_level) + 0.5:
+            return False, 'Blocked: underwater (land structures require dry ground).'
+        if wdist[rr, cc] < min_water:
+            return False, f'Too close to water (needs at least {int(round(min_water))}u dry shoreline clearance).'
+    # Check local footprint cells for impassable cliffs / rock / cave walls
+    r_cells = max(1, int(round(foot_r / st.CELL)))
+    H, W = imp.shape
+    r0, r1 = max(0, rr - r_cells), min(H, rr + r_cells + 1)
+    c0, c1 = max(0, cc - r_cells), min(W, cc + r_cells + 1)
+    imp_patch = imp[r0:r1, c0:c1]
+    if imp_patch.size and float(imp_patch.mean()) > 0.18:
+        return False, 'Blocked: impassable cliff or rock wall (smooth or carve terrain first).'
+    return True, ''
+
+
+def _validate_placement(sess: EditorSession, kind: str, template: str,
+                        wx: float, wy: float, angle: float = 0.0,
+                        exclude_id: str | None = None, radius: float = 110.0) -> tuple[bool, float, str]:
+    """Validate placement against the generator's real playability rules (pipeline/economy/capturable_sites).
+
+    Returns (valid, adjusted_angle, error_reason).
+    """
+    from mapworkshop.mapkit import sites as mk_sites
+
+    imp = _effective_impassable(sess)
+    wdist = st.water_distance(sess.z, sess.water_level, below=sess.below)
+    span = min(sess.ex, sess.ey)
+
+    # Ports (ShipWright) have dedicated shoreline rules — never placed inland or off-map
+    if template == 'ShipWright' or kind == 'port':
+        if sess.below:
+            return False, angle, 'Ports (ShipWright) are Surface only and cannot be placed underground.'
+        if sess.water_level is None:
+            return False, angle, 'Ports require water on the map (enable Water Level or Carve Water first).'
+        inset = _edge_inset(sess, 'port')
+        if not (inset <= wx <= sess.ex - inset and inset <= wy <= sess.ey - inset):
+            return False, angle, f'Port too close to the map border (keep {int(round(inset))}u inside playable bounds).'
+        fx, fy = mk_sites.flag_position('ShipWright', wx, wy, angle)
+        f_inset = min(140.0, span * 0.08)
+        if not (f_inset <= fx <= sess.ex - f_inset and f_inset <= fy <= sess.ey - f_inset):
+            return False, angle, 'Port Capture Flag would land outside the playable map border.'
+        fr, fc = sess.cell(fx, fy)
+        if sess.z[fr, fc] < float(sess.water_level) + 0.5 or imp[fr, fc]:
+            return False, angle, 'Port Capture Flag needs dry, walkable land behind the dock.'
+        return True, angle, ''
+
+    inset = _edge_inset(sess, kind, radius=radius)
+    min_water = {'base': 180.0, 'farm': 105.0, 'site': 80.0, 'lair': 80.0, 'scene': 75.0}.get(kind, 35.0)
+    foot_r = {'base': 180.0, 'farm': 95.0, 'site': 85.0, 'lair': 85.0, 'scene': max(80.0, radius * 0.65)}.get(kind, 45.0)
+
+    # Shore landmarks/docks are allowed near water
+    is_shore_asset = template in ('LB_LightHouse', 'LBBoatRepairShack', 'ElvenShipWreck01', 'ElvenShipWreck02', 'ShireMill') or kind == 'dock'
+    if is_shore_asset:
+        min_water = 0.0
+
+    ok_spot, reason = _spot_is_dry_walkable(sess, wx, wy, imp, wdist, inset, min_water, foot_r=foot_r)
+    if not ok_spot:
+        return False, angle, reason
+
+    # Local relief limit matching pipeline.py:578 (prevents slapping an Outpost on a sheer mountain face)
+    if kind in ('site', 'lair', 'farm', 'base', 'scene'):
+        rr, cc = sess.cell(wx, wy)
+        r_chk = max(3, int(round((110.0 if kind != 'base' else 180.0) / st.CELL)))
+        H, W = sess.z.shape
+        patch = sess.z[max(0, rr - r_chk):min(H, rr + r_chk + 1), max(0, cc - r_chk):min(W, cc + r_chk + 1)]
+        max_relief = 145.0 if kind != 'base' else 185.0
+        if patch.size and float(np.ptp(patch)) > max_relief:
+            return False, angle, 'Ground is too steep/rugged here (smooth or flatten terrain first).'
+
+    # Clearance from other Fortresses / Sites / Lairs (generator separation rules)
+    base_clear = min(480.0, span * 0.19) if kind in ('site', 'lair') else (min(850.0, span * 0.32) if kind == 'base' else 0.0)
+    for o in sess.objects:
+        uid = _object_uid(o)
+        if exclude_id and (uid == exclude_id or (exclude_id.startswith('grp:') and _object_group(o) == exclude_id[4:])):
+            continue
+        if _is_road_obj(o):
+            continue
+        okind = _classify_template(o['template'])
+        ox, oy = float(o['x']), float(o['y'])
+        dist = math.hypot(wx - ox, wy - oy)
+        if okind == 'waypoint' and str(_prop_dict(o).get('waypointName') or '').startswith('Player_'):
+            if base_clear and dist < base_clear:
+                return False, angle, f'Too close to a player fortress (keep at least {int(round(base_clear))}u clear).'
+        elif okind in ('site', 'lair') and kind in ('site', 'lair'):
+            min_sep = min(220.0, span * 0.10)
+            if dist < min_sep:
+                return False, angle, f'Too close to another site or lair (keep {int(round(min_sep))}u apart).'
+        elif okind == 'farm' and kind == 'farm':
+            if dist < min(210.0, span * 0.10):
+                return False, angle, 'Too close to another AI farm site.'
+
+    # Paired CaptureFlag check for Outpost / Inn / SignalFire: ensure the flag also lands cleanly on dry walkable ground!
+    final_angle = float(angle)
+    if template in ('Outpost', 'Inn', 'SignalFire'):
+        f_inset = min(180.0, span * 0.09)
+        flag_ok = False
+        tried = [final_angle] + [final_angle + (2.0 * math.pi * k) / 12.0 for k in range(1, 12)]
+        for cand_ang in tried:
+            fx, fy = mk_sites.flag_position(template, wx, wy, cand_ang)
+            ok_f, _ = _spot_is_dry_walkable(sess, fx, fy, imp, wdist, f_inset, 35.0, foot_r=35.0)
+            if ok_f:
+                final_angle = cand_ang
+                flag_ok = True
+                break
+        if not flag_ok:
+            return False, angle, f'No dry walkable space around this spot for the {template} Capture Flag.'
+
+    return True, final_angle, ''
+
+
+def _resculpt_object_spot(sess: EditorSession, kind: str, template: str,
+                          wx: float, wy: float, angle: float,
+                          old_xy: tuple[float, float] | None = None,
+                          radius: float = 110.0, exclude_uid: str | None = None):
+    """Apply generator-grade organic pad leveling, old-spot healing, warped worn-earth texturing,
+    and scenery clearance matching terrain.py / pipeline.py / economy.py / texturing.py."""
+    from mapworkshop.mapkit import sites as mk_sites
+
+    changed = np.zeros(sess.z.shape, dtype=bool)
+    span = min(sess.ex, sess.ey)
+
+    # 1. Heal vacated spot when an object is moved
+    if old_xy is not None:
+        ox, oy = old_xy
+        heal_r = 260.0 if kind == 'base' else (110.0 if kind in ('site', 'lair') else 90.0)
+        sess.z, ch_old = st.relax_vacated_pad(sess.z, sess.x, sess.y, ox, oy, heal_r, sess.water_level, sess.below)
+        sess.labels = st.heal_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, ox, oy, heal_r, sess.water_level, sess.below)
+        changed |= ch_old
+
+    # 2. Organic pad leveling at the new spot (never fills water!)
+    if template == 'ShipWright' or kind == 'port':
+        # pipeline.py:1049: never level waterline under a Port; clear overlapping trees/rocks only
+        _cull_overlapping_scenery(sess, wx, wy, 145.0, exclude_uid=exclude_uid)
+        fx, fy = mk_sites.flag_position('ShipWright', wx, wy, angle)
+        _cull_overlapping_scenery(sess, fx, fy, 80.0, exclude_uid=exclude_uid)
+    elif kind == 'base':
+        flat_r = min(450.0, span * 0.22)     # terrain.START_FLAT
+        blend_r = min(750.0, span * 0.34)    # terrain.START_BLEND
+        sess.z, _, ch_new = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, flat_r, blend_r,
+                                           imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+        changed |= ch_new
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
+        sess.labels = st.paint_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, wx, wy, min(270.0, flat_r * 0.65), sess.water_level, sess.below)
+        _cull_overlapping_scenery(sess, wx, wy, min(420.0, flat_r * 0.95), exclude_uid=exclude_uid)
+    elif kind in ('site', 'lair'):
+        # pipeline.py:1050: exact 110 / 210 organic pad
+        sess.z, pad_z, ch_new = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 110.0, 210.0,
+                                               imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+        changed |= ch_new
+        if template in ('Outpost', 'Inn', 'SignalFire'):
+            fx, fy = mk_sites.flag_position(template, wx, wy, angle)
+            sess.z, _, ch_f = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 50.0, 105.0, target_z=pad_z,
+                                             imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+            changed |= ch_f
+            _cull_overlapping_scenery(sess, fx, fy, 85.0, exclude_uid=exclude_uid)
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
+        sess.labels = st.paint_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, wx, wy, 85.0, sess.water_level, sess.below)
+        _cull_overlapping_scenery(sess, wx, wy, 190.0 if kind == 'site' else 210.0, exclude_uid=exclude_uid)
+    elif kind == 'farm':
+        # economy.py:38: PAD_FLAT=165, PAD_BLEND=300 (scaled on small maps)
+        fr = min(165.0, span * 0.12)
+        br = min(300.0, span * 0.21)
+        sess.z, _, ch_new = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, fr, br,
+                                           imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+        changed |= ch_new
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
+        _cull_overlapping_scenery(sess, wx, wy, min(240.0, fr * 1.45), exclude_uid=exclude_uid)
+    elif kind == 'scene':
+        sess.z, _, ch_new = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, radius * 0.78, radius * 1.25,
+                                           imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+        changed |= ch_new
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
+        _cull_overlapping_scenery(sess, wx, wy, radius * 0.95, exclude_uid=exclude_uid)
+    else:
+        sess.z, _, ch_new = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 55.0, 105.0,
+                                           imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+        changed |= ch_new
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
+        _cull_overlapping_scenery(sess, wx, wy, 80.0, exclude_uid=exclude_uid)
+
+    if changed.any():
+        _cull_invalid_vegetation_and_reseat(sess, changed)
+    return changed
+
+
+def _do_auto_fix_objectives(sess: EditorSession) -> tuple[bool, str]:
+    """Repair stranded, flooded, or cliff-stuck objectives/lairs by re-leveling or nudging onto nearest valid ground."""
+    from mapworkshop.mapkit import sites as mk_sites
+
+    walk = _walkable_grid(sess)
+    H, W = walk.shape
+    b = sess.border
+    inner_walk = walk[b:H - b, b:W - b] if b else walk
+    starts = sess.starts()
+    reached = None
+    if starts:
+        sr = max(0, min(inner_walk.shape[0] - 1, int(round(starts[0][1] / st.CELL))))
+        sc = max(0, min(inner_walk.shape[1] - 1, int(round(starts[0][0] / st.CELL))))
+        if inner_walk[sr, sc]:
+            reached = fastflood.flood(inner_walk, [(sr, sc)])
+
+    fixed = 0
+    for o in list(sess.objects):
+        tpl = o['template']
+        if tpl not in ('Outpost', 'Inn', 'SignalFire') and tpl not in LAIR_TEMPLATES:
+            continue
+        kind = 'site' if tpl in SITE_TEMPLATES else 'lair'
+        uid = _object_uid(o)
+        ox, oy = float(o['x']), float(o['y'])
+        ang = float(o.get('angle', 0.0))
+        ok_here, adj_ang, _ = _validate_placement(sess, kind, tpl, ox, oy, ang, exclude_id=uid)
+        ir = max(0, min(inner_walk.shape[0] - 1, int(round(oy / st.CELL))))
+        ic = max(0, min(inner_walk.shape[1] - 1, int(round(ox / st.CELL))))
+        reach_ok = reached is None or bool(reached[ir, ic])
+        if ok_here and reach_ok:
+            continue
+
+        # Spiral search for nearest valid reachable dry ground
+        found = None
+        for rad in range(40, 960, 45):
+            for k in range(16):
+                th = (2.0 * math.pi * k) / 16.0
+                cx, cy = ox + rad * math.cos(th), oy + rad * math.sin(th)
+                ok_c, cand_ang, _ = _validate_placement(sess, kind, tpl, cx, cy, ang, exclude_id=uid)
+                if not ok_c:
+                    continue
+                cr = max(0, min(inner_walk.shape[0] - 1, int(round(cy / st.CELL))))
+                cc = max(0, min(inner_walk.shape[1] - 1, int(round(cx / st.CELL))))
+                if reached is not None and not reached[cr, cc]:
+                    continue
+                found = (cx, cy, cand_ang)
+                break
+            if found is not None:
+                break
+        if found is None:
+            continue
+        nx, ny, nang = found
+        o['x'], o['y'], o['angle'] = nx, ny, nang
+        if kind == 'site':
+            fi = _paired_flag_index(sess, o)
+            if fi is not None:
+                fx, fy = mk_sites.flag_position(tpl, nx, ny, nang)
+                sess.objects[fi]['x'], sess.objects[fi]['y'], sess.objects[fi]['angle'] = fx, fy, nang
+        _resculpt_object_spot(sess, kind, tpl, nx, ny, nang, old_xy=(ox, oy), exclude_uid=uid)
+        fixed += 1
+
+    if fixed == 0:
+        return False, 'All objectives are already on valid playable ground.'
+    return True, f'Repaired and re-graded terrain under {fixed} stranded objective(s).'
 
 
 def _find_obj_by_id(sess: EditorSession, oid: str) -> tuple[int, dict] | tuple[None, None]:
@@ -1059,7 +1401,7 @@ def _find_obj_by_id(sess: EditorSession, oid: str) -> tuple[int, dict] | tuple[N
 
 
 def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: float, angle: float):
-    """Add a capturable site (+ paired CaptureFlag), creep lair, farm, base, or asset."""
+    """Add a capturable site (+ paired CaptureFlag), creep lair, farm, base, or asset following generator rules."""
     from mapworkshop.mapkit import sites as mk_sites
 
     if template == 'Player_Start':
@@ -1070,24 +1412,28 @@ def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: floa
                 existing_nums.append(int(m.group(1)))
         if len(existing_nums) >= 8:
             return False, 'BFME2 supports at most 8 player fortresses.'
+        ok_p, adj_ang, reason = _validate_placement(sess, 'base', template, wx, wy, angle)
+        if not ok_p:
+            return False, reason
         nxt = next(i for i in range(1, 9) if i not in existing_nums)
-        sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 260.0, 380.0, imp_ov=sess.imp_ov)
-        _cull_overlapping_scenery(sess, wx, wy, 360.0)
         wp_name = f'Player_{nxt}_Start'
+        _resculpt_object_spot(sess, 'base', template, wx, wy, adj_ang)
         obj = _new_obj(
-            '*Waypoints/Waypoint', wx, wy, 0.0, angle,
+            '*Waypoints/Waypoint', wx, wy, 0.0, adj_ang,
             layer='Starts', owner='/team', uid=wp_name,
             extra=[('waypointID', 1, nxt), ('waypointName', 3, wp_name), ('waypointTypeOption', 3, '')],
         )
         sess.objects.append(obj)
-        return True, f'Added Player {nxt} Fortress.'
+        return True, f'Added Player {nxt} Fortress and graded start yard.'
 
     if template == 'ShipWright':
-        sx, sy, sang, ok = _find_shoreline_snap(sess, wx, wy)
-        if not ok:
+        sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)
+        if not snap_ok:
             return False, 'No valid shoreline found near click — add water or click closer to a shore.'
-        sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, sx, sy, 60.0, 120.0, target_z=float(sess.water_level) + 1.0, imp_ov=sess.imp_ov)
-        _cull_overlapping_scenery(sess, sx, sy, 140.0)
+        ok_p, sang, reason = _validate_placement(sess, 'port', 'ShipWright', sx, sy, sang)
+        if not ok_p:
+            return False, reason
+        _resculpt_object_spot(sess, 'port', 'ShipWright', sx, sy, sang)
         obj = _new_obj('ShipWright', sx, sy, 0.0, sang, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
         fx, fy = mk_sites.flag_position('ShipWright', sx, sy, sang)
         flg = _new_obj('CaptureFlag', fx, fy, 0.0, sang, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
@@ -1095,32 +1441,40 @@ def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: floa
         return True, 'Snapped Port (ShipWright) to shoreline facing open water.'
 
     if template in SITE_TEMPLATES:
-        sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 95.0, 175.0, imp_ov=sess.imp_ov)
-        _cull_overlapping_scenery(sess, wx, wy, 150.0)
-        obj = _new_obj(template, wx, wy, 0.0, angle, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
-        fx, fy = mk_sites.flag_position(template, wx, wy, angle)
-        flg = _new_obj('CaptureFlag', fx, fy, 0.0, angle, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
+        ok_p, adj_ang, reason = _validate_placement(sess, 'site', template, wx, wy, angle)
+        if not ok_p:
+            return False, reason
+        _resculpt_object_spot(sess, 'site', template, wx, wy, adj_ang)
+        obj = _new_obj(template, wx, wy, 0.0, adj_ang, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
+        fx, fy = mk_sites.flag_position(template, wx, wy, adj_ang)
+        flg = _new_obj('CaptureFlag', fx, fy, 0.0, adj_ang, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
         sess.objects.extend([obj, flg])
-        return True, f'Placed {template} + Capture Flag.'
+        return True, f'Placed {template} + Capture Flag and leveled organic pad.'
 
     if template in LAIR_TEMPLATES:
-        sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 90.0, 165.0, imp_ov=sess.imp_ov)
-        _cull_overlapping_scenery(sess, wx, wy, 130.0)
-        obj = _new_obj(template, wx, wy, 0.0, angle, layer='Objectives', owner='PlyrCreeps/teamPlyrCreeps')
+        ok_p, adj_ang, reason = _validate_placement(sess, 'lair', template, wx, wy, angle)
+        if not ok_p:
+            return False, reason
+        _resculpt_object_spot(sess, 'lair', template, wx, wy, adj_ang)
+        obj = _new_obj(template, wx, wy, 0.0, adj_ang, layer='Objectives', owner='PlyrCreeps/teamPlyrCreeps')
         sess.objects.append(obj)
-        return True, f'Placed {template}.'
+        return True, f'Placed {template} and leveled organic pad.'
 
     if template == 'FarmTemplate':
-        sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 55.0, 100.0, imp_ov=sess.imp_ov)
-        _cull_overlapping_scenery(sess, wx, wy, 70.0)
-        obj = _new_obj('FarmTemplate', wx, wy, 0.0, angle, layer='AI', owner='PlyrCivilian/teamPlyrCivilian')
+        ok_p, adj_ang, reason = _validate_placement(sess, 'farm', template, wx, wy, angle)
+        if not ok_p:
+            return False, reason
+        _resculpt_object_spot(sess, 'farm', template, wx, wy, adj_ang)
+        obj = _new_obj('FarmTemplate', wx, wy, 0.0, adj_ang, layer='AI', owner='PlyrNeutral/teamPlyrNeutral')
         sess.objects.append(obj)
-        return True, 'Placed AI Farm Site.'
+        return True, 'Placed AI Farm Site and leveled farm pad.'
 
     # Single asset / landmark
-    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 50.0, 95.0, imp_ov=sess.imp_ov)
-    _cull_overlapping_scenery(sess, wx, wy, 75.0)
-    obj = _new_obj(template, wx, wy, 0.0, angle, layer='EditorAsset', owner='PlyrCivilian/teamPlyrCivilian')
+    ok_p, adj_ang, reason = _validate_placement(sess, 'asset', template, wx, wy, angle)
+    if not ok_p:
+        return False, reason
+    _resculpt_object_spot(sess, 'asset', template, wx, wy, adj_ang)
+    obj = _new_obj(template, wx, wy, 0.0, adj_ang, layer='EditorAsset', owner='PlyrCivilian/teamPlyrCivilian')
     sess.objects.append(obj)
     return True, f'Placed {template}.'
 
@@ -1177,9 +1531,11 @@ def _do_refit_farms(sess: EditorSession, base_id: str | None, count: int = 6) ->
                     continue
                 if sess.water_level is not None and not sess.below and sess.z[rr, cc] < float(sess.water_level) + 4.0:
                     continue
-                sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 45.0, 85.0, imp_ov=sess.imp_ov)
-                _cull_overlapping_scenery(sess, fx, fy, 65.0)
-                sess.objects.append(_new_obj('FarmTemplate', fx, fy, 0.0, ang, layer='AI'))
+                sess.z, _, ch_f = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 110.0, 210.0,
+                                                 imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_f, sess.water_level, sess.below, sess.x, sess.y)
+                _cull_overlapping_scenery(sess, fx, fy, 150.0)
+                sess.objects.append(_new_obj('FarmTemplate', fx, fy, 0.0, ang, layer='AI', owner='PlyrNeutral/teamPlyrNeutral'))
                 placed_pts.append((fx, fy))
                 placed_total += 1
 
@@ -1326,10 +1682,13 @@ def _do_stamp_scene(sess: EditorSession, wx: float, wy: float, angle: float,
     idx = (int(variant_index) % len(entries)) if variant_index is not None else rng.randrange(len(entries))
     _weight, radius, items = entries[idx]
     rad = max(70.0, float(radius))
+    ok_sc, adj_ang, reason = _validate_placement(sess, 'dock' if kind == 'dock' else 'scene', kind, wx, wy, angle, radius=rad)
+    if not ok_sc:
+        return False, reason
 
-    # Level the footprint and clear trees/rocks underneath
-    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, rad * 0.78, rad * 1.25, imp_ov=sess.imp_ov)
-    _cull_overlapping_scenery(sess, wx, wy, rad * 0.95)
+    # Level the footprint organically and clear trees/rocks underneath
+    _resculpt_object_spot(sess, 'scene', kind, wx, wy, adj_ang, radius=rad)
+    angle = adj_ang
 
     gid = uuid.uuid4().hex[:8]
     ca, sa = math.cos(angle), math.sin(angle)
@@ -1484,28 +1843,31 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
         ok = True
         msg = ''
 
-        # -------------------- MOVE / ROTATE / DELETE / SWAP OBJECTS --------------------
+        # -------------------- MOVE / ROTATE / DELETE / SWAP / FIX OBJECTS --------------------
         if action == 'move_object':
             oid = str(params.get('id') or '')
             u, v = float(params.get('u', 0.5)), float(params.get('v', 0.5))
-            wx, wy = _uv_to_world(sess, u, v)
+            wx, wy = _uv_to_world_strict(sess, u, v)
 
             if oid.startswith('grp:'):
                 gid = oid[4:]
                 g = sess.scene_groups.get(gid)
                 if not g:
                     raise ValueError('Scene group not found.')
+                ok_m, _, reason = _validate_placement(sess, 'dock' if g['kind'] == 'dock' else 'scene', g['kind'], wx, wy, g.get('angle', 0.0), exclude_id=oid, radius=g['radius'])
+                if not ok_m:
+                    raise ValueError(reason)
+                old_xy = (float(g['cx']), float(g['cy']))
                 sess.push_undo(f"Move {g['label']}")
                 dx, dy = wx - g['cx'], wy - g['cy']
                 for o in sess.objects:
                     if _object_group(o) == gid:
-                        o['x'] = max(20.0, min(sess.ex - 20.0, float(o['x']) + dx))
-                        o['y'] = max(20.0, min(sess.ey - 20.0, float(o['y']) + dy))
+                        o['x'] = max(40.0, min(sess.ex - 40.0, float(o['x']) + dx))
+                        o['y'] = max(40.0, min(sess.ey - 40.0, float(o['y']) + dy))
                 g['cx'], g['cy'] = wx, wy
-                sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, g['radius'] * 0.78, g['radius'] * 1.25, imp_ov=sess.imp_ov)
-                _cull_overlapping_scenery(sess, wx, wy, g['radius'] * 0.85)
+                _resculpt_object_spot(sess, 'scene', g['kind'], wx, wy, g.get('angle', 0.0), old_xy=old_xy, radius=g['radius'], exclude_uid=oid)
                 terrain_changed = True
-                msg = f"Moved {g['label']}."
+                msg = f"Moved {g['label']} and re-graded terrain."
             else:
                 idx, obj = _find_obj_by_id(sess, oid)
                 if obj is None:
@@ -1513,37 +1875,32 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 from mapworkshop.mapkit import sites as mk_sites
 
                 tpl = obj['template']
-                sess.push_undo(f'Move {tpl}')
+                is_base = str(_prop_dict(obj).get('waypointName') or '').startswith('Player_')
+                kind = 'base' if is_base else ('port' if tpl == 'ShipWright' else ('site' if tpl in SITE_TEMPLATES else ('lair' if tpl in LAIR_TEMPLATES else ('farm' if tpl == 'FarmTemplate' else 'asset'))))
+                old_xy = (float(obj['x']), float(obj['y']))
+                cur_ang = float(obj.get('angle', 0.0))
+
                 if tpl == 'ShipWright':
                     sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)
-                    if snap_ok:
-                        wx, wy = sx, sy
-                        obj['angle'] = sang
-                obj['x'], obj['y'] = wx, wy
+                    if not snap_ok:
+                        raise ValueError('No valid shoreline found near drop spot for Port (ShipWright).')
+                    wx, wy, cur_ang = sx, sy, sang
+
+                ok_m, adj_ang, reason = _validate_placement(sess, kind, tpl, wx, wy, cur_ang, exclude_id=oid)
+                if not ok_m:
+                    raise ValueError(reason)
+
+                sess.push_undo(f'Move {tpl}')
+                obj['x'], obj['y'], obj['angle'] = wx, wy, adj_ang
                 if tpl in SITE_TEMPLATES:
                     fi = _paired_flag_index(sess, obj)
-                    fx, fy = mk_sites.flag_position(tpl, wx, wy, float(obj.get('angle', 0.0)))
+                    fx, fy = mk_sites.flag_position(tpl, wx, wy, adj_ang)
                     if fi is not None:
                         sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
-                        sess.objects[fi]['angle'] = float(obj.get('angle', 0.0))
-                    pad_r = 60.0 if tpl == 'ShipWright' else 95.0
-                    tz = float(sess.water_level) + 1.0 if (tpl == 'ShipWright' and sess.water_level is not None) else None
-                    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, pad_r, pad_r * 1.85, target_z=tz, imp_ov=sess.imp_ov)
-                    _cull_overlapping_scenery(sess, wx, wy, 140.0, exclude_uid=oid)
-                    terrain_changed = True
-                elif str(_prop_dict(obj).get('waypointName') or '').startswith('Player_'):
-                    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 260.0, 380.0, imp_ov=sess.imp_ov)
-                    _cull_overlapping_scenery(sess, wx, wy, 360.0, exclude_uid=oid)
-                    terrain_changed = True
-                elif tpl in LAIR_TEMPLATES:
-                    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 90.0, 165.0, imp_ov=sess.imp_ov)
-                    _cull_overlapping_scenery(sess, wx, wy, 125.0, exclude_uid=oid)
-                    terrain_changed = True
-                elif tpl == 'FarmTemplate':
-                    sess.z, _ = st.flatten_pad(sess.z, sess.x, sess.y, wx, wy, 50.0, 90.0, imp_ov=sess.imp_ov)
-                    _cull_overlapping_scenery(sess, wx, wy, 65.0, exclude_uid=oid)
-                    terrain_changed = True
-                msg = f'Moved {tpl}.'
+                        sess.objects[fi]['angle'] = adj_ang
+                _resculpt_object_spot(sess, kind, tpl, wx, wy, adj_ang, old_xy=old_xy, exclude_uid=oid)
+                terrain_changed = True
+                msg = f'Moved {tpl} and re-graded terrain to generator rules.'
 
         elif action == 'rotate_object':
             oid = str(params.get('id') or '')
@@ -1570,6 +1927,14 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 if obj is None:
                     raise ValueError('Object not found.')
                 from mapworkshop.mapkit import sites as mk_sites
+                if obj['template'] in SITE_TEMPLATES:
+                    fx, fy = mk_sites.flag_position(obj['template'], float(obj['x']), float(obj['y']), ang)
+                    imp = _effective_impassable(sess)
+                    wdist = st.water_distance(sess.z, sess.water_level, below=sess.below)
+                    f_inset = min(140.0, min(sess.ex, sess.ey) * 0.08)
+                    ok_f, f_reason = _spot_is_dry_walkable(sess, fx, fy, imp, wdist, f_inset, 20.0, foot_r=30.0)
+                    if not ok_f:
+                        raise ValueError(f'Cannot rotate there — Capture Flag would land on invalid ground ({f_reason})')
                 sess.push_undo(f"Rotate {obj['template']}")
                 obj['angle'] = ang
                 if obj['template'] in SITE_TEMPLATES:
@@ -1578,7 +1943,20 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                         fx, fy = mk_sites.flag_position(obj['template'], float(obj['x']), float(obj['y']), ang)
                         sess.objects[fi]['x'], sess.objects[fi]['y'] = fx, fy
                         sess.objects[fi]['angle'] = ang
+                        if obj['template'] != 'ShipWright':
+                            sess.z, _, ch_f = st.flatten_pad(sess.z, sess.x, sess.y, fx, fy, 45.0, 95.0,
+                                                             imp_ov=sess.imp_ov, water_level=sess.water_level, below=sess.below)
+                            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, ch_f, sess.water_level, sess.below, sess.x, sess.y)
+                            terrain_changed = True
                 msg = f"Rotated {obj['template']}."
+
+        elif action == 'auto_fix_objectives':
+            sess.push_undo('Fix stranded objectives')
+            ok, msg = _do_auto_fix_objectives(sess)
+            if ok:
+                terrain_changed = True
+            else:
+                sess.undo_stack.pop()
 
         elif action == 'delete_object':
             oid = str(params.get('id') or '')
@@ -1607,6 +1985,12 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                     d = np.hypot(sess.x - float(obj['x']), sess.y - float(obj['y']))
                     sess.imp_ov[d <= 150.0] = 0
                     terrain_changed = True
+                elif tpl in SITE_TEMPLATES or tpl in LAIR_TEMPLATES:
+                    # Gently heal the bare trampled ground where the deleted objective stood
+                    ox, oy = float(obj['x']), float(obj['y'])
+                    sess.z, _ = st.relax_vacated_pad(sess.z, sess.x, sess.y, ox, oy, 110.0, sess.water_level, sess.below)
+                    sess.labels = st.heal_worn_spot(sess.labels, sess.palette, sess.z, sess.x, sess.y, ox, oy, 110.0, sess.water_level, sess.below)
+                    terrain_changed = True
                 sess.objects = [o for i, o in enumerate(sess.objects) if i not in drop_indices]
                 msg = f'Deleted {tpl}.'
 
@@ -1614,7 +1998,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             tpl = str(params.get('template') or 'Outpost')
             u, v = float(params.get('u', 0.5)), float(params.get('v', 0.5))
             ang = float(params.get('angle', 0.0))
-            wx, wy = _uv_to_world(sess, u, v)
+            wx, wy = _uv_to_world_strict(sess, u, v)
             pts = mirror_points(wx, wy, ang, mirror, sess.ex, sess.ey, n_players)
             sess.push_undo(f'Add {tpl}')
             placed_n = 0
@@ -1626,8 +2010,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 last_m = s_msg
             if placed_n == 0:
                 sess.undo_stack.pop()
-                ok = False
-                msg = last_m
+                raise ValueError(last_m or f'Cannot place {tpl} here.')
             else:
                 terrain_changed = True
                 msg = last_m if placed_n == 1 else f'Added {placed_n}x {tpl} (mirrored).'
@@ -1691,7 +2074,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             kind = str(params.get('kind') or 'village')
             culture = str(params.get('culture') or 'rohan')
             var_i = params.get('variant')
-            wx, wy = _uv_to_world(sess, u, v)
+            wx, wy = _uv_to_world_strict(sess, u, v)
             pts = mirror_points(wx, wy, ang, mirror, sess.ex, sess.ey, n_players)
             sess.push_undo(f'Stamp {culture} {kind}')
             stamped = 0
@@ -1703,8 +2086,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 last_m = s_msg
             if stamped == 0:
                 sess.undo_stack.pop()
-                ok = False
-                msg = last_m
+                raise ValueError(last_m or 'Cannot stamp scene here.')
             else:
                 terrain_changed = True
                 msg = last_m if stamped == 1 else f'Stamped {stamped}x {culture.title()} {kind} (mirrored).'
@@ -1734,7 +2116,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 sess.has_water = True
                 water_changed = True
             if mode != 'passability':
-                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below)
+                sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
                 _cull_invalid_vegetation_and_reseat(sess, changed)
             terrain_changed = True
             msg = f'Applied {mode.replace("_", " ")} brush.'
@@ -1765,7 +2147,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                         sess.has_water = True
                         water_changed = True
                 all_changed |= ch
-            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below)
+            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below, sess.x, sess.y)
             _cull_invalid_vegetation_and_reseat(sess, all_changed)
             terrain_changed = True
             msg = f"Applied {action.replace('_', ' ')}."
@@ -1795,7 +2177,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                     sess.has_water = True
                     water_changed = True
                 all_changed |= ch
-            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below)
+            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below, sess.x, sess.y)
             _cull_invalid_vegetation_and_reseat(sess, all_changed)
             terrain_changed = True
             msg = f'Integrated {kind} into map terrain.'
@@ -1847,7 +2229,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             water_changed = True
             terrain_changed = True
             changed_all = np.ones(sess.z.shape, dtype=bool)
-            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed_all, sess.water_level, sess.below)
+            sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed_all, sess.water_level, sess.below, sess.x, sess.y)
             _cull_invalid_vegetation_and_reseat(sess, changed_all)
             msg = f'Water level set to {round(lvl, 1)}u.' if enabled else 'Drained global water plane.'
 
@@ -1938,7 +2320,7 @@ def import_heightmap(project_id: str, project: dict, png_bytes: bytes) -> dict:
         sess.push_undo('Import heightmap PNG')
         sess.z = st.import_heightmap_png(sess.z, sess.border, png_bytes)
         changed = np.ones(sess.z.shape, dtype=bool)
-        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below)
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, changed, sess.water_level, sess.below, sess.x, sess.y)
         _cull_invalid_vegetation_and_reseat(sess, changed)
         sess.edit_count += 1
         sess.last_message = 'Imported custom heightmap PNG.'
