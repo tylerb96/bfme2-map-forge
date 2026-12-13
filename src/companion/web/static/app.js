@@ -4023,7 +4023,6 @@ async function saveMap(d) {
   mapsStatus(`Saved "${d.title}".`);
   showMap(d.folder, true);
 }
-
 // Bulk selection controls + Activate/Deactivate + live Prefix Before -> After preview
 function updateBulkControls() {
   const n = manageSel.size;

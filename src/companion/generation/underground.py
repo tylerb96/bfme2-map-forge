@@ -2091,13 +2091,16 @@ def wall_spot(t, x, y, reach=140.0, gap=(6.0, 22.0), rock=None):
     goblin webs more than 60 from any wall, 20 with none within 120 - local/scratch/web_audit.py)."""
     if rock is None:
         rock = _raised_rock(t)
+    # Each rock mask's distance field is kept on t, with the mask itself: keyed by id() alone, a field outlived its
+    # mask (a temporary ~t.abyss), the address was reused by the next mask, and that one got the wrong field - the
+    # same map forged twice came out with or without its dwarf banners (FAULTS T-25).
     cache = t.__dict__.setdefault('_wall_fields', {})
     key = id(rock)
-    if key not in cache:
+    if key not in cache or cache[key][0] is not rock:
         d = distance_to(rock) * CELL
         gy, gx = np.gradient(d)
-        cache[key] = (d, gx, gy)
-    d, gx, gy = cache[key]
+        cache[key] = (rock, d, gx, gy)
+    _, d, gx, gy = cache[key]
     (rs, cs), dist = t.window(x, y, reach)
     sub = d[rs, cs]
     ok = (sub >= gap[0]) & (sub <= gap[1]) & (dist <= reach)
@@ -2231,13 +2234,14 @@ def decorate(m, t, objectives, seed):
         picks = list(range(len(rows_)))
         rng.shuffle(picks)
         lit = []
+        open_lip = ~t.abyss              # (one mask for every call: wall_spot keeps its field)
         for k_ in picks:
             if len(lit) >= 14:
                 break
             px, py = float(t.x[rows_[k_], cols_[k_]]), float(t.y[rows_[k_], cols_[k_]])
             if any(math.dist((px, py), q) < 320 for q in lit):
                 continue
-            w_ = wall_spot(t, px, py, reach=ramp, gap=(ramp * .25, ramp * .7), rock=~t.abyss)
+            w_ = wall_spot(t, px, py, reach=ramp, gap=(ramp * .25, ramp * .7), rock=open_lip)
             if not w_:
                 continue
             here = float(t.z[t.cell(w_[0], w_[1])])

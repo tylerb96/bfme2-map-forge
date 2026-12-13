@@ -242,6 +242,11 @@ class Terrain:
         if self.water_level is not None:
             self.water = self.z < self.water_level
             self.deep = self.z < self.water_level - DEEP_WATER
+            upper = getattr(self, 'upper_water', None)
+            if upper is not None:
+                # a waterfall's stream and tarn (falls.py): water at their own height, as deep as a river
+                self.water = self.water | upper
+                self.deep = self.deep | upper
             self.water_dist = distance_to(self.water) * CELL if self.water.any() else np.full(self.z.shape, 1e6)
         else:
             self.water = np.zeros(self.z.shape, bool)
@@ -526,9 +531,13 @@ FOLD = .92
 
 def mirror_strength(fairness):
     """How strongly free-for-all ground is mirrored between players, from the
-    Terrain dial: fully mirrored from 90 up (Mirror match), not at all at 20
-    or below, a blend between. Copies of shapes from FOLD (~75) up."""
-    return float(np.clip((fairness - 20.0) / 70.0, 0.0, 1.0))
+    Terrain dial: fully mirrored from 90 up (Mirror match), not at all at 50
+    or below, a blend between. Copies of shapes from FOLD (~87) up.
+    (Owner 2026-12-12: "balanced is still far too symmetrical and ring like ... The constant rings and symmetry is
+    not the point of the procedural generation." From 20 up, Balanced 60 was 86% the turned copy - landmass FREE
+    ((FOLD - mirror) / FOLD) ** 2 = .14; now about half, .53, and the dials near 50 copy no land at all: their
+    fairness is the even ground shares, the balance retries, the flow gates and the fair lair and site shares.)"""
+    return float(np.clip((fairness - 50.0) / 40.0, 0.0, 1.0))
 
 
 def relief_echo(mirror):
@@ -593,7 +602,7 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False, links=None, blocked=()):
+          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
@@ -694,17 +703,51 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         push = (FOLD - mirror) / FOLD * min(ex, ey) * .30
         turn = random.Random(seed + 1610).uniform(-math.pi, math.pi)
         lf_center = (center[0] + push * math.cos(turn), center[1] + push * math.sin(turn))
+    pair = None
+    if teams and len(teams) == 2 and landform in landforms.PAIRED:
+        prng = random.Random(seed + 1620)
+        from companion.generation import odds as _odds
+        spot = _odds.draw('landform_spot', [k for k, _ in landforms.SPOTS], [w for _, w in landforms.SPOTS], prng)
+        if spot != 'middle':
+            # across the line between the sides (flanks) or along it (forward), a fifth to a quarter of the map out
+            along = start_angle + (math.pi / 2 if spot == 'flanks' else 0.0)
+            reach = min(math.dist(s_, lf_center) for s_ in starts)
+            d = min(min(ex, ey) * prng.uniform(.2, .26), reach * .55) if spot == 'forward' else min(ex, ey) * prng.uniform(.2, .26)
+            pair = (d * math.cos(along), d * math.sin(along))
     z, form = landforms.apply(landform, z, x, y, sx, sy, starts, lf_center, (ex, ey), start_dist, level, rough, seed,
-                              START_BLEND, moat=waterform == 'lake' and mirror >= FOLD and symmetry > 1)
+                              START_BLEND, moat=waterform == 'lake' and mirror >= FOLD and symmetry > 1, pair=pair)
     form['center'] = lf_center
+    if pair is not None and form.get('pair'):
+        form['spot'] = spot
+    if landmass not in ('islands', 'island_chain'):
+        # Extra main features beside the landform (landforms.extras): more on bigger maps, each shape repeated in
+        # every share of a fair map.
+        if form.get('spots'):
+            taken = [(p, form['spot_radius']) for p in form['spots']]
+        elif form.get('radius'):
+            taken = [(lf_center, form['radius'])]
+        elif form.get('central_lake'):
+            taken = [(lf_center, form['lake_radius'] * 2.0)]
+        else:
+            taken = []
+        fair_x = mirror >= FOLD and symmetry > 1
+        for k, (kind, spots_, scale) in enumerate(landforms.extras(starts, center, (ex, ey), seed, symmetry, start_angle,
+                                                                   fair_x, START_BLEND, taken,
+                                                                   farm_reach=_farm_reach(farm_min))):
+            z, info_k = landforms.apply(kind, z, x, y, sx, sy, starts, center, (ex, ey), start_dist, level, rough,
+                                        seed + 37 * (k + 1), START_BLEND, spots=spots_, scale=scale)
+            form.setdefault('extras', []).append(info_k)
     # Natural and Wild (`loose`, the terrain dial under 50): the map's main feature - a great lake,
     # the inland sea, the crown of heights, the landmark - goes off the middle with the landform
     # (owner 2026-11-29: "for balanced maps the centering is great, but for less fair maps like
     # natural and wild I expect more variation"). Mirror and Balanced keep it centred.
     t_loose = bool(loose)
     varied = varied and mirror >= FOLD and symmetry > 1
+    z_pre_pieces = z
     z, pieces = landforms.set_pieces(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror,
                                      START_BLEND, extra=form.get('extra_pieces'), varied=varied)
+    pieces_dug = z < z_pre_pieces - 3        # the gullies, dells and hollows (kept dry below, once the water's known)
+    del z_pre_pieces
     form['pieces'] = pieces
     z, hero = landforms.hero(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough, seed, mirror, START_BLEND)
     form['hero'] = hero
@@ -739,7 +782,9 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     z, rock_mask, rock_lift, massif = landforms.massifs(z, x, y, sx, sy, starts, center, (ex, ey), start_dist, rough,
                                                         seed, mirror if symmetry > 1 else 0.0, fold=symmetry,
                                                         start_angle=start_angle, choice=rock, farm_min=farm_min,
-                                                        vary=funnels, crown_at=lf_center if t_loose else None)
+                                                        vary=funnels, crown_at=lf_center if t_loose else None,
+                                                        team_ids=([k for k, n in enumerate(teams) for _ in range(n)]
+                                                                  if teams and len(teams) > 1 else None))
     form['massif'] = massif
     # 3d''. Barriers between neighbours a free-for-all layout blocks (layouts.py: grids, dice, staggered rows - so
     # every base faces about as many bases directly): a ridge of rock on the two bases' shared border, and a mass at
@@ -780,6 +825,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     from companion.generation import landmass as landmass_module
     landmass_module.FREE = float(np.clip((FOLD - mirror) / FOLD, 0, 1)) ** 2 if symmetry > 1 else 1.0
     landmass_module.LOOSE = t_loose
+    landmass_module.DIAL = 60.0 if dial is None else float(dial)
+    landmass_module.PATTERN = links is not None          # the bases off the ring (layouts.py: free, grid, dice, rows)
     sea_mask, bars, sea_info = landmass_module.sea(landmass, x, y, sx, sy, starts, center, (ex, ey), seed,
                                                    mirror >= FOLD and symmetry > 1, teams, farm_min,
                                                    second_bars=funnels)
@@ -865,6 +912,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     elif waterform in ('pools', 'marsh', 'lake', 'lakes'):
         river_count = min(river_count, 1)
     central = form.get('central_lake') and hs.water_frequency > .15
+    extra_lakes = [e for e in form.get('extras', []) if e.get('central_lake')] if hs.water_frequency > .15 else []
     if central:
         river_count = min(river_count, 1)
     great = waterform == 'lake' and not central
@@ -872,10 +920,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     # plateau as a moat (the hill an island), or in a crater's sunken floor.
     rise = form.get('form') in ('hill', 'plateau') and bool(form.get('radius'))
     crater = form.get('form') == 'crater' and bool(form.get('radius'))
-    if (central or great or river_count or waterform in ('pools', 'marsh', 'lakes') or sea_level is not None
+    if (central or great or extra_lakes or river_count or waterform in ('pools', 'marsh', 'lakes') or sea_level is not None
             or (hs.water_frequency > .45 and rng.random() < hs.water_frequency)):
         t.water_level = float(math.floor(np.percentile(t.z[border:-border, border:-border], 1) - 6))
         t.water_level = max(t.water_level, 8.0) if sea_level is None else sea_level
+        _dry_hollows(t, pieces_dug)
         moat = None
         if great and not (fair and (rise or crater)):
             # A great lake (the Sea of Rhun, the Long Lake), made before the
@@ -912,6 +961,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                 inner_min, mid_water = 0.0, bool(central or great)
             if landmass in ('isthmus', 'bay') and not mid_water:
                 inner_min = max(inner_min, 400.0)     # the seas lie down the gaps: rivers feed them, never cut the middle
+            isle_r = (form.get('landmass') or {}).get('isle')
+            if landmass == 'inland_sea' and isle_r:
+                # the streams end in the sea, short of its island: run to the very middle they cut the island into
+                # wedges along the share lines (verification set 2026-12-11, chetwood_ffa6: six spokes)
+                inner_min = max(inner_min, isle_r * 2.0)
             # Where pools, marsh or lakes are the point, any river is a stream
             # feeding them, so it doesn't steal the show.
             done = _radial_rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided',
@@ -934,14 +988,27 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             else:
                 for k in range(rng.randint(3, 6)):
                     _lake(t, wseed + k, rng, avoid=center, radius=rng.uniform(110, 210))
+        for e in ([form] if central and form.get('spots') else []) + extra_lakes:
+            # a lake in each bowl of a paired basin or an extra one, each copy the first turned with its share (a
+            # fair map's alike)
+            for k, at in enumerate(e['spots']):
+                keep_a = t.start_angle
+                t.start_angle = start_angle + 2 * math.pi * k / len(e['spots'])
+                _sym_lake(t, wseed, rng, at, e['lake_radius'], 1, central=False)
+                t.start_angle = keep_a
         if central:
-            _lake(t, wseed, rng, at=form.get('center', center), radius=form['lake_radius'], sym=n if fair else 0)
+            if not form.get('spots'):
+                _lake(t, wseed, rng, at=form.get('center', center), radius=form['lake_radius'], sym=n if fair else 0)
         elif great and fair and crater:
             _lake(t, wseed, rng, at=center, radius=form['radius'] * rng.uniform(.5, .62), central=True, sym=n)
         # Rivers & lakes promises lakes even when the landform already set one in the middle (it was an else-if:
         # a basin's central lake left the option with that one lake - knobs 2026-12-01).
+        # Extra ponds by chance - on a map of the usual rivers and ponds only (owner 2026-12-11: "we get mostly the
+        # generic ponds, lakes, and hills"): a braided river, a marsh, scattered pools or a great lake is that map's
+        # water, not one more map of ponds. (The roll is still made, so the other dice keep their order.)
         if waterform == 'lakes' or (not central and not (great and fair and crater)
-                                    and hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7):
+                                    and hs.water_frequency > .3 and rng.random() < .25 + hs.water_frequency * .7
+                                    and waterform == 'auto'):
             if fair:
                 made = _wedge_ponds(t, wseed, rng, center, start_angle, n, small=n > 4 and waterform != 'lakes')
                 if waterform == 'lakes' and not made:
@@ -1024,6 +1091,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             t.corridors = list(t.corridors) + made
             t.corridor_dist = distance_to(_rasterize(t, t.corridors)) * CELL
             _wear(t, seed)
+    # 5b. The front between two sides (front.py, map flow P3): a wall of rock along the frontier with the gaps the
+    # flow kind asks for, the roads sent through them. After the roads, so no road cuts it a pass of its own.
+    if front and not os.environ.get('BFME2_NO_FRONT'):
+        from companion.generation import front as front_mod
+        made_front = front_mod.shape(t, front, seed, center)
+        if made_front:
+            form['front'] = made_front
     # 6. Calm fields and levels: the real maps' open ground is flat (official and community maps: 72% flat,
     # 12% gentle; ours 23-63% flat, 22-42% gentle lumps), and designed maps stand it on 2-3 levels joined by
     # banks and ramps (local/scratch/relief.py). Terraces were tried first and failed the eye test (contour
@@ -1992,14 +2066,16 @@ def _feeder(t, lake, rng, seed):
     return True
 
 
-def _meander(line, amplitude, seed):
+def _meander(line, amplitude, seed, wave=900.0, ripple=230.0, ease=300.0):
+    # wave/ripple: the bends' lengths; ease: how far from each end they fade in. The defaults suit long rivers;
+    # a short stream needs its own, or it comes out ruler-straight (a 600-long stream was all ease and no bend).
     pts = resample(line, 40.0)
     if len(pts) < 4:
         return line
     s = np.arange(len(pts)) * 40.0
-    off = amplitude * gradient_noise(s, np.full_like(s, .37), 900.0, seed)
-    off += .35 * amplitude * gradient_noise(s, np.full_like(s, 2.71), 230.0, seed + 1)
-    taper = np.minimum(1, np.minimum(s, s[-1] - s) / 300.0)
+    off = amplitude * gradient_noise(s, np.full_like(s, .37), wave, seed)
+    off += .35 * amplitude * gradient_noise(s, np.full_like(s, 2.71), ripple, seed + 1)
+    taper = np.minimum(1, np.minimum(s, s[-1] - s) / ease)
     out = []
     for i, (px, py) in enumerate(pts):
         ax, ay = pts[max(0, i - 1)]
@@ -2137,8 +2213,12 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
             p = near[1]
             a = math.atan2(p[1] - at0[1], p[0] - at0[0])
             start = (at0[0] + math.cos(a) * radius * .7, at0[1] + math.sin(a) * radius * .7)
+            # bends sized to the stream's own length (with the river's, a short link to a pond came out straight -
+            # canals between the ponds, water eye review 2026-12-11)
+            run = math.dist(start, p)
             line = _meander([start, ((start[0] + p[0]) / 2, (start[1] + p[1]) / 2), p],
-                            amplitude=frng.uniform(80, 150), seed=seed + 4041)
+                            amplitude=frng.uniform(80, 150), seed=seed + 4041,
+                            wave=max(260.0, run * .7), ripple=max(90.0, run * .22), ease=min(300.0, run * .15))
             copies = []
             for i in range(n):
                 turn = 2 * math.pi * i / n
@@ -2157,11 +2237,13 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
 
 LAKE_SHAPES = ('round', 'long', 'lobed', 'twin', 'crescent', 'branched')
 COMPACT_SHAPES = ('lobed', 'long', 'lobed', 'round')   # round rarest: a round pond reads as a crater
+MIDDLING_SHAPES = ('twin', 'crescent')
 
 
 def _lake_kind(radius, rng):
     """One lake shape for a lake of this size (see _lake_field)."""
-    return rng.choice(LAKE_SHAPES if radius >= 300 else COMPACT_SHAPES)
+    return rng.choice(LAKE_SHAPES if radius >= 300 else COMPACT_SHAPES + MIDDLING_SHAPES if radius >= 200
+                      else COMPACT_SHAPES)
 
 
 def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
@@ -2174,14 +2256,32 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
     if kind is None:
         # A pond is too small for narrow arms or a neck: they would be all
         # wadeable shelf. It takes one of the compact shapes.
-        kind = drawn if radius >= 300 or drawn in COMPACT_SHAPES else COMPACT_SHAPES[shape_rng.randrange(len(COMPACT_SHAPES))]
+        # A middling lake (200-300) may still be twin pools or a crescent: limited to lobed, long and round ovals,
+        # lakes read as "the generic ponds" (owner 2026-12-11); only the branched arms want a big lake.
+        kind = drawn if radius >= 300 or drawn in COMPACT_SHAPES or (radius >= 200 and drawn in MIDDLING_SHAPES) \
+            else COMPACT_SHAPES[shape_rng.randrange(len(COMPACT_SHAPES))]
     theta = shape_rng.uniform(0, math.pi) + turn
     dx, dy = t.x - px, t.y - py
     u = dx * math.cos(theta) + dy * math.sin(theta)
     v = -dx * math.sin(theta) + dy * math.cos(theta)
     if kind == 'long':
         e = shape_rng.uniform(1.8, 2.6)
-        d = np.hypot(u / (radius * e ** .5), v * e ** .5 / radius)
+        # bowed a little and fuller at one end, as a mere lies along its valley: a bare ellipse read as stamped (eight
+        # plain ovals round Harad's middle, dark-lands review 2026-12-11). Own dice: the lake's other draws keep.
+        lr = random.Random(shape_seed + 17)
+        half_len = radius * e ** .5
+        un = np.clip(u / half_len, -1.5, 1.5)
+        v2 = v - lr.uniform(-.3, .3) * half_len * (un * un - .35)
+        fuller = 1 + lr.choice((-1, 1)) * lr.uniform(.12, .25) * un
+        # ...and it wanders along its length and widens and narrows as it goes: bowed alone it was still a smooth
+        # leaf, a dozen of them a stamped pattern (forest review 2026-12-11, chetwood_ffa6). The shore's own noise
+        # below is too fine to show on so thin a lake.
+        half_w = radius / e ** .5
+        v2 = v2 - lr.uniform(.35, .6) * half_w * fbm(u, np.full_like(u, 3.1), scale=half_len * .55, seed=shape_seed + 19,
+                                                     octaves=2)
+        fuller = fuller * (1 + lr.uniform(.2, .32) * fbm(u, np.full_like(u, 7.3), scale=half_len * .4,
+                                                         seed=shape_seed + 23, octaves=2))
+        d = np.hypot(u / half_len, v2 * e ** .5 / (radius * fuller))
     elif kind == 'lobed':
         k = shape_rng.choice((2, 3, 4))
         amp, phase = shape_rng.uniform(.15, .28), shape_rng.uniform(0, math.tau)
@@ -2460,6 +2560,12 @@ def _sym_lake(t, seed, rng, at, radius, n, central=True, great=False):
         outline = 1 + amp * np.cos(n * (ang - start_a) + phase)
     detail = 1 + .1 * fbm(t.sx, t.sy, scale=max(120.0, radius * .55), seed=seed + 4411, octaves=3)
     d = np.hypot(dx, dy) / (radius * outline * detail)
+    if not central and not great:
+        # A lake in an extra hollow (landforms.extras) takes the varied shapes of the land's own lakes - a long mere,
+        # lobed, twin pools, a crescent - turned with its copy on a fair map: a round pond in a round hollow read as
+        # stamped (dale_2v2, north review 2026-12-11). Own dice, the same for every copy.
+        d, kind = _lake_field(t, px, py, radius, random.Random(seed + 4412), start_a, seed + 4413)
+        kind = f'extra {kind}'
     depth = (13 if radius < 450 else 18) * shape_rng.uniform(.85, 1.3)
     # The walkable shelf is narrow on any lake: in proportion on a pond, so
     # even a small one is deep water except at its very edge.
@@ -3058,3 +3164,51 @@ def lake_shore(t, offset=14.0, step_deg=5):
                 continue
             out.append((px, py, math.atan2(-sa, -ca)))
     return out
+
+
+def ease_rock(t, points, reach=1550.0):
+    """Take the impassable rock back round `points` (bases short of farm sites): within `reach` it sinks to the
+    ground it stood on, easing out over the last 350. The fallback for the land coming first (owner 2026-12-11):
+    the rock is laid without regard for farm rings, and pulled back only where a base then can't fit its
+    minimum. An uneven-teams pocket's wall stays. Returns True if any rock moved."""
+    lift = getattr(t, 'rock_lift', None)
+    if lift is None or getattr(t, 'rock', None) is None or not t.rock.any() or not points:
+        return False
+    cut = np.zeros(t.z.shape)
+    for x, y in points:
+        cut = np.maximum(cut, 1 - smoothstep(reach - 350, reach, np.hypot(t.x - x, t.y - y)))
+    hard = getattr(t, 'hard', None)
+    if hard is not None:
+        cut = cut * ~hard
+    if not (t.rock & (cut > 0)).any():
+        return False
+    t.z = t.z - lift * cut
+    t.rock_lift = lift * (1 - cut)
+    t.rock = t.rock & ~((cut >= .5) | ((cut > 0) & (t.rock_lift <= 20)))
+    t.refresh()
+    return True
+
+
+def _farm_reach(farm_min):
+    """How far out a base's farm rings go (landmass.farm_reach; imported late, as landmass imports this module)."""
+    from companion.generation import landmass as landmass_module
+    return landmass_module.farm_reach(farm_min)
+
+
+def _dry_hollows(t, dug):
+    """A set piece's gully, dell or hollow dug below the water line fills as a smooth pond of its own, with none of a
+    lake's shoreline: thin stamped ovals, the same in every share of a fair map (forest review 2026-12-11, six beside
+    chetwood's outposts; on main too). The water line is the map's lowest 1% less 6, so a gully - well under 1% of
+    the map - can fall below it. Its floor is kept just above the water instead, a dry hollow as it was meant;
+    one that water from elsewhere reaches (a sea, a river's lake) is left to it."""
+    if dug is None or not dug.any() or t.water_level is None:
+        return
+    low = t.z < t.water_level + 1.5
+    alone = low & dug
+    if not alone.any():
+        return
+    from companion.generation.fastflood import flood
+    other = low & ~dug
+    if other.any():
+        alone &= ~flood(low, np.argwhere(other))
+    t.z = np.where(alone, t.water_level + 1.5, t.z)

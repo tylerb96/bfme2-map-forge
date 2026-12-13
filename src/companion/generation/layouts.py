@@ -4,7 +4,8 @@ like mountains or rivers or lakes or canyons to create barriers to ensure each t
 neighbors able to attack them directly").
 
 layout(kind, n, extent, rng): base positions - 'ring', 'grid' (each base in the middle of its own equal cell: 2x2, 2x3,
-2x4, 3x3), 'dice' (corners, side middles, one in the middle when odd), 'stagger' (two rows set like bricks).
+2x4, 3x3), 'dice' (corners, side middles, one in the middle when odd), 'stagger' (two rows set like bricks), 'free'
+(drawn anywhere on the map, kept apart, then nudged till each base has about the same ground - no ring, no grid).
 links(starts): who faces whom directly (a Gabriel graph: no other base in the circle on their line).
 even(starts, links, rng): which links to block - by a barrier the terrain lays on their shared border (terrain
 barriers) - so every base has about as many fronts, never fewer than two, the graph kept whole.
@@ -12,8 +13,12 @@ choose(n, extent, rng): the layout drawn by chance for a free-for-all (pipeline)
 import math
 import random
 
-KINDS = ('ring', 'grid', 'dice', 'stagger')
-WEIGHTS = {'ring': .35, 'grid': .25, 'dice': .2, 'stagger': .2}
+KINDS = ('ring', 'grid', 'dice', 'stagger', 'free')
+WEIGHTS = {'ring': .35, 'grid': .25, 'dice': .2, 'stagger': .2, 'free': .35}
+# The ring's weight by the Bases dial: a third of it at 50 and below, all of it from 90 (owner 2026-12-12: "balanced is
+# still far too symmetrical and ring like ... The constant rings and symmetry is not the point of the procedural
+# generation").
+RING_LOW = .3
 FORCE = None           # tests and studies: always this kind where it fits
 
 
@@ -84,7 +89,52 @@ def layout(kind, n, extent, rng, margin=.2):
         if not wide:
             pts = [(cx + (y - cy) * ex / ey, cy + (x - cx) * ey / ex) for x, y in pts]
         return pts
+    if kind == 'free':
+        return _free(n, extent, rng, margin * .85)
     raise ValueError(kind)
+
+
+def _free(n, extent, rng, margin):
+    """n bases anywhere on the map: random spots kept apart (at least min(2,300, .65 of the even spacing)), drawn again
+    until every base's own ground - the part of the map nearer to it than to any other - is within a quarter of the
+    others' (the closest of 300 draws otherwise). No step towards the middle of each one's ground: that settles 3-6
+    bases into an even triangle, square or ring round the middle every time (local/scratch/freelay/ringness2.py: the
+    spread of their distances from the middle .05 -> ~.2); past six, a gentle one evens the shares."""
+    from companion.generation import symmetry
+    import numpy as np
+    ex, ey = extent
+    lo_x, hi_x, lo_y, hi_y = ex * margin, ex * (1 - margin), ey * margin, ey * (1 - margin)
+    # (7-8 bases stand on a map 15% wider - pipeline.BIG_ROOM - and keep the spacing they'd have had on the plain one)
+    gap = min(2300.0, (.65 if n <= 6 else .65 / 1.15) * math.sqrt(ex * ey / n))
+    g = 48
+    ys, xs = np.mgrid[0:g, 0:g]
+    px, py = (xs + .5) / g * ex, (ys + .5) / g * ey
+
+    def ratio(pts):
+        p = np.array(pts)
+        own = ((px[None] - p[:, 0, None, None]) ** 2 + (py[None] - p[:, 1, None, None]) ** 2).argmin(0)
+        a = np.bincount(own.ravel(), minlength=n)
+        return a.max() / max(a.min(), 1)
+    best = None
+    for _ in range(300):
+        pts = []
+        for _ in range(n):
+            for _ in range(30):
+                p = (rng.uniform(lo_x, hi_x), rng.uniform(lo_y, hi_y))
+                if all(math.dist(p, q) >= gap for q in pts):
+                    pts.append(p)
+                    break
+        if len(pts) < n:
+            continue
+        r = ratio(pts)
+        if best is None or r < best[0]:
+            best = (r, pts)
+        if r <= 1.25:
+            break
+    if best is None:                         # no room to keep them apart at random: the ring's places
+        return layout('ring', n, extent, rng)
+    pts = best[1]
+    return symmetry.even_out(pts, extent, .3, min_gap=gap) if n > 6 else pts
 
 
 def links(starts):
@@ -145,27 +195,40 @@ def even(starts, ls, rng):
     return sorted(open_), blocked
 
 
-def choose(n, extent, rng):
+def choose(n, extent, rng, dial=60.0, middle_free=False, want=None, rows=True):
     """A free-for-all's layout, by chance among those that suit n bases on this map's shape: (kind, starts, open
-    links, blocked links). A rectangle leans to grids and staggered rows, a square to rings and dice."""
+    links, blocked links). A rectangle leans to grids and staggered rows, a square to rings and dice. want: the
+    player's pick, taken where it fits (else drawn as Auto; the pipeline says so)."""
     from companion.generation import odds
     ex, ey = extent
     oblong = max(ex, ey) / min(ex, ey) > 1.15
-    kinds = ['ring']
-    if n in (4, 6, 8, 9):
+    kinds = ['ring', 'free'] if not (n >= 6 and max(ex, ey) / min(ex, ey) > 1.05) else ['free']   # (a ring of 6+ squashed: one narrow way)
+    if n in (4, 6, 8) or (n == 9 and not middle_free):
         kinds.append('grid')
-    if 4 <= n <= 8:
+    if 4 <= n <= 8 and not (middle_free and n % 2):
         kinds.append('dice')
-    if n >= 4:
+    if n >= 4 and rows:
         kinds.append('stagger')
-    weights = [WEIGHTS[k] * (1.5 if oblong and k in ('grid', 'stagger') else 1.3 if not oblong and k in ('ring', 'dice')
-                             else 1.0) for k in kinds]
+    ring = RING_LOW + (1 - RING_LOW) * min(max((dial - 50.0) / 40.0, 0.0), 1.0)
+    # ...and the free layout the likelier the lower the dial (1.7 times its weight at 50 and below, plain from 90)
+    weights = [WEIGHTS[k] * (ring if k == 'ring' else 2 - ring if k == 'free' else 1.0) * (
+        1.5 if oblong and k in ('grid', 'stagger') else 1.3 if not oblong and k in ('ring', 'dice') else 1.0)
+        for k in kinds]
     kind = odds.draw('layout', kinds, weights, rng)
     if FORCE in kinds:
         kind = FORCE
+    if want in kinds:           # the player's pick (Base layout), where it fits this many bases on this land
+        kind = want
     if kind == 'ring':
         return 'ring', None, None, []
     starts = layout(kind, n, extent, rng)
+    for _ in range(8 if middle_free and kind == 'free' else 0):
+        if min(math.dist(p, (ex / 2, ey / 2)) for p in starts) > .26 * min(ex, ey):
+            break
+        starts = layout(kind, n, extent, rng)
+    else:
+        if middle_free and kind == 'free':
+            return 'ring', None, None, []
     open_, blocked = even(starts, links(starts), rng)
     if n == 4 and kind in ('grid', 'dice') and not blocked and rng.random() < .6:
         # Four bases round an open middle face each other across it too; often the middle holds a barrier (a mass of

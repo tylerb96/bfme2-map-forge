@@ -49,7 +49,8 @@ class Ecology:
     tree_gap: tuple = (42.0, 85.0)      # spacing at forest core, at forest edge (world units)
     rockiness: float = 0.4              # 0..1 scales boulder groups and scree
     meadow_density: float = 0.5         # 0..1 scales meadow tufts
-    snowline: float | None = None       # terrain height above which snow is painted, if any
+    snowline: float | None = None       # how far above the bases' ground snow is painted, if any (pipeline turns
+                                        # it into a height for the map: the ground's own level varies by ~150)
     stream_bias: float = 0.0            # >0 favours narrow fordable streams over rivers
 
 
@@ -172,7 +173,7 @@ ECOLOGIES = {
         rocks_large=['SnowyRock08', 'SnowyRock14', 'SnowyRock04', 'IronHillsRockyOutcropping04', 'IronHillsRockyOutcropping03'],
         rocks_small=['SnowyRock02', 'SnowyRock07', 'SnowyRock17', 'DarkRockGrey02'],
         deadwood=['TreeSnowyDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'Wolf'], remains=_REMAINS,
-        forest_cover=0.1, tree_gap=(40.0, 80.0), rockiness=0.9, meadow_density=0.25, snowline=260.0),
+        forest_cover=0.1, tree_gap=(40.0, 80.0), rockiness=0.9, meadow_density=0.25, snowline=110.0),
     'harad': Ecology(
         textures=dict(bed='SandType3wet', shore='SandType3wet', grass='SandMediumType13', grass_alt='LotRSandType02',
                       grass_lush='LotRSandType01', litter='SandType3med', dirt='DirtHarad02', track='DirtHarad01',
@@ -212,7 +213,7 @@ ECOLOGIES = {
         under_shrubs=['SnowyShrub05'], ground_cover=[], meadow=['OptGrass09', 'OptBushLG07', 'EttenmoorsShrub02'],
         riparian=_RIPARIAN, rocks_large=['IronHillsRockyOutcropping04', 'IronHillsRockyOutcropping03'] + _GENERIC_ROCKS_LARGE[:3],
         rocks_small=_GENERIC_ROCKS_SMALL, deadwood=['TreeIronHillsDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'ElkMale'],
-        remains=_REMAINS, forest_cover=.12, tree_gap=(40.0, 80.0), rockiness=.85, meadow_density=.35, snowline=300.0),
+        remains=_REMAINS, forest_cover=.12, tree_gap=(40.0, 80.0), rockiness=.85, meadow_density=.35, snowline=210.0),
     'dale': Ecology(
         textures=dict(bed='RocksMud05', shore='SandType3wet', grass='GrassIronHills02', grass_alt='GrassHarlindon01',
                       grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtIronHills02', track='StoneDale01',
@@ -232,7 +233,7 @@ ECOLOGIES = {
         riparian=_RIPARIAN, rocks_large=['SnowyRock08', 'SnowyRock14', 'SnowyRock04'] + _GENERIC_ROCKS_LARGE[:2],
         rocks_small=['SnowyRock02', 'SnowyRock07', 'SnowyRock17'], deadwood=['TreeSnowyDeadLog01', 'TreeSpruceStump'],
         critters=['Wolf', 'Crow'], remains=_REMAINS + ['GiantSkull01', 'GiantSkull02'], forest_cover=.12,
-        tree_gap=(42.0, 84.0), rockiness=.8, meadow_density=.55, snowline=230.0),
+        tree_gap=(42.0, 84.0), rockiness=.8, meadow_density=.55, snowline=50.0),
     'neutral': Ecology(
         textures=dict(bed='RocksMud05', shore='SandType3wet', grass='GrassMediumType40', grass_alt='GrassMediumType44b',
                       grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon02',

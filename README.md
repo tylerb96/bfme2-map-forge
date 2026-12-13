@@ -97,10 +97,13 @@ own module with a docstring explaining the why:
 |---|---|---|
 | Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures |
 | Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
+| Waterfalls | `generation/falls.py` | surface waterfalls where the land already makes a cliff by low ground: a stream from a tarn across the top, the sheer step, the pool below |
 | Land & sea | `generation/landmass.py` | continent, coast, bay, isthmus, island realm, inland sea, islands, island chain - drawn first, as it sets the map's size and where the bases stand |
+| Team layouts | `generation/team_layouts.py` | where a team game's bases stand: arcs facing, front lines, staggered depths, corner camps; below Balanced also mixed and crossed |
+| Fronts | `generation/flow.py`, `generation/front.py` | how two sides meet (1v1 and two-team maps): open ground, or a ridge with two or three ways, two narrow passes, a block with the ways round its ends, or a river crossed at fords; taken back if it would leave one way or cut a base off (`flowmeasure.py` checks) |
 | Pockets | `generation/pocket.py` | uneven teams: the smaller side's walled pocket and its passes (gaps, defiles, saddles, ruined walls); Help for the smaller side adds outposts and ruined towers (`capturable_sites.side_outposts`, `pass_towers`) |
 | Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps; `generation/fastnoise.py` runs the noise on several cores (same result) |
-| Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms |
+| Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms, fitted round the land (rock pulled back only for a base short of its minimum: `terrain.ease_rock`) |
 | Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases (now and then a nest of one kind); ports on lakes and seas where a fleet is worth having (`generation/harbours.py`) |
 | Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails (drawn by the land, merged where they run side by side), stone bridges over fords in settled land |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |

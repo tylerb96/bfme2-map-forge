@@ -37,6 +37,7 @@ ground cover (which never blocks movement) may sit beside a corridor but
 not on the worn track.
 """
 import math
+import os
 import random
 from collections import Counter
 
@@ -69,14 +70,21 @@ MEADOW_SHARE = .6    # meadow drifts: ours carried about twice the official maps
 OPEN_HABITATS = ('meadow', 'upland')   # no scattered rocks there; the rest of their kit at half (eye test 2026-11-30)
 YARD_COVER = 200.0   # grass, flowers and shrubs from here out round a base
 YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's base layouts reach ~300)
+# Farm sites leave the woods alone (owner 2026-12-11: "do not alter or leave any gaps or thinning out for
+# farms. Farms override trees"): every tree is SHRUBBERY in the game's data, and a building going up destroys the
+# shrubbery in its footprint (OpenBFME ConstructionSite.h, isRemovableForConstruction). The old clearing - no tree
+# within ~400 of a site, the woods easing back beyond - made a treeless disc round every base and round holes in
+# the woods. Only what a farm can't clear stays off its own ground: rocks and other solid props (FARM_FOOTPRINT).
+FARM_FOOTPRINT = 60.0   # no rock or solid prop within this of a farm site (the farm: a 56 x 75 box, ini FarmInterface)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
 SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
 SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
 
 
-def masks(t, farms, objectives):
-    """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]."""
-    from companion.generation.economy import PAD_CLEAR
+def masks(t, farms, objectives, builds=False):
+    """(hard, soft) exclusion masks. objectives: [(x, y, clearance)]. builds: the masks for hamlets, ruins, scenes
+    and landmarks, which keep off the farm sites as before (a building on a site would take it from the AI); the
+    trees don't - a farm built in a wood clears its own ground (owner 2026-12-11: "Farms override trees")."""
     # Trees may stand at the verge of a road (as on the stock maps), so the
     # solid-object exclusion is narrower than the graded corridor itself.
     # Base yards dressed like the official ones (owner 2026-11-30: "the areas around the fortresses ...
@@ -97,29 +105,196 @@ def masks(t, farms, objectives):
         # drowned in open water - ghosts under the surface, spent from the land's budget. Reeds, marsh and
         # shore pieces ask for the water themselves (`allow`) and stay.
         soft |= t.z < t.water_level - 1.5
+    fall_clear = getattr(t, 'fall_clear', None)
+    if fall_clear is not None:
+        # a waterfall's pool, notch, stream and tarn (falls.py): nothing in them or on their brink
+        hard |= fall_clear
+        soft |= fall_clear
     ex, ey = t.extent
     outside = (t.x < 60) | (t.y < 60) | (t.x > ex - 60) | (t.y > ey - 60)
     hard |= outside
     soft |= outside
-    for x, y, _ in farms:
-        (rs, cs), d = t.window(x, y, PAD_CLEAR)
-        hard[rs, cs] |= d < PAD_CLEAR * .85
-        soft[rs, cs] |= d < PAD_CLEAR * .7
     for x, y, clear in objectives:
         (rs, cs), d = t.window(x, y, clear)
         hard[rs, cs] |= d < clear
         soft[rs, cs] |= d < clear * .6
+    if builds:
+        from companion.generation.economy import PAD_CLEAR
+        for x, y, _ in farms:
+            (rs, cs), d = t.window(x, y, PAD_CLEAR)
+            hard[rs, cs] |= d < PAD_CLEAR * .85
+            soft[rs, cs] |= d < PAD_CLEAR * .7
+    footprint = np.zeros(hard.shape, bool)     # (no gap in the woods: only rocks and props keep off a farm's ground)
+    for x, y, _ in farms:
+        (rs, cs), d = t.window(x, y, FARM_FOOTPRINT)
+        footprint[rs, cs] |= d < FARM_FOOTPRINT
+    t.farm_footprint = footprint
     return hard, soft
 
 
-def forest_field(t, eco, hard, seed):
-    """Canopy density 0..1 per cell (see the module docstring)."""
+HOME_WOODS = {0: .1, 1: .3, 2: .35, 3: .25}     # woods near a base: how many, by chance
+HOME_REACH = (800.0, 1700.0)                     # how far out from the fortress they stand
+HOME_SIZE = (320.0, 620.0)                       # and how big
+
+
+def home_woods(t, eco, seed):
+    """Woods of a base's own (map flow P3, owner 2026-12-11: farms fit the map, not always an empty ring round
+    each fortress): zero to three woods near each base, among its farm sites (which leave the woods alone: a farm
+    clears the trees it is built on), over a road now and then. The map-wide woods follow noise that knows nothing of bases, so
+    the land round every base came out the same open plain. A rise added to the forest field, shaped by noise so
+    a wood isn't a disc; on a fair map every base gets the same woods, turned with it; weaker where the region
+    has few trees, so its few woods don't all gather at the bases. Own dice (seed + 260)."""
+    out = np.zeros(t.z.shape)
+    starts = list(getattr(t, 'starts', []) or [])
+    cover = float(eco.numbers.get('forest_cover', 0))
+    if not starts or cover <= .005:
+        return out
+    rng = random.Random(seed + 260)
+    fair = getattr(t, 'fold', 1) > 1 and not getattr(t, 'varied', False)
+    ex, ey = t.extent
+    centre = (ex / 2, ey / 2) if fair else (float(np.mean([s[0] for s in starts])), float(np.mean([s[1] for s in starts])))
+    strength = 1.2 * float(np.clip(cover / .25, .35, 1.0))
+    shape = fbm(t.x, t.y, scale=260.0, seed=seed + 261, octaves=2)
+    plans = None
+    for i, (bx, by) in enumerate(starts):
+        if plans is None or not fair:
+            n = rng.choices(list(HOME_WOODS), weights=list(HOME_WOODS.values()))[0]
+            plans = [(rng.uniform(-math.pi, math.pi), rng.uniform(*HOME_REACH), rng.uniform(*HOME_SIZE),
+                      rng.uniform(.6, 1.4)) for _ in range(n)]
+        face = math.atan2(centre[1] - by, centre[0] - bx)       # each wood's bearing is from the base's own frame
+        for turn, reach, size, stretch in plans:
+            a = face + turn
+            wx_, wy_ = bx + reach * math.cos(a), by + reach * math.sin(a)
+            # a little long, along its bearing or across it
+            u = (t.x - wx_) * math.cos(a) + (t.y - wy_) * math.sin(a)
+            v = -(t.x - wx_) * math.sin(a) + (t.y - wy_) * math.cos(a)
+            d = np.hypot(u / stretch, v * stretch) / size
+            out = np.maximum(out, strength * np.clip(1.0 - d + .45 * shape, 0, 1))
+    return out
+
+
+# Groves by the routes (map flow P3, owner 2026-12-11: "more localized forests since some units can hide in the
+# trees"): a few small woods flanking the roads out in the contested ground - ambush ground on the way between the
+# bases, by a ford now and then - not round the bases (home_woods) nor in the map-wide woods.
+GROVES = {0: .2, 1: .3, 2: .28, 3: .15, 4: .07}   # how many a map (one more, by chance, on 6+ players)
+GROVE_SIZE = (150.0, 250.0)                        # a grove's half-length along the road (a few dozen trees)
+GROVE_OFF = 160.0                                  # its near edge this far off the road's middle (trees stop ~90 out:
+                                                   # vegetation.masks; the woods thin within ~260 of it, forest_field)
+GROVE_FROM = 1150.0                                # only on roads this far from every base
+GROVE_APART = 900.0
+
+
+def route_groves(t, eco, seed, base=None, hard=None):
+    """Canopy density (0..1) for each grove (GROVES): beside a road beyond GROVE_FROM of every base, long along it,
+    on one side or (now and then) both - a gauntlet. A spot is passed over when its grove would stand mostly where
+    trees can't (hard: over 30%) or inside a wood already there (base, the woods' density: over 40%) - it would add
+    nothing. On a fair map drawn in the share's own frame, so every share has the same. Thinner in open country;
+    none where the region has almost no trees. Own dice (seed + 270). Sets t.groves (how many) and t.grove_spots."""
+    out = np.zeros(t.z.shape)
+    t.groves, t.grove_spots = 0, []
+    cover = float(eco.numbers.get('forest_cover', 0))
+    lines = [ln for ln in (getattr(t, 'corridors', None) or []) if len(ln) >= 2]
+    if cover <= .02 or not lines or getattr(t, 'start_dist', None) is None:
+        return out
+    rng = random.Random(seed + 270)
+    fair = getattr(t, 'fold', 1) > 1 and not getattr(t, 'varied', False)
+    n = rng.choices(list(GROVES), weights=list(GROVES.values()))[0]
+    if len(getattr(t, 'starts', []) or []) >= 6 and rng.random() < .5:
+        n += 1
+    if fair:
+        n = min(n, 2)                                  # (each is copied into every share)
+    if n == 0:
+        return out
+    fords = list(getattr(t, 'fords', None) or [])
+    cands = []
+    for ln in lines:
+        for (ax, ay), (bx, by) in zip(ln, ln[1:]):
+            steps = max(1, int(math.hypot(bx - ax, by - ay) // 90))
+            for k in range(steps):
+                f = (k + .5) / steps
+                x, y = ax + (bx - ax) * f, ay + (by - ay) * f
+                r, c = t.cell(x, y)
+                if t.start_dist[r, c] < GROVE_FROM or t.water[r, c] or t.slope[r, c] > .35:
+                    continue
+                w = 1.0 + min(t.start_dist[r, c], 3000.0) / 1500.0          # out in the middle more than near home
+                if fords and min(math.dist((x, y), q) for q in fords) < 650:
+                    w += 2.0                                                  # a ford's approach
+                cands.append((w, x, y, math.atan2(by - ay, bx - ax)))
+    if not cands:
+        return out
+    strength = float(np.clip(cover / .15, .8, 1.0))       # full in wooded land, a little thinner in open country
+    shape = fbm(t.x, t.y, scale=150.0, seed=seed + 271, octaves=2)
+    gx, gy = (t.sx, t.sy) if fair else (t.x, t.y)
+    weights = [c[0] for c in cands]
+
+    def grove(x, y, a, half, depth, sides):
+        """The grove's density in a window round it (world frame), or None if it would add nothing there."""
+        reach = GROVE_OFF + 2 * depth + half + 60
+        if fair:
+            # every share's copy: the field is drawn in the share frame over the whole map
+            field = np.zeros(t.z.shape)
+            for side in sides:
+                off = GROVE_OFF + depth
+                mx, my = x - side * off * math.sin(a), y + side * off * math.cos(a)
+                u = (gx - mx) * math.cos(a) + (gy - my) * math.sin(a)
+                v = -(gx - mx) * math.sin(a) + (gy - my) * math.cos(a)
+                field = np.maximum(field, np.clip(1.6 * (1.0 - np.hypot(u / half, v / depth)) + .6 * shape, 0, 1))
+            sel = (slice(None), slice(None))
+        else:
+            (rs, cs), _ = t.window(x, y, reach)
+            sel = (rs, cs)
+            field = np.zeros(t.z[rs, cs].shape)
+            for side in sides:
+                off = GROVE_OFF + depth
+                mx, my = x - side * off * math.sin(a), y + side * off * math.cos(a)
+                u = (t.x[rs, cs] - mx) * math.cos(a) + (t.y[rs, cs] - my) * math.sin(a)
+                v = -(t.x[rs, cs] - mx) * math.sin(a) + (t.y[rs, cs] - my) * math.cos(a)
+                field = np.maximum(field, np.clip(1.6 * (1.0 - np.hypot(u / half, v / depth)) + .6 * shape[rs, cs], 0, 1))
+        inside = field > .3
+        if not inside.any():
+            return None
+        if hard is not None and hard[sel][inside].mean() > .3:
+            return None
+        if base is not None and (base[sel][inside] > .3).mean() > .4:
+            return None
+        return sel, field
+
+    picked = []
+    for _ in range(n):
+        for _try in range(60):
+            w, x, y, a = rng.choices(cands, weights=weights)[0]
+            if fair:
+                # the same spot, and the road's bearing, in the share's own frame
+                r, c = t.cell(x, y)
+                r2, c2 = t.cell(x + 60 * math.cos(a), y + 60 * math.sin(a))
+                x, y = float(t.sx[r, c]), float(t.sy[r, c])
+                a = math.atan2(float(t.sy[r2, c2]) - y, float(t.sx[r2, c2]) - x)
+            if any(math.dist((x, y), q) < GROVE_APART for q in picked):
+                continue
+            half = rng.uniform(*GROVE_SIZE)
+            depth = half * rng.uniform(.5, .75)
+            sides = (1, -1) if rng.random() < .3 else (rng.choice((1, -1)),)
+            got = grove(x, y, a, half, depth, sides)
+            if got is None:
+                continue
+            sel, field = got
+            out[sel] = np.maximum(out[sel], strength * field)
+            picked.append((x, y))
+            t.grove_spots.append((x, y))
+            t.groves += 1
+            break
+    return out
+
+
+def _forest_field(t, eco, hard, seed):
+    """Canopy density 0..1 per cell before the groves (forest_field)."""
     # Varied fair map: the woods' pattern is the land's own, not mirrored.
     sx, sy = (t.x, t.y) if getattr(t, 'varied', False) else (t.sx, t.sy)
     wx = sx + 300 * fbm(sx, sy, scale=1400, seed=seed + 201, octaves=2)
     wy = sy + 300 * fbm(sx - 5000, sy + 2000, scale=1400, seed=seed + 202, octaves=2)
     s = fbm(wx, wy, scale=1150, seed=seed + 203, octaves=4)
     s = s + .45 * np.exp(-t.water_dist / 500.0)
+    s = s + home_woods(t, eco, seed)
     if getattr(t, 'frame_kind', None) == 'forest':
         # The woods close the map's edge (terrain: the 'forest' frame) - thick toward the rim, thinning inward
         ex_, ey_ = t.extent
@@ -183,6 +358,20 @@ def forest_field(t, eco, hard, seed):
     return f
 
 
+def forest_field(t, eco, hard, seed):
+    """Canopy density 0..1 per cell (see the module docstring), with the groves by the routes (route_groves) laid on
+    the result: they are a few dozen trees each, so they stand whatever share of the land the region's woods take -
+    added to the woods' own pattern instead, half of them fell under its cut and never grew (2026-12-11)."""
+    f = _forest_field(t, eco, hard, seed)
+    if os.environ.get('BFME2_NO_GROVES'):
+        return f
+    g = route_groves(t, eco, seed, base=f, hard=hard)
+    if not g.any():
+        return f
+    clear = distance_to(hard) * 10.0
+    return np.maximum(f, g * smoothstep(0, 170, clear) * ~hard)
+
+
 class _Placer:
     """Spacing, exclusion and the game's draw-buffer caps, in one place."""
 
@@ -218,6 +407,10 @@ class _Placer:
                 return False
         elif not allow[r, c]:
             return False
+        if solid and kind(template) not in ('tree', 'shrub'):
+            foot = getattr(t, 'farm_footprint', None)
+            if foot is not None and foot[r, c]:
+                return False              # a rock or prop on a farm's own ground (trees and shrubs: the farm clears them)
         if t.slope[r, c] > max_slope:
             return False
         k = kind(template)
@@ -466,6 +659,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
                   max_slope=.85)
     steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > YARD_SOLID) & (t.corridor_dist > CORRIDOR_HALF)
+    if getattr(t, 'fall_clear', None) is not None:
+        steep &= ~t.fall_clear
     if t.water_level is not None:
         steep &= t.z > t.water_level + .8
     if lists['rocks_small'] and steep.any():

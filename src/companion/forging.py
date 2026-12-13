@@ -1,8 +1,6 @@
 """One map from the page's settings - the same steps whether the page forges one map (app.generate) or
 several side by side (batch.py): the settings checked, turned into the generator's options, the map
 forged, and the settings line it remembers (Your maps forges it again from that)."""
-import dataclasses
-
 from shapely.geometry import Polygon
 
 from companion import config
@@ -24,9 +22,6 @@ def options(body):
     camera = body.get('camera_height') or config.load().get('camera_height')
     farm_min = body['farm_min']
     nests = body['nests']
-    extra = {}
-    if any(f.name == 'base_layout' for f in dataclasses.fields(pipeline.Options)):
-        extra['base_layout'] = body.get('base_layout') or 'auto'
     return pipeline.Options(
         map_size=body['map_size'], relief=body['relief'], water=body['water'], forest=body['forest'],
         settlements=max(0, min(300, body['settlements'])), ruins=max(0, min(300, body['ruins'])), roads=body['roads'],
@@ -35,10 +30,9 @@ def options(body):
         farm_min=farm_min if farm_min == 'random' else max(1, min(10, farm_min)),
         landmass=body['landmass'], max_lairs=max(0, min(40, body['max_lairs'])),
         nests=nests if nests == 'auto' else max(0, min(8, nests)), max_nests=max(0, min(8, body['max_nests'])),
-        ai_expansion=body['ai_expansion'], underdog=body['underdog'],
+        ai_expansion=body['ai_expansion'], underdog=body['underdog'], base_layout=body.get('base_layout') or 'auto',
         geography=max(0, min(100, body['geography'])),
-        camera_height=float(max(200.0, min(2000.0, camera))) if camera else None,
-        **extra)
+        camera_height=float(max(200.0, min(2000.0, camera))) if camera else None)
 
 
 def forge(body):

@@ -54,6 +54,9 @@ AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
 STRAIT = 420.0                 # the narrowest deep water between two islands
 FREE = 0.0                     # set by terrain.build: 0 mirrored .. 1 Wild - how far each side's sea goes its own way
 LOOSE = False                  # set by terrain.build: Natural/Wild - the inland sea well off the middle
+DIAL = 60.0                    # set by terrain.build: the Terrain dial (the inland sea's chance and reach off the middle)
+PATTERN = False                # set by terrain.build: the bases stand off the ring (an island then lies away from its
+                               # nearest neighbours, not from the middle)
 INNER_LAND = 920.0             # an island's land from its base towards a neighbour (yard and inner farms)
 SHORE_MARGIN = 380.0           # land kept beyond a base's farthest farm ring
 
@@ -148,6 +151,25 @@ def owners_of(starts, teams):
             k += size
         return out
     return [[i] for i in range(len(starts))]
+
+
+SCRAP = 250.0 ** 2          # sea pieces smaller than this (world units squared) are scraps, not water
+
+
+def _no_scraps(water, x):
+    """The sea less the scraps of it cut off between the bases' kept ground: one left between two bases' discs came out
+    a small, perfectly round pond (review set 2, ettenmoors_2v3 - FAULTS T-12). Unchanged when there are none."""
+    from companion.generation.fastflood import flood
+    cell = float(x[0, 1] - x[0, 0]) or 10.0
+    least = SCRAP / cell ** 2
+    left, out = water.copy(), water
+    while left.any():
+        r, c = np.argwhere(left)[0]
+        piece = flood(left, [(r, c)])
+        left &= ~piece
+        if piece.sum() < least:
+            out = out & ~piece
+    return out
 
 
 def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min, second_bars=False):
@@ -282,10 +304,15 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         if FREE > 0:
             # Below the fold the sea needn't sit in the middle: off towards one side
             # (the bases' kept ground still holds it back; own dice).
+            # Owner 2026-12-12: "inland sea is fine for being roughly centered even at balanced, but could be off center
+            # more and more likely as we have lower fairness. the more fair the less likely it is off center": by the
+            # Terrain dial, the chance it moves well off (none at Mirror, ~3 in 8 at Balanced, 5 in 8 at Natural, all at
+            # Wild) and how far (a fifth of its radius up to most of it, farther the lower); else only a nudge.
             frng = random.Random(seed + 6391)
-            off, turn_ = frng.uniform(0, .45) * FREE * sea_r, frng.uniform(-math.pi, math.pi)
-            if LOOSE:                    # owner 2026-11-29: Natural and Wild vary much more than Balanced
-                off = sea_r * frng.uniform(.3, .75)
+            low = float(np.clip((90.0 - DIAL) / 80.0, 0, 1))
+            off, turn_ = frng.uniform(0, .1) * low * sea_r, frng.uniform(-math.pi, math.pi)
+            if frng.random() < low:
+                off = sea_r * frng.uniform(.2, .3 + .5 * low)
             ocx, ocy = center[0] + off * math.cos(turn_), center[1] + off * math.sin(turn_)
             rho_off = np.hypot(X - ocx, Y - ocy)
             rr = rr * rho_off / np.maximum(rho, 1.0)          # the stretched distance, from the new middle
@@ -320,10 +347,17 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         water = (reach < edge) & ~keep
         isle = sea_r * rng.uniform(.22, .32)
         if sea_r > 900:
-            water &= rho > isle * (1 + .3 * big + .2 * coast)                            # an island in the middle
+            # an island in the middle, with a shore of its own: the sea's noise alone is as wide as the island, so it
+            # came out a round disc with a cliff rim (verification set 2026-12-11, harad_ffa4, ettenmoors_ffa3).
+            # The shore breaks at the island's own scale (own dice, so the sea's other draws keep); on a fair map the
+            # folded noise is the same from every base already (added lobes made a stamped star of four points).
+            irng = random.Random(seed + 6396)
+            shore = (1 + .3 * big + .2 * coast
+                     + irng.uniform(.3, .45) * fbm(nx, ny, scale=max(120.0, isle * .5), seed=seed + 6397, octaves=3))
+            water &= rho > isle * shore
             info['isle'] = isle
         info['sea_r'] = sea_r
-        return water, none, info
+        return _no_scraps(water, x), none, info
 
     if kind in ('coast', 'isthmus', 'bay'):
         shape = {'coast': _coast, 'isthmus': _isthmus, 'bay': _bay}[kind]
@@ -349,7 +383,7 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         info['tight'] = True
     from companion.generation.terrain import distance_to
     keep = start_dist < 650.0                            # only a base's own yard is never sea here
-    owned = []
+    owned, near = [], []
     # Islands of many shapes (owner 2026-12-01: "why are islands still so circular and uniform looking?"): the
     # round core that holds the base and its farms, grown by 2-4 lobes out to the sides and back (headlands,
     # long or crescent islands), bitten by inlets beyond the farms, the whole warped. On a fair map every
@@ -360,8 +394,17 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         irng = random.Random(seed + 6330 + (0 if fair else 31 * k_))
         d = np.full(x.shape, np.inf)
         bites = []
+        others = [s_ for s_ in starts if s_ not in g]
         for px, py in g:
             away = math.atan2(py - center[1], px - center[0])
+            if PATTERN and len(others) >= 2:
+                # Bases off the ring: away from the middle put every island on the map's rim round one sea - a ring
+                # again (owner 2026-12-12). Away from its two nearest neighbours instead: the straits run between them,
+                # and the middle may hold an island as well as the sea.
+                n2 = sorted(others, key=lambda s_: math.dist(s_, (px, py)))[:2]
+                mx_, my_ = sum(s_[0] for s_ in n2) / 2, sum(s_[1] for s_ in n2) / 2
+                if math.dist((mx_, my_), (px, py)) > 1.0:
+                    away = math.atan2(py - my_, px - mx_)
             qx, qy = px + shift * math.cos(away), py + shift * math.sin(away)
             d = np.minimum(d, np.hypot(wx - qx, wy - qy))
             for _ in range(irng.randint(2, 4)):
@@ -384,6 +427,13 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
                 tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
                 d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
         owned.append(d < land_r * (1 + .24 * coast))
+        near.append(d)
+    # Where islands overlap (a small map for its bases: 8 players on 580 cells) the ground goes to the nearer one;
+    # each kept the overlap before, so the strait below was never cut there and the islands came out one land
+    # round a lake (combination sweep S11). Ground only one island reaches is unchanged.
+    if len(owned) > 1:
+        nearest = np.argmin(np.stack(near), axis=0)
+        owned = [mine & (nearest == k) for k, mine in enumerate(owned)]
     # However the shores wander, a strait stays between any two islands.
     cell = float(x[0, 1] - x[0, 0]) or 10.0
     land = np.zeros(x.shape, bool)

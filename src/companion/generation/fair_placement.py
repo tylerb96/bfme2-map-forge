@@ -41,7 +41,7 @@ def attempts_for(fairness: float) -> int:
 
 
 def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_from_starts=400, seed=None,
-               avoid_points=(), avoid_clearance=0, fairness=85, groups=None, apart=0.0):
+               avoid_points=(), avoid_clearance=0, fairness=85, groups=None, apart=0.0, own=False):
     """items: a list with one entry per thing to place (already expanded to
     the right count - e.g. ['WargLair', 'WargLair', 'Outpost', ...]).
     candidates_fn(sx, sy) -> candidate (x, y) points near a start, already
@@ -58,6 +58,9 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     out team by team, then base by base within a team.
     apart: a spot at least this far from every item of its own kind is
     preferred where there is one (never required: nothing is left out).
+    own: at a fair dial a spot nearer its own base than any other is preferred where there is one - the band round a
+    base reaches past its neighbours' ground, and a lair given to one base but standing at another's door is that
+    other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps).
     Returns (placed, report); placed: [(kind, x, y, start_index), ...].
     """
     rng = random.Random(seed)
@@ -112,10 +115,14 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
                         break
         if not candidates:
             continue  # no legal site left under the spacing rules - skip rather than violate them (never optional)
-        own = [(px, py) for pk, px, py, si in placed if si == target]
+        if own and by_kind:
+            home = [p for p in candidates
+                    if min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) == target]
+            candidates = home or candidates
+        mine = [(px, py) for pk, px, py, si in placed if si == target]
         same = [(px, py) for pk, px, py, _ in placed if pk == kind] if apart else []
         x, y = max(candidates, key=lambda p: (all(math.dist(p, q) >= apart for q in same),
-                                               min((math.dist(p, o) for o in own), default=1e9)))
+                                               min((math.dist(p, o) for o in mine), default=1e9)))
         place_fn(kind, x, y)
         placed.append((kind, x, y, target))
 
@@ -168,7 +175,7 @@ def kind_gap(placed, n, groups=None):
 
 def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_fn, get_objects, set_objects,
                          clear_from_starts=400, seed=None, fairness=85, tolerance=None, attempts=None,
-                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0):
+                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False):
     """place_fair(), retried with perturbed seeds until the fairness dial's
     tolerance is met, keeping the fairest attempt seen as a fallback - never
     a hard error with nothing placed. tolerance/attempts default to
@@ -186,7 +193,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         placed, report = place_fair(items, starts, candidates_fn, place_fn, min_separation_fn,
                                      clear_from_starts, seed=base_seed + attempt, fairness=fairness,
                                      avoid_points=avoid_points, avoid_clearance=avoid_clearance, groups=groups,
-                                     apart=apart)
+                                     apart=apart, own=own)
         spread = spread_of(report)
         result_objects = list(get_objects())
         # Rank attempts by how many items they placed first, then by fairness:
