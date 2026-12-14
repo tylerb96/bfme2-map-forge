@@ -684,6 +684,18 @@
       <!-- SUB-VIEW A: SINGLE MAP DEEP INSPECT -->
       <div id="rmode-inspect" class="rmode-pane active">
         <div class="result-grid">
+          <!-- Left: Chronological Edit History Log (shown while Edit Map is active) -->
+          <aside id="editor-history-panel" class="ed-history-panel hidden" aria-label="Chronological edit history">
+            <div class="ed-hist-head">
+              <div class="ed-hist-title">
+                <span class="label">Edit Log</span>
+                <span id="ed-hist-count" class="mini-tag">0</span>
+              </div>
+              <button type="button" id="ed-hist-collapse" class="ghost small-btn" title="Hide edit log panel">&#171;</button>
+            </div>
+            <div id="ed-hist-list" class="ed-hist-list"></div>
+          </aside>
+
           <div class="viewer">
             <div class="viewer-bar">
               <nav class="tabs small">
@@ -703,6 +715,7 @@
             <!-- Interactive Studio Map Editor Top Bar (shown only while Edit Map is active) -->
             <div id="editor-topbar" class="editor-topbar hidden" role="toolbar" aria-label="Map editor controls">
               <div class="ed-top-left">
+                <button type="button" id="ed-hist-toggle" class="ghost small-btn hidden" title="Show chronological Edit Log panel">&#9776; Log</button>
                 <button type="button" id="ed-undo" class="ghost small-btn" disabled title="Undo last edit (Ctrl+Z)">&#8630; Undo</button>
                 <button type="button" id="ed-redo" class="ghost small-btn" disabled title="Redo edit (Ctrl+Y)">&#8631; Redo</button>
                 <label class="ed-inline-ctrl" title="Mirror object placement, brushes, stamps, and bridges across the map automatically">
@@ -744,6 +757,19 @@
                 <img id="view-preview" class="view active" alt="Top-down plan of the generated map">
                 <canvas id="plan-overlay-canvas" class="plan-overlay-canvas" aria-hidden="true"></canvas>
                 <div id="ruler-readout" class="ruler-readout hidden"></div>
+                <div id="ed-poly-bar" class="ed-poly-bar hidden" role="toolbar" aria-label="Polyline curve smoothing">
+                  <span id="ed-poly-info" class="ed-poly-info">0 pts</span>
+                  <label class="ed-poly-smooth hidden" id="ed-poly-smooth-wrap">
+                    <span>Smooth <b id="ed-poly-smooth-out">50%</b></span>
+                    <input type="range" id="ed-poly-smooth" min="0" max="100" step="5" value="50">
+                  </label>
+                  <div class="ed-poly-actions">
+                    <button type="button" id="ed-poly-more" class="ghost small-btn hidden" title="Continue clicking to add more vertices">+ Points</button>
+                    <button type="button" id="ed-poly-finish" class="primary small-btn">Finish &amp; Smooth</button>
+                    <button type="button" id="ed-poly-apply" class="primary small-btn hidden">Apply</button>
+                    <button type="button" id="ed-poly-cancel" class="ghost small-btn danger">Cancel</button>
+                  </div>
+                </div>
                 <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>
                 <img id="view-origin" class="view" alt="Where in Middle-earth the map was drawn from">
                 <div id="view-3d" class="view view3d" aria-label="The map in 3D">
@@ -939,18 +965,25 @@
                   <div class="ed-card">
                     <div class="ed-card-head">
                       <span class="label">Bridges, Ramps, Passes &amp; Roads</span>
-                      <span class="muted small">Drag A &rarr; B</span>
+                      <span class="muted small">Drag or click chain &middot; R-click smooth</span>
                     </div>
                     <div class="ed-tool-grid cols-3">
-                      <button type="button" class="ed-tool-btn" data-tool="add_bridge" title="Drag Bank A -> Bank B (or click Bank A then click Bank B) to build a stone or Shire bridge across water or a chasm">&#127753; Add Bridge</button>
-                      <button type="button" class="ed-tool-btn" data-tool="ramp_tool">&#9727; Ramp</button>
-                      <button type="button" class="ed-tool-btn" data-tool="carve_pass">&#8596; Carve Pass</button>
-                      <button type="button" class="ed-tool-btn" data-tool="pinch_choke">&#10234; Pinch Choke</button>
-                      <button type="button" class="ed-tool-btn" data-tool="carve_ford">&#8776; Carve Ford</button>
-                      <button type="button" class="ed-tool-btn" data-tool="deepen_channel">&#8595; Deepen</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_bridge" title="Drag Bank A -> Bank B (or click Bank A then click Bank B) to build a BFME2 walkable bridge">&#127753; Add Bridge</button>
+                      <button type="button" class="ed-tool-btn" data-tool="ramp_tool" title="Drag or left-click chain points (right-click to smooth) to grade a walkable ramp">&#9727; Ramp</button>
+                      <button type="button" class="ed-tool-btn" data-tool="carve_pass" title="Drag or left-click chain points (right-click to smooth) to carve a valley pass">&#8596; Carve Pass</button>
+                      <button type="button" class="ed-tool-btn" data-tool="pinch_choke" title="Drag or left-click chain points (right-click to smooth) to raise flanking mountain crags">&#10234; Pinch Choke</button>
+                      <button type="button" class="ed-tool-btn" data-tool="carve_ford" title="Drag or left-click chain points (right-click to smooth) to raise a shallow wadeable ford">&#8776; Carve Ford</button>
+                      <button type="button" class="ed-tool-btn" data-tool="deepen_channel" title="Drag or left-click chain points (right-click to smooth) to deepen water into a river/channel">&#8595; Deepen</button>
                     </div>
-                    <div class="ed-inline-row" style="margin-top:.4rem">
-                      <button type="button" class="ed-tool-btn" data-tool="draw_road">&#128739; Draw Road</button>
+                    <div class="ed-inline-row" style="margin-top:.38rem">
+                      <label class="ed-inline-ctrl" style="flex:1"><span>Bridge asset</span>
+                        <select id="ed-bridge-tpl">
+                          <option value="auto">Auto (by span)</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.38rem">
+                      <button type="button" class="ed-tool-btn" data-tool="draw_road" title="Drag or left-click chain points (right-click to smooth) to lay a curved BFME2 road">&#128739; Draw Road</button>
                       <select id="ed-road-style">
                         <option value="paved">Paved stone</option>
                         <option value="dirt">Country dirt</option>
@@ -963,12 +996,23 @@
                   <div class="ed-card" id="ed-landforms-card">
                     <div class="ed-card-head">
                       <span class="label">Add &rarr; Landform Stamp</span>
-                      <span class="muted small">Click or drag on Plan</span>
+                      <span class="muted small">Click, drag, or chain</span>
                     </div>
                     <div id="ed-landform-grid" class="ed-tool-grid cols-3"></div>
                     <div class="ed-sliders">
                       <label><span>Stamp size <b id="ed-st-rad-out">340</b></span><input type="range" id="ed-stamp-radius" min="100" max="900" step="20" value="340"></label>
                       <label><span>Height / Depth <b id="ed-st-int-out">100%</b></span><input type="range" id="ed-stamp-int" min="35" max="200" step="5" value="100"></label>
+                    </div>
+                    <div id="ed-pocket-opts" class="ed-pocket-opts hidden">
+                      <div class="ed-pocket-head">
+                        <span class="label">Fortified Pocket Shape</span>
+                        <span class="muted small">Drag to aim · Q/E rotates</span>
+                      </div>
+                      <div class="ed-sliders">
+                        <label><span>Opening <b id="ed-pk-ang-out">0&deg;</b></span><input type="range" id="ed-pk-angle" min="0" max="355" step="5" value="0"></label>
+                        <label><span>Hill thickness <b id="ed-pk-thick-out">100%</b></span><input type="range" id="ed-pk-thick" min="40" max="220" step="10" value="100"></label>
+                        <label><span>Mouth width <b id="ed-pk-mouth-out">60&deg;</b></span><input type="range" id="ed-pk-mouth" min="30" max="110" step="5" value="60"></label>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -992,7 +1036,27 @@
                     </div>
                     <div class="ed-sliders">
                       <label><span>Radius <b id="ed-fol-rad-out">200</b></span><input type="range" id="ed-fol-radius" min="50" max="600" step="10" value="200"></label>
-                      <label><span>Density <b id="ed-fol-den-out">100%</b></span><input type="range" id="ed-fol-density" min="25" max="180" step="5" value="100"></label>
+                      <label><span>Brush density <b id="ed-fol-den-out">100%</b></span><input type="range" id="ed-fol-density" min="25" max="180" step="5" value="100"></label>
+                    </div>
+                    <div class="ed-global-scenery">
+                      <div class="ed-card-head ed-subhead">
+                        <span class="label">Global Map Frequency</span>
+                        <span class="muted small">Scales across whole map</span>
+                      </div>
+                      <div class="ed-freq-list">
+                        <label class="ed-freq-row">
+                          <span class="ed-freq-lbl">Trees <b id="ed-freq-trees-out">100% (0)</b></span>
+                          <input type="range" id="ed-freq-trees" min="0" max="200" step="5" value="100" data-cat="trees">
+                        </label>
+                        <label class="ed-freq-row">
+                          <span class="ed-freq-lbl">Shrubs <b id="ed-freq-shrubs-out">100% (0)</b></span>
+                          <input type="range" id="ed-freq-shrubs" min="0" max="200" step="5" value="100" data-cat="shrubs">
+                        </label>
+                        <label class="ed-freq-row">
+                          <span class="ed-freq-lbl">Rocks <b id="ed-freq-rocks-out">100% (0)</b></span>
+                          <input type="range" id="ed-freq-rocks" min="0" max="200" step="5" value="100" data-cat="rocks">
+                        </label>
+                      </div>
                     </div>
                     <div id="ed-fol-budgets" class="ed-budget-meters"></div>
                   </div>
@@ -1072,11 +1136,18 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
-                      <span class="label">Biome Ground Paint Brush</span>
+                      <span class="label">Biome Paint &amp; Global Reskin</span>
                       <button type="button" class="ed-tool-btn" data-tool="biome_brush">&#127912; Paint Biome</button>
                     </div>
                     <div class="ed-inline-row">
                       <label class="ed-inline-ctrl" style="flex:1"><span>Region</span><select id="ed-biome-region"></select></label>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <button type="button" id="ed-biome-global-btn" class="primary small-btn" title="Re-texture the entire map to this Middle-earth biome">Change Whole Map</button>
+                      <label class="ed-check" title="Also remap existing trees, shrubs, and rocks to this biome's species">
+                        <input type="checkbox" id="ed-biome-restyle" checked>
+                        <span>Restyle trees &amp; rocks</span>
+                      </label>
                     </div>
                     <div class="ed-sliders">
                       <label><span>Brush / Cavern size <b id="ed-wrad-out">220</b></span><input type="range" id="ed-world-radius" min="60" max="650" step="10" value="220"></label>

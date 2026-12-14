@@ -103,7 +103,8 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
             r = 2.2 if layer == 'BoulderGroups' else 1.2
             draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
         elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
-            if template not in ('CaptureFlag', 'IronHillsBridge01', 'ShireBridge') and 'sky' not in template.lower():
+            from companion.studio_terrain import BRIDGE_KITS as _BK
+            if template not in ('CaptureFlag', *_BK.keys()) and 'sky' not in template.lower():
                 s = 4.5 if layer == 'EditorAsset' else 4.0
                 draw.rectangle((u - s, v - s, u + s, v + s), fill=(182, 130, 82, 245), outline=(52, 30, 12, 255))
     for n, u, v in sorted(starts):
@@ -176,9 +177,9 @@ def render_map(m, size=900):
     def px(x, y):
         return x / 10.0 * scale, h_px - y / 10.0 * scale
 
+    from companion.studio_terrain import BRIDGE_KITS
     site_names = {'Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower',
                   'NeutralOutpost', 'OutpostNeutral', 'InnNeutral', 'SignalFireNeutral', 'ShipWrightNeutral'}
-    bridge_lengths = {'IronHillsBridge01': (474.0, 167.0), 'ShireBridge': (258.0, 124.0)}
     all_objs = list(m.objects())
     # Draw road segment pairs (flags 2=START -> 4=END) cleanly underneath bridges and objectives.
     road_w = max(2, round(size / 260))
@@ -196,20 +197,29 @@ def render_map(m, size=900):
         draw.line([pa, pb], fill=(60, 46, 30, 140), width=road_w + 2)
         draw.line([pa, pb], fill=r_col, width=road_w)
 
-    # Draw bridges next (stone deck with dark parapets) so they stand cleanly over rivers/lakes/chasms.
+    # Draw bridges next (authentic deck & parapets per retail kit) so they stand cleanly over rivers/lakes/chasms.
+    bridge_fills = {
+        'IronHillsBridge01': (210, 194, 166, 255),
+        'ShireBridge': (196, 168, 126, 255),
+        'RivBridge': (226, 224, 214, 255),
+        'GondorIthilienBridge': (216, 212, 200, 255),
+        'ElvenBridge': (222, 214, 186, 255),
+        'GenericTreeBridge': (168, 126, 84, 255),
+        'LavaBridge': (122, 114, 118, 255),
+    }
     for o in all_objs:
         template = str(o.get('template', ''))
-        if template not in bridge_lengths:
+        kit = BRIDGE_KITS.get(template)
+        if not kit:
             continue
         x, y = float(o.get('x', 0.0)), float(o.get('y', 0.0))
-        ang = float(o.get('angle', 0.0))
+        eff_ang = float(o.get('angle', 0.0)) + float(kit.get('angle_offset', 0.0))
         props = {k: v for k, _, v in o.get('properties', ())}
         sc = max(0.5, min(2.0, float(props.get('objectPrototypeScale', 1.0) or 1.0)))
-        blen, bwid = bridge_lengths[template]
-        ux, uy = -math.sin(ang), math.cos(ang)
+        ux, uy = -math.sin(eff_ang), math.cos(eff_ang)
         vx, vy = -uy, ux
-        hl = 0.5 * blen * sc
-        hw = max(0.5 * bwid * sc, 55.0)
+        hl = 0.5 * kit['length'] * sc
+        hw = max(0.5 * kit['width'] * sc, 50.0)
         p_out = [
             px(x - ux * hl - vx * (hw + 14), y - uy * hl - vy * (hw + 14)),
             px(x + ux * hl - vx * (hw + 14), y + uy * hl - vy * (hw + 14)),
@@ -222,7 +232,7 @@ def render_map(m, size=900):
             px(x + ux * (hl - 8) + vx * (hw * 0.72), y + uy * (hl - 8) + vy * (hw * 0.72)),
             px(x - ux * (hl - 8) + vx * (hw * 0.72), y - uy * (hl - 8) + vy * (hw * 0.72)),
         ]
-        deck_fill = (210, 194, 166, 255) if template == 'IronHillsBridge01' else (196, 168, 126, 255)
+        deck_fill = bridge_fills.get(template, (210, 194, 166, 255))
         draw.polygon(p_out, fill=(44, 36, 28, 255))
         draw.polygon(p_in, fill=deck_fill)
 
@@ -260,7 +270,7 @@ def render_map(m, size=900):
             r = 2.2 if layer == 'BoulderGroups' else 1.2
             draw.ellipse((u - r, v - r, u + r, v + r), fill=(150, 150, 145, 230))
         elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
-            if (int(o.get('flags', 0)) & 6) == 0 and template not in bridge_lengths and template != 'CaptureFlag' and 'sky' not in tl:
+            if (int(o.get('flags', 0)) & 6) == 0 and template not in BRIDGE_KITS and template != 'CaptureFlag' and 'sky' not in tl:
                 s = 4.5 if layer == 'EditorAsset' else 4.0
                 draw.rectangle((u - s, v - s, u + s, v + s), fill=(182, 130, 82, 245), outline=(52, 30, 12, 255))
     for n, u, v in sorted(starts):

@@ -335,6 +335,98 @@ function buildObjects(root, scene, heightAt, lambert) {
   }
   add(instanced(tent, lambert(), tents, heightAt, -1));
   add(instanced(box, lambert(), stone, heightAt, -2));
+
+  // Bridges (all 7 verified BFME2 walk-on-top bridge styles):
+  // Oriented to exact world angle (-sin(angle), cos(angle)) along Three.js -Z, seated at bank deckZ.
+  const bridges = scene.bridges || [];
+  if (bridges.length) {
+    // Palettes per bridge style: 0=IronHills, 1=Shire, 2=Rivendell, 3=GondorIthilien, 4=Elven, 5=Timber, 6=MordorLava
+    const BRIDGE_PALETTES = [
+      { deck: lambert(0xa69d8e), wall: lambert(0x787166), pier: lambert(0x5e584f), arch: 0, railH: 19 },
+      { deck: lambert(0xb59c77), wall: lambert(0x7c6244), pier: lambert(0x63503b), arch: 8, railH: 15 },
+      { deck: lambert(0xd2cfc4), wall: lambert(0xb0aba0), pier: lambert(0x8e8980), arch: 5, railH: 17 },
+      { deck: lambert(0xc5c0b4), wall: lambert(0x9a9488), pier: lambert(0x7a756b), arch: 22, railH: 18 },
+      { deck: lambert(0xc9be9e), wall: lambert(0xa79976), pier: lambert(0x857859), arch: 7, railH: 13 },
+      { deck: lambert(0x8d6741), wall: lambert(0x634529), pier: lambert(0x4b331d), arch: 4, railH: 10 },
+      { deck: lambert(0x524c50), wall: lambert(0x3a3438), pier: lambert(0x282327), arch: 14, railH: 16 },
+    ];
+    const bridgeGroup = new THREE.Group();
+    for (const [bx, by, deckZ, angle, len, wid, kind] of bridges) {
+      const pal = BRIDGE_PALETTES[kind] || BRIDGE_PALETTES[0];
+      const deckMat = pal.deck, wallMat = pal.wall, pierMat = pal.pier;
+      const g = new THREE.Group();
+      g.position.set(bx, deckZ, -by);
+      g.rotation.y = angle;
+
+      const roadW = wid * 0.84;
+      const railW = Math.max(8, wid * 0.11);
+      const railH = pal.railH;
+      const deckT = kind === 5 ? 9 : 12;
+      const groundHere = heightAt(bx, by);
+      const pierDrop = Math.max(26, Math.min(260, deckZ - groundHere + 22));
+
+      if (pal.arch > 0) {
+        // Arched bridge (Shire, Gondor Ithilien, Rivendell, Elven, Timber, Mordor Lava)
+        const archLift = pal.arch;
+        const centerLen = len * 0.44;
+        const rampLen = len * 0.32;
+        const centerDeck = new THREE.Mesh(new THREE.BoxGeometry(roadW, deckT, centerLen), deckMat);
+        centerDeck.position.set(0, archLift - deckT * 0.4, 0);
+        g.add(centerDeck);
+        const tilt = Math.atan2(archLift + 1, rampLen);
+        for (const s of [-1, 1]) {
+          const ramp = new THREE.Mesh(new THREE.BoxGeometry(roadW, deckT, rampLen), deckMat);
+          ramp.position.set(0, archLift * 0.5 - deckT * 0.42, s * (centerLen * 0.46 + rampLen * 0.46));
+          ramp.rotation.x = s * tilt;
+          g.add(ramp);
+        }
+      } else {
+        // Iron Hills stone roadway with beveled entry ramps.
+        const mainLen = len * 0.86;
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(roadW, deckT, mainLen), deckMat);
+        deck.position.set(0, 2 - deckT * 0.5, 0);
+        g.add(deck);
+        const apronLen = len * 0.14;
+        for (const s of [-1, 1]) {
+          const apron = new THREE.Mesh(new THREE.BoxGeometry(roadW * 1.04, deckT * 0.85, apronLen), deckMat);
+          apron.position.set(0, -1.5, s * (mainLen * 0.5 + apronLen * 0.25));
+          apron.rotation.x = s * 0.14;
+          g.add(apron);
+        }
+      }
+
+      // Twin side parapet walls + entrance bollards + mid-span buttress posts.
+      const railX = roadW * 0.5 + railW * 0.35;
+      const railLen = len * 0.88;
+      const railBaseY = pal.arch > 0 ? Math.min(12, pal.arch * 0.45 + 1) : 1;
+      for (const sx of [-1, 1]) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(railW, railH, railLen), wallMat);
+        wall.position.set(sx * railX, railBaseY + railH * 0.5 - 3, 0);
+        g.add(wall);
+        const postS = railW * 1.35;
+        const postH = railH + (kind === 5 ? 4 : 8);
+        for (const sz of [-0.43, 0, 0.43]) {
+          if ((kind === 1 || kind === 4 || kind === 5) && sz === 0) continue;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(postS, postH, postS), pierMat);
+          post.position.set(sx * railX, railBaseY + postH * 0.5 - 3, sz * len);
+          g.add(post);
+        }
+      }
+
+      // Sturdy transverse support piers anchored down into the waterbed / chasm below.
+      const pierW = wid * 0.88;
+      const pierThick = Math.max(16, len * 0.08);
+      for (const sz of (len < 300 ? [-0.26, 0.26] : [-0.24, 0.24])) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(pierW, pierDrop, pierThick), pierMat);
+        pier.position.set(0, -4 - pierDrop * 0.5, sz * len);
+        g.add(pier);
+      }
+
+      bridgeGroup.add(g);
+    }
+    root.add(bridgeGroup);
+    meshes.push(bridgeGroup);
+  }
   return meshes;
 }
 

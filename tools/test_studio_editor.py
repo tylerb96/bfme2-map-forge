@@ -575,15 +575,128 @@ def main() -> int:
         check('Flooding a forged generator road prunes complete START/END pairs with zero orphan road nodes',
               len(gen_roads_left) == 0, f'left={len(gen_roads_left)}')
 
-        #   g) scene3d.build includes edited bridges, single assets, curated scenes, and *LairSnow templates
+        #   g) scene3d.build includes edited bridges in dedicated `bridges` array (never as cottages),
+        #      assets, curated scenes, and *LairSnow templates, and editor bridge has clean objectIndestructible=1
         from companion import scene3d
         studio_editor.apply_action('vis1', proj_vis, 'add_object', {'template': 'CaveTrollLairSnow', 'u': 0.22, 'v': 0.80})
         studio_editor.apply_action('vis1', proj_vis, 'add_bridge', {'u0': 0.42, 'v0': 0.52, 'u1': 0.58, 'v1': 0.52})
+        br_objs = [o for o in proj_vis['editor'].objects if o['template'] in studio_editor.BRIDGE_TEMPLATES]
+        ind_entries = [v for k, _, v in br_objs[-1]['properties'] if k == 'objectIndestructible'] if br_objs else []
+        check('Editor-placed bridge writes single non-duplicate objectIndestructible=1 property',
+              ind_entries == [1], f'ind_entries={ind_entries}')
         studio_editor.flush_to_disk(proj_vis)
         sc3, pl3 = scene3d.build(next(proj_vis['dir'].glob('*.map')), 'dusk')
-        check('scene3d.build succeeds on edited .map and includes bridges, assets, and LairSnow templates',
-              len(pl3) > 0 and any(l['name'] == 'CaveTrollLairSnow' for l in sc3['lairs']) and len(sc3['buildings']) >= 2,
-              f"lairs={len(sc3['lairs'])}, bld={len(sc3['buildings'])}")
+        check('scene3d.build succeeds on edited .map and emits dedicated 3D bridges, assets, and LairSnow templates',
+              len(pl3) > 0 and any(l['name'] == 'CaveTrollLairSnow' for l in sc3['lairs'])
+              and len(sc3['bridges']) == 1 and sc3['bridges'][0][4] >= 200 and len(sc3['buildings']) >= 1,
+              f"lairs={len(sc3['lairs'])}, bridges={sc3.get('bridges')}, bld={len(sc3['buildings'])}")
+
+        # 17b. Global Scenery Frequency, Global Biome Swap, Selective History Revert,
+        #      Fortified Pocket (angle + thickness), Selectable Bridge Assets, & Multi-Point Polylines
+        proj_adv = _make_project(tmp, below=False)
+        studio_editor.state_payload('adv1', proj_adv)
+        # Seed rocks & trees so global frequency scaling has real objects to thin & restore
+        studio_editor.apply_action('adv1', proj_adv, 'paint_grove', {'mode': 'rocks', 'u': 0.25, 'v': 0.25, 'radius': 240, 'density': 1.5})
+        studio_editor.apply_action('adv1', proj_adv, 'paint_grove', {'mode': 'rocks', 'u': 0.75, 'v': 0.75, 'radius': 240, 'density': 1.5})
+        proj_adv['editor'].scenery_base['rocks'] = proj_adv['editor'].budgets['rocks']
+        r_start = proj_adv['editor'].budgets['rocks']
+        s_thin = studio_editor.apply_action('adv1', proj_adv, 'set_scenery_frequency', {'category': 'rocks', 'scale': 0.4})
+        r_thin = s_thin['budgets']['rocks']
+        s_rest = studio_editor.apply_action('adv1', proj_adv, 'set_scenery_frequency', {'category': 'rocks', 'scale': 1.0})
+        r_rest = s_rest['budgets']['rocks']
+        s_more = studio_editor.apply_action('adv1', proj_adv, 'set_scenery_frequency', {'category': 'trees', 'scale': 1.4})
+        check('Global scenery frequency thins rocks evenly, restores originals on slide-back, and scatters trees globally',
+              r_start >= 10 and r_thin < r_start and r_rest >= r_start - 1 and s_more['budgets']['trees'] > 0,
+              f'start={r_start}, thin={r_thin}, rest={r_rest}, trees={s_more["budgets"]["trees"]}')
+
+        # Global whole-map biome swap keeps cliff texture strictly LAST & restyles foliage/rocks
+        s_gb = studio_editor.apply_action('adv1', proj_adv, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': True})
+        pal_gb = proj_adv['editor'].palette
+        check('Global Whole-Map Biome Swap updates terrain palette (cliff strictly LAST) and restyles scenery',
+              'mordor' in s_gb['message'].lower() and s_gb['primary_region'] == 'mordor'
+              and 'cliff' in pal_gb[-1].lower(), f'pal={pal_gb}, msg={s_gb["message"]}')
+
+        # Chronological Edit History + Selective Single-Edit Revert (revert Edit #1 while preserving #2 and #3!)
+        proj_hist = _make_project(tmp, below=False)
+        studio_editor.state_payload('hist1', proj_hist)
+        sh1 = studio_editor.apply_action('hist1', proj_hist, 'add_object', {'template': 'SignalFire', 'u': 0.76, 'v': 0.22})
+        e1_id = sh1['history'][0]['id']
+        sh2 = studio_editor.apply_action('hist1', proj_hist, 'sculpt_brush', {'mode': 'raise', 'points': [{'u': 0.20, 'v': 0.78}], 'radius': 130, 'strength': 1.1})
+        z_hill_peak = float(proj_hist['editor'].z.max())
+        sh3 = studio_editor.apply_action('hist1', proj_hist, 'add_object', {'template': 'Inn', 'u': 0.80, 'v': 0.80})
+        sh_rev = studio_editor.apply_action('hist1', proj_hist, 'revert_edit', {'entry_id': e1_id})
+        has_sf = any(o['template'] == 'SignalFire' for o in sh_rev['editable_objects'])
+        has_inn = any(o['template'] == 'Inn' for o in sh_rev['editable_objects'])
+        check('Selective Edit History revert removes ONLY target edit (#1) while preserving subsequent edits (#2 hill + #3 Inn)',
+              (not has_sf) and has_inn and len(sh_rev['history']) == 2
+              and float(proj_hist['editor'].z.max()) >= z_hill_peak - 2.0,
+              f'sf={has_sf}, inn={has_inn}, hist={len(sh_rev["history"])}')
+
+        # Upgraded Fortified Pocket: rotatable opening angle (North vs South) + scalable wall thickness
+        proj_pk1 = _make_project(tmp, below=False)
+        proj_pk2 = _make_project(tmp, below=False)
+        studio_editor.state_payload('pk1', proj_pk1)
+        studio_editor.state_payload('pk2', proj_pk2)
+        studio_editor.apply_action('pk1', proj_pk1, 'stamp_landform', {
+            'kind': 'pocket', 'u': 0.75, 'v': 0.50, 'radius': 200, 'angle_deg': 90,
+            'wall_thickness': 0.6, 'opening_width': 55, 'protect_bases': False,
+        })
+        studio_editor.apply_action('pk2', proj_pk2, 'stamp_landform', {
+            'kind': 'pocket', 'u': 0.75, 'v': 0.50, 'radius': 200, 'angle_deg': 270,
+            'wall_thickness': 1.8, 'opening_width': 55, 'protect_bases': False,
+        })
+        s_pk1, s_pk2 = proj_pk1['editor'], proj_pk2['editor']
+        cx_pk, cy_pk = 0.75 * s_pk1.ex, 0.50 * s_pk1.ey
+        # For angle=90 (North open), North rim (+140y) is lower than South rim (-140y); for angle=270 (South open), reversed!
+        n_open_1 = s_pk1.z_at(cx_pk, cy_pk + 140.0) < s_pk1.z_at(cx_pk, cy_pk - 140.0) - 15.0
+        s_open_2 = s_pk2.z_at(cx_pk, cy_pk - 195.0) < s_pk2.z_at(cx_pk, cy_pk + 195.0) - 15.0
+        # Thicker hill wall (1.8x vs 0.6x) raises significantly more surrounding hill volume!
+        hill_cells_thin = int((s_pk1.z > 90.0).sum())
+        hill_cells_thick = int((s_pk2.z > 90.0).sum())
+        check('Fortified Pocket respects custom opening angle (N vs S) and scalable hill wall thickness',
+              n_open_1 and s_open_2 and hill_cells_thin > 10 and hill_cells_thick > hill_cells_thin * 1.4,
+              f'n_open={n_open_1}, s_open={s_open_2}, thin_cells={hill_cells_thin}, thick_cells={hill_cells_thick}')
+
+        # Selectable Bridge Assets (RivBridge + X-axis ElvenBridge + Swap Style -> GenericTreeBridge) + 3D Scene output
+        proj_br = _make_project(tmp, below=False)
+        studio_editor.state_payload('br_sel', proj_br)
+        sb1 = studio_editor.apply_action('br_sel', proj_br, 'add_bridge', {
+            'u0': 0.42, 'v0': 0.35, 'u1': 0.58, 'v1': 0.35, 'template': 'RivBridge',
+        })
+        sb2 = studio_editor.apply_action('br_sel', proj_br, 'add_bridge', {
+            'u0': 0.42, 'v0': 0.68, 'u1': 0.58, 'v1': 0.68, 'template': 'ElvenBridge',
+        })
+        elv_obj = next((o for o in sb2['editable_objects'] if o['template'] == 'ElvenBridge'), None)
+        sb3 = studio_editor.apply_action('br_sel', proj_br, 'swap_bridge', {'id': elv_obj['id'], 'template': 'GenericTreeBridge'}) if elv_obj else None
+        studio_editor.flush_to_disk(proj_br)
+        sc_br, _ = scene3d.build(next(proj_br['dir'].glob('*.map')), 'clear')
+        check('Selectable retail bridge assets (RivBridge, X-axis ElvenBridge, swap_bridge -> GenericTreeBridge) seat & emit in 3D',
+              any(o['template'] == 'RivBridge' for o in sb1['editable_objects'])
+              and elv_obj is not None
+              and sb3 is not None and any(o['template'] == 'GenericTreeBridge' for o in sb3['editable_objects'])
+              and len(sc_br['bridges']) == 2 and {b[6] for b in sc_br['bridges']} == {2, 5},
+              f'3d_bridges={sc_br.get("bridges")}')
+
+        # Multi-point Polylines with Smoothing (4-point curved Mountain Range + 4-point curved Ford + smoothed Road)
+        proj_pl = _make_project(tmp, below=False)
+        studio_editor.state_payload('poly1', proj_pl)
+        sm_pts = st.smooth_polyline([(0, 0), (100, 0), (100, 100), (200, 100)], 0.75)
+        s_pr = studio_editor.apply_action('poly1', proj_pl, 'stamp_landform', {
+            'kind': 'ridge', 'radius': 150, 'intensity': 1.0, 'smoothing': 0.7,
+            'points': [{'u': 0.70, 'v': 0.24}, {'u': 0.76, 'v': 0.16}, {'u': 0.82, 'v': 0.24}, {'u': 0.88, 'v': 0.16}],
+        })
+        s_pf = studio_editor.apply_action('poly1', proj_pl, 'carve_ford', {
+            'width': 130, 'smoothing': 0.65, 'protect_bases': False,
+            'points': [{'u': 0.46, 'v': 0.76}, {'u': 0.54, 'v': 0.72}, {'u': 0.64, 'v': 0.80}, {'u': 0.72, 'v': 0.76}],
+        })
+        s_prd = studio_editor.apply_action('poly1', proj_pl, 'draw_road', {
+            'style': 'paved', 'smoothing': 0.8,
+            'points': [{'u': 0.18, 'v': 0.76}, {'u': 0.26, 'v': 0.70}, {'u': 0.34, 'v': 0.80}, {'u': 0.42, 'v': 0.74}],
+        })
+        check('Multi-point smoothed polylines apply cleanly for Mountain Range, Curved Ford, and Paved Road',
+              len(sm_pts) > 4 and s_pr['can_undo'] and s_pf['guardrail']['connected']
+              and 'laid' in s_prd['message'].lower(),
+              f'sm_len={len(sm_pts)}, conn={s_pf["guardrail"]["connected"]}, rd={s_prd["message"]}')
 
         # 18. Lazy disk flush (RefPack + minimap TGA + map.ini)
         studio_editor.flush_to_disk(proj)

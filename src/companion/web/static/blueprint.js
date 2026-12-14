@@ -104,11 +104,28 @@
     const fbm = makeNoise((masterSeed + 1013) >>> 0);
 
     const underground = cfg.realm === 'underground';
-    const landmass = cfg.landmass === 'auto' ? 'continent' : cfg.landmass;
-    const landform = cfg.landform === 'auto' ? 'open' : cfg.landform;
-    const water = cfg.water === 'auto' ? 'streams' : cfg.water;
-    const atmo = cfg.atmosphere === 'auto' ? 'clear' : cfg.atmosphere;
-    const reliefMult = { auto: 0.9, flat: 0.28, rolling: 0.65, hilly: 1.15, mountainous: 1.65 }[cfg.relief] ?? 0.9;
+    const hasLandmass = !!(cfg.landmass && cfg.landmass !== 'auto');
+    const hasLandform = !!(cfg.landform && cfg.landform !== 'auto');
+    const hasRelief = !!(cfg.relief && cfg.relief !== 'auto');
+    const hasWater = !!(cfg.water && cfg.water !== 'auto');
+    const hasRock = !!(cfg.rock && cfg.rock !== 'auto');
+    const hasCave = !!(cfg.cave && cfg.cave !== 'auto');
+    const hasAtmo = !!(cfg.atmosphere && cfg.atmosphere !== 'auto');
+    const hasRoads = !!(cfg.roads && cfg.roads !== 'auto');
+    const hasBaseLayout = !!(cfg.baseLayout && cfg.baseLayout !== 'auto');
+    const hasForest = cfg.forest !== undefined && cfg.forest >= 0;
+    const hasSettlements = cfg.settlements !== undefined && cfg.settlements !== 100;
+    const hasRuins = cfg.ruins !== undefined && cfg.ruins !== 100;
+    const hasLairs = (cfg.lairCount || 0) > 0;
+    const hasSites = (cfg.siteCount || 0) > 0;
+    const hasNests = !!(cfg.nests && cfg.nests !== 'auto');
+    const hasRegion = !!cfg.regionId;
+
+    const landmass = hasLandmass ? cfg.landmass : 'continent';
+    const landform = hasLandform ? cfg.landform : 'open';
+    const water = hasWater ? cfg.water : 'none';
+    const atmo = hasAtmo ? cfg.atmosphere : 'clear';
+    const reliefMult = { auto: 0.72, flat: 0.25, rolling: 0.65, hilly: 1.15, mountainous: 1.65 }[cfg.relief] ?? 0.72;
     const symT = cfg.symTerrain ?? 60;
     const symB = cfg.symBases ?? 60;
     const mirror = symT >= 85;
@@ -120,6 +137,165 @@
     const innerW = W - padX * 2, innerH = H - padY * 2;
     const halfW = innerW / 2, halfH = innerH / 2;
 
+    const n = Math.max(2, Math.min(8, cfg.players || 4));
+    const teamSizes = (cfg.layout === 'team' && cfg.teams && cfg.teams.length > 1) ? cfg.teams : null;
+    const uneven = !!(teamSizes && new Set(teamSizes).size > 1);
+
+    const hasAnyShape = underground || hasLandmass || hasLandform || hasRelief || hasWater || hasRock
+      || hasCave || hasAtmo || hasRoads || hasBaseLayout || hasForest || hasSettlements || hasRuins
+      || hasLairs || hasSites || hasNests || mirror || uneven;
+
+    // ==================== 0. HONEST "ALL AUTO / UNCHARTED" PARCHMENT STATE ====================
+    // When no landscape, world, or layout constraints are locked, never invent fake rivers,
+    // hills, woods, or fortress positions that would mislead the player about what Auto forges.
+    if (!hasAnyShape) {
+      ctx.fillStyle = '#0c0907';
+      ctx.fillRect(0, 0, W, H);
+
+      const regRgb = cfg.regionColor ? hexToRgb(cfg.regionColor) : [118, 96, 62];
+      const bg = ctx.createRadialGradient(cx, cy, 18, cx, cy, W * 0.62);
+      if (hasRegion) {
+        bg.addColorStop(0, `rgba(${Math.round(lerp(56, regRgb[0] * 0.55, 0.45))}, ${Math.round(lerp(46, regRgb[1] * 0.55, 0.45))}, ${Math.round(lerp(34, regRgb[2] * 0.55, 0.45))}, 1)`);
+      } else {
+        bg.addColorStop(0, '#272017');
+      }
+      bg.addColorStop(1, '#120e0a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(padX, padY, innerW, innerH);
+
+      // Subtle engraved cartographer's rhumb lines & compass rings
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padX, padY, innerW, innerH);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(226, 184, 108, 0.075)';
+      ctx.lineWidth = 1;
+      for (let x = padX + 46; x < W - padX; x += 52) { ctx.beginPath(); ctx.moveTo(x, padY); ctx.lineTo(x, H - padY); ctx.stroke(); }
+      for (let y = padY + 40; y < H - padY; y += 48) { ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(W - padX, y); ctx.stroke(); }
+
+      // Radial compass spokes (rotated deterministically when a seed is rolled!)
+      const rotSeed = explicitSeed !== null ? rLayout() * Math.PI * 2 : 0;
+      const spokeCount = explicitSeed !== null ? 16 : 8;
+      ctx.strokeStyle = 'rgba(232, 188, 108, 0.085)';
+      for (let i = 0; i < spokeCount; i++) {
+        const a = rotSeed + (i / spokeCount) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 26, cy - 10 + Math.sin(a) * 26);
+        ctx.lineTo(cx + Math.cos(a) * 195, cy - 10 + Math.sin(a) * 195);
+        ctx.stroke();
+      }
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = 'rgba(232, 188, 108, 0.16)';
+      ctx.beginPath(); ctx.arc(cx, cy - 10, 56, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy - 10, 96, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Central engraved compass starburst emblem (shifts geometry subtly per seed!)
+      const starR = 20;
+      ctx.save();
+      ctx.translate(cx, cy - 34);
+      ctx.rotate(explicitSeed !== null ? rotSeed : 0);
+      ctx.fillStyle = 'rgba(235, 185, 82, 0.22)';
+      ctx.strokeStyle = 'rgba(242, 200, 110, 0.62)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+        const rr = i % 2 === 0 ? starR : starR * 0.36;
+        i === 0 ? ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#f5cb6e'; ctx.fill();
+      ctx.restore();
+
+      // Honest cartographer's title & subtitle
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f2d394';
+      ctx.font = '700 11.5px Georgia, serif';
+      ctx.fillText(explicitSeed !== null ? `SEED #${explicitSeed} · ALL AUTO` : 'UNCHARTED · ALL AUTO', cx, cy + 4);
+
+      ctx.fillStyle = 'rgba(222, 206, 178, 0.78)';
+      ctx.font = '500 10.5px Segoe UI, sans-serif';
+      const spotTxt = hasRegion && cfg.regionName
+        ? `Terrain, water & layout shaped from ${cfg.regionName}`
+        : 'Terrain, water & layout shaped by Middle-earth on Forge';
+      ctx.fillText(spotTxt, cx, cy + 23);
+
+      ctx.fillStyle = 'rgba(196, 176, 144, 0.56)';
+      ctx.font = '500 9.5px Segoe UI, sans-serif';
+      ctx.fillText('Pick any Sculptor option to sketch it here', cx, cy + 40);
+
+      // Purely factual centered player/team medallions below subtitle (zero overlap with bottom-left badge!)
+      const pillY = cy + 62;
+      const totalItems = teamSizes ? teamSizes.reduce((a, b) => a + b, 0) : n;
+      const vsCount = teamSizes ? Math.max(0, teamSizes.length - 1) : 0;
+      const rowW = totalItems * 16 + vsCount * 10 - 16;
+      let pillX = cx - rowW / 2;
+      const drawPip = (num, col) => {
+        ctx.beginPath(); ctx.arc(pillX, pillY, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = col; ctx.fill();
+        ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255, 246, 220, 0.85)'; ctx.stroke();
+        ctx.fillStyle = '#140c06'; ctx.font = '700 8px Segoe UI, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(num), pillX, pillY + 0.5);
+        pillX += 16;
+      };
+      if (teamSizes) {
+        let pNum = 0;
+        teamSizes.forEach((sz, tIdx) => {
+          if (tIdx > 0) {
+            ctx.fillStyle = 'rgba(220, 200, 165, 0.55)';
+            ctx.font = '600 8.5px Segoe UI, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('v', pillX - 2, pillY + 0.5);
+            pillX += 10;
+          }
+          for (let k = 0; k < sz; k++) drawPip(++pNum, TEAM_COLORS[tIdx % TEAM_COLORS.length]);
+        });
+      } else {
+        for (let i = 0; i < n; i++) drawPip(i + 1, TEAM_COLORS[i % TEAM_COLORS.length]);
+      }
+
+      ctx.restore();
+
+      // Engraved iron map border
+      ctx.strokeStyle = 'rgba(201, 143, 46, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(padX + 0.5, padY + 0.5, innerW - 1, innerH - 1);
+
+      // Corner compass rose
+      const rxC = W - padX - 18, ryC = padY + 18;
+      ctx.save();
+      ctx.translate(rxC, ryC);
+      ctx.strokeStyle = 'rgba(246, 214, 146, 0.58)'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#e8b654';
+      ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(3, 0); ctx.lineTo(0, -2); ctx.lineTo(-3, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(246, 214, 146, 0.78)'; ctx.font = '700 8px Georgia, serif'; ctx.textAlign = 'center';
+      ctx.fillText('N', 0, -11.5);
+      ctx.restore();
+
+      // Scale bar in bottom-right corner
+      const sbW = 54, sbX = W - padX - sbW - 10, sbY = H - padY - 12;
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 8, 6, 0.76)';
+      ctx.fillRect(sbX - 5, sbY - 11, sbW + 10, 17);
+      ctx.strokeStyle = '#ebb952'; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sbX, sbY - 2); ctx.lineTo(sbX, sbY + 2);
+      ctx.lineTo(sbX + sbW, sbY + 2); ctx.lineTo(sbX + sbW, sbY - 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fbe4a6'; ctx.font = '600 8.5px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`~${cells}×${cells}c`, sbX + sbW / 2, sbY - 2.5);
+      ctx.restore();
+
+      return { formation: null, frontKind: null, cells, seed: explicitSeed, uncharted: true };
+    }
+
     // Seeded rotation angle & feature orientation
     const startAngle = (explicitSeed !== null ? (rLayout() * Math.PI * 2 - Math.PI) : -Math.PI / 2);
     const driftAngle = rLayout() * Math.PI;
@@ -127,9 +303,6 @@
     const offCenterY = symT < 55 ? (rLayout() - 0.5) * 0.22 : 0;
 
     // ==================== 1. PLAYER FORTRESSES & 1.0 TEAM FORMATIONS ====================
-    const n = Math.max(2, Math.min(8, cfg.players || 4));
-    const teamSizes = (cfg.layout === 'team' && cfg.teams && cfg.teams.length > 1) ? cfg.teams : null;
-    const uneven = !!(teamSizes && new Set(teamSizes).size > 1);
     const twoSided = (teamSizes && teamSizes.length === 2) || (!teamSizes && n === 2);
     const jitter = (1 - symB / 100) * 26;
 
@@ -303,19 +476,11 @@
       }
     }
 
-    // Two-sided strategic front (mirrors front.py: natural / two / three / passes / flanks / river)
-    let frontKind = null;
-    if (twoSided && !uneven && !underground && landmass !== 'islands' && landmass !== 'inland_sea' && landmass !== 'island_chain') {
-      const fr = rFront();
-      if (fr < 0.28) frontKind = 'natural';
-      else if (fr < 0.48) frontKind = 'two';
-      else if (fr < 0.64) frontKind = 'three';
-      else if (fr < 0.76 && n > 2) frontKind = 'passes';
-      else if (fr < 0.88) frontKind = 'flanks';
-      else frontKind = 'river';
-    }
+    // Two-sided strategic front is rolled dynamically by the engine; do not invent unrequested barriers on the schematic.
+    const frontKind = null;
 
     // ==================== 2. 2D TOPOGRAPHIC ELEVATION & WATER FIELD ====================
+    const drawTopo = underground || hasLandmass || hasLandform || hasRelief;
     const GW = 115, GH = 71;
     const elev = new Float32Array(GW * GH);
     const seaMask = new Uint8Array(GW * GH);
@@ -434,9 +599,9 @@
         seaMask[idx] = isSea ? 1 : 0;
         sandbarMask[idx] = isBar ? 1 : 0;
 
-        // Elevation value [0..1] shaped by landform + relief + noise
-        let h = 0.42 + baseN * 0.24 * reliefMult + fineN * 0.07 * reliefMult;
-        if (!underground) {
+        // Elevation value [0..1] shaped ONLY when terrain/relief/landform is chosen (neutral flat parchment otherwise!)
+        let h = drawTopo ? (0.42 + baseN * 0.24 * reliefMult + fineN * 0.07 * reliefMult) : 0.42;
+        if (!underground && hasLandform) {
           const rx = fx * cosD + fy * sinD;
           const ry = -fx * sinD + fy * cosD;
           if (landform === 'hill') {
@@ -554,7 +719,7 @@
           ctx.fillStyle = underground ? 'rgba(220, 178, 102, 0.18)' : 'rgba(28, 18, 8, 0.34)';
           continue;
         }
-        if (s0) continue;
+        if (s0 || !drawTopo) continue;
         const b0 = Math.floor(elev[idx] * levels);
         if (b0 !== Math.floor(elev[idx + 1] * levels) || b0 !== Math.floor(elev[idx + GW] * levels)) {
           ctx.fillRect(padX + gx * cellW, padY + gy * cellH, 1.8, 1.8);
@@ -594,7 +759,7 @@
           ctx.strokeRect(x - 5, y - 5, 10, 10);
         }
       }
-      const cave = cfg.cave === 'auto' ? (rFront() < 0.5 ? 'abyss' : 'lake') : cfg.cave;
+      const cave = hasCave ? cfg.cave : null;
       if (cave === 'lake') {
         blob(cx, cy, 76, 48, 0.1);
         ctx.fillStyle = 'rgba(26, 78, 114, 0.85)'; ctx.fill();
@@ -616,6 +781,13 @@
           ctx.restore();
           clashPoints.push([bx, by]);
         });
+      } else if (!hasCave) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(224, 198, 152, 0.42)';
+        ctx.font = '600 9.5px Segoe UI, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Cavern style: Auto', cx, cy);
+        ctx.restore();
       }
     } else {
       // Surface water character
@@ -724,8 +896,8 @@
         }
       }
 
-      // Impassable rock crags
-      const rockCount = { auto: 3, none: 0, some: 6, lots: 12 }[cfg.rock] ?? 3;
+      // Impassable rock crags (ONLY drawn when explicitly requested!)
+      const rockCount = hasRock ? ({ none: 0, some: 6, lots: 12 }[cfg.rock] ?? 0) : 0;
       ctx.save();
       for (let k = 0; k < rockCount; k++) {
         const rx = padX + 42 + rDetail() * (innerW - 84), ry = padY + 34 + rDetail() * (innerH - 68);
@@ -736,9 +908,8 @@
       }
       ctx.restore();
 
-      // Clustered Woodland Groves (base woods + forest stands scaling smoothly with Forest slider!)
-      const forestDensity = cfg.forest < 0 ? 36 : cfg.forest;
-      const groveCount = Math.round((forestDensity / 100) * 14);
+      // Clustered Woodland Groves (ONLY drawn when Forest cover is explicitly moved off Auto!)
+      const groveCount = hasForest ? Math.round((cfg.forest / 100) * 14) : 0;
       ctx.save();
       ctx.fillStyle = atmo === 'snow' ? 'rgba(92, 134, 118, 0.62)' : atmo === 'shadow' ? 'rgba(54, 42, 32, 0.65)' : 'rgba(34, 78, 34, 0.68)';
       ctx.strokeStyle = 'rgba(14, 28, 14, 0.55)';
@@ -755,9 +926,9 @@
       }
       ctx.restore();
 
-      // Medieval Settlements & Ruins tiny cartographic glyphs
-      const setCount = Math.round(((cfg.settlements ?? 100) / 100) * 3);
-      const ruinCount = Math.round(((cfg.ruins ?? 100) / 100) * 3);
+      // Medieval Settlements & Ruins tiny cartographic glyphs (ONLY drawn when explicitly adjusted from default 100%!)
+      const setCount = hasSettlements ? Math.round(((cfg.settlements ?? 0) / 100) * 3) : 0;
+      const ruinCount = hasRuins ? Math.round(((cfg.ruins ?? 0) / 100) * 3) : 0;
       ctx.save();
       for (let s = 0; s < setCount; s++) {
         const sx0 = padX + 52 + rDetail() * (innerW - 104), sy0 = padY + 42 + rDetail() * (innerH - 84);
@@ -800,7 +971,7 @@
     }
 
     // ==================== 6. ROADS, MIRROR AXES & PREDICTED CLASH GLOW ====================
-    if (cfg.roads !== 'none') {
+    if (hasRoads && cfg.roads !== 'none') {
       ctx.save();
       ctx.strokeStyle = cfg.roads === 'trails' ? 'rgba(232, 202, 138, 0.34)' : 'rgba(240, 210, 144, 0.56)';
       ctx.lineWidth = cfg.roads === 'trails' ? 1.3 : 2.1;
@@ -826,10 +997,7 @@
       ctx.restore();
     }
 
-    // Predicted clash-zone ember glow where opposing armies collide
-    if (!clashPoints.length && landmass !== 'islands') {
-      clashPoints.push([cx + offCenterX * 38, cy + offCenterY * 32]);
-    }
+    // Predicted clash-zone ember glow ONLY on concrete chokepoints (chasm bridges or uneven pocket pass)
     ctx.save();
     clashPoints.slice(0, 3).forEach(([hx, hy]) => {
       const gr = ctx.createRadialGradient(hx, hy, 2, hx, hy, 28);
@@ -844,9 +1012,10 @@
     ctx.restore();
 
     // ==================== 7. LAIRS, LAIR NESTS, SITES & FORTRESSES ====================
+    // ONLY draw lairs & capturable sites when explicitly requested (never invent fake placements for Auto!)
     const reqLairs = cfg.lairCount || 0;
-    const nLairs = reqLairs > 0 ? Math.min(14, reqLairs) : Math.min(10, Math.max(2, Math.round((cfg.maxLairs ?? 16) / 2.2)));
-    const nestsReq = cfg.nests === 'auto' ? (rDetail() < 0.28 ? 1 : 0) : Math.min(3, parseInt(cfg.nests, 10) || 0);
+    const nestsReq = hasNests ? Math.min(3, parseInt(cfg.nests, 10) || 0) : 0;
+    const nLairs = hasLairs ? Math.min(14, reqLairs) : nestsReq;
     for (let k = 0; k < nLairs; k++) {
       const a = (k / nLairs) * Math.PI * 2 + startAngle + 0.32;
       const rr = 0.24 + ((cfg.symLairs ?? 60) >= 85 ? 0.12 : rDetail() * 0.26);
@@ -863,7 +1032,7 @@
     }
 
     const reqSites = cfg.siteCount || 0;
-    const nSites = reqSites > 0 ? Math.min(10, reqSites) : Math.min(6, Math.max(2, Math.round(n * 0.75)));
+    const nSites = hasSites ? Math.min(10, reqSites) : 0;
     for (let k = 0; k < nSites; k++) {
       const a = (k / nSites) * Math.PI * 2 + startAngle + Math.PI / nSites;
       const rr = 0.3 + ((cfg.symSites ?? 60) >= 85 ? 0.08 : rDetail() * 0.22);
@@ -873,20 +1042,38 @@
       ctx.beginPath(); ctx.arc(sx0, sy0, 3.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // Draw Fortress beacons (colored by Team!)
+    // Draw Fortress beacons (solid when Base Layout / Mirror / Uneven is explicit; subtle schematic outline when Auto!)
+    const solidBases = hasBaseLayout || mirror || uneven;
     bases.forEach((b) => {
       const col = TEAM_COLORS[b.team % TEAM_COLORS.length];
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 7;
-      ctx.beginPath(); ctx.arc(b.x, b.y, 10.5, 0, Math.PI * 2);
+      if (!solidBases) ctx.globalAlpha = 0.72;
+      ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = solidBases ? 7 : 3;
+      ctx.beginPath(); ctx.arc(b.x, b.y, solidBases ? 10.5 : 9, 0, Math.PI * 2);
       ctx.fillStyle = col; ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = '#fff6dc'; ctx.stroke();
+      ctx.lineWidth = solidBases ? 2 : 1.5;
+      ctx.strokeStyle = solidBases ? '#fff6dc' : 'rgba(255, 246, 220, 0.72)';
+      if (!solidBases) ctx.setLineDash([3, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#140c06'; ctx.font = '700 10px Segoe UI, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(b.player), b.x, b.y + 0.5);
       ctx.restore();
     });
+
+    // Subtle schematic disclaimer chip at top-left (zero overlap with bottom-left world pill or top-right compass!)
+    if (!hasBaseLayout || !hasLandform || !hasWater) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 8, 6, 0.72)';
+      ctx.fillRect(padX + 8, padY + 8, 172, 16);
+      ctx.fillStyle = 'rgba(222, 204, 170, 0.78)';
+      ctx.font = '500 8.5px Segoe UI, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('Schematic · Auto settings vary on Forge', padX + 13, padY + 16);
+      ctx.restore();
+    }
 
     // ==================== 8. ATMOSPHERE, SCORCHED VIGNETTE & COMPASS/SCALE ====================
     ctx.save();

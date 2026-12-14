@@ -1036,20 +1036,19 @@ button.tool.on, button.tool.on:hover:not(:disabled) {
 .ruler-readout {
   position: absolute;
   left: 50%;
-  top: .55rem;
+  top: .48rem;
   transform: translateX(-50%);
   z-index: 8;
-  padding: .26rem .72rem;
-  border-radius: 999px;
-  background: rgba(15, 12, 9, .92);
+  padding: .24rem .52rem;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 12, 9, .93);
   border: 1px solid var(--gold);
   color: var(--gold-pale);
-  font-size: .76rem;
+  font-size: .74rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .6);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .viewer-foot { width: 100%; display: flex; flex-direction: column; align-items: center; gap: .26rem; }
@@ -2594,11 +2593,239 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
   color: #160e05 !important;
   border-color: #fbe098 !important;
 }
-/* Enlarge the map canvas stage while editing & compact the right dossier header */
+/* Enlarge the map canvas stage while editing & dock the chronological Edit Log on the left */
 #result-pane.editing-mode .result-grid {
-  grid-template-columns: minmax(0, 1.78fr) minmax(355px, .92fr);
-  gap: .75rem;
-  padding: .46rem .75rem .38rem;
+  grid-template-columns: 222px minmax(0, 1.85fr) minmax(340px, .88fr);
+  gap: .65rem;
+  padding: .46rem .65rem .38rem;
+}
+#result-pane.editing-mode.hist-collapsed .result-grid {
+  grid-template-columns: minmax(0, 1.82fr) minmax(350px, .92fr);
+}
+#result-pane.editing-mode.hist-collapsed .ed-history-panel {
+  display: none !important;
+}
+.ed-history-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: linear-gradient(180deg, rgba(30, 23, 16, .95) 0%, rgba(19, 14, 10, .96) 100%);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 160, .06);
+  overflow: hidden;
+}
+.ed-hist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  padding: .42rem .52rem;
+  background: linear-gradient(180deg, #251c13 0%, #1a130c 100%);
+  border-bottom: 1px solid var(--gold-dim);
+}
+.ed-hist-title {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.ed-hist-title .label { margin: 0; font-size: .74rem; }
+.ed-hist-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .24rem;
+  padding: .38rem;
+}
+.ed-hist-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .35rem;
+  padding: .34rem .42rem;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: rgba(16, 12, 8, .72);
+  font-size: .72rem;
+  line-height: 1.25;
+}
+.ed-hist-item.base-row {
+  background: rgba(34, 26, 16, .52);
+  border-style: dashed;
+  color: var(--muted);
+}
+.ed-hist-item.latest {
+  border-color: rgba(235, 178, 72, .52);
+  background: rgba(58, 39, 16, .35);
+}
+.ed-hist-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+}
+.ed-hist-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hist-seq {
+  color: var(--gold-2);
+  font-variant-numeric: tabular-nums;
+  margin-right: .22rem;
+}
+.ed-hist-sub {
+  color: var(--muted);
+  font-size: .66rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-hist-revert {
+  flex: 0 0 auto;
+  padding: .14rem .36rem !important;
+  font-size: .67rem !important;
+  border-color: rgba(212, 134, 72, .42) !important;
+  color: var(--gold-pale) !important;
+}
+.ed-hist-revert:hover {
+  border-color: var(--bad) !important;
+  color: #ffb8b2 !important;
+  background: rgba(190, 48, 38, .22) !important;
+}
+
+/* Floating Polyline Smoothing & Review Bar over Plan Canvas */
+.ed-poly-bar {
+  position: absolute;
+  left: 50%;
+  bottom: .55rem;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .65rem;
+  padding: .34rem .62rem;
+  max-width: calc(100% - 1.2rem);
+  background: linear-gradient(180deg, rgba(28, 21, 14, .96) 0%, rgba(16, 12, 8, .97) 100%);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .65);
+  font-size: .74rem;
+}
+.ed-poly-info {
+  color: var(--gold-pale);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ed-poly-smooth {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ed-poly-smooth b { color: var(--gold-2); min-width: 2.2rem; display: inline-block; text-align: right; }
+.ed-poly-smooth input[type="range"] { width: 108px; }
+.ed-poly-actions { display: inline-flex; align-items: center; gap: .32rem; }
+
+/* Fortified Pocket controls, Global Scenery Frequency sliders & Global Biome bar */
+.ed-pocket-opts {
+  margin-top: .5rem;
+  padding-top: .45rem;
+  border-top: 1px solid var(--line);
+}
+.ed-pocket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem;
+}
+.ed-pocket-head .label { margin: 0; font-size: .72rem; color: var(--gold-2); }
+.ed-subhead {
+  margin: .52rem 0 .28rem !important;
+  padding-top: .45rem;
+  border-top: 1px solid var(--line);
+}
+.ed-subrow {
+  margin-top: .44rem;
+  padding-top: .42rem;
+  border-top: 1px solid var(--line);
+}
+.ed-freq-list {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+}
+.ed-freq-row {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  font-size: .72rem;
+  color: var(--muted);
+}
+.ed-freq-lbl {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ed-freq-lbl b {
+  color: var(--gold-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Multi-Line Persistent Measure Bar */
+.ruler-readout {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .3rem .42rem;
+  max-width: calc(100% - 1.2rem);
+}
+.ruler-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .1rem .38rem;
+  border-radius: 3px;
+  background: rgba(16, 12, 8, .82);
+  border: 1px solid var(--line-2);
+  font-size: .72rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ruler-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.ruler-chip-x {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0 .14rem;
+  font-size: .82rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+.ruler-chip-x:hover { color: #ff8a80; background: transparent; }
+.ruler-clear-btn {
+  padding: .1rem .4rem !important;
+  font-size: .68rem !important;
+}
+
+@media (max-width: 1260px) {
+  #result-pane.editing-mode .result-grid {
+    grid-template-columns: 185px minmax(0, 1.75fr) minmax(320px, .88fr);
+  }
 }
 #result-pane.editing-mode .viewer-frame {
   width: min(100%, calc(100vh - 265px));

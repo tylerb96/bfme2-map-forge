@@ -190,6 +190,63 @@ def _segment_projection(x: np.ndarray, y: np.ndarray, a: tuple[float, float], b:
 
 
 # ====================================================================== 1. SCULPT BRUSHES
+def smooth_polyline(pts: list[tuple[float, float]], smoothing: float = 0.0) -> list[tuple[float, float]]:
+    """Subdivide & smooth an open polyline using Chaikin corner-cutting controlled by `smoothing` in [0, 1].
+    Keeps endpoints pinned exactly; smoothing=0 returns input points unchanged."""
+    clean = [(float(p[0]), float(p[1])) for p in (pts or [])]
+    s = max(0.0, min(1.0, float(smoothing or 0.0)))
+    if len(clean) < 3 or s <= 0.01:
+        return clean
+    # Corner-cutting weight approaches 0.25 at smoothing=1.0 across 1..3 refinement passes
+    passes = 1 if s < 0.35 else (2 if s < 0.72 else 3)
+    w = 0.12 + 0.13 * s
+    cur = clean
+    for _ in range(passes):
+        nxt = [cur[0]]
+        for i in range(len(cur) - 1):
+            p0, p1 = cur[i], cur[i + 1]
+            if i > 0:
+                nxt.append((p0[0] * (1.0 - w) + p1[0] * w, p0[1] * (1.0 - w) + p1[1] * w))
+            if i < len(cur) - 2:
+                nxt.append((p0[0] * w + p1[0] * (1.0 - w), p0[1] * w + p1[1] * (1.0 - w)))
+        nxt.append(cur[-1])
+        cur = nxt
+    return cur
+
+
+def _polyline_projection(x: np.ndarray, y: np.ndarray, pts: list[tuple[float, float]]):
+    """Exact projection onto a multi-point polyline: returns (t_norm, dist, along, signed_across, total_len)."""
+    if len(pts) <= 2:
+        a = pts[0]
+        b = pts[-1] if len(pts) >= 2 else (pts[0][0] + 1.0, pts[0][1])
+        return _segment_projection(x, y, a, b)
+    best_d = np.full(x.shape, 1e9, dtype=np.float32)
+    best_along = np.zeros(x.shape, dtype=np.float32)
+    best_across = np.zeros(x.shape, dtype=np.float32)
+    cum = 0.0
+    n_segs = len(pts) - 1
+    for idx_s, (a, b) in enumerate(zip(pts, pts[1:])):
+        seg_l = math.hypot(b[0] - a[0], b[1] - a[1])
+        if seg_l < 1e-3:
+            continue
+        t_s, d_s, al_s, ac_s, _ = _segment_projection(x, y, a, b)
+        closer = d_s < best_d
+        best_d = np.where(closer, d_s, best_d)
+        # Allow outer overhang ONLY at true start (idx_s == 0) and true end (idx_s == n_segs - 1); clamp interior joints!
+        if idx_s == 0:
+            seg_along = np.minimum(al_s, seg_l)
+        elif idx_s == n_segs - 1:
+            seg_along = np.maximum(0.0, al_s)
+        else:
+            seg_along = np.clip(al_s, 0.0, seg_l)
+        best_along = np.where(closer, cum + seg_along, best_along)
+        best_across = np.where(closer, ac_s, best_across)
+        cum += seg_l
+    total_l = max(1.0, cum)
+    t_norm = np.clip(best_along / total_l, 0.0, 1.0)
+    return t_norm, best_d, best_along, best_across, total_l
+
+
 def _polyline_distance(x: np.ndarray, y: np.ndarray, strokes: list[tuple[float, float]]) -> np.ndarray:
     """Exact minimum Euclidean distance from every cell to a continuous multi-point brushstroke."""
     if len(strokes) == 1:
@@ -344,18 +401,20 @@ def apply_sculpt_brush(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
 # ====================================================================== 2. RAMP, PASS, CHOKE & FORD
 def apply_ramp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                a: tuple[float, float], b: tuple[float, float], width: float = 130.0,
-               starts=(), protect_bases: bool = True):
-    """WorldBuilder-style Ramp Tool: grades a natural, guaranteed-walkable organic incline from A to B."""
+               starts=(), protect_bases: bool = True, points: list[tuple[float, float]] | None = None):
+    """WorldBuilder-style Ramp Tool: grades a natural, guaranteed-walkable organic incline along A->B or a polyline."""
     out = z.astype(np.float32).copy()
     prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(45.0, float(width) * 0.5)
     feather = w_half * 0.95
-    t, dist, along, across, L = _segment_projection(x, y, a, b)
-    seed = int(abs(a[0] * 3 + b[1] * 7)) % 99991
+    pts = list(points) if (points and len(points) >= 2) else [a, b]
+    a0, b0 = pts[0], pts[-1]
+    t, dist, along, across, L = _polyline_projection(x, y, pts)
+    seed = int(abs(a0[0] * 3 + b0[1] * 7)) % 99991
     n1 = fastnoise.fbm(x, y, scale=max(90.0, w_half * 1.4), seed=seed, octaves=3).astype(np.float32)
 
-    ma = np.hypot(x - a[0], y - a[1]) <= max(45.0, w_half * 0.7)
-    mb = np.hypot(x - b[0], y - b[1]) <= max(45.0, w_half * 0.7)
+    ma = np.hypot(x - a0[0], y - a0[1]) <= max(45.0, w_half * 0.7)
+    mb = np.hypot(x - b0[0], y - b0[1]) <= max(45.0, w_half * 0.7)
     za = float(np.median(out[ma])) if ma.any() else float(np.median(out))
     zb = float(np.median(out[mb])) if mb.any() else za
 
@@ -379,29 +438,35 @@ def apply_ramp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
 
 def apply_carve_pass(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                      a: tuple[float, float], b: tuple[float, float], width: float = 160.0,
-                     starts=(), protect_bases: bool = True):
-    """Blast a dramatic, naturally winding walkable valley pass through hills/mountains from A to B."""
+                     starts=(), protect_bases: bool = True, points: list[tuple[float, float]] | None = None):
+    """Blast a dramatic, naturally winding walkable valley pass through hills/mountains along A->B or a polyline."""
     out = z.astype(np.float32).copy()
     prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(60.0, float(width) * 0.5)
     feather = w_half * 1.25
-    t, dist, along, across, L = _segment_projection(x, y, a, b)
+    pts = list(points) if (points and len(points) >= 2) else [a, b]
+    a0, b0 = pts[0], pts[-1]
+    t, dist, along, across, L = _polyline_projection(x, y, pts)
 
     # Sample the lower valley approaches near A and B (15th percentile) so passes cut cleanly through tall ridges
-    ma = np.hypot(x - a[0], y - a[1]) <= max(70.0, w_half * 1.1)
-    mb = np.hypot(x - b[0], y - b[1]) <= max(70.0, w_half * 1.1)
+    ma = np.hypot(x - a0[0], y - a0[1]) <= max(70.0, w_half * 1.1)
+    mb = np.hypot(x - b0[0], y - b0[1]) <= max(70.0, w_half * 1.1)
     za = float(np.percentile(out[ma], 15)) if ma.any() else float(np.median(out))
     zb = float(np.percentile(out[mb], 15)) if mb.any() else za
 
-    seed = int(abs(a[0] + b[1] * 3)) % 99991
+    seed = int(abs(a0[0] + b0[1] * 3)) % 99991
     n1 = fastnoise.fbm(x, y, scale=max(140.0, w_half * 1.8), seed=seed, octaves=3).astype(np.float32)
     n2 = fastnoise.fbm(x, y, scale=max(55.0, w_half * 0.65), seed=seed + 29, octaves=2).astype(np.float32)
-    # Natural S-bend meander through the ridge so passes look carved by wind & rivers, never a straight bowling alley
-    meander = np.sin(math.pi * t) * (w_half * 0.35 * n1)
-    wobbled = np.abs(across + meander) + n2 * (w_half * 0.22)
-    end_a = np.hypot(x - a[0], y - a[1])
-    end_b = np.hypot(x - b[0], y - b[1])
-    d_eff = np.where(along < 0.0, end_a, np.where(along > L, end_b, wobbled))
+    if len(pts) >= 3:
+        # User already sculpted the curve: apply organic wall roughness without shifting off their path
+        d_eff = np.maximum(0.0, dist + n2 * (w_half * 0.24) + n1 * (w_half * 0.14))
+    else:
+        # Natural S-bend meander through the ridge so 2-point passes never look like straight bowling alleys
+        meander = np.sin(math.pi * t) * (w_half * 0.35 * n1)
+        wobbled = np.abs(across + meander) + n2 * (w_half * 0.22)
+        end_a = np.hypot(x - a0[0], y - a0[1])
+        end_b = np.hypot(x - b0[0], y - b0[1])
+        d_eff = np.where(along < 0.0, end_a, np.where(along > L, end_b, wobbled))
 
     floor_z = za + (zb - za) * t + n2 * 2.5
     blend = _smoothstep(w_half + feather, w_half * 0.65, d_eff) * _smoothstep(-feather, 0.0, along) * _smoothstep(L + feather, L, along)
@@ -417,23 +482,28 @@ def apply_carve_pass(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.nda
 
 def apply_pinch_choke(z: np.ndarray, x: np.ndarray, y: np.ndarray, a: tuple[float, float],
                       b: tuple[float, float], gap_width: float = 150.0, height: float = 115.0,
-                      starts=(), protect_bases: bool = True):
-    """Raise asymmetric, organically tapered twin mountain crags flanking A->B to form a dramatic choke point."""
+                      starts=(), protect_bases: bool = True, points: list[tuple[float, float]] | None = None):
+    """Raise asymmetric, organically tapered twin mountain crags flanking A->B or a polyline choke."""
     out = z.astype(np.float32).copy()
     prot = _protect_mask(x, y, starts, protect_bases)
-    t, dist, along, across, L = _segment_projection(x, y, a, b)
-    seed = int(abs(a[0] * 3 + b[1] * 5)) % 99991
+    pts = list(points) if (points and len(points) >= 2) else [a, b]
+    a0, b0 = pts[0], pts[-1]
+    t, dist, along, across, L = _polyline_projection(x, y, pts)
+    seed = int(abs(a0[0] * 3 + b0[1] * 5)) % 99991
     n1 = fastnoise.fbm(x, y, scale=210.0, seed=seed, octaves=3).astype(np.float32)
     n2 = fastnoise.fbm(x, y, scale=85.0, seed=seed + 43, octaves=3).astype(np.float32)
     # Sharp ridged multifractal peaks so crags read as jagged mountain shoulders, not rectangular bricks!
     crag = np.clip(1.0 - np.abs(n1), 0.15, 1.0) ** 1.35 * (0.80 + 0.35 * n2)
 
     corridor = max(55.0, float(gap_width) * 0.5)
-    # Meander the choke corridor itself slightly & vary flank widths asymmetrically on left vs right
-    meander = np.sin(math.pi * t) * (corridor * 0.28) * n1
-    signed_ac = across + meander
-    abs_ac = np.abs(signed_ac)
-    side_asym = np.where(signed_ac >= 0.0, 1.0 + 0.18 * n1, 0.92 - 0.18 * n1)
+    if len(pts) >= 3:
+        abs_ac = dist
+        side_asym = 1.0 + 0.14 * n1
+    else:
+        meander = np.sin(math.pi * t) * (corridor * 0.28) * n1
+        signed_ac = across + meander
+        abs_ac = np.abs(signed_ac)
+        side_asym = np.where(signed_ac >= 0.0, 1.0 + 0.18 * n1, 0.92 - 0.18 * n1)
     ridge_center = corridor + 125.0 * side_asym
     ridge_half = 125.0 * (0.85 + 0.30 * np.abs(n1))
 
@@ -455,21 +525,24 @@ def apply_pinch_choke(z: np.ndarray, x: np.ndarray, y: np.ndarray, a: tuple[floa
 def apply_ford_or_channel(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                           a: tuple[float, float], b: tuple[float, float], width: float,
                           water_level: float | None, deepen: bool = False,
-                          starts=(), protect_bases: bool = True):
-    """Raise a natural, organically shaped shallow gravel ford across water, or deepen a sinuous channel."""
+                          starts=(), protect_bases: bool = True, points: list[tuple[float, float]] | None = None):
+    """Raise a natural, organically shaped shallow gravel ford across water, or deepen a sinuous channel (supports polylines)."""
     out = z.astype(np.float32).copy()
     prot = _protect_mask(x, y, starts, protect_bases)
     w_half = max(50.0, float(width) * 0.5)
     feather = w_half * 0.95
-    t, dist, along, across, L = _segment_projection(x, y, a, b)
-    seed = int(abs(a[0] * 11 + b[1] * 17)) % 99991
+    pts = list(points) if (points and len(points) >= 2) else [a, b]
+    a0, b0 = pts[0], pts[-1]
+    t, dist, along, across, L = _polyline_projection(x, y, pts)
+    seed = int(abs(a0[0] * 11 + b0[1] * 17)) % 99991
     n1 = fastnoise.fbm(x, y, scale=max(80.0, w_half * 1.3), seed=seed, octaves=3).astype(np.float32)
     n2 = fastnoise.fbm(x, y, scale=max(35.0, w_half * 0.5), seed=seed + 31, octaves=2).astype(np.float32)
 
     # Organic bank flare + sinuous wobble so fords/channels NEVER look like straight concrete bars!
     flare = 1.0 + 0.35 * ((2.0 * t - 1.0) ** 2) if not deepen else 1.0
     w_eff = w_half * flare
-    d_wob = np.maximum(0.0, dist + (n1 * 0.7 + n2 * 0.3) * (w_eff * 0.42))
+    wob_k = 0.28 if len(pts) >= 3 else 0.42
+    d_wob = np.maximum(0.0, dist + (n1 * 0.7 + n2 * 0.3) * (w_eff * wob_k))
     blend = _smoothstep(w_eff + feather, w_eff * 0.58, d_wob) * _smoothstep(-feather, 10.0, along) * _smoothstep(L + feather, L - 10.0, along)
     if prot is not None:
         blend = blend * prot
@@ -485,8 +558,27 @@ def apply_ford_or_channel(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: n
         target = np.maximum(MIN_Z, wl - 2.6 + 0.9 * n2)
         in_water = out < wl + 4.5
         out = np.where(in_water, out * (1.0 - blend) + np.maximum(out, target) * blend, out)
-        out = local_thermal_erosion(out, blend > 0.02, iterations=2, talus=7.5)
-        imp_ov[(d_wob <= w_eff * 0.92) & (along >= -20.0) & (along <= L + 20.0) & (blend > 0.28)] = 0
+        # Grade steep riverbanks down into the ford entry/exit so armies walk smoothly off any steep bank!
+        bank_collar = (
+            (d_wob <= w_eff + feather * 1.45)
+            & (along >= -feather * 1.5)
+            & (along <= L + feather * 1.5)
+            & (out >= wl - 3.8)
+        )
+        if prot is not None:
+            bank_collar = bank_collar & (prot > 0.25)
+        out = local_thermal_erosion(out, bank_collar, iterations=18, talus=0.0)
+        # Keep the center shoal floor cleanly wadeable even beside steep cut banks
+        shoal_core = (blend > 0.45) & (out < target)
+        out = np.where(shoal_core, target, out)
+        clear_corridor = (
+            (d_wob <= w_eff * 1.05)
+            & (along >= -feather)
+            & (along <= L + feather)
+            & (blend > 0.16)
+            & (slope_of(out) < IMPASSABLE_SLOPE)
+        )
+        imp_ov[clear_corridor] = 0
     return np.clip(out, MIN_Z, MAX_Z), (blend > 0.02), new_water
 
 
@@ -505,10 +597,15 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
                          kind: str, cx: float, cy: float, radius: float = 360.0,
                          intensity: float = 1.0, end_pt: tuple[float, float] | None = None,
                          water_level: float | None = None, starts=(),
-                         protect_bases: bool = True, seed: int = 101):
+                         protect_bases: bool = True, seed: int = 101,
+                         points: list[tuple[float, float]] | None = None,
+                         opening_angle: float | None = None,
+                         wall_thickness: float = 1.0,
+                         opening_width: float = 60.0):
     """Integrate a generator-grade Middle-earth landform (matching landforms.py silhouettes & playability):
-    Canyon, Ridge, Hill, Plateau (with 2 walkable ramps), Crater (with caldera breaches), Basin,
-    Lake, Island (smooth buildable interior), Sand Dunes (sweeping waves), Fortified Pocket (Helm's Deep).
+    Canyon, Ridge/Mountain Range (supports multi-point polylines!), Hill, Plateau (with 2 walkable ramps),
+    Crater (with caldera breaches), Basin, Lake, Island (smooth buildable interior), Sand Dunes,
+    and Fortified Pocket (Helm's Deep with rotatable gateway, scalable hill wall thickness & mouth width).
     Returns (new_z, changed_mask, new_water_level_or_None).
     """
     out = z.astype(np.float32).copy()
@@ -521,7 +618,10 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
     n_macro = fastnoise.fbm(x, y, scale=max(180.0, r * 0.90), seed=seed, octaves=3).astype(np.float32)
     n_med = fastnoise.fbm(x, y, scale=max(100.0, r * 0.45), seed=seed + 71, octaves=2).astype(np.float32)
 
-    if end_pt is not None and math.hypot(end_pt[0] - cx, end_pt[1] - cy) >= 40.0:
+    poly_pts = list(points) if (points and len(points) >= 2) else None
+    if poly_pts is not None:
+        a_pt, b_pt = poly_pts[0], poly_pts[-1]
+    elif end_pt is not None and math.hypot(end_pt[0] - cx, end_pt[1] - cy) >= 40.0:
         a_pt, b_pt = (float(cx), float(cy)), (float(end_pt[0]), float(end_pt[1]))
     else:
         a_pt, b_pt = (float(cx) - r * 0.90, float(cy)), (float(cx) + r * 0.90, float(cy))
@@ -547,12 +647,15 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
 
     if kind == 'canyon':
         # Sinuous meandering dry rocky gorge with steep canyon walls & walkable ramped mouths at both ends
-        t, dist, along, across, L = _segment_projection(x, y, a_pt, b_pt)
+        use_pts = poly_pts if poly_pts is not None else [a_pt, b_pt]
+        t, dist, along, across, L = _polyline_projection(x, y, use_pts)
         gorge_w = max(85.0, min(r * 0.44, 240.0))
-        # Real S-curve canyon meander (not a straight canal!)
-        s_curve = math.copysign(min(130.0, L * 0.16), (seed % 2) - 0.5) * np.sin(math.pi * 1.4 * t) * np.sin(math.pi * t)
-        meander = s_curve + n_macro * (gorge_w * 0.65) + n_med * (gorge_w * 0.20)
-        abs_ac = np.abs(across + meander)
+        if len(use_pts) >= 3:
+            abs_ac = np.maximum(0.0, dist + n_macro * (gorge_w * 0.24) + n_med * (gorge_w * 0.14))
+        else:
+            s_curve = math.copysign(min(130.0, L * 0.16), (seed % 2) - 0.5) * np.sin(math.pi * 1.4 * t) * np.sin(math.pi * t)
+            meander = s_curve + n_macro * (gorge_w * 0.65) + n_med * (gorge_w * 0.20)
+            abs_ac = np.abs(across + meander)
         # Smooth walkable ramps down into both canyon mouths over ~240u
         mouth = _smoothstep(-gorge_w * 0.6, gorge_w * 1.1, along) * _smoothstep(L + gorge_w * 0.6, L - gorge_w * 1.1, along)
         wall = _smoothstep(gorge_w * 1.45, gorge_w * 0.68, abs_ac)
@@ -572,12 +675,16 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
         return np.clip(out, MIN_Z, MAX_Z), changed, new_water
 
     elif kind == 'ridge':
-        # Sweeping Middle-earth mountain spine with ridged crest & tapered spurs at both ends (zero cauliflower pimples!)
-        t, dist, along, across, L = _segment_projection(x, y, a_pt, b_pt)
+        # Sweeping Middle-earth mountain range / ridge spine (supports multi-point curved ranges!)
+        use_pts = poly_pts if poly_pts is not None else [a_pt, b_pt]
+        t, dist, along, across, L = _polyline_projection(x, y, use_pts)
         ridge_w = max(110.0, min(r * 0.62, 340.0))
-        s_curve = math.copysign(min(110.0, L * 0.14), (seed % 2) - 0.5) * np.sin(math.pi * t)
-        meander = s_curve + n_macro * (ridge_w * 0.45)
-        abs_ac = np.abs(across + meander)
+        if len(use_pts) >= 3:
+            abs_ac = np.maximum(0.0, dist + n_macro * (ridge_w * 0.22) + n_med * (ridge_w * 0.12))
+        else:
+            s_curve = math.copysign(min(110.0, L * 0.14), (seed % 2) - 0.5) * np.sin(math.pi * t)
+            meander = s_curve + n_macro * (ridge_w * 0.45)
+            abs_ac = np.abs(across + meander)
         t_w = np.clip((along + n_macro * 75.0) / max(1.0, L), 0.0, 1.0)
         along_env = np.maximum(0.0, np.sin(math.pi * t_w)) ** 0.75
         # Clean triangular mountain ridge profile with macro ridged spine
@@ -707,20 +814,67 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
         changed = env > 0.015
 
     elif kind == 'pocket':
-        # Helm's Deep defensible mountain citadel: broad rugged rampart walls + flat buildable yard + clean gateway!
-        ang_open = math.atan2(b_pt[1] - a_pt[1], b_pt[0] - a_pt[0]) if end_pt else 0.0
+        # Helm's Deep defensible mountain citadel:
+        # - Rotatable opening direction (drag-to-aim OR explicit opening_angle slider)
+        # - Scalable hill wall thickness (0.4x thin ridge collar -> 2.2x massive broad mountain bastion)
+        # - Configurable gateway width (30..110 deg) with a cleanly graded walkable approach ramp!
+        wt = max(0.4, min(2.2, float(wall_thickness or 1.0)))
+        open_deg = max(25.0, min(120.0, float(opening_width or 60.0)))
+        open_half = math.radians(open_deg) * 0.5
+        if opening_angle is not None:
+            ang_open = float(opening_angle)
+        elif end_pt is not None and math.hypot(end_pt[0] - cx, end_pt[1] - cy) >= 30.0:
+            ang_open = math.atan2(end_pt[1] - cy, end_pt[0] - cx)
+        else:
+            ang_open = 0.0
+
+        # Use gently wobbled true radial distance so the fortress yard stays round & predictable
+        wob_p = np.maximum(0.0, d_rad * (1.0 + 0.14 * n_macro + 0.06 * n_med))
         ang = np.arctan2(ry0, rx0)
         da = np.abs(np.arctan2(np.sin(ang - ang_open), np.cos(ang - ang_open)))
-        mouth = _smoothstep(0.32, 0.68, da)
-        ring = np.exp(-(((wob_r - r * 0.78) / (r * 0.23)) ** 2)) * mouth
-        yard = _smoothstep(r * 0.66, r * 0.42, wob_r)
-        calm_w = (1.0 - _smoothstep(r * 0.85, r * 1.28, wob_r)) * (prot if prot is not None else 1.0)
-        out = out * (1.0 - 0.60 * calm_w) + local_base * (0.60 * calm_w)
-        # Broad sweeping mountain rampart (clean macro ridge crest, ZERO pimply noise!)
-        rampart = (0.84 + 0.28 * (1.0 - np.abs(n_macro)))
-        delta = ring * (112.0 * amp) * rampart + yard * (16.0 * amp)
-        changed = wob_r < r * 1.22
-        imp_ov[(wob_r < r * 0.54) | ((wob_r < r * 1.15) & (da < 0.38))] = 0
+
+        # Wall center expands cleanly outward as thickness increases, preserving full interior buildable space!
+        inner_yard_r = r * 0.56
+        ring_w = r * 0.22 * wt
+        ring_r = inner_yard_r + ring_w * 1.05
+        outer_reach = ring_r + ring_w * 2.15
+
+        # Clean gateway mouth opening + tapered flanking bastion cheeks
+        mouth = _smoothstep(open_half * 0.52, open_half * 1.18, da)
+        ring = np.exp(-(((wob_p - ring_r) / max(32.0, ring_w)) ** 2)) * mouth
+        # Smooth organic mountain shoulder extending outward on thicker wall settings
+        if wt > 1.05:
+            shoulder = np.exp(-(((wob_p - (ring_r + ring_w * 0.65)) / max(45.0, ring_w * 1.15)) ** 2)) * mouth
+            ring = np.maximum(ring, shoulder * (0.58 * min(1.0, (wt - 1.0) / 1.0)))
+
+        # Interior buildable flat yard + smoothly graded entrance ramp leading straight out through the opening
+        yard = _smoothstep(inner_yard_r * 1.16, inner_yard_r * 0.72, wob_p)
+        ux_o, uy_o = math.cos(ang_open), math.sin(ang_open)
+        along_o = rx0 * ux_o + ry0 * uy_o
+        across_o = np.abs(-rx0 * uy_o + ry0 * ux_o)
+        gate_w = max(70.0, r * math.sin(open_half) * 0.85)
+        gate_ramp = (
+            _smoothstep(gate_w * 1.35, gate_w * 0.65, across_o)
+            * _smoothstep(inner_yard_r * 0.3, inner_yard_r * 0.75, along_o)
+            * _smoothstep(outer_reach * 1.05, inner_yard_r * 0.95, along_o)
+        )
+        yard_h = local_base + (14.0 * amp)
+        if wl is not None:
+            yard_h = max(yard_h, wl + 10.0)
+        calm_w = (1.0 - _smoothstep(outer_reach * 0.85, outer_reach * 1.18, wob_p)) * (prot if prot is not None else 1.0)
+        out = out * (1.0 - 0.65 * calm_w) + local_base * (0.65 * calm_w)
+        # Level interior yard cleanly and grade gateway mouth smoothly from yard_h down to local_base
+        gate_t = np.clip((along_o - inner_yard_r * 0.70) / max(1.0, outer_reach * 0.95 - inner_yard_r * 0.70), 0.0, 1.0)
+        gate_target = yard_h * (1.0 - gate_t) + local_base * gate_t
+        w_prot_arr = prot if prot is not None else 1.0
+        out = out * (1.0 - yard * 0.85 * w_prot_arr) + yard_h * (yard * 0.85 * w_prot_arr)
+        out = out * (1.0 - gate_ramp * 0.85 * w_prot_arr) + gate_target * (gate_ramp * 0.85 * w_prot_arr)
+
+        # Broad sweeping mountain rampart with organic ridged spine
+        rampart = (0.82 + 0.30 * (1.0 - np.abs(n_macro)))
+        delta = ring * (116.0 * amp) * rampart
+        changed = wob_p < outer_reach * 1.15
+        imp_ov[(wob_p < inner_yard_r * 0.96) | (gate_ramp > 0.35)] = 0
 
     else:
         return out, changed, new_water
@@ -738,23 +892,52 @@ def apply_landform_stamp(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np
 
 
 # ====================================================================== 4. BRIDGES (seat_bridges)
+# Verified authentic retail BFME2 WALK_ON_TOP_OF_WALL bridge objects with exact W3D P1/R1/R2 + PIVOT metrics:
+# `angle_offset`: 0.0 for local-Y-spanning meshes, +pi/2 for local-X-spanning meshes (ElvenBridge, GenericTreeBridge).
 BRIDGE_KITS = {
-    'IronHillsBridge01': dict(length=474.0, width=167.0, base=-1.0),
-    'ShireBridge': dict(length=258.0, width=124.0, base=9.0),
+    'IronHillsBridge01': dict(
+        length=474.0, width=167.0, base=-1.0, angle_offset=0.0, style=0,
+        label='Iron Hills Stone Bridge', hint='Wide heavy dwarven stone span (474×167u)',
+    ),
+    'ShireBridge': dict(
+        length=258.0, width=124.0, base=9.0, angle_offset=0.0, style=1,
+        label='Shire Arched Bridge', hint='Compact country stone arch (258×124u)',
+    ),
+    'RivBridge': dict(
+        length=465.0, width=224.0, base=-106.5, angle_offset=0.0, style=2,
+        label='Rivendell Grand Bridge', hint='Broad marble elven causeway (465×224u)',
+    ),
+    'GondorIthilienBridge': dict(
+        length=526.0, width=77.0, base=-1.5, angle_offset=0.0, style=3,
+        label='Gondor Ithilien Arch', hint='Long graceful arched Gondor bridge (526×77u)',
+    ),
+    'ElvenBridge': dict(
+        length=216.0, width=102.0, base=-3.0, angle_offset=math.pi * 0.5, style=4,
+        label='Lothlórien Elven Bridge', hint='Slender ornate elven crossing (216×102u)',
+    ),
+    'GenericTreeBridge': dict(
+        length=256.0, width=102.0, base=-37.0, angle_offset=math.pi * 0.5, style=5,
+        label='Woodland Timber Bridge', hint='Natural fallen-log / timber crossing (256×102u)',
+    ),
+    'LavaBridge': dict(
+        length=196.0, width=65.0, base=-27.0, angle_offset=0.0, style=6,
+        label='Mordor Obsidian Bridge', hint='Dark narrow volcanic arch (196×65u)',
+    ),
 }
 
 
 def bridge_geometry(cx: float, cy: float, angle: float, template: str, scale: float = 1.0) -> dict:
-    """Compute authentic BFME2 bridge deck axis & ramp endpoints matching underground.seat_bridges."""
+    """Compute authentic BFME2 bridge deck axis & ramp endpoints matching underground.seat_bridges & W3D meshes."""
     kit = BRIDGE_KITS.get(template, BRIDGE_KITS['IronHillsBridge01'])
     sc = max(0.5, min(2.0, float(scale or 1.0)))
-    # underground.py:313 stores angle = atan2(-ux, uy), so deck unit vector is (-sin(angle), cos(angle)).
-    ux, uy = -math.sin(float(angle)), math.cos(float(angle))
+    # Y-axis bridges store angle = atan2(-ux, uy); X-axis bridges store angle = atan2(-ux, uy) - pi/2.
+    eff_angle = float(angle) + float(kit.get('angle_offset', 0.0))
+    ux, uy = -math.sin(eff_angle), math.cos(eff_angle)
     length = kit['length'] * sc
     width = kit['width'] * sc
     half = length * 0.5
     return {
-        'ux': ux, 'uy': uy,
+        'ux': ux, 'uy': uy, 'eff_angle': eff_angle,
         'length': length, 'width': width, 'half': half, 'hw': width * 0.5,
         'a': (float(cx) - ux * half, float(cy) - uy * half),
         'b': (float(cx) + ux * half, float(cy) + uy * half),
@@ -775,11 +958,12 @@ def bridge_deck_mask_xy(x: np.ndarray, y: np.ndarray, cx: float, cy: float, angl
 
 def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.ndarray,
                        a: tuple[float, float], b: tuple[float, float], border: int,
-                       water_level: float | None, below: bool = False):
+                       water_level: float | None, below: bool = False,
+                       template: str = 'auto'):
     """Seat a BFME2 walk-on-top bridge across water, a chasm, or a gully from Bank A to Bank B.
 
     - Auto-snaps endpoints clicked inside water/chasm outward onto dry banks (up to 450u).
-    - Uses ShireBridge for narrow surface crossings (<=235u) and IronHillsBridge01 for wide/underground crossings.
+    - Supports 'auto' (ShireBridge <=235u surface, IronHillsBridge01 wide/underground) OR any verified kit in BRIDGE_KITS.
     - Builds smooth rock causeway jetties if the water gap exceeds 80% of the bridge length (up to 1,050u).
     - Levels both ramp mouths cleanly above water, clears under-span depth, and marks deck cells walkable.
     Returns (new_z, bridge_obj_dict_or_None, changed_mask, message).
@@ -888,8 +1072,11 @@ def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
     if gap_w > 1050.0:
         return z, None, empty, 'Open water gap is too wide (>1,050u) — build an island or narrow the strait first.'
 
-    # Pick authentic BFME2 bridge kit matching underground.seat_bridges
-    if (not below) and gap_w <= 235.0:
+    # Pick requested BFME2 bridge kit or authentic default matching underground.seat_bridges
+    req_tpl = str(template or 'auto').strip()
+    if req_tpl in BRIDGE_KITS:
+        tpl = req_tpl
+    elif (not below) and gap_w <= 235.0:
         tpl = 'ShireBridge'
     else:
         tpl = 'IronHillsBridge01'
@@ -984,7 +1171,7 @@ def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
 
     # 3. Clear impassability on approach ramps/jetties and mark the bridge deck explicitly walkable (-1)
     imp_ov[w_approach > 0.45] = 0
-    angle = math.atan2(-ux, uy)
+    angle = math.atan2(-ux, uy) - float(kit.get('angle_offset', 0.0))
     deck = bridge_deck_mask_xy(x, y, cx, cy, angle, tpl, sc, extra_len=20.0, width_mult=0.95)
     imp_ov[deck] = -1
 
@@ -997,7 +1184,7 @@ def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
         template=tpl, x=float(cx), y=float(cy), z=rel_z, angle=float(angle), scale=float(round(sc, 3)),
         a=geom['a'], b=geom['b'], length=float(geom['length']), width=float(geom['width']),
     )
-    label = 'Shire Bridge' if tpl == 'ShireBridge' else 'Stone Bridge'
+    label = kit.get('label', tpl)
     extra_note = ' with rock jetties' if used_jetties else (' over carved gully' if carved_gully else '')
     return out, obj, changed, f'Built {label}{extra_note} ({int(round(length))}u span).'
 
@@ -1292,6 +1479,18 @@ def _carve_organic_tunnel_mask(x: np.ndarray, y: np.ndarray, a: tuple[float, flo
     return (body | end_a | end_b), t.astype(np.float32)
 
 
+def _carve_organic_polyline_mask(x: np.ndarray, y: np.ndarray, pts: list[tuple[float, float]],
+                                 half_w: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Meandering living-rock Moria gallery/chasm mask following a multi-point polyline."""
+    if len(pts) <= 2:
+        return _carve_organic_tunnel_mask(x, y, pts[0], pts[-1], half_w, seed)
+    t, dist, _along, _across, _L = _polyline_projection(x, y, pts)
+    n1 = fastnoise.fbm(x, y, scale=max(90.0, half_w * 1.4), seed=seed, octaves=3).astype(np.float32)
+    n2 = fastnoise.fbm(x, y, scale=max(40.0, half_w * 0.55), seed=seed + 37, octaves=2).astype(np.float32)
+    w_var = half_w * (1.0 + 0.24 * n1 + 0.14 * n2)
+    return (dist <= w_var), t.astype(np.float32)
+
+
 def _rebuild_cavern_region(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
                            x: np.ndarray, y: np.ndarray, palette: list[str],
                            old_open: np.ndarray, new_open: np.ndarray,
@@ -1407,7 +1606,8 @@ def _rebuild_cavern_region(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray
 def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
                         x: np.ndarray, y: np.ndarray, border: int,
                         mode: str, a: tuple[float, float], b: tuple[float, float] | None,
-                        radius: float, objects: list[dict], palette: list[str] | None = None):
+                        radius: float, objects: list[dict], palette: list[str] | None = None,
+                        points: list[tuple[float, float]] | None = None):
     """Underground Moria Cavern Sculptor (living-rock architecture matching underground.py):
     carve_hall, carve_tunnel, fill_wall, carve_chasm, move_room.
     Works seamlessly on flat AND multi-level (shelves/terraces/sunken) Moria maps.
@@ -1565,10 +1765,12 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
         return out_z, out_lbl, objects, f'Relocated cavern chamber ({int(room.sum())} cells, {moved} objects{link_txt}).'
 
     if mode == 'carve_tunnel':
-        if b is None or math.dist(a, b) < 40.0:
-            return z, labels, objects, 'Drag a line (at least 40u) to carve a cavern tunnel.'
+        poly_pts = list(points) if (points and len(points) >= 2) else ([a, b] if b is not None else [])
+        total_len = sum(math.dist(p0, p1) for p0, p1 in zip(poly_pts, poly_pts[1:])) if len(poly_pts) >= 2 else 0.0
+        if len(poly_pts) < 2 or total_len < 40.0:
+            return z, labels, objects, 'Drag a line or chain points (at least 40u) to carve a cavern tunnel.'
         half_w = max(60.0, min(200.0, r * 0.52))
-        tun_m, _tun_t = _carve_organic_tunnel_mask(x, y, a, b, half_w, seed)
+        tun_m, _tun_t = _carve_organic_polyline_mask(x, y, poly_pts, half_w, seed)
         # floor_field already smoothly interpolates every real terrace/shelf height across the cavern,
         # so carved tunnels match every floor they meet with zero step cliffs!
         new_open = open_mask | tun_m
@@ -1579,7 +1781,7 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
             open_mask, new_open, abyss_mask, new_abyss,
             floor_field, dirty, seed,
         )
-        return out_z, out_lbl, objects, f'Carved winding cavern tunnel ({int(round(math.dist(a, b)))}u).'
+        return out_z, out_lbl, objects, f'Carved winding cavern tunnel ({int(round(total_len))}u).'
 
     # Organic radial / fissure shape for Carve Hall, Fill Wall, Carve Chasm
     if mode == 'carve_hall':
@@ -1615,9 +1817,10 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
         return out_z, out_lbl, objects, 'Filled solid living-rock wall.'
 
     if mode == 'carve_chasm':
-        # Jagged abyss rift/fissure (elongated along drag direction if dragged, else organic jagged fissure)
-        if b is not None and math.dist(a, b) >= 40.0:
-            ch_m, _ = _carve_organic_tunnel_mask(x, y, a, b, max(55.0, r * 0.42), seed + 7)
+        # Jagged abyss rift/fissure (follows multi-point polyline, drag segment, or organic jagged pit)
+        poly_pts = list(points) if (points and len(points) >= 2) else ([a, b] if (b is not None and math.dist(a, b) >= 40.0) else [])
+        if len(poly_pts) >= 2 and sum(math.dist(p0, p1) for p0, p1 in zip(poly_pts, poly_pts[1:])) >= 40.0:
+            ch_m, _ = _carve_organic_polyline_mask(x, y, poly_pts, max(55.0, r * 0.42), seed + 7)
         else:
             ang = (seed % 314) / 100.0
             ca, sa = math.cos(ang), math.sin(ang)
@@ -1728,6 +1931,131 @@ def paint_biome_textures(labels: np.ndarray, palette: list[str], z: np.ndarray,
         chosen = np.where(shore_m, sh_idx, chosen)
 
     out_lbl[mask] = chosen[mask]
+    return out_lbl, pal
+
+
+def apply_global_biome(z: np.ndarray, labels: np.ndarray, palette: list[str],
+                       x: np.ndarray, y: np.ndarray, region_id: str,
+                       water_level: float | None = None, below: bool = False,
+                       imp_ov: np.ndarray | None = None, starts=(), sites=()) -> tuple[np.ndarray, list[str]]:
+    """Reskin the ENTIRE map's terrain palette & BlendTileData to a chosen Middle-earth biome.
+    Preserves topography, waterbeds, shorelines, cliffs (strictly LAST in palette!), worn fortress/site
+    yards, and Moria black abysses cleanly."""
+    from companion.biomes.ecology import ECOLOGIES
+
+    eco = ECOLOGIES.get(region_id) or ECOLOGIES['rohan']
+    tex = eco.textures or {}
+    sl = slope_of(z)
+
+    # Build a crisp, authentic palette for the target biome with cliff strictly LAST!
+    bed_name = tex.get('bed') or tex.get('dirt') or tex.get('rock') or 'DirtMordor04'
+    cliff_name = tex.get('cliff') or tex.get('rock') or 'CliffEttenmoors01'
+    pal: list[str] = []
+
+    def add_t(name: str | None, fallback: str | None = None) -> int:
+        chosen_name = name or fallback
+        if not chosen_name:
+            return 0
+        if chosen_name in pal:
+            return pal.index(chosen_name)
+        pal.append(chosen_name)
+        return len(pal) - 1
+
+    bed_i = add_t(bed_name)
+    shore_i = add_t(tex.get('shore'), bed_name)
+    dirt_i = add_t(tex.get('dirt'), bed_name)
+    grass_i = add_t(tex.get('grass'), tex.get('dirt') or bed_name)
+    grass_alt_i = add_t(tex.get('grass_alt') or tex.get('litter'), tex.get('grass') or dirt_i)
+    grass_lush_i = add_t(tex.get('grass_lush'), tex.get('grass')) if tex.get('grass_lush') else None
+    rock_i = add_t(tex.get('rock'), cliff_name)
+    snow_i = add_t(tex.get('snow')) if tex.get('snow') else None
+
+    # Preserve black abyss texture on underground maps if present in original palette
+    abyss_i = None
+    if below:
+        abyss_orig = next((t for t in palette if any(w in t.lower() for w in ('black', 'abyss', 'void', 'shadow', 'dark'))), None)
+        abyss_i = add_t(abyss_orig or 'CliffMordor01')
+
+    # Ensure cliff is strictly the final entry in `pal` (required by BFME2 cliff UV mapping!)
+    if cliff_name in pal:
+        if pal[-1] != cliff_name:
+            # Duplicate slot? Better: move cliff to end cleanly by appending distinct or swapping
+            old_idx = pal.index(cliff_name)
+            pal.pop(old_idx)
+            # Recompute indices after pop cleanly via dictionary lookup below
+    pal.append(cliff_name)
+
+    def idx_of(name: str | None, default_idx: int = 0) -> int:
+        if name and name in pal:
+            return pal.index(name)
+        return default_idx
+
+    cliff_i = len(pal) - 1
+    bed_i = idx_of(bed_name, 0)
+    shore_i = idx_of(tex.get('shore') or bed_name, bed_i)
+    dirt_i = idx_of(tex.get('dirt') or bed_name, bed_i)
+    grass_i = idx_of(tex.get('grass') or tex.get('dirt') or bed_name, dirt_i)
+    grass_alt_i = idx_of(tex.get('grass_alt') or tex.get('litter') or tex.get('grass'), grass_i)
+    grass_lush_i = idx_of(tex.get('grass_lush'), grass_i) if tex.get('grass_lush') else None
+    rock_i = idx_of(tex.get('rock') or cliff_name, cliff_i)
+    snow_i = idx_of(tex.get('snow'), grass_i) if tex.get('snow') else None
+    if below:
+        abyss_orig = next((t for t in palette if any(w in t.lower() for w in ('black', 'abyss', 'void', 'shadow', 'dark'))), None)
+        abyss_i = idx_of(abyss_orig or 'CliffMordor01', bed_i)
+
+    seed_b = (abs(hash(region_id)) % 97) + 17
+    broad = fastnoise.fbm(x, y, scale=380.0, seed=seed_b, octaves=3)
+    mid = fastnoise.fbm(x + 2100.0, y - 900.0, scale=160.0, seed=seed_b + 1, octaves=3)
+    fine = fastnoise.fbm(x - 1100.0, y + 2900.0, scale=65.0, seed=seed_b + 2, octaves=2)
+
+    if below:
+        io = imp_ov if imp_ov is not None else np.zeros(z.shape, dtype=np.int8)
+        open_m, rock_m, abyss_m = underground_masks(z, io)
+        out_lbl = np.full(z.shape, rock_i, dtype=np.int16)
+        floor_tex = np.where((broad + 0.45 * mid) > 0.16, grass_alt_i, dirt_i)
+        floor_tex = np.where((mid < -0.25) & (fine > -0.10), bed_i, floor_tex)
+        out_lbl[open_m] = floor_tex[open_m]
+        out_lbl[rock_m] = np.where(fine[rock_m] > 0.25, dirt_i, rock_i)
+        out_lbl[sl >= CLIFF_SLOPE] = cliff_i
+        if abyss_i is not None:
+            out_lbl[abyss_m & ((sl < CLIFF_SLOPE) | (z < UNDERGROUND_FLOOR - 85.0))] = abyss_i
+        return out_lbl, pal
+
+    # Surface global biome painting (matches generation/texturing.py layered biome look)
+    out_lbl = np.full(z.shape, grass_i, dtype=np.int16)
+    out_lbl = np.where((broad + 0.45 * mid) > 0.14, grass_alt_i, out_lbl)
+    if grass_lush_i is not None:
+        out_lbl = np.where((mid + 0.35 * fine) > 0.34, grass_lush_i, out_lbl)
+    out_lbl = np.where((mid < -0.24) & (fine > -0.14), dirt_i, out_lbl)
+    out_lbl = np.where((sl >= 0.42 + 0.08 * fine) & (sl < CLIFF_SLOPE), rock_i, out_lbl)
+
+    if snow_i is not None:
+        if eco.snowline is not None and float(eco.snowline) <= 75.0:
+            z_lo = float(np.percentile(z, 35))
+            snow_m = ((z >= z_lo) | ((broad + 0.45 * mid) > 0.22)) & (sl < 0.72) & (fine > -0.28)
+        else:
+            hi = float(np.percentile(z, 68))
+            snow_m = (z > hi + 20.0 * mid) & (sl < 0.72) & (mid > -0.30)
+        if water_level is not None:
+            snow_m = snow_m & (z > float(water_level) + 3.0)
+        out_lbl = np.where(snow_m, snow_i, out_lbl)
+
+    if water_level is not None:
+        wl = float(water_level)
+        wdist = water_distance(z, wl, below=False)
+        shore_m = (wdist < 24.0 + 16.0 * fine) & (sl < 0.65) & (z >= wl - 0.4)
+        shallow_m = (z >= wl - 4.2) & (z < wl - 0.4) & (sl < 0.45)
+        bed_m = z < wl - 4.2
+        out_lbl[shore_m | shallow_m] = shore_i
+        out_lbl[bed_m] = bed_i
+
+    out_lbl[sl >= CLIFF_SLOPE] = cliff_i
+
+    # Re-apply natural worn dirt around fortresses and neutral sites so the reskinned map feels lived-in!
+    for sx, sy in (starts or ()):
+        out_lbl = paint_worn_spot(out_lbl, pal, z, x, y, float(sx), float(sy), 240.0, water_level, False)
+    for ox, oy in (sites or ()):
+        out_lbl = paint_worn_spot(out_lbl, pal, z, x, y, float(ox), float(oy), 120.0, water_level, False)
     return out_lbl, pal
 
 

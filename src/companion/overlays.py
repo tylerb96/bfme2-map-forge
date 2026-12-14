@@ -79,26 +79,26 @@ def _grids(m):
 
 def _bridge_deck_mask(m, shape):
     """Boolean mask (playable area, row 0 = south) of walk-on-top BFME2 bridge decks."""
+    from companion.studio_terrain import BRIDGE_KITS
     h_play, w_play = shape
-    kits = {'IronHillsBridge01': (474.0, 167.0), 'ShireBridge': (258.0, 124.0)}
     im = None
     draw = None
     for o in m.objects():
         tpl = str(o.get('template', ''))
-        if tpl not in kits:
+        kit = BRIDGE_KITS.get(tpl)
+        if not kit:
             continue
         if im is None:
             im = Image.new('1', (w_play, h_play), 0)
             draw = ImageDraw.Draw(im)
         cx, cy = float(o.get('x', 0.0)), float(o.get('y', 0.0))
-        ang = float(o.get('angle', 0.0))
+        eff_ang = float(o.get('angle', 0.0)) + float(kit.get('angle_offset', 0.0))
         props = {k: v for k, _, v in o.get('properties', ())}
         sc = max(0.5, min(2.0, float(props.get('objectPrototypeScale', 1.0) or 1.0)))
-        blen, bwid = kits[tpl]
-        ux, uy = -math.sin(ang), math.cos(ang)
+        ux, uy = -math.sin(eff_ang), math.cos(eff_ang)
         vx, vy = -uy, ux
-        hl = 0.5 * blen * sc + 18.0
-        hw = 0.5 * bwid * sc * 0.95
+        hl = 0.5 * kit['length'] * sc + 18.0
+        hw = 0.5 * kit['width'] * sc * 0.95
         pts = [
             ((cx - ux * hl - vx * hw) / 10.0, (cy - uy * hl - vy * hw) / 10.0),
             ((cx + ux * hl - vx * hw) / 10.0, (cy + uy * hl - vy * hw) / 10.0),

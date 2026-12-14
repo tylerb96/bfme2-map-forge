@@ -36,6 +36,14 @@
   let pointerDown = false;
   let tacticsTimer = null;
 
+  // Multi-point Polyline Chaining + Post-Draw Live Smoothing state
+  let polyPts = [];           // [{u, v}, ...] raw control vertices
+  let polyPhase = 'idle';     // 'idle' | 'chaining' | 'review'
+  let polySmoothing = 0.50;   // 0.0 (sharp) .. 1.0 (silky Chaikin spline)
+  let polyDragIdx = -1;       // vertex index dragged in 'review' mode
+  let polyDragMoved = false;
+  let downClientPt = null;    // [clientX, clientY] to distinguish click vs quick-drag
+
   // Editor Map Zoom & Pan (1x..4x, crisp untransformed canvas over transformed preview image)
   let zoom = 1.0;
   let panX = 0.0;
@@ -49,7 +57,21 @@
     'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke',
     'carve_ford', 'deepen_channel', 'move_island',
   ]);
+  const POLYLINE_BASE_TOOLS = new Set([
+    'draw_road', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
+  ]);
   const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road']);
+
+  function isPolylineTool() {
+    if (POLYLINE_BASE_TOOLS.has(tool)) return true;
+    if (tool === 'stamp_landform' && (landformKind === 'ridge' || landformKind === 'canyon')) return true;
+    if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'carve_chasm')) return true;
+    return false;
+  }
+
+  function isPocketTool() {
+    return tool === 'stamp_landform' && landformKind === 'pocket';
+  }
 
   function isLineTool() {
     if (LINE_TOOLS.has(tool)) return true;
@@ -62,8 +84,91 @@
   }
 
   function isRadialDragTool() {
-    if (tool === 'stamp_landform' && !isLineTool()) return true;
+    if (tool === 'stamp_landform' && !isLineTool() && !isPocketTool()) return true;
     return false;
+  }
+
+  // Exact 1:1 JS match for Python studio_terrain.smooth_polyline (Chaikin corner-cutting)
+  function smoothPolylineUv(pts, smoothing) {
+    if (!pts || pts.length < 3 || smoothing <= 0.01) return (pts || []).slice();
+    const s = Math.max(0, Math.min(1, smoothing));
+    const passes = s < 0.35 ? 1 : (s < 0.72 ? 2 : 3);
+    const w = 0.12 + 0.13 * s;
+    let cur = pts.map((p) => ({ u: p.u, v: p.v }));
+    for (let pass = 0; pass < passes; pass++) {
+      const nxt = [cur[0]];
+      for (let i = 0; i < cur.length - 1; i++) {
+        const p0 = cur[i], p1 = cur[i + 1];
+        if (i > 0) nxt.push({ u: p0.u * (1 - w) + p1.u * w, v: p0.v * (1 - w) + p1.v * w });
+        if (i < cur.length - 2) nxt.push({ u: p0.u * w + p1.u * (1 - w), v: p0.v * w + p1.v * (1 - w) });
+      }
+      nxt.push(cur[cur.length - 1]);
+      cur = nxt;
+    }
+    return cur;
+  }
+
+  function resetPolyline() {
+    polyPts = [];
+    polyPhase = 'idle';
+    polyDragIdx = -1;
+    polyDragMoved = false;
+    syncPolyBar();
+  }
+
+  function syncPolyBar() {
+    const bar = $('ed-poly-bar');
+    if (!bar) return;
+    const visible = active && polyPhase !== 'idle' && polyPts.length >= 1;
+    bar.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    const n = polyPts.length;
+    const info = $('ed-poly-info');
+    if (info) {
+      info.textContent = polyPhase === 'chaining'
+        ? `${n} pt${n === 1 ? '' : 's'} · Left-click next · Right-click to finish`
+        : `${n} pts · Drag vertices or adjust smooth`;
+    }
+    $('ed-poly-smooth-wrap')?.classList.toggle('hidden', polyPhase !== 'review');
+    $('ed-poly-more')?.classList.toggle('hidden', polyPhase !== 'review');
+    $('ed-poly-apply')?.classList.toggle('hidden', polyPhase !== 'review');
+    $('ed-poly-finish')?.classList.toggle('hidden', polyPhase !== 'chaining');
+    if ($('ed-poly-finish')) $('ed-poly-finish').disabled = n < 2;
+    if ($('ed-poly-smooth')) $('ed-poly-smooth').value = String(Math.round(polySmoothing * 100));
+    if ($('ed-poly-smooth-out')) $('ed-poly-smooth-out').textContent = `${Math.round(polySmoothing * 100)}%`;
+  }
+
+  async function commitPolyline() {
+    if (polyPts.length < 2) { resetPolyline(); renderCanvas(); return; }
+    const pts = polyPts.map((p) => ({ u: p.u, v: p.v }));
+    const sm = polySmoothing;
+    resetPolyline();
+    if (tool === 'draw_road') {
+      await runAction('draw_road', { points: pts, smoothing: sm, style: $('ed-road-style')?.value || 'paved' });
+    } else if (tool === 'stamp_landform') {
+      await runAction('stamp_landform', {
+        kind: landformKind,
+        u: pts[0].u, v: pts[0].v, u1: pts[pts.length - 1].u, v1: pts[pts.length - 1].v,
+        points: pts, smoothing: sm,
+        radius: parseFloat($('ed-stamp-radius')?.value || '340'),
+        intensity: parseFloat($('ed-stamp-int')?.value || '100') / 100,
+      });
+    } else if (tool === 'cavern') {
+      await runAction('cavern_sculpt', {
+        mode: cavernMode,
+        u: pts[0].u, v: pts[0].v, u1: pts[pts.length - 1].u, v1: pts[pts.length - 1].v,
+        points: pts, smoothing: sm,
+        radius: parseFloat($('ed-world-radius')?.value || '220'),
+      });
+    } else {
+      await runAction(tool, {
+        u0: pts[0].u, v0: pts[0].v, u1: pts[pts.length - 1].u, v1: pts[pts.length - 1].v,
+        points: pts, smoothing: sm,
+        width: Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8),
+        height: Math.round(115 * (parseFloat($('ed-strength')?.value || '70') / 70)),
+      });
+    }
+    renderCanvas();
   }
 
   function currentRadiusUnits() {
@@ -150,6 +255,12 @@
     if (lairSel && !lairSel.options.length) {
       lairSel.innerHTML = catalog.lairs.map((l) => `<option value="${escapeHtml(l.template)}">${escapeHtml(l.label)}</option>`).join('');
     }
+    // Bridge asset select
+    const brSel = $('ed-bridge-tpl');
+    if (brSel && brSel.options.length <= 1 && catalog.bridges) {
+      brSel.innerHTML = '<option value="auto">Auto (by span)</option>'
+        + catalog.bridges.map((b) => `<option value="${escapeHtml(b.template)}" title="${escapeHtml(b.hint)}">${escapeHtml(b.label)}</option>`).join('');
+    }
     // Landform stamps grid
     const lfGrid = $('ed-landform-grid');
     if (lfGrid && !lfGrid.children.length) {
@@ -223,6 +334,7 @@
   function setActiveTool(nextTool, extra = {}) {
     tool = nextTool;
     pendingBridgeA = null;
+    resetPolyline();
     if (extra.tpl) addTpl = extra.tpl;
     if (extra.bmode) brushMode = extra.bmode;
     if (extra.gmode) groveMode = extra.gmode;
@@ -232,24 +344,32 @@
       selectedId = null;
       renderSelectedBox();
     }
+    $('ed-pocket-opts')?.classList.toggle('hidden', !isPocketTool());
     const toolHints = {
-      add_bridge: 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build a bridge.',
-      ramp_tool: 'Drag Low Ground → High Ground to grade a walkable ramp.',
-      carve_pass: 'Drag Entry → Exit across a mountain ridge to carve a valley pass.',
-      pinch_choke: 'Drag along a route to raise flanking mountain crags around a choke pass.',
-      carve_ford: 'Drag Bank A → Bank B across deep water to raise a shallow wadeable ford.',
-      deepen_channel: 'Drag along a river or ford to deepen it into impassable ship water.',
+      add_bridge: 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build the selected bridge asset.',
+      ramp_tool: 'Drag A → B, or left-click chain multiple points & right-click to smooth a ramp.',
+      carve_pass: 'Drag A → B, or left-click chain points & right-click to smooth a winding valley pass.',
+      pinch_choke: 'Drag A → B, or left-click chain points & right-click to smooth flanking mountain crags.',
+      carve_ford: 'Drag A → B, or left-click chain points & right-click to smooth a curving river ford.',
+      deepen_channel: 'Drag A → B, or left-click chain points & right-click to smooth a deep river channel.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
-      draw_road: 'Drag along the map to lay a smoothly curved BFME2 road.',
+      draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+    };
+    const lfHints = {
+      canyon: 'Drag A → B, or left-click chain points & right-click to smooth a meandering canyon.',
+      ridge: 'Drag A → B, or left-click chain points & right-click to smooth a curved mountain range.',
+      pocket: 'Click to place (Q/E rotates opening), or drag from center toward where you want the fortified entrance to face.',
     };
     const cavernHints = {
       carve_hall: 'Click solid cavern rock to carve an asymmetric Moria hall.',
-      carve_tunnel: 'Drag Point A → Point B to carve an organic winding mine gallery.',
+      carve_tunnel: 'Drag A → B, or left-click chain points & right-click to smooth a winding tunnel.',
       fill_wall: 'Click open cavern floor to seal it back into solid living rock.',
-      carve_chasm: 'Click for a pit or drag A → B to carve a jagged pitch-black abyss chasm.',
+      carve_chasm: 'Click for a pit, drag A → B, or left-click chain & right-click to smooth an abyss rift.',
       move_room: 'Click inside an open chamber and drag to relocate it (auto-reconnects if detached).',
     };
-    const hint = nextTool === 'cavern' ? cavernHints[cavernMode] : toolHints[nextTool];
+    const hint = nextTool === 'cavern'
+      ? cavernHints[cavernMode]
+      : (nextTool === 'stamp_landform' ? lfHints[landformKind] : toolHints[nextTool]);
     if (hint && $('ed-status-msg')) $('ed-status-msg').textContent = hint;
     document.querySelectorAll('#editor-workbench .ed-tool-btn').forEach((b) => {
       let match = b.dataset.tool === tool;
@@ -394,6 +514,23 @@
         <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${sPct > 90 ? '#d9534f' : '#d49a38'}"></i></div></div>`;
     }
 
+    // Global Scenery Frequency sliders (Trees, Shrubs, Rocks)
+    const sf = edState.scenery_freq || {};
+    for (const cat of ['trees', 'shrubs', 'rocks']) {
+      const info = sf[cat];
+      const inp = $(`ed-freq-${cat}`);
+      const out = $(`ed-freq-${cat}-out`);
+      if (info && inp && out) {
+        inp.value = String(info.pct);
+        inp.dataset.ref = String(info.ref || info.base || 100);
+        inp.dataset.cap = String(info.cap || 1200);
+        out.textContent = `${info.pct}% (${info.count})`;
+      }
+    }
+
+    // Chronological Edit History Log (Left Panel)
+    renderHistoryLog();
+
     // Water controls
     if ($('ed-water-on')) $('ed-water-on').checked = !!edState.has_water;
     if ($('ed-water-lvl')) $('ed-water-lvl').disabled = !edState.has_water;
@@ -438,6 +575,35 @@
     renderSelectedBox();
   }
 
+  function renderHistoryLog() {
+    const list = $('ed-hist-list');
+    if (!list || !edState) return;
+    const entries = edState.history || [];
+    if ($('ed-hist-count')) $('ed-hist-count').textContent = String(entries.length);
+    const baseRow = `
+      <div class="ed-hist-item base-row">
+        <div class="ed-hist-meta">
+          <span class="ed-hist-name"><span class="ed-hist-seq">0</span>Original Map</span>
+          <span class="ed-hist-sub">Pre-edit baseline</span>
+        </div>
+        ${entries.length ? '<button type="button" class="ghost small-btn ed-hist-revert" id="ed-hist-reset-btn" title="Revert all edits back to original">Reset</button>' : ''}
+      </div>`;
+    const rows = entries.map((e, idx) => `
+      <div class="ed-hist-item ${idx === entries.length - 1 ? 'latest' : ''}" data-eid="${e.id}" title="${escapeHtml(e.summary || e.label)}">
+        <div class="ed-hist-meta">
+          <span class="ed-hist-name"><span class="ed-hist-seq">#${e.seq}</span>${escapeHtml(e.label)}</span>
+          <span class="ed-hist-sub">${escapeHtml(e.time || '')}${e.summary ? ` · ${escapeHtml(e.summary)}` : ''}</span>
+        </div>
+        <button type="button" class="ghost small-btn ed-hist-revert" data-revert-id="${e.id}" title="Revert ONLY this edit (#${e.seq})">Revert</button>
+      </div>`).join('');
+    list.innerHTML = baseRow + rows;
+    $('ed-hist-reset-btn')?.addEventListener('click', () => runAction('reset_all'));
+    list.querySelectorAll('[data-revert-id]').forEach((btn) => {
+      btn.onclick = () => runAction('revert_edit', { entry_id: parseInt(btn.dataset.revertId, 10) });
+    });
+    list.scrollTop = list.scrollHeight;
+  }
+
   function renderSelectedBox() {
     const box = $('ed-selected-box');
     if (!box) return;
@@ -453,6 +619,9 @@
     if (obj.kind === 'lair' && catalog?.lairs) {
       const opts = catalog.lairs.map((l) => `<option value="${escapeHtml(l.template)}" ${l.template === obj.template ? 'selected' : ''}>${escapeHtml(l.label)}</option>`).join('');
       extra = `<div class="ed-inline-row" style="margin-top:.35rem"><select id="ed-sel-swap-lair">${opts}</select><button type="button" id="ed-sel-swap-btn" class="ghost small-btn">Swap Lair</button></div>`;
+    } else if (obj.kind === 'bridge' && catalog?.bridges) {
+      const opts = catalog.bridges.map((b) => `<option value="${escapeHtml(b.template)}" ${b.template === obj.template ? 'selected' : ''}>${escapeHtml(b.label)}</option>`).join('');
+      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><select id="ed-sel-swap-bridge">${opts}</select><button type="button" id="ed-sel-swap-bridge-btn" class="ghost small-btn">Swap Style</button></div>`;
     } else if (obj.kind === 'base') {
       extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>`;
     }
@@ -478,6 +647,9 @@
     if ($('ed-sel-del')) $('ed-sel-del').onclick = () => runAction('delete_object', { id: obj.id });
     if ($('ed-sel-swap-btn')) {
       $('ed-sel-swap-btn').onclick = () => runAction('swap_lair', { id: obj.id, template: $('ed-sel-swap-lair').value });
+    }
+    if ($('ed-sel-swap-bridge-btn')) {
+      $('ed-sel-swap-bridge-btn').onclick = () => runAction('swap_bridge', { id: obj.id, template: $('ed-sel-swap-bridge').value });
     }
     if ($('ed-sel-refit-btn')) {
       $('ed-sel-refit-btn').onclick = () => runAction('refit_farms', { id: obj.id, count: parseInt($('ed-refit-count')?.value || '6', 10) });
@@ -863,7 +1035,8 @@
         const u = Math.max(0, Math.min(1, dragCurUv[0])), v = Math.max(0, Math.min(1, dragCurUv[1]));
         const inMap = dragCurUv[0] >= 0.04 && dragCurUv[0] <= 0.96 && dragCurUv[1] >= 0.04 && dragCurUv[1] <= 0.96;
         const [dx, dy] = toPx(u, v);
-        const ux = -Math.sin(draggingObj.angle || 0), uy = Math.cos(draggingObj.angle || 0);
+        const effAng = draggingObj.eff_angle ?? draggingObj.angle ?? 0;
+        const ux = -Math.sin(effAng), uy = Math.cos(effAng);
         const hl = 0.5 * (draggingObj.length || 360) * pxPerUnit;
         const ax = dx - ux * hl, ay = dy + uy * hl;
         const bx = dx + ux * hl, by = dy - uy * hl;
@@ -899,20 +1072,104 @@
       return;
     }
 
-    // 3. Live drag line / radius preview (+ two-click Add Bridge preview!)
+    // 2b. Active Multi-Point Polyline Chaining & Smoothing Review Overlay
+    if (polyPhase !== 'idle' && polyPts.length >= 1) {
+      const liveRaw = (polyPhase === 'chaining' && hoverUv)
+        ? [...polyPts, { u: Math.max(0, Math.min(1, hoverUv[0])), v: Math.max(0, Math.min(1, hoverUv[1])) }]
+        : polyPts;
+      const curve = polyPhase === 'review' ? smoothPolylineUv(polyPts, polySmoothing) : liveRaw;
+      const bandW = tool === 'draw_road'
+        ? 10
+        : (tool === 'cavern'
+          ? Math.max(12, currentRadiusUnits() * pxPerUnit * 1.15)
+          : (tool === 'stamp_landform'
+            ? Math.max(14, currentRadiusUnits() * pxPerUnit * 0.65)
+            : Math.max(12, Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8) * pxPerUnit)));
+      const colMain = tool === 'draw_road' ? '#f2c777'
+        : (tool === 'carve_ford' ? '#7ce2ff'
+          : (tool === 'deepen_channel' ? '#49a8ff'
+            : (tool === 'stamp_landform' && landformKind === 'ridge' ? '#f5b461' : '#ffd666')));
+      const firstM = mirrorUvs(curve[0].u, curve[0].v);
+      const mirCurves = firstM.map(() => []);
+      curve.forEach((p) => {
+        const mp = mirrorUvs(p.u, p.v);
+        for (let mi = 0; mi < Math.min(mirCurves.length, mp.length); mi++) mirCurves[mi].push(mp[mi]);
+      });
+      mirCurves.forEach((mpath, idx) => {
+        if (mpath.length < 2) return;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Corridor footprint ribbon
+        ctx.strokeStyle = idx === 0 ? 'rgba(255, 214, 102, 0.24)' : 'rgba(255, 214, 102, 0.11)';
+        ctx.lineWidth = bandW;
+        ctx.beginPath();
+        mpath.forEach(([mu, mv], k) => { const [px, py] = toPx(mu, mv); if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        ctx.stroke();
+        // Smoothed centerline
+        ctx.strokeStyle = idx === 0 ? colMain : 'rgba(255, 214, 102, 0.55)';
+        ctx.lineWidth = idx === 0 ? 2.8 : 1.8;
+        if (idx > 0) ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        mpath.forEach(([mu, mv], k) => { const [px, py] = toPx(mu, mv); if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        ctx.stroke();
+        ctx.restore();
+      });
+      // Control hull guide in review mode when smoothed
+      if (polyPhase === 'review' && polyPts.length >= 3 && polySmoothing > 0.02) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        polyPts.forEach((p, k) => { const [px, py] = toPx(p.u, p.v); if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Numbered interactive vertex dots
+      polyPts.forEach((p, k) => {
+        const [px, py] = toPx(p.u, p.v);
+        const isDrag = k === polyDragIdx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, isDrag ? 8 : (polyPhase === 'review' ? 6.5 : 5.5), 0, Math.PI * 2);
+        ctx.fillStyle = polyPhase === 'review' ? '#ffe078' : '#f49f3a';
+        ctx.fill();
+        ctx.strokeStyle = '#1b1208';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#1b1208';
+        ctx.font = '700 8.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(k + 1), px, py + 0.5);
+        ctx.restore();
+      });
+      if (polyPhase === 'chaining' && hoverUv) {
+        const [hx, hy] = toPx(Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1])));
+        drawCursorTag(ctx, hx, hy, polyPts.length >= 2 ? 'Left-click: add · Right-click: smooth' : 'Left-click next point', true, fw);
+      }
+      return;
+    }
+
+    // 3. Live drag line / radius / Fortified Pocket preview (+ two-click Add Bridge preview!)
     const bridgeA = tool === 'add_bridge' ? (pointerDown && dragStartUv ? dragStartUv : pendingBridgeA) : null;
     const bridgeB = tool === 'add_bridge' ? (pointerDown && dragCurUv ? dragCurUv : (pendingBridgeA && hoverUv ? [Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1]))] : null)) : null;
     if (tool === 'add_bridge' && bridgeA && bridgeB) {
       const spanU = Math.hypot((bridgeB[0] - bridgeA[0]) * ex, (bridgeB[1] - bridgeA[1]) * ey);
       const valid = spanU >= 60 && spanU <= 1250;
-      const isShire = !edState?.below && spanU <= 260;
+      const reqTpl = $('ed-bridge-tpl')?.value || 'auto';
+      const kitObj = catalog?.bridges?.find((b) => b.template === reqTpl);
+      const isShire = reqTpl === 'ShireBridge' || (reqTpl === 'auto' && !edState?.below && spanU <= 260);
+      const brWid = kitObj ? kitObj.width : (isShire ? 124 : 167);
+      const brLbl = kitObj ? kitObj.label : (isShire ? 'Shire Bridge' : 'Stone Bridge');
       const aMir = mirrorUvs(bridgeA[0], bridgeA[1]);
       const bMir = mirrorUvs(bridgeB[0], bridgeB[1]);
       const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[bridgeA, bridgeB]];
       pairs.forEach(([a, b], idx) => {
         const [ax, ay] = toPx(a[0], a[1]);
         const [bx, by] = toPx(b[0], b[1]);
-        drawBridgeDeck(ctx, ax, ay, bx, by, (isShire ? 124 : 167) * pxPerUnit, isShire, true, valid, idx === 0, false);
+        drawBridgeDeck(ctx, ax, ay, bx, by, brWid * pxPerUnit, isShire, true, valid, idx === 0, false);
         ctx.save();
         ctx.beginPath(); ctx.arc(ax, ay, 5.5, 0, Math.PI * 2); ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
         ctx.fillStyle = valid ? '#ffd666' : '#ff5e57'; ctx.fill();
@@ -924,10 +1181,75 @@
         ? 'Drag or click Bank B across water (min 60u)'
         : (spanU > 1250
           ? `✕ Span too wide (${Math.round(spanU)}u > 1,250u)`
-          : (spanU > 450
-            ? `✓ Stone Bridge + rock jetties · ${Math.round(spanU)}u`
-            : `✓ ${isShire ? 'Shire Bridge' : 'Stone Bridge'} · ${Math.round(spanU)}u`));
+          : (spanU > (kitObj ? kitObj.length * 0.92 : 450)
+            ? `✓ ${brLbl} + rock jetties · ${Math.round(spanU)}u`
+            : `✓ ${brLbl} · ${Math.round(spanU)}u`));
       drawCursorTag(ctx, bx0, by0, tag, valid, fw);
+      return;
+    }
+
+    // Helper: draw directional Fortified Pocket horseshoe preview (inner yard + scalable wall ring + opening arrow!)
+    const drawPocketPreview = (cu, cv, openWorldRad, idx) => {
+      const rU = currentRadiusUnits();
+      const wt = parseFloat($('ed-pk-thick')?.value || '100') / 100;
+      const mouthDeg = parseFloat($('ed-pk-mouth')?.value || '60');
+      const openHalf = (mouthDeg * Math.PI) / 360;
+      const [px, py] = toPx(cu, cv);
+      const innerR = Math.max(8, rU * 0.56 * pxPerUnit);
+      const ringW = Math.max(5, rU * 0.22 * wt * pxPerUnit);
+      const ringR = innerR + ringW * 1.05;
+      // Canvas Y is inverted vs World Y -> canvas angle = -worldRad
+      const cAng = -openWorldRad;
+      ctx.save();
+      // Thick encircling mountain wall arc (open across the gateway mouth!)
+      ctx.beginPath();
+      ctx.arc(px, py, ringR, cAng + openHalf, cAng + Math.PI * 2 - openHalf);
+      ctx.strokeStyle = idx === 0 ? 'rgba(245, 194, 73, 0.34)' : 'rgba(245, 194, 73, 0.16)';
+      ctx.lineWidth = ringW * 2.0;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      // Crisp ridge crest line
+      ctx.beginPath();
+      ctx.arc(px, py, ringR, cAng + openHalf, cAng + Math.PI * 2 - openHalf);
+      ctx.strokeStyle = idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.5)';
+      ctx.lineWidth = idx === 0 ? 2.2 : 1.3;
+      ctx.stroke();
+      // Inner buildable yard dashed circle
+      ctx.beginPath();
+      ctx.arc(px, py, innerR, 0, Math.PI * 2);
+      ctx.strokeStyle = idx === 0 ? 'rgba(124, 232, 134, 0.72)' : 'rgba(124, 232, 134, 0.35)';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Bright gateway arrow pointing straight out the opening mouth
+      const arrowLen = ringR + ringW + 14;
+      const ax = px + Math.cos(cAng) * arrowLen;
+      const ay = py + Math.sin(cAng) * arrowLen;
+      ctx.strokeStyle = '#7ce886';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(cAng) * (innerR * 0.25), py + Math.sin(cAng) * (innerR * 0.25));
+      ctx.lineTo(ax, ay);
+      ctx.lineTo(ax - Math.cos(cAng - 0.45) * 9, ay - Math.sin(cAng - 0.45) * 9);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax - Math.cos(cAng + 0.45) * 9, ay - Math.sin(cAng + 0.45) * 9);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    if (pointerDown && dragStartUv && dragCurUv && isPocketTool()) {
+      const dxW = (dragCurUv[0] - dragStartUv[0]) * ex;
+      const dyW = -(dragCurUv[1] - dragStartUv[1]) * ey;
+      const dragU = Math.hypot(dxW, dyW);
+      const sliderRad = (parseFloat($('ed-pk-angle')?.value || '0') * Math.PI) / 180;
+      const openRad = dragU >= 30 ? Math.atan2(dyW, dxW) : sliderRad;
+      mirrorUvAngles(dragStartUv[0], dragStartUv[1], openRad).forEach(([mu, mv, mAng], idx) => {
+        drawPocketPreview(mu, mv, mAng, idx);
+      });
+      const degNow = Math.round(((openRad * 180) / Math.PI + 360) % 360);
+      const [ex_, ey_] = toPx(dragCurUv[0], dragCurUv[1]);
+      drawCursorTag(ctx, ex_, ey_, `✓ Fortified Pocket · opening ${degNow}° · wall ${$('ed-pk-thick')?.value || 100}%`, true, fw);
       return;
     }
     if (pointerDown && dragStartUv && dragCurUv) {
@@ -1046,8 +1368,17 @@
       }
     }
 
-    // 4. Live brush / placement hover cursor (+ per-ghost mirrored validation & mirrored arrows!)
+    // 4. Live brush / placement hover cursor (+ per-ghost mirrored validation, Fortified Pocket preview & mirrored arrows!)
     if (hoverUv && tool !== 'select') {
+      if (isPocketTool()) {
+        const openRad = (parseFloat($('ed-pk-angle')?.value || '0') * Math.PI) / 180;
+        mirrorUvAngles(hoverUv[0], hoverUv[1], openRad).forEach(([mu, mv, mAng], idx) => {
+          drawPocketPreview(mu, mv, mAng, idx);
+        });
+        const [px0, py0] = toPx(Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1])));
+        drawCursorTag(ctx, px0, py0, `Pocket · ${$('ed-pk-angle')?.value || 0}° · wall ${$('ed-pk-thick')?.value || 100}% (drag to aim)`, true, fw);
+        return;
+      }
       const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
       if (pKind) drawPlayableMarginBox(ctx, box, pKind);
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
@@ -1098,9 +1429,29 @@
   // ------------------------------------------------------------------ POINTER EVENTS
   function onPointerDown(e) {
     if (!active || busy) return;
-    // Right-click or Middle-click pans when zoomed (or cancels pending Bridge Bank A on plain right-click)
+    // Right-click or Middle-click:
+    //  - If Polyline Chaining: Right-click finishes chaining and opens live Smoothing Review!
+    //  - If Polyline Review: Right-click applies the smoothed polyline cleanly!
+    //  - If pendingBridgeA: Right-click cancels Bank A.
+    //  - Otherwise when zoomed: pans the map.
     if (e.button === 1 || e.button === 2) {
       e.preventDefault();
+      if (e.button === 2 && polyPhase === 'chaining') {
+        if (polyPts.length >= 2) {
+          polyPhase = 'review';
+          syncPolyBar();
+          if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Adjust smoothing or drag vertices, then click Apply (Enter) or Right-click again.';
+        } else {
+          resetPolyline();
+          if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Polyline cancelled (add at least 2 points).';
+        }
+        renderCanvas();
+        return;
+      }
+      if (e.button === 2 && polyPhase === 'review') {
+        commitPolyline();
+        return;
+      }
       if (e.button === 2 && pendingBridgeA) {
         pendingBridgeA = null;
         if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Bridge placement cancelled.';
@@ -1128,6 +1479,34 @@
     }
     const uv = clampedPlanUv(e);
     const box = viewBox();
+    downClientPt = [e.clientX, e.clientY];
+
+    // Polyline Review Mode: grab & drag any control vertex live on the map!
+    if (polyPhase === 'review') {
+      const cx = uv[0] * box.w, cy = uv[1] * box.h;
+      let hitIdx = -1, bestD = 16;
+      polyPts.forEach((p, idx) => {
+        const d = Math.hypot(p.u * box.w - cx, p.v * box.h - cy);
+        if (d < bestD) { bestD = d; hitIdx = idx; }
+      });
+      if (hitIdx >= 0) {
+        polyDragIdx = hitIdx;
+        polyDragMoved = false;
+        pointerDown = true;
+        $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+        renderCanvas();
+      }
+      return;
+    }
+
+    // Already chaining a polyline: left-click immediately appends the next vertex
+    if (polyPhase === 'chaining' && isPolylineTool()) {
+      polyPts.push({ u: uv[0], v: uv[1] });
+      syncPolyBar();
+      renderCanvas();
+      return;
+    }
+
     pointerDown = true;
     dragStartUv = uv;
     dragCurUv = uv;
@@ -1158,6 +1537,12 @@
     const uv = clampedPlanUv(e);
     const box = viewBox();
     hoverUv = rawUv;
+    if (polyPhase === 'review' && polyDragIdx >= 0 && pointerDown) {
+      polyPts[polyDragIdx] = { u: uv[0], v: uv[1] };
+      polyDragMoved = true;
+      renderCanvas();
+      return;
+    }
     if (!pointerDown) {
       if (tool === 'select') {
         const hit = hitTestObject(uv[0], uv[1], box);
@@ -1186,13 +1571,33 @@
       $('viewer-frame')?.classList.remove('panning');
       return;
     }
+    if (polyPhase === 'review' && polyDragIdx >= 0) {
+      polyDragIdx = -1;
+      pointerDown = false;
+      renderCanvas();
+      return;
+    }
     if (!active || !pointerDown) return;
     pointerDown = false;
     const rawEnd = rawPlanUv(e);
     const endUv = clampedPlanUv(e);
     const startUv = dragStartUv || endUv;
+    const movePx = downClientPt ? Math.hypot(e.clientX - downClientPt[0], e.clientY - downClientPt[1]) : 999;
+    downClientPt = null;
     dragStartUv = null;
     dragCurUv = null;
+
+    // Polyline-capable tools: a clean click (<14px movement) begins multi-point Polyline Chaining!
+    // (Quick drags >= 14px continue to apply directly for fast 1-stroke workflow.)
+    if (isPolylineTool() && polyPhase === 'idle' && movePx < 14) {
+      polyPts = [{ u: endUv[0], v: endUv[1] }];
+      polyPhase = 'chaining';
+      strokePts = [];
+      syncPolyBar();
+      if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Point 1 pinned — left-click to chain more points, right-click when done to adjust smoothing.';
+      renderCanvas();
+      return;
+    }
 
     if (tool === 'select') {
       const obj = draggingObj;
@@ -1277,7 +1682,9 @@
     } else if (tool === 'stamp_landform') {
       const ex = edState?.extent?.[0] || 4000;
       const ey = edState?.extent?.[1] || ex;
-      const dragDist = Math.hypot((endUv[0] - startUv[0]) * ex, (endUv[1] - startUv[1]) * ey);
+      const dxW = (endUv[0] - startUv[0]) * ex;
+      const dyW = -(endUv[1] - startUv[1]) * ey;
+      const dragDist = Math.hypot(dxW, dyW);
       const radius = isRadialDragTool() && dragDist >= 70 ? dragDist : parseFloat($('ed-stamp-radius')?.value || '340');
       const params = {
         kind: landformKind,
@@ -1285,7 +1692,20 @@
         radius,
         intensity: parseFloat($('ed-stamp-int')?.value || '100') / 100,
       };
-      if (isLineTool() && dragDist >= 45) {
+      if (isPocketTool()) {
+        params.wall_thickness = parseFloat($('ed-pk-thick')?.value || '100') / 100;
+        params.opening_width = parseFloat($('ed-pk-mouth')?.value || '60');
+        if (dragDist >= 30) {
+          const degAim = Math.round(((Math.atan2(dyW, dxW) * 180) / Math.PI + 360) % 360);
+          params.angle_deg = degAim;
+          params.u1 = endUv[0];
+          params.v1 = endUv[1];
+          if ($('ed-pk-angle')) $('ed-pk-angle').value = String(degAim);
+          if ($('ed-pk-ang-out')) $('ed-pk-ang-out').textContent = `${degAim}°`;
+        } else {
+          params.angle_deg = parseFloat($('ed-pk-angle')?.value || '0');
+        }
+      } else if (isLineTool() && dragDist >= 45) {
         params.u1 = endUv[0];
         params.v1 = endUv[1];
       }
@@ -1310,6 +1730,7 @@
       }
       await runAction('add_bridge', {
         u0: ptA[0], v0: ptA[1], u1: ptB[0], v1: ptB[1],
+        template: $('ed-bridge-tpl')?.value || 'auto',
         width: Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8),
       });
     } else if (LINE_TOOLS.has(tool)) {
@@ -1333,6 +1754,17 @@
 
   function onWheel(e) {
     if (!active) return;
+    if (isPocketTool() && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      const el = $('ed-pk-angle');
+      if (!el) return;
+      const cur = parseInt(el.value || '0', 10);
+      const next = (cur + (e.deltaY > 0 ? 15 : -15) + 360) % 360;
+      el.value = String(next);
+      if ($('ed-pk-ang-out')) $('ed-pk-ang-out').textContent = `${next}°`;
+      renderCanvas();
+      return;
+    }
     const isRotTool = (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset');
     if (isRotTool && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
@@ -1367,10 +1799,14 @@
     host?.ensurePlanView?.();
     active = true;
     pendingBridgeA = null;
+    resetPolyline();
     setZoom(1.0);
     $('result-pane')?.classList.add('editing-mode');
+    $('ruler-readout')?.classList.add('hidden');
     $('edit-map-btn')?.classList.add('on');
     $('viewer-frame')?.classList.add('editing');
+    $('editor-history-panel')?.classList.remove('hidden');
+    $('ed-hist-toggle')?.classList.toggle('hidden', !$('result-pane')?.classList.contains('hist-collapsed'));
     $('editor-topbar')?.classList.remove('hidden');
     $('editor-guardrail-bar')?.classList.remove('hidden');
     $('editor-workbench')?.classList.remove('hidden');
@@ -1390,6 +1826,7 @@
     pointerDown = false;
     panning = false;
     pendingBridgeA = null;
+    resetPolyline();
     draggingObj = null;
     selectedId = null;
     zoom = 1.0;
@@ -1399,6 +1836,8 @@
     $('result-pane')?.classList.remove('editing-mode');
     $('edit-map-btn')?.classList.remove('on');
     $('viewer-frame')?.classList.remove('editing', 'panning');
+    $('editor-history-panel')?.classList.add('hidden');
+    $('ed-hist-toggle')?.classList.add('hidden');
     $('editor-topbar')?.classList.add('hidden');
     $('editor-guardrail-bar')?.classList.add('hidden');
     $('editor-workbench')?.classList.add('hidden');
@@ -1482,9 +1921,29 @@
       runAction('redo');
       return true;
     }
+    if (e.key === 'Enter' && polyPhase !== 'idle') {
+      e.preventDefault();
+      if (polyPhase === 'chaining' && polyPts.length >= 2) {
+        polyPhase = 'review';
+        syncPolyBar();
+        renderCanvas();
+      } else if (polyPhase === 'review') {
+        commitPolyline();
+      }
+      return true;
+    }
+    if (e.key === 'Backspace' && polyPhase === 'chaining') {
+      e.preventDefault();
+      polyPts.pop();
+      if (!polyPts.length) resetPolyline();
+      else syncPolyBar();
+      renderCanvas();
+      return true;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (pendingBridgeA) { pendingBridgeA = null; renderCanvas(); }
+      if (polyPhase !== 'idle') { resetPolyline(); renderCanvas(); }
+      else if (pendingBridgeA) { pendingBridgeA = null; renderCanvas(); }
       else if (selectedId) { selectedId = null; renderSelectedBox(); renderCanvas(); }
       else exit();
       return true;
@@ -1533,6 +1992,18 @@
           const curDeg = Math.round((((obj.angle || 0) * 180) / Math.PI + 360) % 360);
           const nextDeg = (curDeg + deltaDeg + 360) % 360;
           runAction('rotate_object', { id: obj.id, angle: (nextDeg * Math.PI) / 180 });
+          return true;
+        }
+      }
+      if (isPocketTool()) {
+        const pkEl = $('ed-pk-angle');
+        if (pkEl) {
+          e.preventDefault();
+          const cur = parseInt(pkEl.value || '0', 10);
+          const next = (cur + deltaDeg + 360) % 360;
+          pkEl.value = String(next);
+          if ($('ed-pk-ang-out')) $('ed-pk-ang-out').textContent = `${next}°`;
+          renderCanvas();
           return true;
         }
       }
@@ -1598,6 +2069,74 @@
     bindOut('ed-angle', 'ed-ang-out', '°');
     bindOut('ed-water-lvl', 'ed-water-out', 'u');
     bindOut('ed-world-radius', 'ed-wrad-out');
+    bindOut('ed-pk-angle', 'ed-pk-ang-out', '°');
+    bindOut('ed-pk-thick', 'ed-pk-thick-out', '%');
+    bindOut('ed-pk-mouth', 'ed-pk-mouth-out', '°');
+
+    // Left Chronological Edit Log collapse / expand
+    $('ed-hist-collapse')?.addEventListener('click', () => {
+      $('result-pane')?.classList.add('hist-collapsed');
+      $('ed-hist-toggle')?.classList.remove('hidden');
+      requestAnimationFrame(() => { applyZoomTransform(); renderCanvas(); });
+    });
+    $('ed-hist-toggle')?.addEventListener('click', () => {
+      $('result-pane')?.classList.remove('hist-collapsed');
+      $('ed-hist-toggle')?.classList.add('hidden');
+      requestAnimationFrame(() => { applyZoomTransform(); renderCanvas(); });
+    });
+
+    // Floating Polyline Smoothing & Review Bar controls
+    $('ed-poly-smooth')?.addEventListener('input', (e) => {
+      polySmoothing = parseFloat(e.target.value || '50') / 100;
+      if ($('ed-poly-smooth-out')) $('ed-poly-smooth-out').textContent = `${e.target.value}%`;
+      renderCanvas();
+    });
+    $('ed-poly-finish')?.addEventListener('click', () => {
+      if (polyPts.length >= 2) {
+        polyPhase = 'review';
+        syncPolyBar();
+        renderCanvas();
+      }
+    });
+    $('ed-poly-more')?.addEventListener('click', () => {
+      polyPhase = 'chaining';
+      syncPolyBar();
+      renderCanvas();
+    });
+    $('ed-poly-apply')?.addEventListener('click', () => commitPolyline());
+    $('ed-poly-cancel')?.addEventListener('click', () => { resetPolyline(); renderCanvas(); });
+
+    // Global Foliage & Rock Frequency Sliders (live target readout on drag, commits on release)
+    for (const cat of ['trees', 'shrubs', 'rocks']) {
+      const inp = $(`ed-freq-${cat}`);
+      const out = $(`ed-freq-${cat}-out`);
+      if (!inp) continue;
+      inp.addEventListener('input', () => {
+        const pct = parseInt(inp.value || '100', 10);
+        const ref = parseFloat(inp.dataset.ref || '100');
+        const cap = parseInt(inp.dataset.cap || '1200', 10);
+        const est = Math.min(cap, Math.round((ref * pct) / 100));
+        if (out) out.textContent = `${pct}% (~${est})`;
+      });
+      inp.addEventListener('change', () => {
+        const scale = parseFloat(inp.value || '100') / 100;
+        runAction('set_scenery_frequency', {
+          category: cat,
+          scale,
+          region: $('ed-foliage-region')?.value || '',
+        });
+      });
+    }
+
+    // Global Whole-Map Biome Swap
+    $('ed-biome-global-btn')?.addEventListener('click', () => {
+      runAction('set_global_biome', {
+        region: $('ed-biome-region')?.value || 'rohan',
+        restyle_scenery: $('ed-biome-restyle')?.checked !== false,
+      });
+    });
+
+    $('ed-bridge-tpl')?.addEventListener('change', () => renderCanvas());
     $('ed-water-on')?.addEventListener('change', () => {
       if ($('ed-water-lvl')) $('ed-water-lvl').disabled = !$('ed-water-on').checked;
     });

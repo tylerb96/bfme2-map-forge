@@ -34,7 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
-SCENE_VERSION = 1
+SCENE_VERSION = 3
 MAX_MESH = 512                      # vertices along the longer side of the ground mesh
 PLAYER_COLORS = ['#e35548', '#438fe5', '#55bd56', '#e3cb51', '#b56bea', '#42c6c3', '#f08a3c', '#e8e8e8']
 SITES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
@@ -178,8 +178,9 @@ def build(map_path, atmosphere=None):
     names = [t['name'] for t in blend['textures']]
     width, height = playable_extent(hm)
 
+    from companion.studio_terrain import BRIDGE_KITS
     catalog = _catalog_cached()
-    out = dict(starts=[], farms=[], lairs=[], sites=[], buildings=[], trees=[], shrubs=[], rocks=[])
+    out = dict(starts=[], farms=[], lairs=[], sites=[], bridges=[], buildings=[], trees=[], shrubs=[], rocks=[])
     for o in m.objects():
         template, x, y = o['template'], float(o['x']), float(o['y'])
         props = {k: v for k, _, v in o['properties']}
@@ -197,6 +198,19 @@ def build(map_path, atmosphere=None):
             out['lairs'].append(dict(x=round(x), y=round(y), name=template))
         elif template in SITES:
             out['sites'].append(dict(x=round(x), y=round(y), name=template))
+        elif template in BRIDGE_KITS:
+            kit = BRIDGE_KITS[template]
+            sc = max(0.5, min(2.0, float(props.get('objectPrototypeScale', 1.0) or 1.0)))
+            rr = max(0, min(rows - 1, int(round(y / 10.0)) + border))
+            cc = max(0, min(cols - 1, int(round(x / 10.0)) + border))
+            ground_z = float(z[rr, cc])
+            # Stored object Z is terrain-relative; reconstruct actual bank/deck surface height.
+            deck_z = ground_z + float(o.get('z') or 0.0) - kit['base'] * sc
+            eff_angle = round(float(o.get('angle') or 0.0) + float(kit.get('angle_offset', 0.0)), 3)
+            out['bridges'].append([
+                round(x), round(y), round(deck_z, 1), eff_angle,
+                round(kit['length'] * sc), round(kit['width'] * sc), int(kit.get('style', 0)),
+            ])
         elif layer in BUILDING_LAYERS:
             r = _size(template, catalog, 25.0)
             if r >= 12:                                    # buildings, tents, walls - not barrels and benches
@@ -208,11 +222,20 @@ def build(map_path, atmosphere=None):
                 out['shrubs'].append([round(x), round(y), round(min(_size(template, catalog, 14.0), 30))])
         elif any(s in layer for s in ROCK_LAYERS) or 'rock' in template.lower() or 'boulder' in template.lower():
             out['rocks'].append([round(x), round(y), round(_size(template, catalog, 18.0)), angle])
-        elif layer.startswith('SceneGrp:') or layer in ('EditorAsset', 'Bridges'):
+        elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
             if template != 'CaptureFlag' and (int(o.get('flags', 0)) & 6) == 0 and 'sky' not in template.lower():
-                r = _size(template, catalog, 38.0 if layer == 'Bridges' else 24.0)
+                r = _size(template, catalog, 24.0)
                 if r >= 10:
-                    out['buildings'].append([round(x), round(y), angle, round(r), 0])
+                    tl = template.lower()
+                    if any(w in tl for w in ('tent', 'camp', 'pavilion', 'awning')):
+                        bkind = 1
+                    elif any(w in tl for w in ('tower', 'statue', 'monument', 'obelisk', 'pillar', 'spire', 'banner', 'torch', 'brazier')):
+                        bkind = 4
+                    elif any(w in tl for w in ('ruin', 'wall', 'arch', 'gate', 'stone', 'fort', 'keep', 'rubble', 'tomb', 'barrow')):
+                        bkind = 2
+                    else:
+                        bkind = 0
+                    out['buildings'].append([round(x), round(y), angle, round(r), bkind])
     out['starts'].sort(key=lambda s: s['n'])
 
     heights = mesh.astype('<f4').tobytes()

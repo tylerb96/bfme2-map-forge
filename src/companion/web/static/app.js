@@ -27,11 +27,14 @@ let viewPanX = 0;             // normalized [0..1] top-left viewport offset
 let viewPanY = 0;
 let panDrag = null;
 
-// Tactical Plan Ruler, Base Spotlight & Hotspot/Objective Spotlight state
+// Multi-Line Persistent Tactical Plan Ruler, Base Spotlight & Hotspot/Objective Spotlight state
+const MEASURE_COLORS = ['#f8d468', '#6be0ff', '#74e888', '#ff8566', '#d49bff', '#ffb74d'];
 let measureMode = false;
-let rulerStart = null;        // [u, v] in 0..1 plan space
-let rulerEnd = null;
-let rulerDragging = false;
+let measureLines = [];        // [{ id, start:[u,v], end:[u,v], color }]
+let measureDraft = null;      // { start:[u,v], end:[u,v], color } while dragging or waiting for 2nd click
+let measureNextId = 1;
+let measureDragging = false;
+let measureDownPt = null;     // [clientX, clientY] to allow both click-drag and click-A -> click-B
 let spotlightBaseIdx = null;  // 0-based player index hovered in farm/base table
 let spotlightPoint = null;    // { at: [u, v], label, color } hovered in Pathing & Objectives
 
@@ -1116,6 +1119,7 @@ function renderBlueprint() {
     siteCount,
     seed: seedRaw !== '' ? seedRaw : null,
     regionId: leadReg ? leadReg.id : null,
+    regionName: leadReg ? leadReg.name : null,
     regionColor: leadReg ? leadReg.color : null,
   };
   const bpMeta = window.ForgeBlueprint.drawBlueprint($('blueprint-canvas'), cfg) || {};
@@ -1128,21 +1132,24 @@ function renderBlueprint() {
   $('bp-match-pill').textContent = `${players}p ${modeStr} · ${symName}`;
 
   const worldBits = [];
-  if (cfg.realm === 'underground') {
+  if (bpMeta.uncharted) {
+    worldBits.push('All Auto · Uncharted');
+  } else if (cfg.realm === 'underground') {
     worldBits.push('Underground halls');
     if (cfg.cave !== 'auto') worldBits.push(segLabel('cave'));
   } else {
-    worldBits.push(cfg.landform === 'auto' ? 'Auto terrain' : segLabel('landform'));
+    if (cfg.landform !== 'auto') worldBits.push(segLabel('landform'));
     if (cfg.landmass !== 'auto') worldBits.push(segLabel('landmass'));
-    worldBits.push(cfg.water === 'auto' ? 'Auto water' : segLabel('water'));
+    if (cfg.water !== 'auto') worldBits.push(segLabel('water'));
     if (cfg.atmosphere !== 'auto') worldBits.push(segLabel('atmosphere'));
+    if (!worldBits.length) worldBits.push('Schematic preview');
   }
   const formNames = { ring: 'Ring', facing: 'Arcs', front: 'Front lines', staggered: 'Staggered', corners: 'Corner camps', camps: 'Team camps', mixed: 'Mixed', crossed: 'Crossed', free: 'Free', grid: 'Grid', dice: 'Dice', rows: 'Rows' };
-  const frontNames = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
-  const showForm = (cfg.baseLayout && cfg.baseLayout !== 'auto') || (seedRaw !== '' && bpMeta.formation !== 'ring' && bpMeta.formation !== 'facing');
+  const showForm = !bpMeta.uncharted && (cfg.baseLayout && cfg.baseLayout !== 'auto');
   if (showForm && bpMeta.formation && formNames[bpMeta.formation]) worldBits.push(formNames[bpMeta.formation]);
-  if (seedRaw !== '' && bpMeta.frontKind && frontNames[bpMeta.frontKind]) worldBits.push(frontNames[bpMeta.frontKind]);
   $('bp-world-pill').textContent = worldBits.join(' · ');
+  const bpLeg = document.querySelector('.bp-legend');
+  if (bpLeg) bpLeg.classList.toggle('hidden', !!bpMeta.uncharted);
 
   // Build plain-English summary sentence
   const uneven = teams && teams.length > 1 && new Set(teams).size > 1;
@@ -2145,6 +2152,133 @@ function planImgBox() {
   return { x, y, w, h };
 }
 
+function measureStatsFor(line) {
+  const intel = current?._intel || { worldW: 5000, worldH: 5000 };
+  const dist = Math.round(Math.hypot((line.end[0] - line.start[0]) * intel.worldW, (line.end[1] - line.start[1]) * intel.worldH));
+  return { dist, footS: Math.round(dist / 60), cavS: Math.round(dist / 100) };
+}
+
+function drawMeasureLine(c, box, w, h, line, idxLabel, isDraft = false, minTop = 12, placedBoxes = null) {
+  const x1 = box.x + line.start[0] * box.w, y1 = box.y + line.start[1] * box.h;
+  const x2 = box.x + line.end[0] * box.w, y2 = box.y + line.end[1] * box.h;
+  const col = line.color || '#f8d468';
+  const segPx = Math.hypot(x2 - x1, y2 - y1);
+  c.save();
+  // Dark outer casing so line reads clearly over snow, sand, water, or Moria rock
+  c.strokeStyle = 'rgba(12, 9, 6, 0.82)';
+  c.lineWidth = isDraft ? 5.2 : 4.8;
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+
+  // Coloured tactical dashed line
+  c.strokeStyle = col;
+  c.lineWidth = isDraft ? 2.4 : 2.1;
+  c.setLineDash([7, 4]);
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+  c.setLineDash([]);
+
+  // Endpoint pins (start pin shows line number #1, #2, ...)
+  [[x1, y1, true], [x2, y2, false]].forEach(([px, py, isStart]) => {
+    c.beginPath();
+    c.arc(px, py, isStart ? 7 : 5, 0, 2 * Math.PI);
+    c.fillStyle = col;
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = '#140e07';
+    c.stroke();
+    if (isStart && idxLabel) {
+      c.fillStyle = '#140e07';
+      c.font = '700 8.5px Segoe UI, system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(String(idxLabel), px, py + 0.5);
+    }
+  });
+
+  // Directly ON-MAP travel timing badge at line midpoint (clear of top HUD bar & other badges)
+  if (segPx >= 14) {
+    const { dist, footS, cavS } = measureStatsFor(line);
+    const l1 = `#${idxLabel} · ${dist.toLocaleString()} u`;
+    const l2 = `${footS}s foot · ${cavS}s cav`;
+    c.font = '700 10.5px Segoe UI, system-ui, sans-serif';
+    const w1 = c.measureText(l1).width;
+    c.font = '600 10px Segoe UI, system-ui, sans-serif';
+    const w2 = c.measureText(l2).width;
+    const bw = Math.max(w1, w2) + 14;
+    const bh = 30;
+    const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+    // Slight perpendicular offset above the line (or below if near the top ruler bar)
+    const nx = -(y2 - y1) / segPx, ny = (x2 - x1) / segPx;
+    let offSign = ny <= 0 ? 1 : -1;
+    if (my - bh < minTop + 6) offSign = -offSign;
+    const bx = Math.max(6, Math.min(w - bw - 6, mx + nx * 16 * offSign - bw * 0.5));
+    let by = Math.max(minTop, Math.min(h - bh - 6, my + ny * 16 * offSign - bh * 0.5));
+    if (placedBoxes) {
+      for (let tries = 0; tries < 5; tries++) {
+        const hit = placedBoxes.find((b) => bx < b.x + b.w + 4 && bx + bw + 4 > b.x && by < b.y + b.h + 4 && by + bh + 4 > b.y);
+        if (!hit) break;
+        by = Math.min(h - bh - 6, hit.y + hit.h + 6);
+      }
+      placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
+    }
+
+    c.fillStyle = 'rgba(15, 11, 7, 0.92)';
+    c.strokeStyle = col;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.roundRect(bx, by, bw, bh, 5);
+    c.fill();
+    c.stroke();
+
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = col;
+    c.font = '700 10.5px Segoe UI, system-ui, sans-serif';
+    c.fillText(l1, bx + bw * 0.5, by + 9.5);
+    c.fillStyle = '#f2e8d5';
+    c.font = '600 10px Segoe UI, system-ui, sans-serif';
+    c.fillText(l2, bx + bw * 0.5, by + 21.5);
+  }
+  c.restore();
+}
+
+function renderRulerBar() {
+  const bar = $('ruler-readout');
+  if (!bar) return;
+  const all = measureDraft ? [...measureLines, { ...measureDraft, _draft: true }] : measureLines;
+  if (!all.length) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  const chips = all.map((ln, i) => {
+    const { dist, footS, cavS } = measureStatsFor(ln);
+    const delBtn = ln._draft
+      ? ''
+      : `<button type="button" class="ruler-chip-x" data-ml-del="${ln.id}" title="Remove line #${i + 1}">&times;</button>`;
+    return `<span class="ruler-chip"><i class="ruler-dot" style="background:${ln.color}"></i>#${i + 1} ${dist.toLocaleString()} u · ~${footS}s infantry · ~${cavS}s cavalry${delBtn}</span>`;
+  }).join('');
+  const clearBtn = measureLines.length
+    ? '<button type="button" class="ghost small-btn danger ruler-clear-btn" id="ruler-clear-all" title="Clear all measured lines">Clear</button>'
+    : '';
+  bar.innerHTML = chips + clearBtn;
+  bar.querySelectorAll('[data-ml-del]').forEach((b) => {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      const id = parseInt(b.dataset.mlDel, 10);
+      measureLines = measureLines.filter((l) => l.id !== id);
+      drawPlanOverlay();
+    };
+  });
+  $('ruler-clear-all')?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    measureLines = [];
+    measureDraft = null;
+    measureDragging = false;
+    drawPlanOverlay();
+  });
+}
+
 function drawPlanOverlay() {
   if (window.StudioEditor?.isEditing()) { window.StudioEditor.renderCanvas(); return; }
   const ov = $('plan-overlay-canvas');
@@ -2152,8 +2286,13 @@ function drawPlanOverlay() {
   if (!ov || !frame || !$('view-preview').classList.contains('active')) return;
   const w = Math.round(frame.clientWidth), h = Math.round(frame.clientHeight);
   if (!w || !h) return;
-  if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; }
+  const dpr = window.devicePixelRatio || 1;
+  if (ov.width !== Math.round(w * dpr) || ov.height !== Math.round(h * dpr)) {
+    ov.width = Math.round(w * dpr);
+    ov.height = Math.round(h * dpr);
+  }
   const c = ov.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
   const box = planImgBox();
 
@@ -2209,41 +2348,15 @@ function drawPlanOverlay() {
     c.restore();
   }
 
-  // 2. Tactical Distance Ruler
-  if (rulerStart && rulerEnd) {
-    const x1 = box.x + rulerStart[0] * box.w, y1 = box.y + rulerStart[1] * box.h;
-    const x2 = box.x + rulerEnd[0] * box.w, y2 = box.y + rulerEnd[1] * box.h;
-    c.save();
-    c.strokeStyle = 'rgba(15, 11, 7, 0.75)';
-    c.lineWidth = 5;
-    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-
-    c.strokeStyle = '#f8e4a8';
-    c.lineWidth = 2.2;
-    c.setLineDash([7, 5]);
-    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-    c.setLineDash([]);
-
-    [[x1, y1], [x2, y2]].forEach(([px, py]) => {
-      c.beginPath();
-      c.arc(px, py, 5.5, 0, 2 * Math.PI);
-      c.fillStyle = '#f49f3a';
-      c.fill();
-      c.lineWidth = 2;
-      c.strokeStyle = '#1b1409';
-      c.stroke();
-    });
-    c.restore();
-
-    const intel = current?._intel || { worldW: 5000, worldH: 5000 };
-    const dist = Math.round(Math.hypot((rulerEnd[0] - rulerStart[0]) * intel.worldW, (rulerEnd[1] - rulerStart[1]) * intel.worldH));
-    const footS = Math.round(dist / 60);
-    const cavS = Math.round(dist / 100);
-    $('ruler-readout').textContent = `${dist.toLocaleString()} u · ~${footS}s infantry · ~${cavS}s cavalry`;
-    $('ruler-readout').classList.remove('hidden');
-  } else {
-    $('ruler-readout').classList.add('hidden');
-  }
+  // 2. Persistent Multi-Line Tactical Distance Rulers (with on-map march timing pills!)
+  renderRulerBar();
+  const rulerBar = $('ruler-readout');
+  const minTop = (rulerBar && !rulerBar.classList.contains('hidden'))
+    ? Math.max(36, (rulerBar.offsetTop || 8) + (rulerBar.offsetHeight || 28) + 8)
+    : 12;
+  const placedBoxes = [];
+  measureLines.forEach((ln, idx) => drawMeasureLine(c, box, w, h, ln, idx + 1, false, minTop, placedBoxes));
+  if (measureDraft) drawMeasureLine(c, box, w, h, measureDraft, measureLines.length + 1, true, minTop, placedBoxes);
 }
 
 function toggleMeasure(force) {
@@ -2251,8 +2364,14 @@ function toggleMeasure(force) {
   measureMode = force !== undefined ? force : !measureMode;
   $('measure-btn').classList.toggle('on', measureMode);
   $('viewer-frame').classList.toggle('measuring', measureMode);
-  if (!measureMode) { rulerStart = null; rulerEnd = null; rulerDragging = false; drawPlanOverlay(); }
-  else toast('Ruler active: drag anywhere on the Plan to measure distance & march time (press M to exit).');
+  if (!measureMode) {
+    measureDraft = null;
+    measureDragging = false;
+    measureDownPt = null;
+    drawPlanOverlay();
+  } else {
+    toast('Measure active: drag (or click A → B) to pin multiple timing lines on the map · Right-click removes last line (M to stop drawing).');
+  }
 }
 $('measure-btn').onclick = () => toggleMeasure();
 
@@ -2266,18 +2385,53 @@ function planUv(event) {
 }
 $('plan-overlay-canvas').addEventListener('pointerdown', (e) => {
   if (!measureMode) return;
-  rulerDragging = true;
-  rulerStart = planUv(e);
-  rulerEnd = rulerStart;
+  if (e.button === 2) {
+    e.preventDefault();
+    if (measureDraft) { measureDraft = null; measureDragging = false; }
+    else if (measureLines.length) { measureLines.pop(); }
+    drawPlanOverlay();
+    return;
+  }
+  if (e.button !== 0) return;
+  const uv = planUv(e);
+  // Click-A -> Click-B completion when a draft start is already waiting
+  if (measureDraft && !measureDragging) {
+    measureDraft.end = uv;
+    const distPx = Math.hypot((measureDraft.end[0] - measureDraft.start[0]) * planImgBox().w, (measureDraft.end[1] - measureDraft.start[1]) * planImgBox().h);
+    if (distPx >= 8) {
+      measureLines.push({ id: measureNextId++, start: measureDraft.start, end: measureDraft.end, color: measureDraft.color });
+    }
+    measureDraft = null;
+    drawPlanOverlay();
+    return;
+  }
+  const color = MEASURE_COLORS[measureLines.length % MEASURE_COLORS.length];
+  measureDragging = true;
+  measureDownPt = [e.clientX, e.clientY];
+  measureDraft = { start: uv, end: uv, color };
   $('plan-overlay-canvas').setPointerCapture(e.pointerId);
   drawPlanOverlay();
 });
 $('plan-overlay-canvas').addEventListener('pointermove', (e) => {
-  if (!measureMode || !rulerDragging) return;
-  rulerEnd = planUv(e);
+  if (!measureMode || !measureDraft) return;
+  measureDraft.end = planUv(e);
   drawPlanOverlay();
 });
-$('plan-overlay-canvas').addEventListener('pointerup', () => { rulerDragging = false; });
+$('plan-overlay-canvas').addEventListener('pointerup', (e) => {
+  if (!measureMode || !measureDragging || !measureDraft) return;
+  measureDragging = false;
+  const movePx = measureDownPt ? Math.hypot(e.clientX - measureDownPt[0], e.clientY - measureDownPt[1]) : 0;
+  measureDownPt = null;
+  if (movePx >= 12) {
+    // Drag-to-measure: pin this line immediately!
+    measureDraft.end = planUv(e);
+    measureLines.push({ id: measureNextId++, start: measureDraft.start, end: measureDraft.end, color: measureDraft.color });
+    measureDraft = null;
+  }
+  // If movePx < 12 (a clean click), keep measureDraft open waiting for the second click!
+  drawPlanOverlay();
+});
+$('plan-overlay-canvas').addEventListener('contextmenu', (e) => { if (measureMode) e.preventDefault(); });
 
 function updateStarButton() {
   const btn = $('star-btn');
@@ -2301,7 +2455,8 @@ function show(result) {
   updateRoomNav();
   setRoom('result');
   hideToast();
-  rulerStart = null; rulerEnd = null; spotlightBaseIdx = null; spotlightPoint = null;
+  measureLines = []; measureDraft = null; measureDragging = false; measureDownPt = null;
+  spotlightBaseIdx = null; spotlightPoint = null;
   drawPlanOverlay();
 
   $('result-title').textContent = result.title;
