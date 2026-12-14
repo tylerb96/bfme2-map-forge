@@ -41,6 +41,7 @@
   let panX = 0.0;
   let panY = 0.0;
   let panning = false;
+  let spacePan = false;
   let panStartPt = null;
   let panStartOff = null;
 
@@ -76,24 +77,56 @@
   function angleRad() { return (parseFloat($('ed-angle')?.value || '0') * Math.PI) / 180; }
 
   function mirrorUvs(u, v) {
+    return mirrorUvAngles(u, v, 0).map(([mu, mv]) => [mu, mv]);
+  }
+
+  function mirrorUvAngles(u, v, ang) {
     const mode = mirrorMode();
-    const out = [[u, v]];
+    const out = [[u, v, ang]];
     if (mode === 'off') return out;
-    if (mode === '2way') out.push([1 - u, 1 - v]);
-    else if (mode === 'mirror_x') out.push([1 - u, v]);
-    else if (mode === 'mirror_y') out.push([u, 1 - v]);
-    else if (mode === 'mirror_diag') out.push([1 - v, 1 - u]);
+    if (mode === '2way') out.push([1 - u, 1 - v, ang + Math.PI]);
+    else if (mode === 'mirror_x') out.push([1 - u, v, Math.PI - ang]);
+    else if (mode === 'mirror_y') out.push([u, 1 - v, -ang]);
+    else if (mode === 'mirror_diag') out.push([1 - v, 1 - u, Math.PI * 0.5 - ang]);
     else if (mode === 'rotational') {
       const nBases = (edState?.editable_objects || []).filter((o) => o.kind === 'base').length;
       const k = Math.max(2, Math.min(8, nBases >= 2 ? nBases : 4));
-      const dx = u - 0.5, dy = v - 0.5;
+      const du = u - 0.5, dy = v - 0.5;
       for (let i = 1; i < k; i++) {
+        // World-space CCW rotation (matches Python studio_editor._raw_mirror_points to the pixel!)
         const th = (Math.PI * 2 * i) / k;
         const c = Math.cos(th), s = Math.sin(th);
-        out.push([0.5 + dx * c - dy * s, 0.5 + dx * s + dy * c]);
+        out.push([0.5 + du * c + dy * s, 0.5 - du * s + dy * c, ang + th]);
       }
     }
     return out;
+  }
+
+  function drawMirrorGuides(ctx, box) {
+    const mode = mirrorMode();
+    if (mode === 'off') return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 194, 73, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([6, 6]);
+    const cx = box.x + box.w * 0.5, cy = box.y + box.h * 0.5;
+    if (mode === 'mirror_x') {
+      ctx.beginPath(); ctx.moveTo(cx, box.y); ctx.lineTo(cx, box.y + box.h); ctx.stroke();
+    } else if (mode === 'mirror_y') {
+      ctx.beginPath(); ctx.moveTo(box.x, cy); ctx.lineTo(box.x + box.w, cy); ctx.stroke();
+    } else if (mode === 'mirror_diag') {
+      ctx.beginPath(); ctx.moveTo(box.x, box.y + box.h); ctx.lineTo(box.x + box.w, box.y); ctx.stroke();
+    } else {
+      // 2way or N-way rotational: subtle center pivot crosshair
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, cy); ctx.lineTo(cx + 18, cy);
+      ctx.moveTo(cx, cy - 18); ctx.lineTo(cx, cy + 18);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(245, 194, 73, 0.55)'; ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function escapeHtml(s) {
@@ -199,9 +232,25 @@
       selectedId = null;
       renderSelectedBox();
     }
-    if (nextTool === 'add_bridge' && $('ed-status-msg')) {
-      $('ed-status-msg').textContent = 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build a bridge.';
-    }
+    const toolHints = {
+      add_bridge: 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build a bridge.',
+      ramp_tool: 'Drag Low Ground → High Ground to grade a walkable ramp.',
+      carve_pass: 'Drag Entry → Exit across a mountain ridge to carve a valley pass.',
+      pinch_choke: 'Drag along a route to raise flanking mountain crags around a choke pass.',
+      carve_ford: 'Drag Bank A → Bank B across deep water to raise a shallow wadeable ford.',
+      deepen_channel: 'Drag along a river or ford to deepen it into impassable ship water.',
+      move_island: 'Click an island above water and drag it to a new ocean spot.',
+      draw_road: 'Drag along the map to lay a smoothly curved BFME2 road.',
+    };
+    const cavernHints = {
+      carve_hall: 'Click solid cavern rock to carve an asymmetric Moria hall.',
+      carve_tunnel: 'Drag Point A → Point B to carve an organic winding mine gallery.',
+      fill_wall: 'Click open cavern floor to seal it back into solid living rock.',
+      carve_chasm: 'Click for a pit or drag A → B to carve a jagged pitch-black abyss chasm.',
+      move_room: 'Click inside an open chamber and drag to relocate it (auto-reconnects if detached).',
+    };
+    const hint = nextTool === 'cavern' ? cavernHints[cavernMode] : toolHints[nextTool];
+    if (hint && $('ed-status-msg')) $('ed-status-msg').textContent = hint;
     document.querySelectorAll('#editor-workbench .ed-tool-btn').forEach((b) => {
       let match = b.dataset.tool === tool;
       if (match && tool === 'add_obj') match = b.dataset.tpl === addTpl;
@@ -361,12 +410,26 @@
       b.classList.toggle('active', b.dataset.atmo === edState.atmosphere);
     });
     // Enable/dim realm-specific cards & buttons cleanly
-    $('ed-cavern-card')?.classList.toggle('ed-highlight-card', !!edState.below);
-    $('ed-cavern-card')?.classList.toggle('ed-dim-card', !edState.below);
-    document.querySelectorAll('#ed-cavern-card .ed-tool-btn').forEach((b) => { b.disabled = !edState.below; });
-    const islandDisabled = !!edState.below || !edState.has_water;
+    const isBelow = !!edState.below;
+    $('ed-cavern-card')?.classList.toggle('ed-highlight-card', isBelow);
+    $('ed-cavern-card')?.classList.toggle('ed-dim-card', !isBelow);
+    document.querySelectorAll('#ed-cavern-card .ed-tool-btn').forEach((b) => { b.disabled = !isBelow; });
+    const islandDisabled = isBelow || !edState.has_water;
     $('ed-island-card')?.classList.toggle('ed-dim-card', islandDisabled);
     document.querySelectorAll('#ed-island-card .ed-tool-btn').forEach((b) => { b.disabled = islandDisabled; });
+    // Surface-only controls disabled cleanly on Underground maps so Moria stays intact
+    $('ed-landforms-card')?.classList.toggle('ed-dim-card', isBelow);
+    document.querySelectorAll('#ed-landforms-card .ed-tool-btn').forEach((b) => { b.disabled = isBelow; });
+    $('ed-water-card')?.classList.toggle('ed-dim-card', isBelow);
+    if ($('ed-water-on')) $('ed-water-on').disabled = isBelow;
+    if ($('ed-water-apply')) $('ed-water-apply').disabled = isBelow;
+    if ($('ed-water-lvl')) $('ed-water-lvl').disabled = isBelow || !edState.has_water;
+    document.querySelectorAll('[data-bmode="carve_water"], [data-tool="carve_ford"], [data-tool="deepen_channel"], [data-tpl="ShipWright"]').forEach((b) => {
+      b.disabled = isBelow;
+    });
+    // If active tool became disabled on realm change, fall back safely to Select
+    const activeBtn = document.querySelector('#editor-workbench .ed-tool-btn.active');
+    if (activeBtn && activeBtn.disabled) setActiveTool('select');
 
     // Keep selectedId valid
     if (selectedId && !(edState.editable_objects || []).some((o) => o.id === selectedId)) {
@@ -631,16 +694,17 @@
 
   function hitTestObject(u, v, box) {
     const objs = edState?.editable_objects || [];
-    const hitR = 14 / Math.max(200, box.w);
-    let best = null, bestD = hitR;
+    const hitPx = 15;
+    const cx = u * box.w, cy = v * box.h;
+    let best = null, bestD = hitPx;
     // Prioritize bases/sites/lairs/bridges/scenes over tiny farm markers
     const prio = { base: 0, site: 1, lair: 2, bridge: 3, scene: 4, asset: 5, farm: 6 };
     for (const o of objs) {
-      let d = Math.hypot(o.u - u, o.v - v);
+      let d = Math.hypot(o.u * box.w - cx, o.v * box.h - cy);
       if (o.kind === 'bridge' && o.a_uv && o.b_uv) {
-        d = Math.min(d, ptSegDist(u, v, o.a_uv[0], o.a_uv[1], o.b_uv[0], o.b_uv[1]));
+        d = Math.min(d, ptSegDist(cx, cy, o.a_uv[0] * box.w, o.a_uv[1] * box.h, o.b_uv[0] * box.w, o.b_uv[1] * box.h));
       }
-      if (d < bestD || (best && d < hitR && (prio[o.kind] ?? 9) < (prio[best.kind] ?? 9) && d < bestD * 1.35)) {
+      if (d < bestD || (best && d < hitPx && (prio[o.kind] ?? 9) < (prio[best.kind] ?? 9) && d < bestD * 1.35)) {
         best = o;
         bestD = d;
       }
@@ -724,6 +788,9 @@
     const ex = edState?.extent?.[0] || 4000;
     const ey = edState?.extent?.[1] || 4000;
     const pxPerUnit = box.w / Math.max(1, ex);
+
+    // 0. Subtle symmetry mirror axis guides whenever Mirror Mode is ON
+    drawMirrorGuides(ctx, box);
 
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
@@ -864,42 +931,106 @@
       return;
     }
     if (pointerDown && dragStartUv && dragCurUv) {
-      if (tool === 'draw_road' && strokePts.length >= 2) {
-        ctx.save();
-        ctx.strokeStyle = '#f2c777';
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        strokePts.forEach((p, idx) => {
-          const [px, py] = toPx(p.u, p.v);
-          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      if (STROKE_TOOLS.has(tool) && strokePts.length >= 1) {
+        const strokeCol = tool === 'draw_road' ? '#f2c777'
+          : (tool === 'erase_scenery' ? '#ff7066'
+            : (tool === 'grove' ? '#70e075'
+              : (tool === 'biome_brush' ? '#b88cff'
+                : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
+                  : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666')))));
+        const firstM = mirrorUvs(strokePts[0].u, strokePts[0].v);
+        const mirPaths = firstM.map(() => []);
+        strokePts.forEach((p) => {
+          const mp = mirrorUvs(p.u, p.v);
+          for (let mi = 0; mi < Math.min(mirPaths.length, mp.length); mi++) mirPaths[mi].push(mp[mi]);
         });
-        ctx.stroke();
-        ctx.restore();
+        const rPx = tool === 'draw_road' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
+        mirPaths.forEach((path, idx) => {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (tool === 'draw_road') {
+            ctx.strokeStyle = idx === 0 ? strokeCol : 'rgba(242, 199, 119, 0.55)';
+            ctx.lineWidth = idx === 0 ? 4.5 : 3;
+            ctx.beginPath();
+            path.forEach(([mu, mv], k) => {
+              const [px, py] = toPx(mu, mv);
+              if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+          } else {
+            ctx.globalAlpha = idx === 0 ? 0.24 : 0.13;
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = rPx * 2;
+            ctx.beginPath();
+            path.forEach(([mu, mv], k) => {
+              const [px, py] = toPx(mu, mv);
+              if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            if (path.length === 1) {
+              const [px, py] = toPx(path[0][0], path[0][1]);
+              ctx.lineTo(px + 0.1, py);
+            }
+            ctx.stroke();
+            // Crisp head ring at current stroke end
+            const [hx, hy] = toPx(path[path.length - 1][0], path[path.length - 1][1]);
+            ctx.globalAlpha = idx === 0 ? 0.95 : 0.55;
+            ctx.lineWidth = idx === 0 ? 2 : 1.3;
+            ctx.beginPath(); ctx.arc(hx, hy, rPx, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.restore();
+        });
         return;
       }
       if (isLineTool()) {
+        const spanU = Math.hypot((dragCurUv[0] - dragStartUv[0]) * ex, (dragCurUv[1] - dragStartUv[1]) * ey);
         const aMir = mirrorUvs(dragStartUv[0], dragStartUv[1]);
         const bMir = mirrorUvs(dragCurUv[0], dragCurUv[1]);
         const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[dragStartUv, dragCurUv]];
+        const bandW = tool === 'cavern'
+          ? (cavernMode === 'move_room' ? 14 : Math.max(12, currentRadiusUnits() * pxPerUnit * 1.15))
+          : (tool === 'stamp_landform'
+            ? Math.max(14, currentRadiusUnits() * pxPerUnit * 0.65)
+            : (tool === 'move_island' ? 10 : Math.max(12, Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8) * pxPerUnit)));
+        const validSpan = (tool === 'cavern' && cavernMode === 'carve_chasm') ? true : spanU >= 40;
         ctx.save();
         pairs.forEach(([a, b], idx) => {
           const [ax, ay] = toPx(a[0], a[1]);
           const [bx, by] = toPx(b[0], b[1]);
-          ctx.strokeStyle = idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.55)';
-          ctx.lineWidth = tool === 'add_bridge' ? 6 : 3;
+          // Translucent corridor footprint preview
+          if (bandW > 10 && Math.hypot(bx - ax, by - ay) > 4) {
+            ctx.save();
+            ctx.strokeStyle = validSpan ? (idx === 0 ? 'rgba(255, 214, 102, 0.22)' : 'rgba(255, 214, 102, 0.11)') : 'rgba(255, 94, 87, 0.22)';
+            ctx.lineWidth = bandW;
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            ctx.restore();
+          }
+          ctx.strokeStyle = validSpan ? (idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.55)') : '#ff5e57';
+          ctx.lineWidth = 2.6;
           ctx.setLineDash(idx === 0 ? [] : [5, 4]);
           ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+          ctx.setLineDash([]);
           ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.arc(bx, by, 5, 0, Math.PI * 2);
-          ctx.fillStyle = '#ffd666'; ctx.fill();
+          ctx.fillStyle = validSpan ? '#ffd666' : '#ff5e57'; ctx.fill();
         });
         ctx.restore();
+        const [bx0, by0] = toPx(dragCurUv[0], dragCurUv[1]);
+        const lbl = tool === 'cavern' ? cavernMode.replace('_', ' ') : (tool === 'stamp_landform' ? landformKind : tool.replace('_', ' '));
+        const tag = !validSpan
+          ? `Drag further (${Math.round(spanU)}u < 40u)`
+          : (tool === 'cavern' && cavernMode === 'carve_chasm' && spanU < 45
+            ? `✓ Pit chasm · r=${Math.round(currentRadiusUnits())}u`
+            : `✓ ${lbl} · ${Math.round(spanU)}u`);
+        drawCursorTag(ctx, bx0, by0, tag, validSpan, fw);
         return;
       }
       if (isRadialDragTool()) {
         const [cx, cy] = toPx(dragStartUv[0], dragStartUv[1]);
         const [ex_, ey_] = toPx(dragCurUv[0], dragCurUv[1]);
-        const rPx = Math.max(12, Math.hypot(ex_ - cx, ey_ - cy));
+        const dragU = Math.hypot((dragCurUv[0] - dragStartUv[0]) * ex, (dragCurUv[1] - dragStartUv[1]) * ey);
+        const effU = dragU >= 70 ? dragU : currentRadiusUnits();
+        const rPx = Math.max(12, effU * pxPerUnit);
         mirrorUvs(dragStartUv[0], dragStartUv[1]).forEach(([mu, mv], idx) => {
           const [mx, my] = toPx(mu, mv);
           ctx.save();
@@ -910,43 +1041,45 @@
           ctx.lineWidth = 2; ctx.stroke();
           ctx.restore();
         });
+        drawCursorTag(ctx, ex_, ey_, `✓ ${landformKind} · r=${Math.round(effU)}u`, true, fw);
         return;
       }
     }
 
-    // 4. Live brush / placement hover cursor (+ mirrored ghost cursors & live placement validation!)
+    // 4. Live brush / placement hover cursor (+ per-ghost mirrored validation & mirrored arrows!)
     if (hoverUv && tool !== 'select') {
       const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
       if (pKind) drawPlayableMarginBox(ctx, box, pKind);
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
       const pCheck = pKind ? checkSpotLocal(pKind, pTpl, hoverUv[0], hoverUv[1]) : null;
-      const mPts = mirrorUvs(hoverUv[0], hoverUv[1]);
-      const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || (tool === 'cavern' && !isLineTool());
+      const mPts = mirrorUvAngles(hoverUv[0], hoverUv[1], angleRad());
+      const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || tool === 'cavern';
       const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit)
         : (pKind === 'base' ? Math.max(14, 220 * pxPerUnit)
           : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : Math.max(10, 110 * pxPerUnit)));
-      const col = pCheck
-        ? (pCheck.ok ? '#6be878' : '#ff5e57')
-        : (tool === 'erase_scenery' ? '#ff7066'
-          : (tool === 'grove' ? '#70e075'
-            : (tool === 'biome_brush' ? '#b88cff'
-              : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
-                : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666')))));
-      mPts.forEach(([mu, mv], idx) => {
+      const baseCol = tool === 'erase_scenery' ? '#ff7066'
+        : (tool === 'grove' ? '#70e075'
+          : (tool === 'biome_brush' ? '#b88cff'
+            : (tool === 'brush' && brushMode === 'impassable' ? '#ff5555'
+              : (tool === 'brush' && brushMode === 'carve_water' ? '#58c0ff' : '#ffd666'))));
+      mPts.forEach(([mu, mv, mAng], idx) => {
         const [px, py] = toPx(mu, mv);
+        const gChk = pKind ? (idx === 0 ? pCheck : checkSpotLocal(pKind, pTpl, mu, mv)) : null;
+        const gCol = gChk ? (gChk.ok ? '#6be878' : '#ff5e57') : baseCol;
         ctx.save();
         ctx.beginPath();
         ctx.arc(px, py, rPx, 0, Math.PI * 2);
-        if (pCheck) {
-          ctx.fillStyle = pCheck.ok ? 'rgba(92, 220, 108, 0.14)' : 'rgba(255, 86, 78, 0.18)';
+        if (gChk) {
+          ctx.fillStyle = gChk.ok ? (idx === 0 ? 'rgba(92, 220, 108, 0.14)' : 'rgba(92, 220, 108, 0.08)')
+            : (idx === 0 ? 'rgba(255, 86, 78, 0.18)' : 'rgba(255, 86, 78, 0.12)');
           ctx.fill();
         }
-        ctx.strokeStyle = idx === 0 ? col : 'rgba(255, 220, 130, 0.52)';
+        ctx.strokeStyle = idx === 0 ? gCol : (gChk ? gCol : 'rgba(255, 220, 130, 0.52)');
         ctx.lineWidth = idx === 0 ? 2 : 1.4;
         if (idx > 0 || tool === 'stamp_scene') ctx.setLineDash([4, 3]);
         ctx.stroke();
         if (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset') {
-          const ang = -angleRad();
+          const ang = -mAng;
           ctx.setLineDash([]);
           ctx.beginPath();
           ctx.moveTo(px, py);
@@ -984,6 +1117,15 @@
       return;
     }
     if (e.button !== 0) return;
+    if (spacePan && zoom > 1.001) {
+      e.preventDefault();
+      panning = true;
+      panStartPt = [e.clientX, e.clientY];
+      panStartOff = [panX, panY];
+      $('viewer-frame')?.classList.add('panning');
+      $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+      return;
+    }
     const uv = clampedPlanUv(e);
     const box = viewBox();
     pointerDown = true;
@@ -1134,7 +1276,8 @@
       await runAction('draw_road', { points: pts, style: $('ed-road-style')?.value || 'paved' });
     } else if (tool === 'stamp_landform') {
       const ex = edState?.extent?.[0] || 4000;
-      const dragDist = Math.hypot(endUv[0] - startUv[0], endUv[1] - startUv[1]) * ex;
+      const ey = edState?.extent?.[1] || ex;
+      const dragDist = Math.hypot((endUv[0] - startUv[0]) * ex, (endUv[1] - startUv[1]) * ey);
       const radius = isRadialDragTool() && dragDist >= 70 ? dragDist : parseFloat($('ed-stamp-radius')?.value || '340');
       const params = {
         kind: landformKind,
@@ -1320,6 +1463,14 @@
 
   function handleKeyDown(e) {
     if (!active) return false;
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return false;
+    if (e.code === 'Space' && zoom > 1.001) {
+      e.preventDefault();
+      spacePan = true;
+      $('viewer-frame')?.classList.add('panning');
+      return true;
+    }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -1353,9 +1504,10 @@
       setZoom(1.0);
       return true;
     }
-    if (e.key === 'Delete' && selectedId) {
+    if (e.key === 'Delete') {
       e.preventDefault();
-      runAction('delete_object', { id: selectedId });
+      if (selectedId) runAction('delete_object', { id: selectedId });
+      else if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Select an object first to delete it (exit Edit Mode to discard the map).';
       return true;
     }
     if (e.key === '[' || e.key === ']') {
@@ -1490,6 +1642,17 @@
       }
     });
 
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') {
+        spacePan = false;
+        if (!panning) $('viewer-frame')?.classList.remove('panning');
+      }
+    });
+    window.addEventListener('blur', () => {
+      spacePan = false;
+      panning = false;
+      $('viewer-frame')?.classList.remove('panning');
+    });
     window.addEventListener('resize', () => { if (active) { applyZoomTransform(); renderCanvas(); } });
     wireToolButtons();
   }

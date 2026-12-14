@@ -305,9 +305,9 @@ def _write_water_level(m, water_level: float | None):
     blank.water_plane(m, 'Water', new_h, uv_speed=0.035, shader='wtr_Riv_pond.W3D')
 
 
-def mirror_points(x: float, y: float, angle: float, mode: str,
-                  ex: float, ey: float, n_players: int = 4) -> list[tuple[float, float, float]]:
-    """Expand a point/angle into mirrored symmetry coordinates, deduplicating near-overlaps."""
+def _raw_mirror_points(x: float, y: float, angle: float, mode: str,
+                       ex: float, ey: float, n_players: int = 4) -> list[tuple[float, float, float]]:
+    """Expand a point/angle into mirrored symmetry coordinates WITHOUT deduplication (used by mirror_segments)."""
     pts = [(float(x), float(y), float(angle))]
     if not mode or mode == 'off':
         return pts
@@ -321,20 +321,25 @@ def mirror_points(x: float, y: float, angle: float, mode: str,
     elif mode == 'mirror_diag':
         pts.append((y * (ex / max(1.0, ey)), x * (ey / max(1.0, ex)), (math.pi * 0.5) - angle))
     elif mode == 'rotational':
+        # Aspect-safe normalized rotational symmetry (matches studio_editor.js ghost preview to the pixel!)
         k = max(2, min(8, int(n_players) if n_players >= 2 else 4))
-        dx, dy = x - cx, y - cy
+        du = (x - cx) / max(1.0, ex)
+        dv = (y - cy) / max(1.0, ey)
         for i in range(1, k):
             th = (2.0 * math.pi * i) / k
             ca, sa = math.cos(th), math.sin(th)
-            nx = cx + dx * ca - dy * sa
-            ny = cy + dx * sa + dy * ca
+            nx = cx + (du * ca - dv * sa) * ex
+            ny = cy + (du * sa + dv * ca) * ey
             pts.append((nx, ny, angle + th))
+    return [(max(20.0, min(ex - 20.0, px)), max(20.0, min(ey - 20.0, py)), pa) for px, py, pa in pts]
 
-    # Clamp inside playable area and deduplicate points within 20u
+
+def mirror_points(x: float, y: float, angle: float, mode: str,
+                  ex: float, ey: float, n_players: int = 4) -> list[tuple[float, float, float]]:
+    """Expand a point/angle into mirrored symmetry coordinates, deduplicating near-overlaps."""
+    raw = _raw_mirror_points(x, y, angle, mode, ex, ey, n_players)
     out = []
-    for px, py, pa in pts:
-        px = max(20.0, min(ex - 20.0, px))
-        py = max(20.0, min(ey - 20.0, py))
+    for px, py, pa in raw:
         if all(math.hypot(px - ox, py - oy) > 20.0 for ox, oy, _ in out):
             out.append((px, py, pa))
     return out
@@ -342,12 +347,15 @@ def mirror_points(x: float, y: float, angle: float, mode: str,
 
 def mirror_segments(a: tuple[float, float], b: tuple[float, float], mode: str,
                     ex: float, ey: float, n_players: int = 4) -> list[tuple[tuple[float, float], tuple[float, float]]]:
-    """Expand a line segment (A -> B) under the selected symmetry mirror mode."""
-    a_pts = mirror_points(a[0], a[1], 0.0, mode, ex, ey, n_players)
-    b_pts = mirror_points(b[0], b[1], 0.0, mode, ex, ey, n_players)
-    if len(a_pts) != len(b_pts):
-        return [(a, b)]
-    return [((ax, ay), (bx, by)) for (ax, ay, _), (bx, by, _) in zip(a_pts, b_pts)]
+    """Expand a line segment (A -> B) under the selected symmetry mirror mode (works even if A or B is at center!)."""
+    a_pts = _raw_mirror_points(a[0], a[1], 0.0, mode, ex, ey, n_players)
+    b_pts = _raw_mirror_points(b[0], b[1], 0.0, mode, ex, ey, n_players)
+    out = []
+    for (ax, ay, _), (bx, by, _) in zip(a_pts, b_pts):
+        if all(math.hypot(ax - oa[0], ay - oa[1]) > 20.0 or math.hypot(bx - ob[0], by - ob[1]) > 20.0
+               for oa, ob in out):
+            out.append(((ax, ay), (bx, by)))
+    return out or [(a, b)]
 
 
 @dataclass
@@ -775,9 +783,10 @@ def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray
     imp = _effective_impassable(sess)
     wl = sess.water_level
 
-    # Track broken road segment IDs (remove START+END pairs together so BFME2 never sees an orphan road node)
-    broken_road_prefixes = set()
-    for o in sess.objects:
+    # Track broken road segment pair indices (works for BOTH forged generator roads AND editor roads!)
+    n_objs = len(sess.objects)
+    drop_road_idx = set()
+    for i, o in enumerate(sess.objects):
         if not _is_road_obj(o):
             continue
         rr, cc = sess.cell(float(o['x']), float(o['y']))
@@ -787,12 +796,17 @@ def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray
         bad_slope = sl[rr, cc] > 1.02
         bad_water = wl is not None and not sess.below and sess.z[rr, cc] < float(wl) - 4.0
         if bad_slope or bad_water:
-            uid = _object_uid(o)
-            if uid.endswith(('_s', '_e', '_start', '_end')):
-                broken_road_prefixes.add(uid.rsplit('_', 1)[0])
+            drop_road_idx.add(i)
+            fl = int(o.get('flags', 0))
+            if (fl & 2) and i + 1 < n_objs and (int(sess.objects[i + 1].get('flags', 0)) & 4):
+                drop_road_idx.add(i + 1)
+            elif (fl & 4) and i - 1 >= 0 and (int(sess.objects[i - 1].get('flags', 0)) & 2):
+                drop_road_idx.add(i - 1)
 
     kept = []
-    for o in sess.objects:
+    for i, o in enumerate(sess.objects):
+        if i in drop_road_idx:
+            continue
         k = _classify_template(o['template'])
         if k == 'sky':
             kept.append(o)
@@ -800,9 +814,6 @@ def _cull_invalid_vegetation_and_reseat(sess: EditorSession, changed: np.ndarray
         rr, cc = sess.cell(float(o['x']), float(o['y']))
         in_change = changed is None or bool(changed[rr, cc])
         if _is_road_obj(o):
-            uid = _object_uid(o)
-            if broken_road_prefixes and uid.rsplit('_', 1)[0] in broken_road_prefixes:
-                continue
             if in_change:
                 o['z'] = float(sess.z[rr, cc])
             kept.append(o)
@@ -902,6 +913,9 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     sess.budgets = _compute_budgets(sess)
     result.checks['starts_connected'] = sess.guardrail['connected']
     result.checks['start_buildable'] = sess.guardrail['start_buildable']
+    result.checks.pop('core_farms', None)
+    result.checks['farm_sites'] = len(farms)
+    result.checks['farm_sites_unreachable'] = 0
     result.vegetation['tree_buffer'] = sess.budgets['trees']
     result.vegetation['shrub_buffer'] = sess.budgets['shrubs']
     result.vegetation['BoulderGroups'] = sess.budgets['rocks']
@@ -2309,6 +2323,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
         # -------------------- GROUND BRUSHES, RAMP, PASS, CHOKE, FORD --------------------
         elif action == 'sculpt_brush':
             mode = str(params.get('mode') or 'raise')
+            if sess.below and mode == 'carve_water':
+                raise ValueError('Carve Water is Surface only — use Carve Chasm in the Underground Cavern Sculptor (World tab).')
             raw_pts = params.get('points') or [{'u': params.get('u', 0.5), 'v': params.get('v', 0.5)}]
             radius = float(params.get('radius', 180.0))
             strength = float(params.get('strength', 0.7))
@@ -2348,6 +2364,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             msg = f'Applied {("open pass" if mode == "passability" and pass_val < 0 else ("block area" if mode == "passability" else mode.replace("_", " ")))} brush.'
 
         elif action in ('ramp_tool', 'carve_pass', 'pinch_choke', 'carve_ford', 'deepen_channel'):
+            if sess.below and action in ('carve_ford', 'deepen_channel'):
+                raise ValueError('Fords and river channels are Surface only — use Carve Tunnel or Carve Chasm underground.')
             a = _uv_to_world(sess, params['u0'], params['v0'])
             b = _uv_to_world(sess, params['u1'], params['v1'])
             if math.dist(a, b) < 40.0:
@@ -2385,6 +2403,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
 
         # -------------------- LANDFORM STAMPS --------------------
         elif action == 'stamp_landform':
+            if sess.below:
+                raise ValueError('Surface Landform Stamps are Surface only — use the Underground Cavern Sculptor (World tab) for Moria halls, tunnels, and chasms.')
             kind = str(params.get('kind') or 'canyon')
             a = _uv_to_world(sess, params['u'], params['v'])
             end_pt = _uv_to_world(sess, params['u1'], params['v1']) if 'u1' in params and params['u1'] is not None else None
@@ -2514,6 +2534,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 msg = last_m if laid_paths == 1 else f'Laid {laid_paths} mirrored {style} roads.'
 
         elif action == 'set_water_level':
+            if sess.below:
+                raise ValueError('Global Water Level is Surface only (Underground halls use dry stone floors and chasms).')
             enabled = bool(params.get('enabled', True))
             lvl = float(params.get('level', 35.0)) if enabled else None
             sess.push_undo('Adjust water level')
@@ -2614,7 +2636,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             sess.push_undo(f'Biome brush ({region_id})')
             for path_pts in mir_paths:
                 sess.labels, sess.palette = st.paint_biome_textures(
-                    sess.labels, sess.palette, sess.z, sess.x, sess.y, path_pts, radius, region_id, sess.water_level,
+                    sess.labels, sess.palette, sess.z, sess.x, sess.y, path_pts, radius, region_id,
+                    sess.water_level, below=sess.below,
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'

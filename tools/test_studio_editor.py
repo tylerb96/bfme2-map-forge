@@ -541,6 +541,50 @@ def main() -> int:
         check('Single Asset (EditorAsset) & Curated Scene markers render visibly in preview.render_map',
               int(patch_diff.max()) > 25, f'max_px_diff={int(patch_diff.max())}')
 
+        #   d) Center-origin mirror_segments expands ALL 4 arms under 4-Way Rotational symmetry (no center-dedup collapse!)
+        segs_4 = studio_editor.mirror_segments((2000.0, 2000.0), (2800.0, 2000.0), 'rotational', 4000.0, 4000.0, n_players=4)
+        check('Center-origin mirror_segments preserves all 4 arms under 4-Way Rotational symmetry',
+              len(segs_4) == 4, f'segs={len(segs_4)}')
+
+        #   e) Underground realm strictly refuses surface-only water/ford/landform actions
+        ug_guards_ok = True
+        for act_g, prm_g in (
+            ('sculpt_brush', {'mode': 'carve_water', 'points': [{'u': 0.5, 'v': 0.5}], 'radius': 100}),
+            ('carve_ford', {'u0': 0.4, 'v0': 0.5, 'u1': 0.6, 'v1': 0.5}),
+            ('deepen_channel', {'u0': 0.4, 'v0': 0.5, 'u1': 0.6, 'v1': 0.5}),
+            ('stamp_landform', {'kind': 'lake', 'u': 0.5, 'v': 0.5, 'radius': 140}),
+            ('set_water_level', {'enabled': True, 'level': 450.0}),
+        ):
+            try:
+                studio_editor.apply_action('ug_terrace', proj_ug2, act_g, prm_g)
+                ug_guards_ok = False
+            except ValueError:
+                pass
+        check('Underground realm strictly refuses surface-only water, ford, channel, and landform actions', ug_guards_ok)
+
+        #   f) Generator road pairs (non-EdRoad UIDs) cull cleanly as complete START/END pairs when flooded
+        proj_rd = _make_project(tmp, below=False)
+        studio_editor.state_payload('rd_cull', proj_rd)
+        sess_rd = proj_rd['editor']
+        sess_rd.objects.append(studio_editor._new_obj('RoadGondor01', 880.0, 880.0, 58.0, 0.0, layer='Roads', flags=2, uid='GenRoad_001'))
+        sess_rd.objects.append(studio_editor._new_obj('RoadGondor01', 960.0, 880.0, 58.0, 0.0, layer='Roads', flags=4, uid='GenRoad_002'))
+        studio_editor.apply_action('rd_cull', proj_rd, 'sculpt_brush', {
+            'mode': 'carve_water', 'points': [{'u': 0.733, 'v': 0.267}], 'radius': 120, 'strength': 1.2,
+        })
+        gen_roads_left = [o for o in proj_rd['editor'].objects if studio_editor._is_road_obj(o)]
+        check('Flooding a forged generator road prunes complete START/END pairs with zero orphan road nodes',
+              len(gen_roads_left) == 0, f'left={len(gen_roads_left)}')
+
+        #   g) scene3d.build includes edited bridges, single assets, curated scenes, and *LairSnow templates
+        from companion import scene3d
+        studio_editor.apply_action('vis1', proj_vis, 'add_object', {'template': 'CaveTrollLairSnow', 'u': 0.22, 'v': 0.80})
+        studio_editor.apply_action('vis1', proj_vis, 'add_bridge', {'u0': 0.42, 'v0': 0.52, 'u1': 0.58, 'v1': 0.52})
+        studio_editor.flush_to_disk(proj_vis)
+        sc3, pl3 = scene3d.build(next(proj_vis['dir'].glob('*.map')), 'dusk')
+        check('scene3d.build succeeds on edited .map and includes bridges, assets, and LairSnow templates',
+              len(pl3) > 0 and any(l['name'] == 'CaveTrollLairSnow' for l in sc3['lairs']) and len(sc3['buildings']) >= 2,
+              f"lairs={len(sc3['lairs'])}, bld={len(sc3['buildings'])}")
+
         # 18. Lazy disk flush (RefPack + minimap TGA + map.ini)
         studio_editor.flush_to_disk(proj)
         check('flush_to_disk writes final .map, .tga minimaps, and clears editor_dirty',

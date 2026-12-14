@@ -678,6 +678,7 @@ def project_engine(project_id: str):
     from companion import engine_view
     project = _get_project(project_id)
     _map_ready(project)
+    _flush_editor_if_dirty(project)
     data = engine_view.read(project['dir'])
     if data.get('state') in ('none', 'failed') and engine_view.status()['state'] == 'ready':
         _start_engine_view(project['dir'])

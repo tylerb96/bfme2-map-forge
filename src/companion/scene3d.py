@@ -193,7 +193,7 @@ def build(map_path, atmosphere=None):
             continue
         if template == 'FarmTemplate':
             out['farms'].append([round(x), round(y)])
-        elif template.endswith('Lair'):
+        elif template.endswith('Lair') or template.endswith('LairSnow'):
             out['lairs'].append(dict(x=round(x), y=round(y), name=template))
         elif template in SITES:
             out['sites'].append(dict(x=round(x), y=round(y), name=template))
@@ -208,6 +208,11 @@ def build(map_path, atmosphere=None):
                 out['shrubs'].append([round(x), round(y), round(min(_size(template, catalog, 14.0), 30))])
         elif any(s in layer for s in ROCK_LAYERS) or 'rock' in template.lower() or 'boulder' in template.lower():
             out['rocks'].append([round(x), round(y), round(_size(template, catalog, 18.0)), angle])
+        elif layer.startswith('SceneGrp:') or layer in ('EditorAsset', 'Bridges'):
+            if template != 'CaptureFlag' and (int(o.get('flags', 0)) & 6) == 0 and 'sky' not in template.lower():
+                r = _size(template, catalog, 38.0 if layer == 'Bridges' else 24.0)
+                if r >= 10:
+                    out['buildings'].append([round(x), round(y), angle, round(r), 0])
     out['starts'].sort(key=lambda s: s['n'])
 
     heights = mesh.astype('<f4').tobytes()

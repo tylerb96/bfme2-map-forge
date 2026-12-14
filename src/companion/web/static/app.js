@@ -2338,29 +2338,34 @@ function show(result) {
     }
   }
 
-  const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
-  const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[s.waterform];
-  const atmo = String(s.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${s.atmosphere.slice(4)} sun)` : cap(s.atmosphere);
-  const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain', coast: 'Coast', isthmus: 'Isthmus', bay: 'Bay' }[s.landmass];
-  const pocket = s.pocket ? [`Defensible pocket - ${s.pocket} pass${s.pocket > 1 ? 'es' : ''}`] : [];
-  const sourceBadge = isCustom
-    ? (fromLibrary ? (result.library_active === false ? 'Library · Stored on PC' : 'Library · In Game') : 'Loaded custom file')
-    : null;
-  const dimsTag = isCustom && s.width_cells && s.height_cells ? [`${s.width_cells} × ${s.height_cells} cells`] : [];
-  const camTag = isCustom && s.camera_height ? [`Camera ${Math.round(s.camera_height)}`] : [];
-  const formTag = s.landform && s.landform !== 'custom' ? [cap(s.landform)] : [];
-  const seedTag = hasSeed ? [`seed ${s.seed}`] : [];
-  const flowLabels = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
-  const frontTag = s.flow && s.flow.front_kind && flowLabels[s.flow.front_kind] ? [flowLabels[s.flow.front_kind]] : [];
-  const fallsTag = s.falls ? [`${s.falls} waterfall${s.falls > 1 ? 's' : ''}`] : [];
-  const tags = [
-    `${s.players} player${s.players === 1 ? '' : 's'}`, ...dimsTag, ...formTag, ...(sea ? [sea] : []),
-    ...frontTag, ...pocket, ...(water ? [water] : []), ...fallsTag,
-    ...(isCustom && s.realm === 'surface' ? [] : [cap(s.realm)]),
-    atmo, ...camTag, ...seedTag,
-  ];
-  $('result-tags').innerHTML = (sourceBadge ? `<span class="tag tag-custom">${escapeHtml(sourceBadge)}</span>` : '')
-    + tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  function renderHeroTags(res) {
+    const sm = res.summary || {};
+    const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
+    const water = { auto: null, braided: 'Braided river', pools: 'Pools', marsh: 'Marshland', lake: 'Great lake', lakes: 'Lakes', cave: null }[sm.waterform];
+    const atmo = String(sm.atmosphere).startsWith('sun:') ? `Shadow of Mordor (${sm.atmosphere.slice(4)} sun)` : cap(sm.atmosphere);
+    const sea = { island_realm: 'Island realm', inland_sea: 'Inland sea', islands: 'Islands', island_chain: 'Island chain', coast: 'Coast', isthmus: 'Isthmus', bay: 'Bay' }[sm.landmass];
+    const pocket = sm.pocket ? [`Defensible pocket - ${sm.pocket} pass${sm.pocket > 1 ? 'es' : ''}`] : [];
+    const sourceBadge = res.custom
+      ? (res.source === 'library' ? (res.library_active === false ? 'Library · Stored on PC' : 'Library · In Game') : 'Loaded custom file')
+      : null;
+    const dimsTag = res.custom && sm.width_cells && sm.height_cells ? [`${sm.width_cells} × ${sm.height_cells} cells`] : [];
+    const camTag = res.custom && sm.camera_height ? [`Camera ${Math.round(sm.camera_height)}`] : [];
+    const formTag = sm.landform && sm.landform !== 'custom' ? [cap(sm.landform)] : [];
+    const seedTag = (res.seed !== null && res.seed !== undefined) ? [`seed ${res.seed}`] : [];
+    const flowLabels = { two: '2-way front', three: '3-way front', passes: '2-pass ridge', flanks: 'Flank massif', river: 'River front' };
+    const frontTag = sm.flow && sm.flow.front_kind && flowLabels[sm.flow.front_kind] ? [flowLabels[sm.flow.front_kind]] : [];
+    const fallsTag = sm.falls ? [`${sm.falls} waterfall${sm.falls > 1 ? 's' : ''}`] : [];
+    const tags = [
+      `${sm.players} player${sm.players === 1 ? '' : 's'}`, ...dimsTag, ...formTag, ...(sea ? [sea] : []),
+      ...frontTag, ...pocket, ...(water ? [water] : []), ...fallsTag,
+      ...(res.custom && sm.realm === 'surface' ? [] : [cap(sm.realm)]),
+      atmo, ...camTag, ...seedTag,
+    ];
+    $('result-tags').innerHTML = (sourceBadge ? `<span class="tag tag-custom">${escapeHtml(sourceBadge)}</span>` : '')
+      + tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  }
+  window._refreshHeroTags = renderHeroTags;
+  renderHeroTags(result);
 
   const bust = `?${Date.now()}`;
   $('view-preview').onload = () => { if (result === current) { renderIntel(result); drawPlanOverlay(); } };
@@ -2394,66 +2399,71 @@ function show(result) {
     $('map-profile-pills').classList.remove('hidden');
   }
 
-  const badges = [];
-  badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
-  badges.push(s.unreachable_farms ? ['warn', `${s.unreachable_farms} farm sites unreachable`] : ['ok', 'Every farm site reachable']);
-  badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
-  if (s.territory_spread !== null && s.territory_spread !== undefined) {
-    badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
+  function renderDossierDetails(result) {
+    const s = result.summary || {};
+    const badges = [];
+    badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
+    badges.push(s.unreachable_farms ? ['warn', `${s.unreachable_farms} farm sites unreachable`] : ['ok', 'Every farm site reachable']);
+    badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
+    if (s.territory_spread !== null && s.territory_spread !== undefined) {
+      badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
+    }
+    const coreFarms = s.core_farms_per_base || [];
+    if (coreFarms.length >= 2) {
+      const gap = Math.max(...coreFarms) - Math.min(...coreFarms);
+      badges.push(gap <= 2 ? ['ok', `Core farms ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}/base`]
+        : ['warn', `Core farms spread ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}`]);
+    }
+    $('badges').innerHTML = badges.map(([c, t]) => `<span class="badge ${c}">${escapeHtml(t)}</span>`).join('');
+
+    const farms = s.farms_per_base || [];
+    const maxFarms = Math.max(12, ...farms);
+    const fAvg = farms.length ? (farms.reduce((a, b) => a + b, 0) / farms.length).toFixed(1) : '0';
+    $('farm-summary').textContent = `Avg ${fAvg} / base (stock ~9) · hover a base to spotlight`;
+    $('farm-bars').innerHTML = farms.map((n, i) => {
+      const pct = Math.max(10, Math.round((n / maxFarms) * 100));
+      const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+      return `<div class="bar ${n < 7 ? 'low' : ''}" data-base="${i}" title="Player ${i + 1}: ${n} AI farm sites">`
+        + `<span class="bar-val">${n}</span>`
+        + `<div class="bar-track"><i style="height:${pct}%"></i></div>`
+        + `<span class="bar-lbl"><span class="p-dot" style="background:${col}"></span>P${i + 1}</span></div>`;
+    }).join('');
+    $('farm-bars').querySelectorAll('.bar[data-base]').forEach((bar) => {
+      const idx = parseInt(bar.dataset.base, 10);
+      bar.onmouseenter = () => { spotlightBaseIdx = idx; drawPlanOverlay(); };
+      bar.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+    });
+
+    $('lair-list').innerHTML = listItems(s.lairs, 'None');
+    $('site-list').innerHTML = listItems(s.sites, 'None');
+    const feats = { ...(s.features || {}) };
+    Object.entries(s.planned || {}).forEach(([k, want]) => { const got = feats[k] || 0; if (want > got) feats[k] = `${got} of ${want}`; });
+    if (s.houses) feats.houses = s.houses;
+    (s.water || []).forEach((w) => { feats[w.kind + 's'] = (feats[w.kind + 's'] || 0) + 1; });
+    if (s.lakes) feats.lakes = s.lakes;
+    if (s.road_segments) feats[s.road ? 'road pieces' : 'road'] = s.road_segments;
+    if (s.trail_segments) feats['trail pieces'] = s.trail_segments;
+    if (s.falls) feats.waterfalls = s.falls;
+    if (s.extras && s.extras.length) feats['extra landforms'] = s.extras.join(', ');
+    if (s.flow && s.flow.front_kind) feats['strategic front'] = s.flow.front_kind + (s.flow.front_gaps ? ` (${s.flow.front_gaps} ways)` : '');
+    if (s.set_pieces) feats['terrain set pieces'] = s.set_pieces;
+    $('feature-list').innerHTML = listItems(feats, 'None');
+
+    const treePct = Math.min(100, Math.round(((s.trees || 0) / 1200) * 100));
+    const shrubPct = Math.min(100, Math.round(((s.shrubs || 0) / 2000) * 100));
+    $('budget-bars').innerHTML = `
+      <div class="budget-row"><div class="budget-head"><span>Trees</span><b>${(s.trees || 0).toLocaleString()} / 1,200</b></div><div class="budget-track"><i style="width:${treePct}%"></i></div></div>
+      <div class="budget-row"><div class="budget-head"><span>Shrubs</span><b>${(s.shrubs || 0).toLocaleString()} / 2,000</b></div><div class="budget-track shrub"><i style="width:${shrubPct}%"></i></div></div>`;
+
+    $('life-list').innerHTML = listItems({ 'ambient sounds': s.sounds, crows: s.crows }, 'Quiet');
+    if (s.sound_bed) $('life-list').innerHTML += `<li><span>Sound bed</span><b>${escapeHtml(pretty(s.sound_bed.replace('AmbStream_', '')))}</b></li>`;
+
+    $('result-warnings').innerHTML = (result.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+    $('warn-badge').classList.toggle('hidden', !(result.warnings && result.warnings.length));
+    $('result-stats').innerHTML = (result.stats || []).map((x) => `<li>${escapeHtml(x)}</li>`).join('');
   }
-  const coreFarms = s.core_farms_per_base || [];
-  if (coreFarms.length >= 2) {
-    const gap = Math.max(...coreFarms) - Math.min(...coreFarms);
-    badges.push(gap <= 2 ? ['ok', `Core farms ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}/base`]
-      : ['warn', `Core farms spread ${Math.min(...coreFarms)}–${Math.max(...coreFarms)}`]);
-  }
-  $('badges').innerHTML = badges.map(([c, t]) => `<span class="badge ${c}">${escapeHtml(t)}</span>`).join('');
-
-  const farms = s.farms_per_base || [];
-  const maxFarms = Math.max(12, ...farms);
-  const fAvg = farms.length ? (farms.reduce((a, b) => a + b, 0) / farms.length).toFixed(1) : '0';
-  $('farm-summary').textContent = `Avg ${fAvg} / base (stock ~9) · hover a base to spotlight`;
-  $('farm-bars').innerHTML = farms.map((n, i) => {
-    const pct = Math.max(10, Math.round((n / maxFarms) * 100));
-    const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
-    return `<div class="bar ${n < 7 ? 'low' : ''}" data-base="${i}" title="Player ${i + 1}: ${n} AI farm sites">`
-      + `<span class="bar-val">${n}</span>`
-      + `<div class="bar-track"><i style="height:${pct}%"></i></div>`
-      + `<span class="bar-lbl"><span class="p-dot" style="background:${col}"></span>P${i + 1}</span></div>`;
-  }).join('');
-  $('farm-bars').querySelectorAll('.bar[data-base]').forEach((bar) => {
-    const idx = parseInt(bar.dataset.base, 10);
-    bar.onmouseenter = () => { spotlightBaseIdx = idx; drawPlanOverlay(); };
-    bar.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
-  });
-
-  $('lair-list').innerHTML = listItems(s.lairs, 'None');
-  $('site-list').innerHTML = listItems(s.sites, 'None');
-  const feats = { ...s.features };
-  Object.entries(s.planned || {}).forEach(([k, want]) => { const got = feats[k] || 0; if (want > got) feats[k] = `${got} of ${want}`; });
-  if (s.houses) feats.houses = s.houses;
-  s.water.forEach((w) => { feats[w.kind + 's'] = (feats[w.kind + 's'] || 0) + 1; });
-  if (s.lakes) feats.lakes = s.lakes;
-  if (s.road_segments) feats[s.road ? 'road pieces' : 'road'] = s.road_segments;
-  if (s.trail_segments) feats['trail pieces'] = s.trail_segments;
-  if (s.falls) feats.waterfalls = s.falls;
-  if (s.extras && s.extras.length) feats['extra landforms'] = s.extras.join(', ');
-  if (s.flow && s.flow.front_kind) feats['strategic front'] = s.flow.front_kind + (s.flow.front_gaps ? ` (${s.flow.front_gaps} ways)` : '');
-  if (s.set_pieces) feats['terrain set pieces'] = s.set_pieces;
-  $('feature-list').innerHTML = listItems(feats, 'None');
-
-  const treePct = Math.min(100, Math.round(((s.trees || 0) / 1200) * 100));
-  const shrubPct = Math.min(100, Math.round(((s.shrubs || 0) / 2000) * 100));
-  $('budget-bars').innerHTML = `
-    <div class="budget-row"><div class="budget-head"><span>Trees</span><b>${(s.trees || 0).toLocaleString()} / 1,200</b></div><div class="budget-track"><i style="width:${treePct}%"></i></div></div>
-    <div class="budget-row"><div class="budget-head"><span>Shrubs</span><b>${(s.shrubs || 0).toLocaleString()} / 2,000</b></div><div class="budget-track shrub"><i style="width:${shrubPct}%"></i></div></div>`;
-
-  $('life-list').innerHTML = listItems({ 'ambient sounds': s.sounds, crows: s.crows }, 'Quiet');
-  if (s.sound_bed) $('life-list').innerHTML += `<li><span>Sound bed</span><b>${escapeHtml(pretty(s.sound_bed.replace('AmbStream_', '')))}</b></li>`;
-
-  $('result-warnings').innerHTML = result.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
-  $('warn-badge').classList.toggle('hidden', result.warnings.length === 0);
-  $('result-stats').innerHTML = result.stats.map((x) => `<li>${escapeHtml(x)}</li>`).join('');
+  window._refreshDossierDetails = renderDossierDetails;
+  renderDossierDetails(result);
   renderHistory();
 }
 
@@ -2539,7 +2549,8 @@ function renderHistory() {
     const lead = (s.regions && s.regions[0]) ? s.regions[0].name.split('/')[0].trim() : (r.custom ? 'Custom' : '');
     const fArr = s.farms_per_base || [];
     const sub = [lead, s.landform && s.landform !== 'open' && s.landform !== 'custom' ? s.landform : '', fArr.length ? `${Math.min(...fArr)}f` : ''].filter(Boolean).join(' · ');
-    b.innerHTML = `<img src="${r.preview_url}" alt=""><div class="hist-meta"><span class="hist-title">${star}${escapeHtml(r.title)}</span><span class="hist-sub">${escapeHtml(sub)}</span></div>`;
+    const revQ = r._editRev ? `?v=${r._editRev}` : '';
+    b.innerHTML = `<img src="${r.preview_url}${revQ}" alt=""><div class="hist-meta"><span class="hist-title">${star}${escapeHtml(r.title)}</span><span class="hist-sub">${escapeHtml(sub)}</span></div>`;
     b.onclick = () => { setResultMode('inspect'); show(r); };
 
     const x = document.createElement('span');
@@ -2603,9 +2614,10 @@ function renderGallery() {
       ? ''
       : '<button type="button" class="ghost small-btn gal-inst">Install</button>'
         + '<button type="button" class="ghost small-btn gal-store" title="Save to PC vault (Stored on PC) without installing in BFME2">Save later</button>';
+    const revQ = r._editRev ? `?v=${r._editRev}` : '';
     card.innerHTML = `
       <div class="gal-img-wrap" title="Inspect ${escapeHtml(r.title)}">
-        <img src="${r.preview_url}" alt="${escapeHtml(r.title)}">
+        <img src="${r.preview_url}${revQ}" alt="${escapeHtml(r.title)}">
         <div class="gal-top-badges">
           <span class="tag ${r.custom ? 'tag-custom' : ''}">${escapeHtml(lead)}</span>
           <span class="badge ${s.connected ? 'ok' : 'bad'}">${s.connected ? 'Playable' : 'Cut off'}</span>
@@ -2691,7 +2703,7 @@ function renderCompare() {
         <select class="cmp-pick">${history.map((h, k) => `<option value="${k}" ${k === idx ? 'selected' : ''}>${starredIds.has(h.project_id) ? '★ ' : ''}${h.custom ? '[Custom] ' : ''}${escapeHtml(h.title)}</option>`).join('')}</select>
         <button type="button" class="ghost small-btn star-btn ${starred ? 'starred' : ''}">${starred ? '★ Kept' : '☆ Keep'}</button>
       </div>
-      <img class="cmp-img" src="${r.preview_url}" alt="${escapeHtml(r.title)}" title="Click to inspect">
+      <img class="cmp-img" src="${r.preview_url}${r._editRev ? `?v=${r._editRev}` : ''}" alt="${escapeHtml(r.title)}" title="Click to inspect">
       <div class="cmp-stats">
         <div class="cmp-stat"><span>${r.custom && !(s.regions && s.regions.length) ? 'Source &amp; size' : 'Region'}</span><b>${escapeHtml(lead)}</b></div>
         <div class="cmp-stat"><span>Landform &amp; water</span><b>${escapeHtml(cap(s.landform))} · ${escapeHtml(wf)}</b></div>
@@ -3003,16 +3015,19 @@ document.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight') { stepShot(1); e.preventDefault(); return; }
     }
     if (activeResultMode === 'inspect') {
-      if (e.key === 'ArrowLeft') stepHistory(-1);
-      else if (e.key === 'ArrowRight') stepHistory(1);
-      else if (e.key === 'Delete' && current) { e.preventDefault(); discardProject(current); }
-      else if (e.key === 'k' || e.key === 'K') $('star-btn').click();
-      else if ((e.key === 'e' || e.key === 'E') && $('view-preview').classList.contains('active') && window.StudioEditor?.isEnabled()) {
-        e.preventDefault();
-        window.StudioEditor.isEditing() ? window.StudioEditor.exit() : window.StudioEditor.enter();
+      const editingNow = !!window.StudioEditor?.isEditing();
+      if (!editingNow) {
+        if (e.key === 'ArrowLeft') stepHistory(-1);
+        else if (e.key === 'ArrowRight') stepHistory(1);
+        else if (e.key === 'Delete' && current) { e.preventDefault(); discardProject(current); }
+        else if (e.key === 'k' || e.key === 'K') $('star-btn').click();
+        else if ((e.key === 'e' || e.key === 'E') && $('view-preview').classList.contains('active') && window.StudioEditor?.isEnabled()) {
+          e.preventDefault();
+          window.StudioEditor.enter();
+        }
+        else if ((e.key === 'm' || e.key === 'M') && $('view-preview').classList.contains('active')) toggleMeasure();
       }
-      else if ((e.key === 'm' || e.key === 'M') && $('view-preview').classList.contains('active')) toggleMeasure();
-      else if (['1', '2', '3', '4', '5', '6'].includes(e.key) && $('view-preview').classList.contains('active')) {
+      if (['1', '2', '3', '4', '5', '6'].includes(e.key) && $('view-preview').classList.contains('active')) {
         const kinds = ['', 'pathing', 'buildable', 'walkable', 'elevation', 'water'];
         setOverlay(kinds[parseInt(e.key, 10) - 1]);
       }
@@ -4676,13 +4691,16 @@ async function init() {
         if (!current) return;
         if (data.summary) current.summary = data.summary;
         if (data.stats) current.stats = data.stats;
-        if (data.markers) current._markers = data.markers;
-        const bust = `?v=${data.rev}_${Date.now()}`;
+        if (data.markers) current.markers = data.markers;
+        current._editRev = `${data.rev}_${Date.now()}`;
+        const bust = `?v=${current._editRev}`;
         const src = overlayShown ? `/api/projects/${current.project_id}/overlay/${overlayShown}.png` : current.preview_url;
         $('view-preview').src = src + bust;
         $('view-minimap').src = current.minimap_url + bust;
         if (view3d && view3d.id === current.project_id) close3d();
         renderIntel(current);
+        window._refreshHeroTags?.(current);
+        window._refreshDossierDetails?.(current);
         renderHistory();
       },
       refreshTactics: () => { if (current) loadTactics(current); },

@@ -1436,23 +1436,55 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
         if not open_mask[sr, sc]:
             return z, labels, objects, 'Click directly on an open cavern floor to move that chamber.'
 
-        # Smart living-rock chamber segmentation: use wall distance to break cleanly at narrow tunnel necks!
+        # Smart living-rock chamber segmentation: follow the chamber's TRUE walls and break ONLY at narrow tunnel necks!
         wall_d = distance_to(~open_mask) * CELL
         center_wd = float(wall_d[sr, sc])
-        max_r = max(210.0, r * 1.15)
-        warped_d = np.hypot(x - ax, y - ay) + n1 * (max_r * 0.22) + n2 * (max_r * 0.10)
-        neck_cut = max(45.0, min(center_wd * 0.52, 95.0))
-        # Keep the wide chamber core (avoiding bleeding down thin side tunnels), then dilate 30u back to natural walls
-        core_cand = open_mask & (warped_d <= max_r) & ((wall_d >= neck_cut) | (np.hypot(x - ax, y - ay) <= max(70.0, center_wd * 0.75)))
-        core_room = fastflood.flood(core_cand, [(sr, sc)])
-        if int(core_room.sum()) < 20:
-            # Fallback for narrow galleries: flood organically warped pocket
-            core_room = fastflood.flood(open_mask & (warped_d <= max_r), [(sr, sc)])
-        if int(core_room.sum()) < 16:
+        dist_click = np.hypot(x - ax, y - ay)
+        probe_mask = open_mask & (dist_click <= max(r, center_wd * 1.25))
+        local_peak = float(wall_d[probe_mask].max()) if probe_mask.any() else center_wd
+        max_r = max(240.0, r * 1.35, local_peak * 2.05)
+
+        total_open = max(1, int(open_mask.sum()))
+        room = None
+        for cut_frac in (0.42, 0.50, 0.58):
+            neck_cut = max(62.0, min(local_peak * cut_frac, 155.0))
+            core_cand = open_mask & (dist_click <= max_r) & (
+                (wall_d >= neck_cut) | (dist_click <= max(65.0, center_wd * 0.55))
+            )
+            core_room = fastflood.flood(core_cand, [(sr, sc)])
+            if int(core_room.sum()) < 20:
+                continue
+            d_core = distance_to(core_room) * CELL
+            other_cores = open_mask & (wall_d >= neck_cut) & (~core_room)
+            if other_cores.any():
+                d_other = distance_to(other_cores) * CELL
+                cand_room = open_mask & (d_core <= neck_cut + 45.0) & (d_core <= d_other + 15.0)
+            else:
+                cand_room = open_mask & (d_core <= neck_cut + 45.0)
+            cand_room = fastflood.flood(cand_room, [(sr, sc)])
+            if int(cand_room.sum()) <= total_open * 0.54:
+                room = cand_room
+                break
+        if room is None:
+            # Narrow gallery fallback: organically warped pocket (never punching a doughnut hole in a mega-cavern)
+            if local_peak >= 220.0:
+                return z, labels, objects, 'That cavern is too wide/open to lift as one room — pinch its entrances with Fill Wall first.'
+            warped_d = dist_click + n1 * (r * 0.22) + n2 * (r * 0.10)
+            room = fastflood.flood(open_mask & (warped_d <= max(180.0, r * 1.15)), [(sr, sc)])
+        if int(room.sum()) < 16:
             return z, labels, objects, 'Cavern pocket is too small to relocate.'
-        # Include the natural wall rim cells belonging to this chamber (up to neck_cut + 25u from core_room)
-        room = open_mask & (distance_to(core_room) * CELL <= neck_cut + 25.0) & (warped_d <= max_r + 45.0)
-        room = fastflood.flood(room, [(sr, sc)])
+        # Absorb tiny isolated rim pockets (< 180 cells) around the chamber perimeter so sealing leaves ZERO ring slivers
+        rem_open = open_mask & (~room)
+        if rem_open.any():
+            rim_cand = rem_open & (distance_to(room) * CELL <= 60.0)
+            ry_rim, rx_rim = np.nonzero(rim_cand)
+            checked = np.zeros((H, W), dtype=bool)
+            for rr_i, cc_i in zip(ry_rim[::4], rx_rim[::4]):
+                if not checked[rr_i, cc_i]:
+                    comp = fastflood.flood(rem_open, [(int(rr_i), int(cc_i))])
+                    checked |= comp
+                    if int(comp.sum()) < 180:
+                        room |= comp
 
         # Remember entrance neck points where this room connected to the rest of the mine
         rest_open = open_mask & (~room)
@@ -1610,7 +1642,8 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
 # ====================================================================== 6. BIOME TEXTURE PAINTING & RE-TEXTURING
 def paint_biome_textures(labels: np.ndarray, palette: list[str], z: np.ndarray,
                          x: np.ndarray, y: np.ndarray, strokes: list[tuple[float, float]],
-                         radius: float, region_id: str, water_level: float | None = None):
+                         radius: float, region_id: str, water_level: float | None = None,
+                         below: bool = False):
     """Paint a chosen Middle-earth region's layered ground textures organically along a polyline brush."""
     from companion.biomes.ecology import ECOLOGIES
 
@@ -1654,9 +1687,11 @@ def paint_biome_textures(labels: np.ndarray, palette: list[str], z: np.ndarray,
     mask = core | ((d_eff <= r * 1.34) & dapple)
 
     sl = slope_of(z)
-    # Never overwrite sheer cliffs or deep underwater seabed
+    # Never overwrite sheer cliffs, underground black abyss pits, or deep underwater seabed
     mask = mask & (sl <= 0.82)
-    if water_level is not None:
+    if below:
+        mask = mask & (z >= UNDERGROUND_FLOOR - 65.0)
+    if water_level is not None and not below:
         mask = mask & (z >= float(water_level) - 0.6)
     if not mask.any():
         return labels, list(palette)
@@ -1912,7 +1947,7 @@ def export_heightmap_png(z: np.ndarray, border: int) -> bytes:
     # Flip north up for intuitive Photoshop/GIMP editing
     img_arr = np.flipud(np.clip(crop / 1024.0 * 65535.0, 0, 65535).astype(np.uint16))
     buf = io.BytesIO()
-    Image.fromarray(img_arr, mode='I;16').save(buf, format='PNG')
+    Image.fromarray(img_arr).save(buf, format='PNG')
     return buf.getvalue()
 
 

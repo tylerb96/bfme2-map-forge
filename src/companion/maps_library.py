@@ -1450,3 +1450,6 @@ def write_studio_working_files(folder: Path, result, *, write_map: bool = True,
                     stale.unlink()
             except OSError:
                 pass
+        eng_dir = folder / 'engine'
+        if eng_dir.is_dir():
+            shutil.rmtree(eng_dir, ignore_errors=True)
