@@ -458,6 +458,7 @@ function resetAll() {
   $('farm-min').value = '6';
   $('max-lairs').value = '16';
   $('nests').value = 'auto';
+  $('towers').value = 'auto';
   $('max-nests').value = '4';
   $('ai-expansion').value = 'on';
   $('underdog').value = 'auto';
@@ -686,6 +687,7 @@ function requestBody(seedOverride) {
     farm_min: $('farm-min').value === 'random' ? 'random' : parseInt($('farm-min').value, 10),
     max_lairs: Number.isNaN(parseInt($('max-lairs').value, 10)) ? 16 : Math.max(0, Math.min(40, parseInt($('max-lairs').value, 10))),
     nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
+    towers: $('towers').value === 'auto' ? 'auto' : parseInt($('towers').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
     underdog: $('underdog').value,
@@ -1562,6 +1564,7 @@ function applySettings(s) {
   $('max-lairs').value = String(s.max_lairs ?? 16);
   $('geography').value = s.geography ?? 50; refreshGeography();
   $('nests').value = String(s.nests ?? 'auto');
+  $('towers').value = String(s.towers ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
   $('underdog').value = s.underdog || 'auto';

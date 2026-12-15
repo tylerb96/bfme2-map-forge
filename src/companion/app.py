@@ -285,6 +285,7 @@ class GenerateRequest(BaseModel):
     max_lairs: int = 16                             # Auto lair counts never exceed this
     nests: int | Literal['auto'] = 'auto'           # lair nests: by chance, or a number the player requires
     max_nests: int = 4                              # Auto never makes more nests than this
+    towers: int | Literal['auto'] = 'auto'          # ruined towers to garrison: by chance, or a number
     ai_expansion: bool = True                       # mark fortress sites for the computer players
     underdog: Literal['auto', 'none', 'some', 'lots'] = 'auto'   # uneven teams: help for the smaller side
     # where the bases stand: auto (by chance), a free-for-all pattern or a team pattern (pipeline.FFA_LAYOUTS / TEAM_LAYOUTS)

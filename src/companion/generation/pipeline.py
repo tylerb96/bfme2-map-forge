@@ -48,6 +48,7 @@ class Options:
     max_lairs: int = 16             # Auto lair counts never exceed this (typed counts aren't capped)
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
+    towers: object = 'auto'         # ruined towers to garrison (towers.py): 'auto' (by chance) or a number; 0 = none
     flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
     geography: int = 50             # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
                                     # 0 = the spot doesn't matter (owner: default 85, like the other dials)
@@ -1236,6 +1237,18 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # mirrored copies - keeps its plain ford. Planned on the current water (refresh first, as before).
         t.refresh()
         _seat_surface_bridges(t, features.surface_bridges(t, shares, seed, center, len(starts)), center)
+        # Ruined towers to garrison (towers.py, roadmap 0.9.9.4): by a crossing, a pass or on a rise over a route,
+        # placed now the bridges stand (a bridgehead is one of their places) and before the woods grow round them.
+        from companion.generation import towers
+        placed_towers, tower_note = towers.place(
+            m, t, starts, options.towers, sym['sites'] >= BALANCED, objectives, [(x, y) for x, y, _ in farms], seed,
+            snowy=eco.snowline is not None, center=center)
+        if placed_towers:
+            placed_sites = placed_sites + [(k, x, y, near) for k, x, y, near, _ in placed_towers]
+            objectives += [(x, y, 190.0) for _, x, y, _, _ in placed_towers]
+            feature_report['towers'] = [(round(x), round(y), '+'.join(why)) for _, x, y, _, why in placed_towers]
+        if tower_note:
+            warnings.append(tower_note)
 
     _progress(0.68, 'Painting the ground and growing the woods')
     # Heights are final: refresh derived fields and write them ----------------------------------

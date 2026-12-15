@@ -212,6 +212,17 @@ number; 0 means none. A map holds up to 10 sites in all: ask for more and it tak
 suit its size, up to **Max lairs** (16 unless you change it) - sometimes fewer: lairs fill in
 round the map where they fit, they never reshape it.
 
+**Garrison towers** - ruined towers any player can fill with their own units, as on the
+official War of the Ring maps (empty when the game starts, like theirs). They stand only where a
+tower means something: by a bridge or a ford, at the mouth of a pass, or on a rise looking
+down on a route - never out in open ground and never in a base (at least ~950 from every
+one). On *Auto* about one map in two gets them, where the land has such places; on
+*Balanced* and *Mirror* maps every base gets one at about the same distance from it, or no
+base does (so they are rarer there). Pick a number and that many are placed as far as the
+land allows, and the result says if fewer fitted (beside a route between the bases, when
+the places that mean something run out). *None*: no towers. (The towers by an uneven
+team's passes, under *Help for the smaller side*, come on top.)
+
 **Lair nests** - a nest is 2-5 lairs of the same creatures packed together (three most
 often), usually the region's own and far from the bases: a harder fight for a bigger reward
 (lairs are all the creeps', so a nest never fights itself). On *Auto* nests are something

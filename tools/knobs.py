@@ -456,6 +456,10 @@ CHECKS = [
      + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
         job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
      lambda m: _copies(m)),
+    ('towers: typed counts placed or explained, never in a base; fair maps alike for every base; None is none',
+     [job('tw-fair', fairness=90, towers=4), job('tw-wild', fairness=10, seed=4242, towers=4),
+      job('tw-none', fairness=10, seed=4242, towers=0)],
+     lambda m: _towers(m)),
     ('map size: small < medium < large < huge',
      [job(f'size-{v}', map_size=v) for v in ('small', 'medium', 'large', 'huge')],
      lambda m: None if [m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]
@@ -917,6 +921,27 @@ def _same_play(spots, starts, heads, slack=450.0):
             col = [ds[i] for ds in dists]
             if max(col) - min(col) > slack:
                 return f'{kind} at {[round(c) for c in col]} from their bases'
+    return None
+
+
+def _towers(m):
+    for key in ('tw-fair', 'tw-wild'):
+        r = m[key]
+        tw = r['features'].get('towers') or []
+        if not tw:
+            return f'{key}: no towers for a typed 4'
+        if len(tw) < 4 and not any('tower' in w for w in r['warnings']):
+            return f'{key}: {len(tw)} of 4 towers, unexplained'
+        near = [min(math.dist((x, y), s) for s in r['starts']) for x, y, _ in tw]
+        if min(near) < 900:
+            return f'{key}: a tower {min(near):.0f} from a base'
+    fair = m['tw-fair']
+    tw = fair['features'].get('towers') or []
+    d = [min(math.dist((x, y), s) for x, y, _ in tw) for s in fair['starts']]
+    if len(tw) == 4 and max(d) - min(d) > 450:
+        return f'tw-fair: bases {[round(v) for v in d]} from their nearest tower'
+    if m['tw-none']['features'].get('towers'):
+        return 'tw-none: towers on a map asked for none'
     return None
 
 
