@@ -84,6 +84,9 @@ SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
 # woods differ from each other by their age (WOOD_AGE).
 SCALE = dict(core=(1.12, 1.32, 1.22), edge=(1.0, 1.18, 1.09), shrub=(.8, 1.2, 1.0))
 WOOD_AGE = .1          # one wood's trees all this much bigger or smaller than another's, at most (broad noise)
+MARGIN_SHARE = .55     # of a wood's edge, this much is pioneer (margin) trees, in stretches
+MIX_RAGGED = .12       # fine noise on the stand field: stands meet along a ragged line
+MIX_STRAY = .04        # a tree now and then of the next kind over, so no patch is perfectly pure
 
 
 def masks(t, farms, objectives, builds=False):
@@ -480,19 +483,34 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
 
     # Species stands ----------------------------------------------------------------
     stands = eco.canopy
-    species = fbm(t.sx, t.sy, scale=1900, seed=seed + 210, octaves=3)
+    # Kinds go in patches, not tree by tree: a stand's border is ragged (fine noise on the stand field) rather
+    # than speckled, and a wood's margin is pioneer trees along one stretch and the stand's own trees along the
+    # next, one pioneer kind at a time - picking each edge tree at random mixed light and dark kinds all along
+    # every edge (owner 2026-12-15: the Shire wood's edge still "motley").
+    species = fbm(t.sx, t.sy, scale=1900, seed=seed + 210, octaves=3) + \
+        MIX_RAGGED * fbm(t.sx, t.sy, scale=320, seed=seed + 211, octaves=2)
     in_forest = forest > .02
     cuts = []
     if in_forest.any() and len(stands) > 1:
         weights = np.array([w for w, _ in stands], float)
         cumulative = np.cumsum(weights / weights.sum())[:-1]
         cuts = list(np.quantile(species[in_forest], cumulative))
+    margin = lists['margin_trees']
+    if margin:
+        pioneer = fbm(t.sx, t.sy, scale=520, seed=seed + 212, octaves=2)
+        pioneer_cut = float(np.quantile(pioneer, MARGIN_SHARE))
+        which = fbm(t.sx, t.sy, scale=700, seed=seed + 213, octaves=2)
+        mw = np.array([w for _, w in margin], float)
+        margin_cuts = list(np.quantile(which, np.cumsum(mw / mw.sum())[:-1]))
 
     def tree_for(r, c, f):
-        if f < .3 and lists['margin_trees'] and rng.random() < .55:
-            return _weighted(rng, lists['margin_trees'])
+        if f < .3 and margin and (pioneer[r, c] < pioneer_cut) != (rng.random() < MIX_STRAY):
+            i = int(np.searchsorted(margin_cuts, which[r, c]))
+            if rng.random() < MIX_STRAY:
+                return _weighted(rng, margin)
+            return margin[i][0]
         i = int(np.searchsorted(cuts, species[r, c])) if cuts else 0
-        if cuts and rng.random() < .12:
+        if cuts and rng.random() < MIX_STRAY:
             i = max(0, min(len(stands) - 1, i + rng.choice((-1, 1))))
         return rng.choice(stands[i][1])
 
