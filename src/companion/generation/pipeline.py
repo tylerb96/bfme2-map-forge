@@ -227,6 +227,10 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
             result, score = alt, alt_score
     _TRY[0] = 0
     name_and_describe(result)
+    # The seed it was asked for, not the try that won: forged from that try's seed, a map that still had a fault
+    # tried again from there and could keep a different map - Forge again from Your maps and Keep this seed gave
+    # another map (the owner's Dol Hirnor Highlands, 2026-12-14). The tries follow from the first seed alone.
+    result.seed = seed
     _progress(1.0, 'Done')
     return result
 

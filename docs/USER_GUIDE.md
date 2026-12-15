@@ -390,10 +390,13 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   before.
 - **Snow.** Snow lies a set height above the bases' own ground, so how snowy a map is follows its region, not
   how high the land happened to be drawn: snow on the Ettenmoors' rises, Moria's mountains snow-topped, Erebor
-  green with snow only on the highest crags, as on EA's own maps. Where snow meets grass it thins out
+  green with snow only on the highest crags, as on EA's own maps. It lies on peaks, rims and slopes: a broad flat
+  table just over the snow height stays bare on top, with snow along its edge (only well above it is the high ground
+  white all over). Where snow meets grass it thins out
   over a broken band of snowy earth, and bare rock up by the snow is snow-dusted, not a hard white edge.
 - **Grown features.** The generator reads the land and grows a few bold shapes where it already leans that way: an existing rise
-  made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes),
+  made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes;
+  a rift's sides wander in and out as it goes, never two ruler-straight walls),
   flat-topped mesas or a great plateau on the highs, hollows in the lows, a broken crater wall, tablelands at different
   heights, long swells. The region leans the odds - ridges in the mountains, long steps in Rohan, tablelands in Harad.
 - **Levels and ground.** Most maps stand on two to four levels. The ground itself is smooth, rolling or rugged by chance.
@@ -612,7 +615,8 @@ minimap drawing; type in the filter to find one.
   your friends again - everyone needs the same copy.
 - **Use these settings** - maps made with Map Forge remember how they were made. This puts
   all of it back into the forge (the spot, players, every setting and the seed): **Forge**
-  then makes the same map again, or clear the seed (Advanced) for a new one like it. It
+  then makes the same map again (since 0.9.9.3 also a map the forge had to try again for balance: its
+  seed is the one the forge started from), or clear the seed (Advanced) for a new one like it. It
   works on a map a friend made and sent you, too. Maps made before this version, or with
   other tools, have no settings to load.
 

@@ -20,6 +20,7 @@ from companion.generation.terrain import gaussian
 
 CLIFF_SLOPE = .8
 IMPASSABLE_SLOPE = .95
+SNOW_DEEP = 120.0     # this far above the snowline a broad rise lies white too, flat or not (below it only rims, peaks, slopes)
 
 
 def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
@@ -82,9 +83,15 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         # Snow lies on peaks and ridges (high AND standing above their
         # surroundings or steep), in broken patches - not as white sheets
         # over the flat top of the map's rim.
+        # A raised table about as wide as the broad blur stands above it everywhere, so its whole flat top went
+        # white - houses and farm sites on a snowfield on a warm map (combination sweep S6). Its rim's edge and a
+        # peak's own top stand above the ground just round them (crest); the broad rise counts only well above
+        # the line, where the high ground is snowbound anyway.
         prominence = z - gaussian(z, 18)
-        peak = (prominence > 6) | (slope > .2)
-        labels[(z > eco.snowline + 30 * mid) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
+        crest = z - gaussian(z, 5)
+        line = eco.snowline + 30 * mid
+        peak = (slope > .2) | (crest > 2.5) | ((prominence > 6) & (z > line + SNOW_DEEP))
+        labels[(z > line) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
 
     if t.water_level is not None:
         labels[(t.water_dist < 24 + 16 * fine) & (slope < .65)] = ri['shore']

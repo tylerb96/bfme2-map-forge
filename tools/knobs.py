@@ -85,7 +85,7 @@ def _make(job):
         extent=tuple(r.extent),
         lair_kinds=_tally(k for k, *_ in r.placed_lairs), site_kinds=_tally(k for k, *_ in r.placed_sites),
         templates=_tally(o['template'] for o in r.map.objects()),
-        digest=_digest(t, r),
+        digest=_digest(t, r), seed=r.seed,
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
@@ -470,9 +470,13 @@ CHECKS = [
      lambda m: _counts(m)),
     ('seed: the same seed and settings give the same map; another seed another',
      [job('seed-a', seed=4242), job('seed-b', seed=4242), job('seed-c', seed=4243),
-      job('seed-ug-a', spot='moria', realm='underground', seed=99), job('seed-ug-b', spot='moria', realm='underground', seed=99)],
+      job('seed-ug-a', spot='moria', realm='underground', seed=99), job('seed-ug-b', spot='moria', realm='underground', seed=99),
+      # a map the balance retry made (shire 4247: the first try is lopsided, the second wins) gives back the seed it
+      # was asked for - from the winning try's own seed it could try again and keep another map (0.9.9.2)
+      job('seed-retry', spot='shire', seed=4247, retry=True)],
      lambda m: 'same seed, different maps' if m['seed-a']['digest'] != m['seed-b']['digest']
      else 'same seed, different underground maps' if m['seed-ug-a']['digest'] != m['seed-ug-b']['digest']
+     else f"a retried map gave back seed {m['seed-retry']['seed']}, not 4247" if m['seed-retry']['seed'] != 4247
      else 'another seed gave the same map' if m['seed-a']['digest'] == m['seed-c']['digest'] else None),
     ('region: each region dresses the map its own way',
      [job(f'region-{k}', spot=k, seed=31) for k in ('rohan', 'mirkwood', 'mordor', 'shire')],
