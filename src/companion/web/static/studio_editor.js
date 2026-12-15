@@ -171,6 +171,31 @@
     renderCanvas();
   }
 
+  function corridorWidthUnits() {
+    if (tool === 'cavern') return Math.max(80, currentRadiusUnits() * 1.15);
+    if (tool === 'stamp_landform') return Math.max(80, currentRadiusUnits() * 0.65);
+    return Math.max(95, parseFloat($('ed-radius')?.value || '180') * 0.8);
+  }
+
+  function widthSliderForTool() {
+    if (tool === 'grove' || tool === 'erase_scenery') return { id: 'ed-fol-radius', label: 'Brush radius' };
+    if (tool === 'stamp_landform' && !isPocketTool()) return { id: 'ed-stamp-radius', label: 'Stamp size' };
+    if (tool === 'biome_brush' || tool === 'cavern') return { id: 'ed-world-radius', label: tool === 'cavern' ? 'Cavern size' : 'Biome radius' };
+    if (tool === 'brush') return { id: 'ed-radius', label: 'Brush radius' };
+    if (tool === 'pinch_choke') return { id: 'ed-radius', label: 'Pass width', isCorridor: true };
+    if (tool === 'carve_pass' || tool === 'carve_ford' || tool === 'deepen_channel' || tool === 'ramp_tool') {
+      return { id: 'ed-radius', label: 'Corridor width', isCorridor: true };
+    }
+    return null;
+  }
+
+  function isCorridorVisualTool() {
+    if (tool === 'pinch_choke' || tool === 'carve_pass' || tool === 'carve_ford' || tool === 'deepen_channel' || tool === 'ramp_tool') return true;
+    if (tool === 'stamp_landform' && (landformKind === 'canyon' || landformKind === 'ridge')) return true;
+    if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'carve_chasm')) return true;
+    return false;
+  }
+
   function currentRadiusUnits() {
     if (tool === 'stamp_landform') return parseFloat($('ed-stamp-radius')?.value || '340');
     if (tool === 'grove' || tool === 'erase_scenery') return parseFloat($('ed-fol-radius')?.value || '200');
@@ -347,11 +372,11 @@
     $('ed-pocket-opts')?.classList.toggle('hidden', !isPocketTool());
     const toolHints = {
       add_bridge: 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build the selected bridge asset.',
-      ramp_tool: 'Drag A → B, or left-click chain multiple points & right-click to smooth a ramp.',
-      carve_pass: 'Drag A → B, or left-click chain points & right-click to smooth a winding valley pass.',
-      pinch_choke: 'Drag A → B, or left-click chain points & right-click to smooth flanking mountain crags.',
-      carve_ford: 'Drag A → B, or left-click chain points & right-click to smooth a curving river ford.',
-      deepen_channel: 'Drag A → B, or left-click chain points & right-click to smooth a deep river channel.',
+      ramp_tool: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts ramp width (Ctrl+Wheel zooms).',
+      carve_pass: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts pass width (Ctrl+Wheel zooms).',
+      pinch_choke: 'Draw the centerline down the open pass (drag or click-chain) · Twin ridges rise on both sides · Scroll wheel adjusts pass width!',
+      carve_ford: 'Drag A → B across water (or click-chain & right-click smooth) · Scroll wheel adjusts ford width.',
+      deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
     };
@@ -405,14 +430,61 @@
   }
 
   // ------------------------------------------------------------------ STATE & API CALLS
-  function setBusy(on) {
+  function busyLabelFor(action, params = {}) {
+    const map = {
+      add_object: ['Placing object…', 'Grading pad & updating preview'],
+      move_object: ['Moving object…', 'Re-sculpting pad & checking pathing'],
+      rotate_object: ['Rotating object…', 'Updating orientation & preview'],
+      delete_object: ['Removing object…', 'Healing ground & updating map'],
+      swap_lair: ['Swapping lair…', 'Updating creep camp & preview'],
+      swap_bridge: ['Swapping bridge…', 'Re-seating bridge deck & preview'],
+      refit_farms: ['Refitting AI farms…', 'Placing buildable farm plots'],
+      auto_fix_objectives: ['Fixing stranded objectives…', 'Nudging sites onto dry ground'],
+      sculpt_brush: ['Sculpting terrain…', 'Blending slopes, textures & minimap'],
+      stamp_landform: [`Stamping ${(params.kind || 'landform').replace('_', ' ')}…`, 'Integrating relief & re-texturing'],
+      add_bridge: ['Building bridge…', 'Sculpting organic headlands & deck'],
+      carve_pass: ['Carving valley pass…', 'Grading slopes & clearing corridor'],
+      pinch_choke: ['Pinching chokepoint…', 'Raising twin flanking ridges'],
+      ramp_tool: ['Grading ramp…', 'Smoothing climb slope & textures'],
+      carve_ford: ['Building river ford…', 'Raising gravel shoal & grading banks'],
+      deepen_channel: ['Deepening channel…', 'Carving riverbed & updating water'],
+      draw_road: ['Laying road…', 'Placing paired road segments'],
+      paint_grove: ['Painting foliage…', 'Scattering biome trees & shrubs'],
+      erase_scenery: ['Erasing scenery…', 'Clearing selected foliage layers'],
+      set_scenery_frequency: ['Adjusting map scenery…', 'Balancing trees, shrubs & rocks'],
+      stamp_scene: ['Stamping scene…', 'Grading yard & placing props'],
+      move_island: ['Relocating island…', 'Blending coastline & moving objects'],
+      cavern_sculpt: ['Sculpting cavern…', 'Carving Moria halls & rock walls'],
+      biome_brush: ['Painting biome…', 'Blending terrain textures'],
+      set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
+      set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
+      set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
+      undo: ['Undoing edit…', 'Restoring previous map snapshot'],
+      redo: ['Redoing edit…', 'Re-applying edit snapshot'],
+      revert_edit: ['Reverting selected edit…', 'Replaying subsequent edits cleanly'],
+      reset_all: ['Resetting map…', 'Restoring original unedited map'],
+    };
+    return map[action] || ['Applying edit…', 'Updating terrain, preview & minimap'];
+  }
+
+  function setBusy(on, title = 'Applying edit…', sub = 'Sculpting terrain & refreshing preview') {
     busy = on;
     $('ed-busy-dot')?.classList.toggle('hidden', !on);
+    $('editor-topbar')?.classList.toggle('ed-working', on);
+    $('viewer-frame')?.classList.toggle('ed-working', on);
+    const ov = $('ed-working-overlay');
+    if (ov) {
+      if (on) {
+        if ($('ed-working-title')) $('ed-working-title').textContent = title;
+        if ($('ed-working-sub')) $('ed-working-sub').textContent = sub;
+      }
+      ov.classList.toggle('hidden', !on);
+    }
   }
 
   async function refreshState() {
     if (!projectId || !enabled) return;
-    setBusy(true);
+    setBusy(true, 'Loading Studio Editor…', 'Reading heightmap, textures & objects');
     try {
       const res = await fetch(`/api/projects/${projectId}/editor/state`);
       if (!res.ok) return;
@@ -426,7 +498,8 @@
 
   async function runAction(action, params = {}) {
     if (!projectId || !enabled || busy) return null;
-    setBusy(true);
+    const [bTitle, bSub] = busyLabelFor(action, params);
+    setBusy(true, bTitle, bSub);
     try {
       const res = await fetch(`/api/projects/${projectId}/editor/apply`, {
         method: 'POST',
@@ -1072,23 +1145,190 @@
       return;
     }
 
+    // Helper: draw rich geometric corridor footprint (exact centerline + open lane + flanking ridge walls for pinch_choke!)
+    const drawCorridorFootprint = (ptsPx, idx, validSpan = true) => {
+      if (!ptsPx || ptsPx.length < 2) return;
+      // Densify 2-point lines so tapered envelopes (sin(pi * t)) look smooth and organic
+      let pts = ptsPx;
+      if (pts.length === 2) {
+        const [a, b] = pts;
+        const steps = 14;
+        pts = [];
+        for (let k = 0; k <= steps; k++) {
+          const f = k / steps;
+          pts.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        }
+      }
+      // Compute cumulative arc length & smooth vertex normals
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      }
+      const totalPx = Math.max(1, cum[cum.length - 1]);
+      const normals = pts.map((_, i) => {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+        const l = Math.hypot(dx, dy) || 1;
+        return [-dy / l, dx / l];
+      });
+
+      const strokePoly = (arr) => {
+        ctx.beginPath();
+        arr.forEach(([px, py], k) => { if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        ctx.stroke();
+      };
+      const fillBand = (innerOff, outerOff, fillCol, strokeCol) => {
+        const inner = [], outer = [];
+        for (let i = 0; i < pts.length; i++) {
+          const t = cum[i] / totalPx;
+          const [px, py] = pts[i];
+          const [nx, ny] = normals[i];
+          const oIn = typeof innerOff === 'function' ? innerOff(t) : innerOff;
+          const oOut = typeof outerOff === 'function' ? outerOff(t) : outerOff;
+          inner.push([px + nx * oIn, py + ny * oIn]);
+          outer.push([px + nx * oOut, py + ny * oOut]);
+        }
+        ctx.beginPath();
+        inner.forEach(([px, py], k) => { if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+        for (let i = outer.length - 1; i >= 0; i--) ctx.lineTo(outer[i][0], outer[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        if (strokeCol) {
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = idx === 0 ? 1.5 : 1.0;
+          ctx.stroke();
+        }
+      };
+
+      const wUnits = corridorWidthUnits();
+      const halfPx = Math.max(6, wUnits * 0.5 * pxPerUnit);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (tool === 'pinch_choke') {
+        // Exact visual match for studio_terrain.apply_pinch_choke:
+        //  - Open walkable pass down the center: +-corridor (corridor = max(55, gapWidth / 2))
+        //  - Twin tapered flanking mountain ridges on BOTH sides: inner=corridor, crest=corridor+125u, outer=corridor+225u
+        const passHalf = Math.max(55, wUnits * 0.5) * pxPerUnit;
+        const ridgeW = 215 * pxPerUnit;
+        const crestOff = 115 * pxPerUnit;
+        const env = (t) => Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.72);
+        const ridgeFill = validSpan
+          ? (idx === 0 ? 'rgba(235, 134, 48, 0.34)' : 'rgba(235, 134, 48, 0.16)')
+          : 'rgba(255, 86, 78, 0.25)';
+        const ridgeEdge = validSpan
+          ? (idx === 0 ? 'rgba(255, 184, 92, 0.85)' : 'rgba(255, 184, 92, 0.40)')
+          : 'rgba(255, 94, 87, 0.75)';
+        // Left & right twin mountain crag lobes
+        for (const sgn of [-1, 1]) {
+          fillBand(
+            (t) => sgn * passHalf,
+            (t) => sgn * (passHalf + ridgeW * env(t)),
+            ridgeFill,
+            ridgeEdge,
+          );
+          // Ridge crest spine inside each flanking lobe
+          const crestPts = pts.map(([px, py], i) => {
+            const e = env(cum[i] / totalPx);
+            return [px + normals[i][0] * sgn * (passHalf + crestOff * e), py + normals[i][1] * sgn * (passHalf + crestOff * e)];
+          });
+          ctx.strokeStyle = validSpan ? (idx === 0 ? 'rgba(255, 224, 150, 0.88)' : 'rgba(255, 224, 150, 0.38)') : '#ff6b63';
+          ctx.lineWidth = idx === 0 ? 1.8 : 1.1;
+          ctx.setLineDash([4, 3]);
+          strokePoly(crestPts);
+          ctx.setLineDash([]);
+        }
+        // Open pass lane down the center (walkable corridor!)
+        fillBand(-passHalf, passHalf, idx === 0 ? 'rgba(107, 232, 120, 0.16)' : 'rgba(107, 232, 120, 0.08)', null);
+        // Pass boundary rails
+        for (const sgn of [-1, 1]) {
+          const edgePts = pts.map(([px, py], i) => [px + normals[i][0] * sgn * passHalf, py + normals[i][1] * sgn * passHalf]);
+          ctx.strokeStyle = validSpan ? (idx === 0 ? 'rgba(124, 238, 138, 0.90)' : 'rgba(124, 238, 138, 0.42)') : '#ff5e57';
+          ctx.lineWidth = idx === 0 ? 1.8 : 1.1;
+          ctx.setLineDash([5, 3]);
+          strokePoly(edgePts);
+        }
+        ctx.setLineDash([]);
+        // Bright pass centerline
+        ctx.strokeStyle = validSpan ? (idx === 0 ? '#7ce886' : 'rgba(124, 232, 134, 0.50)') : '#ff5e57';
+        ctx.lineWidth = idx === 0 ? 2.4 : 1.5;
+        strokePoly(pts);
+
+        // Midpoint caliper showing exact pass gap width between the twin ridges (primary copy)
+        if (idx === 0 && totalPx >= 26) {
+          const midI = Math.floor(pts.length / 2);
+          const [mx, my] = pts[midI];
+          const [nx, ny] = normals[midI];
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(mx - nx * passHalf, my - ny * passHalf);
+          ctx.lineTo(mx + nx * passHalf, my + ny * passHalf);
+          ctx.stroke();
+          // Tiny inward arrows on both ridge walls showing the pinch!
+          for (const sgn of [-1, 1]) {
+            const rx = mx + nx * sgn * (passHalf + Math.min(26, ridgeW * 0.45));
+            const ry = my + ny * sgn * (passHalf + Math.min(26, ridgeW * 0.45));
+            const tx = mx + nx * sgn * (passHalf + 3);
+            const ty = my + ny * sgn * (passHalf + 3);
+            ctx.strokeStyle = '#ffd080';
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(tx, ty);
+            ctx.stroke();
+          }
+        }
+      } else {
+        // Color-coded corridor ribbon + outer boundary rails + centerline for Pass, Ford, Channel, Ramp, Canyon, Ridge, Cavern
+        const palette = {
+          carve_pass: { fill: 'rgba(107, 232, 120, 0.22)', edge: 'rgba(124, 238, 138, 0.85)', line: '#7ce886' },
+          ramp_tool: { fill: 'rgba(148, 224, 112, 0.24)', edge: 'rgba(182, 240, 140, 0.85)', line: '#b6f08c' },
+          carve_ford: { fill: 'rgba(124, 226, 255, 0.28)', edge: 'rgba(156, 236, 255, 0.90)', line: '#7ce2ff' },
+          deepen_channel: { fill: 'rgba(56, 152, 255, 0.30)', edge: 'rgba(110, 188, 255, 0.90)', line: '#6ebcff' },
+          canyon: { fill: 'rgba(218, 118, 66, 0.28)', edge: 'rgba(246, 162, 104, 0.88)', line: '#f6a268' },
+          ridge: { fill: 'rgba(245, 180, 97, 0.30)', edge: 'rgba(255, 214, 130, 0.90)', line: '#ffd682' },
+          cavern: { fill: 'rgba(116, 214, 240, 0.24)', edge: 'rgba(156, 232, 255, 0.85)', line: '#9ce8ff' },
+        };
+        const pKey = tool === 'stamp_landform' ? landformKind : (tool === 'cavern' ? 'cavern' : tool);
+        const pal = palette[pKey] || { fill: 'rgba(255, 214, 102, 0.24)', edge: 'rgba(255, 214, 102, 0.82)', line: '#ffd666' };
+        fillBand(
+          -halfPx, halfPx,
+          validSpan ? (idx === 0 ? pal.fill : 'rgba(255, 214, 102, 0.10)') : 'rgba(255, 94, 87, 0.22)',
+          validSpan ? (idx === 0 ? pal.edge : 'rgba(255, 214, 102, 0.38)') : '#ff5e57',
+        );
+        ctx.strokeStyle = validSpan ? (idx === 0 ? pal.line : 'rgba(255, 214, 102, 0.50)') : '#ff5e57';
+        ctx.lineWidth = idx === 0 ? 2.6 : 1.6;
+        if (idx > 0) ctx.setLineDash([5, 4]);
+        strokePoly(pts);
+        ctx.setLineDash([]);
+        // For Ramp tool, draw directional arrows along the centerline showing slope A -> B
+        if (tool === 'ramp_tool' && idx === 0 && totalPx >= 36) {
+          for (const frac of [0.33, 0.67]) {
+            const idxA = Math.min(pts.length - 2, Math.max(0, Math.floor(frac * (pts.length - 1))));
+            const [x0, y0] = pts[idxA], [x1, y1] = pts[idxA + 1];
+            const ang = Math.atan2(y1 - y0, x1 - x0);
+            const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
+            ctx.beginPath();
+            ctx.moveTo(mx - Math.cos(ang - 0.5) * 9, my - Math.sin(ang - 0.5) * 9);
+            ctx.lineTo(mx, my);
+            ctx.lineTo(mx - Math.cos(ang + 0.5) * 9, my - Math.sin(ang + 0.5) * 9);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    };
+
     // 2b. Active Multi-Point Polyline Chaining & Smoothing Review Overlay
     if (polyPhase !== 'idle' && polyPts.length >= 1) {
       const liveRaw = (polyPhase === 'chaining' && hoverUv)
         ? [...polyPts, { u: Math.max(0, Math.min(1, hoverUv[0])), v: Math.max(0, Math.min(1, hoverUv[1])) }]
         : polyPts;
       const curve = polyPhase === 'review' ? smoothPolylineUv(polyPts, polySmoothing) : liveRaw;
-      const bandW = tool === 'draw_road'
-        ? 10
-        : (tool === 'cavern'
-          ? Math.max(12, currentRadiusUnits() * pxPerUnit * 1.15)
-          : (tool === 'stamp_landform'
-            ? Math.max(14, currentRadiusUnits() * pxPerUnit * 0.65)
-            : Math.max(12, Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8) * pxPerUnit)));
-      const colMain = tool === 'draw_road' ? '#f2c777'
-        : (tool === 'carve_ford' ? '#7ce2ff'
-          : (tool === 'deepen_channel' ? '#49a8ff'
-            : (tool === 'stamp_landform' && landformKind === 'ridge' ? '#f5b461' : '#ffd666')));
       const firstM = mirrorUvs(curve[0].u, curve[0].v);
       const mirCurves = firstM.map(() => []);
       curve.forEach((p) => {
@@ -1097,23 +1337,26 @@
       });
       mirCurves.forEach((mpath, idx) => {
         if (mpath.length < 2) return;
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        // Corridor footprint ribbon
-        ctx.strokeStyle = idx === 0 ? 'rgba(255, 214, 102, 0.24)' : 'rgba(255, 214, 102, 0.11)';
-        ctx.lineWidth = bandW;
-        ctx.beginPath();
-        mpath.forEach(([mu, mv], k) => { const [px, py] = toPx(mu, mv); if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
-        ctx.stroke();
-        // Smoothed centerline
-        ctx.strokeStyle = idx === 0 ? colMain : 'rgba(255, 214, 102, 0.55)';
-        ctx.lineWidth = idx === 0 ? 2.8 : 1.8;
-        if (idx > 0) ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        mpath.forEach(([mu, mv], k) => { const [px, py] = toPx(mu, mv); if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
-        ctx.stroke();
-        ctx.restore();
+        const ptsPx = mpath.map(([mu, mv]) => toPx(mu, mv));
+        if (isCorridorVisualTool()) {
+          drawCorridorFootprint(ptsPx, idx, true);
+        } else {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = idx === 0 ? 'rgba(242, 199, 119, 0.28)' : 'rgba(242, 199, 119, 0.12)';
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ptsPx.forEach(([px, py], k) => { if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+          ctx.stroke();
+          ctx.strokeStyle = idx === 0 ? '#f2c777' : 'rgba(242, 199, 119, 0.55)';
+          ctx.lineWidth = idx === 0 ? 2.8 : 1.8;
+          if (idx > 0) ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ptsPx.forEach(([px, py], k) => { if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+          ctx.stroke();
+          ctx.restore();
+        }
       });
       // Control hull guide in review mode when smoothed
       if (polyPhase === 'review' && polyPts.length >= 3 && polySmoothing > 0.02) {
@@ -1147,7 +1390,14 @@
       });
       if (polyPhase === 'chaining' && hoverUv) {
         const [hx, hy] = toPx(Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1])));
-        drawCursorTag(ctx, hx, hy, polyPts.length >= 2 ? 'Left-click: add · Right-click: smooth' : 'Left-click next point', true, fw);
+        const wNote = isCorridorVisualTool() ? `${tool === 'pinch_choke' ? 'Pass' : 'Width'} ${Math.round(corridorWidthUnits())}u (Wheel) · ` : '';
+        drawCursorTag(ctx, hx, hy, polyPts.length >= 2 ? `${wNote}Click: add · Right-click: smooth` : `${wNote}Click next point`, true, fw);
+      } else if (polyPhase === 'review' && polyPts.length >= 2) {
+        const midP = polyPts[Math.floor(polyPts.length / 2)];
+        const [mx, my] = toPx(midP.u, midP.v);
+        if (isCorridorVisualTool()) {
+          drawCursorTag(ctx, mx, my, `${tool === 'pinch_choke' ? 'Pass' : 'Width'} ${Math.round(corridorWidthUnits())}u · Scroll wheel to resize · Right-click to Apply`, true, fw);
+        }
       }
       return;
     }
@@ -1309,41 +1559,36 @@
         const aMir = mirrorUvs(dragStartUv[0], dragStartUv[1]);
         const bMir = mirrorUvs(dragCurUv[0], dragCurUv[1]);
         const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[dragStartUv, dragCurUv]];
-        const bandW = tool === 'cavern'
-          ? (cavernMode === 'move_room' ? 14 : Math.max(12, currentRadiusUnits() * pxPerUnit * 1.15))
-          : (tool === 'stamp_landform'
-            ? Math.max(14, currentRadiusUnits() * pxPerUnit * 0.65)
-            : (tool === 'move_island' ? 10 : Math.max(12, Math.max(95, parseFloat($('ed-radius')?.value || '150') * 0.8) * pxPerUnit)));
         const validSpan = (tool === 'cavern' && cavernMode === 'carve_chasm') ? true : spanU >= 40;
         ctx.save();
         pairs.forEach(([a, b], idx) => {
           const [ax, ay] = toPx(a[0], a[1]);
           const [bx, by] = toPx(b[0], b[1]);
-          // Translucent corridor footprint preview
-          if (bandW > 10 && Math.hypot(bx - ax, by - ay) > 4) {
-            ctx.save();
-            ctx.strokeStyle = validSpan ? (idx === 0 ? 'rgba(255, 214, 102, 0.22)' : 'rgba(255, 214, 102, 0.11)') : 'rgba(255, 94, 87, 0.22)';
-            ctx.lineWidth = bandW;
-            ctx.lineCap = 'round';
+          if (isCorridorVisualTool() && Math.hypot(bx - ax, by - ay) > 4) {
+            drawCorridorFootprint([[ax, ay], [bx, by]], idx, validSpan);
+          } else {
+            ctx.strokeStyle = validSpan ? (idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.55)') : '#ff5e57';
+            ctx.lineWidth = 2.6;
+            ctx.setLineDash(idx === 0 ? [] : [5, 4]);
             ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-            ctx.restore();
+            ctx.setLineDash([]);
           }
-          ctx.strokeStyle = validSpan ? (idx === 0 ? '#ffd666' : 'rgba(255, 214, 102, 0.55)') : '#ff5e57';
-          ctx.lineWidth = 2.6;
-          ctx.setLineDash(idx === 0 ? [] : [5, 4]);
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-          ctx.setLineDash([]);
           ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.arc(bx, by, 5, 0, Math.PI * 2);
           ctx.fillStyle = validSpan ? '#ffd666' : '#ff5e57'; ctx.fill();
         });
         ctx.restore();
         const [bx0, by0] = toPx(dragCurUv[0], dragCurUv[1]);
         const lbl = tool === 'cavern' ? cavernMode.replace('_', ' ') : (tool === 'stamp_landform' ? landformKind : tool.replace('_', ' '));
+        const wU = Math.round(corridorWidthUnits());
         const tag = !validSpan
           ? `Drag further (${Math.round(spanU)}u < 40u)`
           : (tool === 'cavern' && cavernMode === 'carve_chasm' && spanU < 45
-            ? `✓ Pit chasm · r=${Math.round(currentRadiusUnits())}u`
-            : `✓ ${lbl} · ${Math.round(spanU)}u`);
+            ? `✓ Pit chasm · r=${Math.round(currentRadiusUnits())}u (Wheel: size)`
+            : (tool === 'pinch_choke'
+              ? `✓ Pinch Choke · Pass ${wU}u · ${Math.round(spanU)}u long (Wheel: width)`
+              : (isCorridorVisualTool()
+                ? `✓ ${lbl} · ${wU}u wide · ${Math.round(spanU)}u (Wheel: width)`
+                : `✓ ${lbl} · ${Math.round(spanU)}u`)));
         drawCursorTag(ctx, bx0, by0, tag, validSpan, fw);
         return;
       }
@@ -1377,6 +1622,46 @@
         });
         const [px0, py0] = toPx(Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1])));
         drawCursorTag(ctx, px0, py0, `Pocket · ${$('ed-pk-angle')?.value || 0}° · wall ${$('ed-pk-thick')?.value || 100}% (drag to aim)`, true, fw);
+        return;
+      }
+      // Helpful cross-section preview BEFORE dragging for Pinch Choke & Corridor tools!
+      if (isCorridorVisualTool() && tool !== 'stamp_landform' && tool !== 'cavern') {
+        const cu = Math.max(0, Math.min(1, hoverUv[0])), cv = Math.max(0, Math.min(1, hoverUv[1]));
+        const [px0, py0] = toPx(cu, cv);
+        const wU = Math.round(corridorWidthUnits());
+        const halfPx = Math.max(6, (tool === 'pinch_choke' ? Math.max(55, wU * 0.5) : wU * 0.5) * pxPerUnit);
+        ctx.save();
+        if (tool === 'pinch_choke') {
+          const ridgeW = 215 * pxPerUnit;
+          // Twin mountain shoulder arcs flanking the green open pass gauge!
+          ctx.beginPath();
+          ctx.arc(px0, py0, halfPx + ridgeW * 0.48, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(235, 134, 48, 0.34)';
+          ctx.lineWidth = ridgeW * 0.85;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(px0, py0, halfPx, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(107, 232, 120, 0.16)';
+          ctx.fill();
+          ctx.strokeStyle = '#7ce886';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawCursorTag(ctx, px0, py0, `Pinch Choke · Pass ${wU}u (Scroll wheel: width · Drag or click-chain)`, true, fw);
+        } else {
+          const col = tool === 'carve_ford' ? '#7ce2ff' : (tool === 'deepen_channel' ? '#6ebcff' : '#7ce886');
+          ctx.beginPath();
+          ctx.arc(px0, py0, halfPx, 0, Math.PI * 2);
+          ctx.fillStyle = tool === 'carve_ford' ? 'rgba(124,226,255,0.18)' : (tool === 'deepen_channel' ? 'rgba(56,152,255,0.20)' : 'rgba(107,232,120,0.16)');
+          ctx.fill();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          const tName = { carve_pass: 'Carve Pass', carve_ford: 'Carve Ford', deepen_channel: 'Deepen Channel', ramp_tool: 'Ramp' }[tool] || tool;
+          drawCursorTag(ctx, px0, py0, `${tName} · ${wU}u wide (Scroll wheel: width · Drag or click-chain)`, true, fw);
+        }
+        ctx.restore();
         return;
       }
       const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
@@ -1777,7 +2062,28 @@
       renderCanvas();
       return;
     }
-    // Smooth zoom toward cursor (Ctrl+Wheel always zooms; plain Wheel zooms in select/sculpt/bridge tools)
+    // Plain scroll wheel resizes active brush / corridor / pinch-choke / landform width live (even mid-drag or polyline review!)
+    const wSpec = (!e.ctrlKey && !e.metaKey) ? widthSliderForTool() : null;
+    if (wSpec) {
+      const el = $(wSpec.id);
+      if (el) {
+        e.preventDefault();
+        const step = Math.max(10, parseInt(el.step || '10', 10));
+        const delta = e.deltaY < 0 ? step * 2 : -step * 2;
+        const minV = parseInt(el.min || '40', 10);
+        const maxV = parseInt(el.max || '600', 10);
+        const next = Math.max(minV, Math.min(maxV, parseInt(el.value || '180', 10) + delta));
+        if (String(next) !== el.value) {
+          el.value = String(next);
+          el.dispatchEvent(new Event('input'));
+        }
+        const shown = wSpec.isCorridor ? Math.round(corridorWidthUnits()) : next;
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = `${wSpec.label}: ${shown}u (Ctrl+Wheel to zoom)`;
+        renderCanvas();
+        return;
+      }
+    }
+    // Smooth zoom toward cursor (Ctrl+Wheel always zooms; plain Wheel zooms in select/bridge/road/island tools)
     e.preventDefault();
     const frame = $('viewer-frame')?.getBoundingClientRect();
     const ax = frame ? (e.clientX - frame.left) : null;
@@ -1885,7 +2191,7 @@
     if (!projectId || busy) return;
     const cur = host?.getCurrent?.();
     const defName = `${cur?.title || 'Map'} Variant`;
-    setBusy(true);
+    setBusy(true, 'Cloning variant…', 'Forking map copy into Studio');
     try {
       const res = await fetch(`/api/projects/${projectId}/editor/clone`, {
         method: 'POST',
@@ -2166,7 +2472,7 @@
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file || !projectId) return;
-      setBusy(true);
+      setBusy(true, 'Importing heightmap PNG…', 'Applying elevations & re-texturing');
       try {
         const res = await fetch(`/api/projects/${projectId}/editor/heightmap`, {
           method: 'POST', headers: { 'Content-Type': 'image/png' }, body: await file.arrayBuffer(),

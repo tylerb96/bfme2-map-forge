@@ -2893,6 +2893,8 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
   border-left: 1px solid var(--line) !important;
 }
 .editor-topbar {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2902,6 +2904,16 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
   background: linear-gradient(180deg, #241c13 0%, #19130d 100%);
   border-bottom: 1px solid var(--gold-dim);
 }
+.editor-topbar.ed-working::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, #d4651c 25%, #f5c962 50%, #d4651c 75%, transparent 100%);
+  background-size: 200% 100%;
+  animation: edShimmer 1.05s linear infinite;
+}
+@keyframes edShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .ed-top-left, .ed-top-right {
   display: flex;
   flex-wrap: wrap;
@@ -2930,14 +2942,78 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
 }
 .ed-check input { accent-color: var(--gold); }
 .ed-busy-dot {
-  width: 9px;
-  height: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: .34rem;
+  padding: .14rem .48rem;
+  border-radius: 999px;
+  background: rgba(212, 101, 28, .28);
+  border: 1px solid rgba(245, 201, 98, .58);
+  color: var(--gold-pale);
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  box-shadow: 0 0 12px rgba(212, 101, 28, .35);
+}
+.ed-busy-dot i {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--ember-2);
   box-shadow: 0 0 8px var(--ember-2);
-  animation: edPulse .7s ease-in-out infinite alternate;
+  animation: edPulse .65s ease-in-out infinite alternate;
 }
-@keyframes edPulse { from { opacity: .4; transform: scale(.85); } to { opacity: 1; transform: scale(1.15); } }
+@keyframes edPulse { from { opacity: .45; transform: scale(.85); } to { opacity: 1; transform: scale(1.2); } }
+
+/* Pronounced in-frame working overlay while Studio Editor applies terrain/object edits */
+.ed-working-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 7, 5, .44);
+  backdrop-filter: blur(1.5px);
+  cursor: progress;
+  pointer-events: auto;
+}
+.ed-working-overlay.hidden { display: none; }
+.ed-working-card {
+  display: flex;
+  align-items: center;
+  gap: .78rem;
+  padding: .72rem 1.15rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(34, 25, 16, .97) 0%, rgba(19, 14, 9, .98) 100%);
+  border: 1.5px solid rgba(245, 201, 98, .72);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .78), 0 0 24px rgba(212, 101, 28, .28), inset 0 1px 0 rgba(255, 232, 178, .18);
+  max-width: 82%;
+}
+.ed-working-spinner {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 3px solid rgba(245, 201, 98, .22);
+  border-top-color: #f5c962;
+  border-right-color: #e07628;
+  animation: edSpin .75s linear infinite;
+}
+@keyframes edSpin { to { transform: rotate(360deg); } }
+.ed-working-copy { display: grid; gap: .12rem; }
+.ed-working-copy strong {
+  color: var(--gold-pale);
+  font-size: .86rem;
+  letter-spacing: .02em;
+}
+.ed-working-copy span {
+  color: var(--text-soft);
+  font-size: .73rem;
+}
+.viewer-frame.ed-working {
+  border-color: var(--ember-2);
+  box-shadow: 0 0 0 1px rgba(245, 201, 98, .45), 0 0 22px rgba(212, 101, 28, .32);
+}
 
 .ed-guardrail-bar {
   display: flex;

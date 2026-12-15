@@ -740,7 +740,7 @@
                   <button type="button" id="ed-zoom-reset" class="ghost small-btn" title="Reset zoom (0) · Right-drag to pan">1&times;</button>
                   <button type="button" id="ed-zoom-in" class="ghost small-btn" title="Zoom in (+)">+</button>
                 </span>
-                <span id="ed-busy-dot" class="ed-busy-dot hidden" title="Applying edit…"></span>
+                <span id="ed-busy-dot" class="ed-busy-dot hidden" title="Applying edit…"><i aria-hidden="true"></i>Working…</span>
                 <button type="button" id="ed-compare-btn" class="ghost small-btn" title="Compare edited map against the original unedited version">Diff</button>
                 <button type="button" id="ed-clone-btn" class="ghost small-btn" title="Fork edited map as a separate variant in Studio">Clone</button>
                 <button type="button" id="ed-reset-btn" class="ghost small-btn danger" title="Revert all edits back to original map">Reset</button>
@@ -768,6 +768,15 @@
                     <button type="button" id="ed-poly-finish" class="primary small-btn">Finish &amp; Smooth</button>
                     <button type="button" id="ed-poly-apply" class="primary small-btn hidden">Apply</button>
                     <button type="button" id="ed-poly-cancel" class="ghost small-btn danger">Cancel</button>
+                  </div>
+                </div>
+                <div id="ed-working-overlay" class="ed-working-overlay hidden" role="status" aria-live="polite">
+                  <div class="ed-working-card">
+                    <span class="ed-working-spinner" aria-hidden="true"></span>
+                    <div class="ed-working-copy">
+                      <strong id="ed-working-title">Applying edit…</strong>
+                      <span id="ed-working-sub">Sculpting terrain &amp; refreshing preview</span>
+                    </div>
                   </div>
                 </div>
                 <div class="view parchment" id="view-minimap-wrap"><img id="view-minimap" alt="Lobby minimap"></div>

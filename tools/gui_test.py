@@ -684,8 +684,15 @@ def main():
             def hover(img_sel, kind):
                 spot = page.evaluate('''([sel, kind]) => {
                     const m = current.markers.find((x) => x.kind === kind);
-                    const r = document.querySelector(sel).getBoundingClientRect();
-                    return m ? [r.left + m.at[0] * r.width, r.top + m.at[1] * r.height, m.name] : null; }''',
+                    const img = document.querySelector(sel);
+                    const r = img.getBoundingClientRect();
+                    const nw = img.naturalWidth || document.querySelector('#view-preview')?.naturalWidth || 1;
+                    const nh = img.naturalHeight || document.querySelector('#view-preview')?.naturalHeight || 1;
+                    const imgR = nw / nh, boxR = r.width / r.height;
+                    let w = r.width, h = r.height, ox = 0, oy = 0;
+                    if (imgR > boxR) { h = r.width / imgR; oy = (r.height - h) / 2; }
+                    else { w = r.height * imgR; ox = (r.width - w) / 2; }
+                    return m ? [r.left + ox + m.at[0] * w, r.top + oy + m.at[1] * h, m.name] : null; }''',
                                      [img_sel, kind])
                 if not spot:
                     return None, None
@@ -798,19 +805,39 @@ def main():
             def wait_ed_idle():
                 page.wait_for_function("() => !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
 
+            def img_click_xy(u, v):
+                return page.evaluate('''([u, v]) => {
+                    const frame = document.querySelector('#viewer-frame').getBoundingClientRect();
+                    const img = document.querySelector('#view-preview');
+                    const imgR = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+                    const frmR = frame.width / frame.height;
+                    let w = frame.width, h = frame.height, x = 0, y = 0;
+                    if (imgR > frmR) { h = frame.width / imgR; y = (frame.height - h) / 2; }
+                    else { w = frame.height * imgR; x = (frame.width - w) / 2; }
+                    return [frame.left + x + u * w, frame.top + y + v * h];
+                }''', [u, v])
+
             def find_valid_uvs(count=4):
                 return page.evaluate('''(cnt) => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(st => {
                     const pg = st.play_grid, ex = st.extent[0], ey = st.extent[1];
                     const bases = (st.editable_objects || []).filter(o => o.kind === 'base');
-                    const others = (st.editable_objects || []).filter(o => o.kind === 'site' || o.kind === 'lair');
+                    const others = (st.editable_objects || []).filter(o => o.kind === 'site' || o.kind === 'lair' || o.kind === 'bridge');
                     const picked = [];
+                    const clean3x3 = (r, c) => {
+                        for (let dr = -2; dr <= 2; dr++) {
+                            for (let dc = -2; dc <= 2; dc++) {
+                                if ((pg.rows[r + dr] || '')[c + dc] !== '0') return false;
+                            }
+                        }
+                        return true;
+                    };
                     for (let r = 14; r < pg.size - 14 && picked.length < cnt; r += 3) {
                         for (let c = 14; c < pg.size - 14 && picked.length < cnt; c += 3) {
-                            if (pg.rows[r][c] !== '0') continue;
+                            if (!clean3x3(r, c)) continue;
                             const u = (c + 0.5) / pg.size, v = (r + 0.5) / pg.size;
                             const wx = u * ex, wy = (1 - v) * ey;
                             if (bases.some(b => Math.hypot(wx - b.x, wy - b.y) < 580)) continue;
-                            if (others.some(o => Math.hypot(wx - o.x, wy - o.y) < 300)) continue;
+                            if (others.some(o => Math.hypot(wx - o.x, wy - o.y) < 320)) continue;
                             if (picked.some(([pu, pv]) => Math.hypot((pu - u) * ex, (pv - v) * ey) < 420)) continue;
                             picked.push([u, v]);
                         }
@@ -820,18 +847,20 @@ def main():
 
             # TAB 1: Objects & AI — border guard, 2-Way Mirror Inn, Lair, SignalFire, Select + Q/E rotate, Refit AI Farms
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Outpost"]')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.02, ed_box['y'] + ed_box['height'] * 0.50)
+            bx_edge, by_edge = img_click_xy(0.02, 0.50)
+            page.mouse.click(bx_edge, by_edge)
             page.wait_for_timeout(200)
+            edge_msg = page.inner_text('#ed-status-msg').lower()
             check('Studio Editor blocks placing an Outpost on the unplayable map border edge',
-                  page.is_disabled('#ed-undo') and ('edge' in page.inner_text('#ed-status-msg').lower()
-                                                    or 'border' in page.inner_text('#ed-status-msg').lower()),
+                  page.is_disabled('#ed-undo') and ('edge' in edge_msg or 'border' in edge_msg or 'boundary' in edge_msg),
                   page.inner_text('#ed-status-msg'))
 
             spots = find_valid_uvs(4)
             u_inn, v_inn = spots[0]
+            ix_inn, iy_inn = img_click_xy(u_inn, v_inn)
             page.select_option('#ed-mirror', '2way')
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Inn"]')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * u_inn, ed_box['y'] + ed_box['height'] * v_inn)
+            page.mouse.click(ix_inn, iy_inn)
             page.wait_for_function("() => !document.querySelector('#ed-undo').disabled && !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
             check('Placing an Inn on valid dry ground with 2-Way Mirror grades terrain and enables Undo',
                   'mirrored' in page.inner_text('#ed-status-msg').lower() or 'Inn' in page.inner_text('#ed-status-msg'),
@@ -840,7 +869,7 @@ def main():
             # Select the newly placed Inn, rotate it via keyboard 'e', and verify #ed-selected-box
             page.select_option('#ed-mirror', 'off')
             page.click('#editor-workbench button[data-tool="select"]')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * u_inn, ed_box['y'] + ed_box['height'] * v_inn)
+            page.mouse.click(ix_inn, iy_inn)
             page.wait_for_selector('#ed-selected-box:not(.hidden)', timeout=5000)
             page.keyboard.press('e')
             wait_ed_idle()
@@ -850,9 +879,10 @@ def main():
 
             # Place a Creep Lair & Refit AI Farms
             u_lair, v_lair = spots[1] if len(spots) > 1 else (0.72, 0.30)
+            ix_lair, iy_lair = img_click_xy(u_lair, v_lair)
             page.select_option('#ed-lair-tpl', 'WargLair')
             page.click('#ed-add-lair-btn')
-            page.mouse.click(ed_box['x'] + ed_box['width'] * u_lair, ed_box['y'] + ed_box['height'] * v_lair)
+            page.mouse.click(ix_lair, iy_lair)
             wait_ed_idle()
             page.select_option('#ed-refit-count', '4')
             page.click('#ed-refit-all-btn')
@@ -909,6 +939,41 @@ def main():
                   br_after == br_before + 1 and 'built' in page.inner_text('#ed-status-msg').lower(),
                   f'{br_before} -> {br_after} ({page.inner_text("#ed-status-msg")})')
 
+            # Pinch Choke: centerline + flanking ridges preview, mousewheel live width resize, and pronounced Working overlay
+            page.click('#editor-workbench button[data-tool="pinch_choke"]')
+            rad_before = int(page.input_value('#ed-radius'))
+            # Click two points to enter polyline chaining so the flanking-ridge preview is drawn across the map
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.34, ed_box['y'] + ed_box['height'] * 0.48)
+            page.mouse.move(ed_box['x'] + ed_box['width'] * 0.62, ed_box['y'] + ed_box['height'] * 0.52)
+            page.mouse.wheel(0, -120)
+            page.wait_for_timeout(120)
+            rad_after = int(page.input_value('#ed-radius'))
+            if shots:
+                page.screenshot(path=str(shots / 'pinch_choke_preview.png'))
+            page.mouse.click(ed_box['x'] + ed_box['width'] * 0.62, ed_box['y'] + ed_box['height'] * 0.52)
+            # Briefly hold one /editor/apply response so we verify & screenshot the pronounced Working overlay
+            import time as _t
+            held_once = {'done': False}
+            def _slow_apply_once(route):
+                if not held_once['done']:
+                    held_once['done'] = True
+                    _t.sleep(0.45)
+                route.continue_()
+            page.route('**/editor/apply', _slow_apply_once)
+            page.click('#ed-poly-finish')
+            page.click('#ed-poly-apply')
+            page.wait_for_selector('#ed-working-overlay:not(.hidden)', timeout=5000)
+            working_vis = page.is_visible('#ed-working-overlay') and page.eval_on_selector('#editor-topbar', 'e => e.classList.contains("ed-working")')
+            working_txt = page.inner_text('#ed-working-title')
+            if shots:
+                page.screenshot(path=str(shots / 'editor_working.png'))
+            page.unroute('**/editor/apply', _slow_apply_once)
+            wait_ed_idle()
+            check('Pinch Choke wheel resizes pass width live and shows pronounced working overlay during edit',
+                  rad_after > rad_before and working_vis and 'chokepoint' in working_txt.lower()
+                  and not page.is_visible('#ed-working-overlay'),
+                  f'rad={rad_before}->{rad_after}, vis={working_vis}, txt={working_txt!r}')
+
             # Draw Road (country dirt)
             page.select_option('#ed-road-style', 'dirt')
             page.click('#editor-workbench button[data-tool="draw_road"]')
@@ -955,7 +1020,8 @@ def main():
             page.click('#ed-asset-list .ed-asset-item[data-tpl="RuinedTower"]')
             page.select_option('#ed-mirror', 'off')
             u_wt, v_wt = wt_spots[0]
-            page.mouse.click(ed_box['x'] + ed_box['width'] * u_wt, ed_box['y'] + ed_box['height'] * v_wt)
+            ix_wt, iy_wt = img_click_xy(u_wt, v_wt)
+            page.mouse.click(ix_wt, iy_wt)
             wait_ed_idle()
             check('Curated Scene Stamper, Roll variant, Rotation, and Asset Search all work cleanly',
                   'total' in sc_txt and not sc_txt.startswith('0 matches (0') and roll_lbl.startswith('#') and asset_hits >= 1,
@@ -996,8 +1062,14 @@ def main():
             wt_tip = page.evaluate("""() => {
                 const m = (current && current.markers || []).find(x => x.name === 'Ruined Watchtower');
                 if (!m) return null;
-                const r = document.querySelector('#view-preview').getBoundingClientRect();
-                return [r.left + m.at[0] * r.width, r.top + m.at[1] * r.height];
+                const img = document.querySelector('#view-preview');
+                const r = img.getBoundingClientRect();
+                const imgR = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+                const boxR = r.width / r.height;
+                let w = r.width, h = r.height, x = 0, y = 0;
+                if (imgR > boxR) { h = r.width / imgR; y = (r.height - h) / 2; }
+                else { w = r.height * imgR; x = (r.width - w) / 2; }
+                return [r.left + x + m.at[0] * w, r.top + y + m.at[1] * h];
             }""")
             wt_shown = ''
             if wt_tip:

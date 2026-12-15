@@ -782,6 +782,24 @@ def main() -> int:
               and clone_map is not None and clone_map.read_bytes()[:4] == b'EAR\x00',
               f'areas={len(restored_areas)}, weights={proj_wf2["result"].profile.weights}, art={clone_art}')
 
+        # Natural organic headland bridge transition across a wide bay (smooth SDF fillets, gentle slopes, connected)
+        m_bay = blank.create(160, 160, border=10)
+        hb = m_bay.heightmap()
+        xb, yb = st.world_coords(hb['height'], hb['width'], hb['border'])
+        # Wide 480u deep bay across the middle of the map (requires organic headlands on both ends for ElvenBridge!)
+        zb = np.where(np.abs(xb - 700.0) < 240.0, 18.0, 62.0).astype(np.float32)
+        imp_b = np.zeros(zb.shape, dtype=np.int8)
+        zb_new, br_nat, ch_nat, msg_nat = st.add_bridge_between(
+            zb, xb, yb, imp_b, (400.0, 700.0), (1000.0, 700.0),
+            border=hb['border'], water_level=40.0, below=False, template='ElvenBridge',
+        )
+        sl_nat = st.slope_of(zb_new)
+        dry_abut = ch_nat & (zb_new >= 41.0)
+        p95_nat = float(np.percentile(sl_nat[dry_abut], 95)) if dry_abut.any() else 9.0
+        check('Wide-bay bridge builds smooth organic SDF-filleted headlands without cliff-block walls',
+              br_nat is not None and 'jetties' in msg_nat and dry_abut.any() and p95_nat < st.CLIFF_SLOPE,
+              f'msg={msg_nat}, p95_slope={p95_nat:.3f}')
+
     total = passed + failed
     print(f'\n{passed}/{total} studio editor tests passed')
     return 1 if failed else 0

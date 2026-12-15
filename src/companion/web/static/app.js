@@ -3242,13 +3242,22 @@ async function loadMarkers(result) {
 function markerAt(img, event) {
   const markers = (current && current.markers) || [];
   const r = img.getBoundingClientRect();
-  if (!r.width) return null;
-  const u = (event.clientX - r.left) / r.width;
-  const v = (event.clientY - r.top) / r.height;
+  if (!r.width || !r.height) return null;
+  // Account for object-fit: contain letterboxing on rectangular maps
+  const nw = img.naturalWidth || $('view-preview')?.naturalWidth || 1;
+  const nh = img.naturalHeight || $('view-preview')?.naturalHeight || 1;
+  const imgR = nw / nh;
+  const boxR = r.width / r.height;
+  let w = r.width, h = r.height, ox = 0, oy = 0;
+  if (imgR > boxR) { h = r.width / imgR; oy = (r.height - h) / 2; }
+  else { w = r.height * imgR; ox = (r.width - w) / 2; }
+  const u = (event.clientX - r.left - ox) / Math.max(1, w);
+  const v = (event.clientY - r.top - oy) / Math.max(1, h);
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
   let best = null;
   markers.forEach((m) => {
     if (m.kind === 'water') return;
-    const d = Math.hypot((m.at[0] - u) * r.width, (m.at[1] - v) * r.height);
+    const d = Math.hypot((m.at[0] - u) * w, (m.at[1] - v) * h);
     if (d > (HIT_PX[m.kind] || 9)) return;
     const rank = PRIORITY[m.kind] * 1000 + d;
     if (!best || rank < best.rank) best = { m, rank };
@@ -3258,7 +3267,7 @@ function markerAt(img, event) {
   markers.forEach((m) => {
     if (m.kind !== 'water') return;
     const d = Math.hypot(m.at[0] - u, m.at[1] - v);
-    const pad = 3 / r.width;
+    const pad = 3 / w;
     const hit = m.ring ? Math.abs(d - m.ring) <= (m.r - m.ring) + pad : d <= m.r + pad;
     if (hit && (!water || d < water.d)) water = { m, d };
   });

@@ -1127,49 +1127,173 @@ def add_bridge_between(z: np.ndarray, x: np.ndarray, y: np.ndarray, imp_ov: np.n
     along = rx * ux + ry * uy
     across = np.abs(-rx * uy + ry * ux)
 
-    # 1. Level approach ramps and (if wide gap) rock causeway jetties to bank_h with smooth side slopes
-    # Side A: from min(lo, g0) - 95 up to j0; Side B: from j1 up to max(hi, g1) + 95
-    a_outer = min(lo, g0) - 90.0
-    b_outer = max(hi, g1) + 90.0
-    side_a = (along >= a_outer) & (along <= j0 + 6.0)
-    side_b = (along >= j1 - 6.0) & (along <= b_outer)
-    approach_band = side_a | side_b
+    # Evaluate organic multi-scale shoreline noise & signed shore distance in a tight local bounding window
+    pad_box = max(360.0, half + 280.0)
+    win = (np.abs(x - cx) <= pad_box + 0.5 * L) & (np.abs(y - cy) <= pad_box + 0.5 * L)
+    ys_w, xs_w = np.nonzero(win)
+    r0, r1 = int(ys_w.min()), int(ys_w.max()) + 1
+    c0, c1 = int(xs_w.min()), int(xs_w.max()) + 1
 
-    # Flat core under ramp & jetty, smooth organic taper outward to surrounding banks
-    core_w = hw + 22.0
-    fade_w = hw + 85.0
-    w_across = _smoothstep(fade_w, core_w, across)
-    w_end_a = _smoothstep(a_outer, min(lo, g0) - 20.0, along)
-    w_end_b = _smoothstep(b_outer, max(hi, g1) + 20.0, along)
-    w_approach = np.where(side_a, w_across * w_end_a, np.where(side_b, w_across * w_end_b, 0.0))
+    sx_l = x[r0:r1, c0:c1]
+    sy_l = y[r0:r1, c0:c1]
+    al_l = along[r0:r1, c0:c1]
+    ac_l = across[r0:r1, c0:c1]
+    orig_l = out[r0:r1, c0:c1].copy()
+    out_l = orig_l.copy()
 
-    # Avoid filling water outside the actual jetty corridor when gap fits without jetties
-    if has_water and not used_jetties:
-        outside_ramp = (along > g0 - 8.0) & (along < g1 + 8.0)
-        w_approach = np.where(outside_ramp, 0.0, w_approach)
+    seed_b = (int(abs(cx) * 7.3 + abs(cy) * 13.7) % 9000) + 511
+    n_macro = fastnoise.fbm(sx_l, sy_l, scale=145.0, seed=seed_b, octaves=2).astype(np.float32)
+    n_detail = fastnoise.fbm(sx_l, sy_l, scale=58.0, seed=seed_b + 71, octaves=2).astype(np.float32)
+    n_wob = (0.65 * n_macro + 0.35 * n_detail).astype(np.float32)
+
+    # Low-frequency base vs high-frequency natural ground relief (preserved outside the flat ramp pad!)
+    smooth_orig_l = local_thermal_erosion(orig_l, np.ones(orig_l.shape, dtype=bool), iterations=10, talus=0.0)
+    micro_relief_l = orig_l - smooth_orig_l
+
+    # Signed distance to the existing dry shoreline (negative on existing dry land, positive in open water/chasm).
+    # Used with polynomial smooth-min (smin) so bridge headlands fillet ONLY into the actual existing coastline
+    # curve—never shooting sideways fins into open water and never forming 90° rectangular T-junction blocks!
+    from mapworkshop.mapkit.relief import distance_to
+    gap_l = gap[r0:r1, c0:c1]
+    if gap_l.any() and (~gap_l).any():
+        dist_from_land = distance_to(~gap_l).astype(np.float32) * CELL
+        dist_from_gap = distance_to(gap_l).astype(np.float32) * CELL
+        sdf_shore = np.where(gap_l, dist_from_land, -dist_from_gap)
+    elif gap_l.any():
+        sdf_shore = np.full(orig_l.shape, 999.0, dtype=np.float32)
+    else:
+        sdf_shore = np.full(orig_l.shape, -999.0, dtype=np.float32)
+
+    # 1. Sculpt natural organic bridge abutments & smooth-filleted coastal headlands at both ends
+    drop_h = max(14.0, bank_h - ((wl - 14.0) if has_water else low))
+    slope_run = max(95.0, min(175.0, drop_h / 0.36))
+
+    def _smin(da: np.ndarray, db: np.ndarray, k: float) -> np.ndarray:
+        """C1 polynomial smooth minimum — creates organic concave fillets between land and causeways."""
+        h_s = np.clip(0.5 + 0.5 * (db - da) / max(1.0, k), 0.0, 1.0)
+        return db * (1.0 - h_s) + da * h_s - k * h_s * (1.0 - h_s)
+
+    def _build_end_approach(s_tip: float, s_ramp: float, s_shore: float, sign: float):
+        """Return (w_land, hard_seat, w_jetty_fill, d_in_arr) for one bridge end.
+        `sign = +1` for End A (inland is smaller `along`), `-1` for End B (inland is larger `along`)."""
+        d_in = sign * (s_tip - al_l)   # 0 at abutment nose, >0 moving inland, <0 out over open span
+        jetty_len = max(0.0, sign * (s_tip - s_shore))
+        # Tight footprint strictly underneath the bridge ramp + 12u landing lip (NEVER a protruding flat disc!)
+        ramp_len = max(20.0, sign * (s_tip - s_ramp) + 8.0)
+
+        # Tight rounded-rectangle distance strictly under the stone bridge ramp (corner radius ~16u, NOT hw=80u!)
+        d_seat_in = np.maximum(0.0, np.maximum(6.0 - d_in, d_in - ramp_len))
+        d_seat_ac = np.maximum(0.0, ac_l - max(12.0, hw - 4.0))
+        d_seat = np.hypot(d_seat_in, d_seat_ac)
+        # Hard flat seat strictly underneath the stone ramp mouth
+        hard_seat = _smoothstep(18.0, 4.0, d_seat)
+        # Soft organic feathered ramp transition into surrounding terrain (68u wobbled ramp, zero cookie-cutter edge!)
+        core_soft = _smoothstep(74.0 + 20.0 * n_wob, 6.0, d_seat) ** 1.20
+        if has_water and not (used_jetties and jetty_len > 4.0):
+            # On bank-to-bank crossings don't push the soft ramp feather out into open water
+            core_soft = core_soft * _smoothstep(-14.0, 14.0, sign * (s_shore - al_l))
+
+        # Subtle wide inland hill-blending apron (eases elevation difference gently without flattening hills)
+        d_apron = np.hypot(
+            np.maximum(0.0, np.maximum(6.0 - d_in, d_in - (ramp_len + 10.0))),
+            np.maximum(0.0, ac_l - hw),
+        )
+        w_inland = _smoothstep(145.0 + 28.0 * n_wob, 0.0, d_apron) ** 1.45
+        if has_water:
+            w_inland = w_inland * _smoothstep(12.0, -18.0, sdf_shore)
+
+        w_jetty = np.zeros(orig_l.shape, dtype=np.float32)
+        if used_jetties and jetty_len > 4.0:
+            # Capsule SDF for the organic causeway headland from natural shore (d_in = jetty_len + 32)
+            # out to the rounded abutment nose (d_in = 14), gently tapering toward the nose.
+            s0, s1 = 12.0, jetty_len + 34.0
+            t_taper = np.clip((d_in - s0) / max(40.0, s1 - s0), 0.0, 1.0)
+            jetty_r = (hw + 8.0) + min(38.0, jetty_len * 0.25) * t_taper + (22.0 + 16.0 * t_taper) * n_wob * _smoothstep(4.0, 40.0, d_in)
+            d_axis = np.maximum(0.0, np.maximum(s0 - d_in, d_in - s1))
+            sdf_jetty = np.hypot(d_axis, ac_l) - np.maximum(hw + 4.0, jetty_r)
+
+            # Smooth-union with the REAL existing shoreline!
+            # Creates sweeping organic capes curving smoothly into the coast (no 90° corners, no wings into open sea!)
+            fillet_k = min(175.0, max(85.0, jetty_len * 0.95 + 65.0))
+            sdf_union = _smin(sdf_shore, sdf_jetty, fillet_k)
+
+            added_delta = np.maximum(0.0, sdf_shore - sdf_union)
+            fillet_mask = _smoothstep(2.0, 26.0, added_delta)
+            w_profile = _smoothstep(slope_run + 26.0 * n_wob, -12.0, sdf_union) ** 1.18
+            # Smooth nose taper into the water span (no sudden cliff step at the abutment tip!)
+            span_guard = _smoothstep(-26.0, 16.0, d_in)
+            w_jetty = w_profile * fillet_mask * span_guard
+            w_spine = _smoothstep(slope_run * 0.90 + 22.0 * n_wob, -8.0, sdf_jetty) ** 1.15 * span_guard
+            w_jetty = np.maximum(w_jetty, w_spine)
+        elif has_water:
+            # Bank-to-bank bridge: gently fill only immediate shoreline dips right beneath the ramp footing
+            w_jetty = _smoothstep(42.0 + 14.0 * n_wob, 0.0, d_seat) * _smoothstep(-14.0, 16.0, sign * (s_shore - al_l))
+
+        w_tot = np.maximum(core_soft, np.maximum(w_inland, w_jetty))
+        return w_tot, hard_seat, w_jetty, d_in
+
+    w_a, seat_a, jet_a, din_a = _build_end_approach(j0 - 2.0, lo, g0, +1.0)
+    w_b, seat_b, jet_b, din_b = _build_end_approach(j1 + 2.0, hi, g1, -1.0)
+    w_app_l = np.maximum(w_a, w_b)
+    core_l = np.maximum(seat_a, seat_b)
+    jet_l = np.maximum(jet_a, jet_b)
+
     if below:
-        # Don't accidentally bulldoze distant cavern walls outside approach width
-        w_approach = np.where(out > bank_h + 45.0, w_approach * _smoothstep(hw + 55.0, hw + 15.0, across), w_approach)
+        # Don't bulldoze surrounding Moria cavern rock walls outside the approach corridor
+        w_app_l = np.where(orig_l > bank_h + 45.0, w_app_l * _smoothstep(hw + 55.0, hw + 15.0, ac_l), w_app_l)
 
-    out = out * (1.0 - w_approach) + bank_h * w_approach
-    changed = w_approach > 0.03
+    # Preserve natural rolling hillock micro-relief on dry land right up to the stone ramp edges (zero bald discs!),
+    # and add subtle natural earth undulation on newly raised headland flanks.
+    new_undul = np.where(gap_l, (2.4 * n_detail - 1.0) * (1.0 - core_l) * jet_l * (1.0 - jet_l) * 4.5, 0.0)
+    # Blend low-frequency ground toward bank_h on dry land while keeping natural surface grain intact outside hard_seat!
+    base_target_l = bank_h + new_undul
+    blended_l = orig_l * (1.0 - w_app_l) + base_target_l * w_app_l
+    out_l = np.where((~gap_l) & (core_l < 0.05) & (jet_l > w_app_l * 0.5), np.maximum(orig_l, blended_l), blended_l)
 
-    # 2. Carve clean open water/chasm clearance strictly under the span so ground NEVER pokes through the deck
+    w_approach = np.zeros(z.shape, dtype=np.float32)
+    w_approach[r0:r1, c0:c1] = w_app_l
+    core_full = np.zeros(z.shape, dtype=np.float32)
+    core_full[r0:r1, c0:c1] = core_l
+    out[r0:r1, c0:c1] = out_l
+    changed = w_approach > 0.02
+
+    # 2. Carve clean open water/chasm clearance strictly under the span using a ROUNDED capsule
+    #    with a smooth bank slope up to the abutment noses (zero 1-cell vertical cliff rims!).
     under_target = min(low, bank_h - 18.0)
     if carved_gully and has_water and (bank_h - wl > 50.0):
         # High plateau dry gully: carve dry ravine 24u under bridge rather than plunging down to distant sea level
         under_target = max(MIN_Z, bank_h - 24.0)
-    span_w = _smoothstep(hw + 48.0, hw + 14.0, across) * _smoothstep(j0 - 12.0, j0 + 18.0, along) * _smoothstep(j1 + 12.0, j1 - 18.0, along)
+    span_half = max(16.0, 0.5 * (j1 - j0))
+    span_mid = 0.5 * (j0 + j1)
+    inner_half = max(4.0, span_half - 34.0)
+    d_span_cap = np.hypot(
+        np.maximum(0.0, np.abs(al_l - span_mid) - inner_half),
+        np.maximum(0.0, ac_l - hw * 0.70),
+    )
+    span_fade = max(68.0, min(105.0, drop_h / 0.45))
+    span_w_l = _smoothstep(span_fade + 14.0 * n_detail, 12.0, d_span_cap)
+    # Smooth 42u bank ramp protecting each ramp landing pad (never a 1-cell vertical wall!)
+    ramp_shield = _smoothstep(24.0, -18.0, np.maximum(din_a, din_b))
+    span_w_l = span_w_l * ramp_shield
+    span_w = np.zeros(z.shape, dtype=np.float32)
+    span_w[r0:r1, c0:c1] = span_w_l
     span_mask = span_w > 0.02
     if span_mask.any():
         carved_z = out * (1.0 - span_w) + under_target * span_w
         out = np.where(span_mask, np.minimum(out, carved_z), out)
         changed |= span_mask
 
-    out = local_thermal_erosion(out, changed & (~(w_approach > 0.75)) & (~(span_w > 0.75)), iterations=2, talus=10.5)
+    # 3. Multi-pass organic diffusion strictly on the transition collar (locks only the tight stone ramp seat
+    #    and deep center channel), then restore original natural terrain grain on dry land outside the stone ramp!
+    collar = changed & (core_full < 0.85) & (span_w < 0.82)
+    out = local_thermal_erosion(out, collar, iterations=14, talus=0.0)
+    out = local_thermal_erosion(out, changed & (core_full < 0.92), iterations=3, talus=7.5)
+    # Restore natural high-frequency micro-relief on dry banks outside the flat stone ramp seat (zero bald ovals!)
+    grain_w = np.where((~gap_l) & (w_app_l > 0.02), 0.82 * (1.0 - core_l) * _smoothstep(0.02, 0.25, w_app_l), 0.0)
+    out[r0:r1, c0:c1] = out[r0:r1, c0:c1] + micro_relief_l * grain_w
     out = np.clip(out, MIN_Z, MAX_Z)
 
-    # 3. Clear impassability on approach ramps/jetties and mark the bridge deck explicitly walkable (-1)
+    # 4. Clear impassability on approach ramps/headlands and mark the bridge deck explicitly walkable (-1)
     imp_ov[w_approach > 0.45] = 0
     angle = math.atan2(-ux, uy) - float(kit.get('angle_offset', 0.0))
     deck = bridge_deck_mask_xy(x, y, cx, cy, angle, tpl, sc, extra_len=20.0, width_mult=0.95)
