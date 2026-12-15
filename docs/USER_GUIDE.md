@@ -473,6 +473,10 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 | *Scattered pools* | Many small ponds. |
 | *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. Open meres in one stretch, reed beds with a few pools in the next. Its edge wanders and the ground eases down into it, no sheer bank. |
 
+A river or stream rises at one edge of the map and leaves by another, its course through the land between the
+bases - since 0.9.9.3 also on maps below Mirror, where most rivers used to run round the outside of the playable
+map and were never seen. Now and then one runs near the edge, inside it.
+
 How deep water behaves in the game: water more than 6 deep blocks armies; less can be
 waded. Lakes and rivers are deep bank to bank - only a narrow shelf along the shore can be
 walked - and the water darkens with depth, so a ford looks shallow and a river looks deep.

@@ -270,14 +270,20 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
             return False
         return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
 
-    def nearby(kind, q, also):
+    def nearby(kind, q, also, base=None):
         """The copy's own spot, or the nearest acceptable one within NUDGE:
         ground that is mirrored only roughly (rock walls, a terrain dial under
-        100) would otherwise refuse most copies."""
+        100) would otherwise refuse most copies. At each step out, the ways that
+        keep the copy's distance from its own base are tried first (sideways
+        round it, not toward or away): a river across a share moved copies
+        nearer or further, and the shares no longer played alike."""
         for r in (0.0,) + tuple(float(v) for v in range(40, NUDGE + 1, 40)):
-            for step in range(1 if r == 0 else 12):
-                a = step * math.pi / 6
-                c = (q[0] + r * math.cos(a), q[1] + r * math.sin(a))
+            ring = [(q[0] + r * math.cos(step * math.pi / 6), q[1] + r * math.sin(step * math.pi / 6))
+                    for step in range(1 if r == 0 else 12)]
+            if base is not None:
+                d = math.dist(q, base)
+                ring.sort(key=lambda c: abs(math.dist(c, base) - d))
+            for c in ring:
                 if fits(kind, c, also):
                     return c
         return None
@@ -295,7 +301,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
                 continue
             copies = [p]
             for k in range(1, order):
-                q = nearby(kind, turned(p, k), copies)
+                q = nearby(kind, turned(p, k), copies, frames[k][0])
                 if q is None:
                     break
                 copies.append(q)

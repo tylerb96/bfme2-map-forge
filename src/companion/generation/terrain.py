@@ -64,6 +64,7 @@ WATER_CLEAR = 1100.0
 CROWD_YARD = 1000.0       # (was 1500: 8 such discs flattened most of the map back; farms per base unchanged at 830-1500 - local/scratch/crowd_farms.py)
 START_CALM = 1200.0             # relief is softened out to here, for the farm rings
 RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
+RIVER_OFF_MAP = 120.0           # a river's route cost per coarse cell off the playable map (near a base: 80)
 # On a mirrored map the rivers run down the gaps between the bases, which on
 # a crowded map are narrower than that: these are the closest a centreline
 # may come there (the outer farm ring is ~860 out; a stream's water ends ~50
@@ -1945,6 +1946,13 @@ def _rivers(t, eco, count, center, seed, rng, braided=False):
     wander = _coarse(t, fbm(t.x, t.y, scale=700, seed=seed + 41, octaves=3))
     cost = 1 + 7 * low + 2.2 * (wander + 1)
     cost += 80 * (1 - smoothstep(RIVER_CLEAR_OF_STARTS, RIVER_CLEAR_OF_STARTS + 700, sdc))
+    # Off the playable map dearer than near a base: below Mirror most rivers took the low, empty ground of the border
+    # round the outside - 0-17% of them on the map, a braided river asked for and never seen (river probe 2026-12-14;
+    # owner 2026-12-12: "for river based maps the river should be a larger part of the map"). It still rises and ends
+    # at the map's edge; a river along the edge inside it is fine (owner).
+    ex_, ey_ = t.extent
+    inside = np.minimum(np.minimum(t.x, ex_ - t.x), np.minimum(t.y, ey_ - t.y))
+    cost += RIVER_OFF_MAP * (1 - smoothstep(-200, 600, _coarse(t, inside)))
     cost[sdc < RIVER_CLEAR_OF_STARTS] = 5000
     gaps = _gap_angles(t.starts, center)
     rng.shuffle(gaps)
