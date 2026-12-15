@@ -113,7 +113,12 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
 # Each role's texture gets up to three companions of its own kind - the textures painted beside it on the
 # official maps (biomes.texture_companions) - laid in natural patches over the role's ground.
 ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',), litter=('grass', 'dirt'),
-                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',), snow=('snow',))
+                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',), snow=('snow',),
+                  # Cliff faces too: one cliff texture on every face showed the same strip everywhere (owner
+                  # 2026-12-11: "so repeated and not natural"). EA's mountain maps lay 17-28 textures on steep
+                  # ground, the commonest on 27-64% of it, and map almost none (Grey Mountains, Ettenmoors,
+                  # Blue Mountain; combtest/cliffmix.py). Its companions are laid as ground, unmapped, like EA's.
+                  cliff=('cliff', 'rock'))
 MAX_TEXTURES = 36      # official maps: median 31, up to 94
 MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
 VARIANT_SHARE = .45    # of a role's ground, laid in its companions
