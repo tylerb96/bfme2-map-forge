@@ -1021,7 +1021,7 @@ button.tool.on, button.tool.on:hover:not(:disabled) {
 .view.active { display: block; }
 .parchment { background: var(--parchment) radial-gradient(circle at 50% 40%, #efe3c2, #d4be8e); display: none; place-items: center; }
 .parchment.active { display: grid; }
-.parchment img { width: 78%; filter: drop-shadow(0 6px 14px rgba(40, 26, 8, .35)); }
+.parchment img { width: 78%; height: 78%; object-fit: contain; image-rendering: auto; }
 
 /* Interactive Tactical Ruler & Base Spotlight Canvas Overlay */
 .plan-overlay-canvas {
@@ -2482,11 +2482,13 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .busy-maps { display: grid; gap: .5rem; width: min(560px, 82vw); margin: .25rem 0; text-align: left; }
-.bm-row { display: grid; grid-template-columns: 4.3rem 1fr; grid-template-rows: auto auto; column-gap: .7rem; row-gap: .18rem; align-items: center; }
+.busy-maps.single { width: min(440px, 82vw); }
+.bm-row { display: grid; grid-template-columns: 4.3rem 1fr auto; grid-template-rows: auto auto; column-gap: .65rem; row-gap: .22rem; align-items: center; }
 .bm-name { grid-row: 1 / 3; font-weight: 700; color: var(--gold-2); font-size: .86rem; font-variant-numeric: tabular-nums; }
-.bm-bar { height: 8px; border-radius: 999px; background: var(--well); border: 1px solid var(--line); overflow: hidden; }
-.bm-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ember), var(--gold-2)); transition: width .7s ease; }
-.bm-stage { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-bar { grid-column: 2; grid-row: 1; height: 8px; border-radius: 999px; background: var(--well); border: 1px solid var(--line); overflow: hidden; }
+.bm-pct { grid-column: 3; grid-row: 1; font-size: .74rem; font-weight: 600; color: var(--gold-2); font-variant-numeric: tabular-nums; min-width: 2.3rem; text-align: right; }
+.bm-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ember), var(--gold-2)); transition: width .55s ease; }
+.bm-stage { grid-column: 2 / 4; grid-row: 2; font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bm-row.done .bm-bar i { background: var(--ok); }
 .bm-row.failed .bm-bar i { background: var(--bad); width: 100% !important; }
 .bm-row.waiting .bm-stage, .bm-row.dropped .bm-stage { opacity: .65; }
@@ -2523,7 +2525,9 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
 .map-modal-bar strong { font-family: var(--serif); font-size: 1rem; }
 .map-modal-bar button { margin-left: auto; }
 .map-modal-body { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: .6rem; }
+.map-modal-body.parchment-modal { background: var(--parchment) radial-gradient(circle at 50% 40%, #efe3c2, #d4be8e); }
 .map-modal-body img { height: 100%; max-width: 100%; aspect-ratio: 1 / 1; object-fit: contain; border-radius: 8px; }
+.map-modal-body.parchment-modal img { height: 84%; border-radius: 0; image-rendering: auto; }
 
 .guide {
   position: fixed; inset: 3vh 4vw; z-index: 60; display: flex; flex-direction: column;

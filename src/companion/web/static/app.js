@@ -1732,22 +1732,32 @@ function busy(on, total) {
 function renderBusyMaps(maps, workers) {
   clearInterval(stageTimer);
   const box = $('busy-maps');
+  const single = maps.length === 1;
   $('busy-stage').classList.add('hidden');
   box.classList.remove('hidden');
-  const done = maps.filter((m) => m.state === 'done').length;
-  $('busy-count').textContent = `${done} of ${maps.length} forged`;
-  $('busy-hint').textContent = `${workers} at a time - usually 20–60 seconds a map side by side`;
-  if (!stopRequested) $('busy-stop').textContent = 'Stop - finish the maps under way';
+  box.classList.toggle('single', single);
+  $('busy-count').classList.toggle('hidden', single);
+  if (!single) {
+    const done = maps.filter((m) => m.state === 'done').length;
+    $('busy-count').textContent = `${done} of ${maps.length} forged`;
+    $('busy-hint').textContent = `${workers} at a time - usually 20–60 seconds a map side by side`;
+    if (!stopRequested) $('busy-stop').textContent = 'Stop - finish the maps under way';
+  } else {
+    $('busy-hint').textContent = 'Usually 10–40 seconds a map';
+  }
   if (box.children.length !== maps.length) {
-    box.innerHTML = maps.map((_, k) => `<div class="bm-row"><span class="bm-name">Map ${k + 1}</span>`
-      + '<div class="bm-bar"><i></i></div><span class="bm-stage"></span></div>').join('');
+    box.innerHTML = maps.map((_, k) => `<div class="bm-row"><span class="bm-name">${single ? 'Forging' : `Map ${k + 1}`}</span>`
+      + '<div class="bm-bar"><i></i></div><span class="bm-pct"></span><span class="bm-stage"></span></div>').join('');
   }
   maps.forEach((m, k) => {
     const row = box.children[k];
     row.className = `bm-row ${m.state}`;
-    row.querySelector('.bm-bar i').style.width = `${Math.round((m.state === 'done' ? 1 : m.fraction) * 100)}%`;
+    const pct = Math.round((m.state === 'done' ? 1 : (m.fraction || 0)) * 100);
+    row.querySelector('.bm-bar i').style.width = `${pct}%`;
     row.querySelector('.bm-stage').textContent = m.state === 'waiting' ? 'Waiting for a free worker'
       : m.state === 'dropped' ? 'Not made (stopped)' : m.stage;
+    const pctEl = row.querySelector('.bm-pct');
+    if (pctEl) pctEl.textContent = (m.state === 'waiting' || m.state === 'dropped') ? '' : `${pct}%`;
   });
 }
 function busyCount(k, total) {
@@ -1810,12 +1820,34 @@ async function create(seedOverride, count) {
       const body = requestBody(seedOverride);
       if (randomMode) body.polygon = spotPolygon(await drawRandomSpot());
       if (body.seed !== null && body.seed !== undefined && k > 0) body.seed += k;
-      busyCount(k + 1, total);
-      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const progressId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      renderBusyMaps([{ state: 'forging', fraction: 0.03, stage: 'Raising the land' }], 1);
+      let pollDone = false;
+      const pollTimer = setInterval(async () => {
+        if (pollDone) return;
+        try {
+          const pr = await fetch(`/api/generate/progress/${progressId}`);
+          if (!pr.ok || pollDone) return;
+          const st = await pr.json();
+          if (!pollDone && st && st.stage) renderBusyMaps([st], 1);
+        } catch (_) {}
+      }, 350);
+      let response;
+      try {
+        response = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Progress-Id': progressId },
+          body: JSON.stringify(body),
+        });
+      } finally {
+        pollDone = true;
+        clearInterval(pollTimer);
+      }
       if (!response.ok) {
         toast('Generation failed: ' + await errorText(response), true);
         break;
       }
+      renderBusyMaps([{ state: 'done', fraction: 1.0, stage: 'Done' }], 1);
       const result = await response.json();
       if (!made.length) rememberLastForge(lastSettings);
       made.push(result);
@@ -2922,6 +2954,7 @@ document.querySelectorAll('.vtab').forEach((t) => {
     $('measure-btn').classList.toggle('hidden', t.dataset.view !== 'preview');
     $('edit-map-btn')?.classList.toggle('hidden', t.dataset.view !== 'preview' || !window.StudioEditor?.isEnabled());
     $('plan-overlay-canvas').classList.toggle('hidden', t.dataset.view !== 'preview');
+    if (t.dataset.view !== 'preview') $('ruler-readout')?.classList.add('hidden');
     if (t.dataset.view !== 'preview' && measureMode) toggleMeasure(false);
     if (t.dataset.view !== 'preview' && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
     $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
@@ -3249,7 +3282,10 @@ function showMapTip(m, event) {
 }
 ['view-preview', 'modal-preview'].forEach((id) => {
   const img = $(id);
-  img.addEventListener('mousemove', (e) => { if (!measureMode || id === 'modal-preview') showMapTip(markerAt(img, e), e); });
+  img.addEventListener('mousemove', (e) => {
+    if (id === 'modal-preview' && $('map-modal').dataset.mode !== 'preview') return;
+    if (!measureMode || id === 'modal-preview') showMapTip(markerAt(img, e), e);
+  });
   img.addEventListener('mouseleave', () => mapTip.classList.add('hidden'));
 });
 
@@ -3275,7 +3311,31 @@ function setOverlay(kind) {
 }
 document.querySelectorAll('#overlay-bar .ovl').forEach((b) => { b.onclick = () => setOverlay(b.dataset.overlay); });
 
-function openPlan() { if (!current) return; $('modal-preview').src = $('view-preview').src; openOverlay('map-modal'); }
+function openPlan() {
+  if (!current) return;
+  const activeTab = document.querySelector('.vtab.active')?.dataset.view || 'preview';
+  const modal = $('map-modal');
+  const body = modal.querySelector('.map-modal-body');
+  const titleEl = modal.querySelector('.map-modal-bar strong');
+  const hintEl = modal.querySelector('.map-modal-bar .small');
+  const mode = (activeTab === 'minimap' || activeTab === 'origin') ? activeTab : 'preview';
+  modal.dataset.mode = mode;
+  body?.classList.toggle('parchment-modal', mode === 'minimap');
+  if (mode === 'minimap') {
+    $('modal-preview').src = $('view-minimap').src;
+    if (titleEl) titleEl.textContent = 'Lobby minimap';
+    if (hintEl) hintEl.textContent = 'How the map appears on parchment in the BFME2 skirmish lobby';
+  } else if (mode === 'origin') {
+    $('modal-preview').src = $('view-origin').src;
+    if (titleEl) titleEl.textContent = 'Origin in Middle-earth';
+    if (hintEl) hintEl.textContent = 'Where on the War Table this map was drawn from';
+  } else {
+    $('modal-preview').src = $('view-preview').src;
+    if (titleEl) titleEl.textContent = 'Plan';
+    if (hintEl) hintEl.textContent = 'Hover over anything on the map for details';
+  }
+  openOverlay('map-modal');
+}
 $('enlarge-btn').onclick = openPlan;
 $('view-preview').addEventListener('click', () => { if (!measureMode && !window.StudioEditor?.isEditing()) openPlan(); });
 $('map-modal-close').onclick = () => closeOverlay('map-modal');
@@ -4852,6 +4912,10 @@ async function init() {
         const src = overlayShown ? `/api/projects/${current.project_id}/overlay/${overlayShown}.png` : current.preview_url;
         $('view-preview').src = src + bust;
         $('view-minimap').src = current.minimap_url + bust;
+        if (current.source === 'library') {
+          $('save-btn')?.classList.remove('hidden');
+          $('save-later-btn')?.classList.remove('hidden');
+        }
         if (view3d && view3d.id === current.project_id) close3d();
         renderIntel(current);
         window._refreshHeroTags?.(current);

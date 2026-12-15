@@ -609,6 +609,24 @@ def main():
             page.click('.tab[data-tab="water"]')
             page.click('.seg[data-name="water"] button >> text=Great lake')
             page.click('#create-btn')
+            try:
+                page.wait_for_function(
+                    "() => { const rows = document.querySelectorAll('#busy-maps .bm-row');"
+                    " return rows.length === 1 && parseFloat(rows[0].querySelector('.bm-bar i').style.width) >= 15"
+                    " && rows[0].querySelector('.bm-stage').textContent.trim().length > 0; }",
+                    timeout=90000,
+                )
+                single_bar = page.eval_on_selector(
+                    '#busy-maps .bm-row',
+                    'r => [r.querySelector(".bm-bar i").style.width, r.querySelector(".bm-stage").textContent, r.querySelector(".bm-pct")?.textContent || ""]',
+                )
+                if shots:
+                    page.locator('#busy .busy-box').screenshot(path=str(shots / 'busy_single.png'))
+                check('single-map forge popup shows live progress bar, percent, and stage',
+                      bool(single_bar and float(single_bar[0].rstrip('%')) >= 15 and single_bar[1] and single_bar[2].endswith('%')),
+                      str(single_bar))
+            except Exception as error:
+                check('single-map forge popup shows live progress bar, percent, and stage', False, str(error)[:200])
             page.wait_for_function("() => document.querySelector('#result-tags').textContent.includes('players')",
                                    timeout=180000)
             page.wait_for_timeout(1000)
@@ -932,6 +950,13 @@ def main():
             page.fill('#ed-asset-search', 'mill')
             asset_hits = len(page.query_selector_all('#ed-asset-list .ed-asset-item'))
             page.fill('#ed-asset-search', '')
+            # Place a Ruined Watchtower on valid ground so we can verify its Inspect hover tooltip after Done
+            wt_spots = find_valid_uvs(1)
+            page.click('#ed-asset-list .ed-asset-item[data-tpl="RuinedTower"]')
+            page.select_option('#ed-mirror', 'off')
+            u_wt, v_wt = wt_spots[0]
+            page.mouse.click(ed_box['x'] + ed_box['width'] * u_wt, ed_box['y'] + ed_box['height'] * v_wt)
+            wait_ed_idle()
             check('Curated Scene Stamper, Roll variant, Rotation, and Asset Search all work cleanly',
                   'total' in sc_txt and not sc_txt.startswith('0 matches (0') and roll_lbl.startswith('#') and asset_hits >= 1,
                   f'sc={sc_txt}, roll={roll_lbl}, hits={asset_hits}')
@@ -967,6 +992,60 @@ def main():
             check('Done button exits Edit Mode cleanly back to Tactical Dossier',
                   not page.is_visible('#editor-workbench') and page.is_visible('#dossier-tabs')
                   and not page.eval_on_selector('#result-pane', 'e => e.classList.contains("editing-mode")'))
+            # Hovering the editor-placed Ruined Watchtower back in Inspect mode must display its tooltip
+            wt_tip = page.evaluate("""() => {
+                const m = (current && current.markers || []).find(x => x.name === 'Ruined Watchtower');
+                if (!m) return null;
+                const r = document.querySelector('#view-preview').getBoundingClientRect();
+                return [r.left + m.at[0] * r.width, r.top + m.at[1] * r.height];
+            }""")
+            wt_shown = ''
+            if wt_tip:
+                page.mouse.move(wt_tip[0], wt_tip[1])
+                page.wait_for_timeout(150)
+                wt_shown = page.inner_text('.map-tip') if page.is_visible('.map-tip') else ''
+                if shots:
+                    page.screenshot(path=str(shots / 'watchtower_hover.png'))
+            check('Hovering an editor-placed Ruined Watchtower in Inspect shows its tooltip',
+                  bool(wt_tip and 'Ruined Watchtower' in wt_shown and 'garrison' in wt_shown.lower()),
+                  f'tip={wt_tip}, shown={wt_shown!r}')
+
+            # Edited Lobby minimap renders authentic sepia ink on transparent alpha & enlarges on parchment
+            page.click('.vtab[data-view="minimap"]')
+            page.wait_for_function("() => { const i = document.querySelector('#view-minimap'); return i && i.complete && i.naturalWidth >= 128; }", timeout=10000)
+            mini_check = page.evaluate("""() => {
+                const img = document.querySelector('#view-minimap');
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth; c.height = img.naturalHeight;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                let trans = 0, ink = 0, badRgb = 0;
+                for (let k = 0; k < d.length; k += 4) {
+                    const a = d[k + 3];
+                    if (a === 0) trans++;
+                    else if (a >= 90) {
+                        ink++;
+                        if (Math.abs(d[k] - 76) > 8 || Math.abs(d[k + 1] - 44) > 8 || Math.abs(d[k + 2] - 1) > 8) badRgb++;
+                    }
+                }
+                return { w: c.width, h: c.height, trans, ink, badRgb };
+            }""")
+            if shots:
+                page.screenshot(path=str(shots / 'lobby_minimap_edited.png'))
+            page.click('#enlarge-btn')
+            page.wait_for_selector('#map-modal:not(.hidden)', timeout=5000)
+            modal_mini_ok = page.evaluate("""() => (
+                document.querySelector('#map-modal').dataset.mode === 'minimap'
+                && document.querySelector('#map-modal .map-modal-body').classList.contains('parchment-modal')
+                && document.querySelector('#map-modal .map-modal-bar strong').textContent.includes('Lobby minimap')
+            )""")
+            page.click('#map-modal-close')
+            page.click('.vtab[data-view="preview"]')
+            check('Edited Lobby minimap shows authentic sepia ink on parchment and Enlarge opens minimap on parchment',
+                  mini_check['w'] == 256 and mini_check['trans'] > 500 and mini_check['ink'] > 300
+                  and mini_check['badRgb'] == 0 and modal_mini_ok,
+                  f'mini={mini_check}, modal={modal_mini_ok}')
 
             # Settings toggle can disable & re-enable Studio Map Editor cleanly
             page.click('#settings-btn')

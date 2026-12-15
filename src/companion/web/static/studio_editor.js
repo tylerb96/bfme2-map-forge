@@ -750,7 +750,7 @@
       return 'site';
     }
     if (t === 'add_lair') return 'lair';
-    if (t === 'add_asset') return 'asset';
+    if (t === 'add_asset') return (tpl === 'RuinedTower') ? 'site' : 'asset';
     if (t === 'stamp_scene') return ($('ed-scene-kind')?.value === 'dock') ? 'dock' : 'scene';
     return null;
   }

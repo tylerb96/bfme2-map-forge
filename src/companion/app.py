@@ -322,16 +322,73 @@ class GenerateRequest(BaseModel):
                       'crater', 'vales', 'dunes', 'drumlins', 'badlands'] = 'auto'
 
 
+_SINGLE_PROGRESS: dict[str, dict] = {}
+_SINGLE_PROGRESS_LOCK = threading.Lock()
+
+
+def _set_single_progress(progress_id: str, **fields):
+    if not progress_id:
+        return
+    with _SINGLE_PROGRESS_LOCK:
+        entry = _SINGLE_PROGRESS.setdefault(
+            progress_id, {'state': 'forging', 'fraction': 0.03, 'stage': 'Raising the land'},
+        )
+        entry.update(fields)
+        if len(_SINGLE_PROGRESS) > 24:
+            for old_key in list(_SINGLE_PROGRESS.keys())[:-16]:
+                _SINGLE_PROGRESS.pop(old_key, None)
+
+
+@app.get('/api/generate/progress/{progress_id}')
+async def generate_progress(progress_id: str):
+    """Live stage + fraction for a single-map forge, matching the multi-map progress bars."""
+    with _SINGLE_PROGRESS_LOCK:
+        entry = _SINGLE_PROGRESS.get(progress_id)
+        if entry is None:
+            return {'state': 'forging', 'fraction': 0.03, 'stage': 'Raising the land'}
+        return dict(entry)
+
+
 @app.post('/api/generate')
-def generate(req: GenerateRequest):
+def generate(req: GenerateRequest, request: Request):
     """Forge a map from the page's settings and keep it as a project the
     page can preview, rename, install or export."""
     from companion import forging
+    progress_id = (request.headers.get('x-progress-id') or '').strip()
+    prev_progress = pipeline.PROGRESS
+    if progress_id:
+        _set_single_progress(progress_id, state='forging', fraction=0.03, stage='Raising the land')
+
+        def _report(fraction, label):
+            base, sep, tried = str(label).partition(' (try ')
+            stage = f'{base} - try {tried.rstrip(")")}' if sep else base
+            _set_single_progress(
+                progress_id,
+                state='forging',
+                fraction=round(max(0.03, min(0.96, float(fraction))), 3),
+                stage=stage,
+            )
+
+        pipeline.PROGRESS = _report
     try:
         result = forging.forge(req.model_dump())
     except forging.BadRequest as error:
+        if progress_id:
+            _set_single_progress(progress_id, state='failed', fraction=1.0, stage='Failed')
         raise HTTPException(400, str(error))
-    return _register(result)
+    except Exception:
+        if progress_id:
+            _set_single_progress(progress_id, state='failed', fraction=1.0, stage='Failed')
+        raise
+    finally:
+        if progress_id:
+            pipeline.PROGRESS = prev_progress
+    if progress_id:
+        _set_single_progress(progress_id, state='forging', fraction=0.97, stage='Preparing preview & dossier')
+    out = _register(result)
+    if progress_id:
+        _set_single_progress(progress_id, state='done', fraction=1.0, stage='Done')
+    return out
 
 
 def _taken_names():
@@ -838,7 +895,7 @@ SITE_NAMES = {
     'Inn': ('Inn', 'A capturable inn: send a unit to take it.'),
     'SignalFire': ('Signal fire', 'A capturable signal fire: send a unit to take it.'),
     'ShipWright': ('Port (ShipWright)', 'A capturable port on the lake shore: take it to build ships.'),
-    'RuinedTower': ('Ruined tower', 'An old tower by a pass: garrison it with troops and it shoots at whoever comes through.'),
+    'RuinedTower': ('Ruined Watchtower', 'A garrisonable neutral watchtower: garrison it with infantry and it fires at nearby enemies.'),
 }
 PLACE_NAMES = {
     'settlement': ('Hamlet', 'Houses and fields - scenery.'),
@@ -903,6 +960,65 @@ def _markers(result):
     for x, y in result.fords:
         out.append(dict(kind='ford', name='Ford', detail='Shallow water where the road crosses: armies can wade here.',
                         at=pos(x, y), r=0))
+
+    # Editor-placed bridges, garrisonable towers, landmarks/assets, and curated scene groups
+    if getattr(result, 'map', None) is not None:
+        from companion import studio_editor as _se, studio_terrain as _st
+        asset_meta = _se.SINGLE_ASSET_BY_TEMPLATE
+        site_coords = [(float(sx), float(sy)) for _, sx, sy, *_ in result.placed_sites]
+        scene_clusters: dict[str, list[tuple[float, float]]] = {}
+        for o in result.map.objects():
+            tpl = o.get('template', '')
+            ox, oy = float(o.get('x', 0.0)), float(o.get('y', 0.0))
+            if not (0.0 <= ox <= ex and 0.0 <= oy <= ey):
+                continue
+            props = {p[0]: p[2] for p in o.get('properties', ())}
+            layer = str(props.get('objectLayer') or '')
+            if layer.startswith('SceneGrp:'):
+                scene_clusters.setdefault(layer[9:], []).append((ox, oy))
+                continue
+            if tpl in _st.BRIDGE_KITS:
+                kit = _st.BRIDGE_KITS[tpl]
+                sc = float(props.get('objectPrototypeScale', 1.0) or 1.0)
+                blen = round(kit['length'] * sc)
+                bwid = round(kit['width'] * sc)
+                out.append(dict(
+                    kind='place',
+                    name=kit.get('label') or tpl,
+                    detail=f'Walkable bridge ({blen}×{bwid} u) — armies cross freely here.',
+                    at=pos(ox, oy), r=0,
+                ))
+            elif tpl in _se.GARRISON_TEMPLATES:
+                if all(math.hypot(ox - sx, oy - sy) > 25.0 for sx, sy in site_coords):
+                    name, what = SITE_NAMES.get(tpl, (tpl, 'A garrisonable neutral tower.'))
+                    i, d = nearest_base(ox, oy)
+                    closest = f' Closest fortress: {who(i)}, {round(d):,} away.' if i is not None else ''
+                    out.append(dict(kind='site', name=name, detail=f'{what}{closest}', at=pos(ox, oy), r=0))
+                    site_coords.append((ox, oy))
+            elif layer in ('EditorAsset', 'Landmarks'):
+                meta = asset_meta.get(tpl)
+                if meta:
+                    aname = meta['label']
+                    adetail = f"{meta['category']} — placed on the map."
+                else:
+                    aname = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', tpl.replace('_', ' ')).strip()
+                    adetail = 'Placed landmark / prop.'
+                out.append(dict(kind='place', name=aname, detail=adetail, at=pos(ox, oy), r=0))
+
+        ed_scenes = getattr(result, 'editor_scenes', None) or {}
+        for gid, pts in scene_clusters.items():
+            cx = sum(px for px, _ in pts) / len(pts)
+            cy = sum(py for _, py in pts) / len(pts)
+            meta_s = ed_scenes.get(gid) or {}
+            sname = meta_s.get('label') or 'Curated Scene'
+            skind = meta_s.get('kind') or 'scenery'
+            n_pcs = len(pts)
+            out.append(dict(
+                kind='place',
+                name=sname,
+                detail=f'Stamped {skind} scene ({n_pcs} piece{"s" if n_pcs != 1 else ""}).',
+                at=pos(cx, cy), r=0,
+            ))
     for lake in result.lakes:
         x, y = lake['center']
         if lake.get('moat'):

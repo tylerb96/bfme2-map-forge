@@ -143,8 +143,8 @@ def list_maps(root: Path, include_inactive: bool = True):
     return sorted(out, key=lambda m: -m['modified'])
 
 
-def _picture_in_folder(folder: Path):
-    """The map's minimap drawing on parchment (a PIL image) from a map folder, or None."""
+def _minimap_rgba_in_folder(folder: Path):
+    """The map's raw RGBA minimap drawing (preserving transparency for parchment display), or None."""
     from PIL import Image
     stem = _map_file(folder).stem
     ini = _ini_text(folder)
@@ -163,10 +163,51 @@ def _picture_in_folder(folder: Path):
             # down. Other maps' pictures are left as they come.
             if forged:
                 art = art.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-            sheet = Image.new('RGBA', art.size, (232, 216, 172, 255))
-            sheet.alpha_composite(art)
-            return sheet.convert('RGB')
+            return art
     return None
+
+
+def _picture_in_folder(folder: Path):
+    """The map's minimap drawing on parchment (a PIL RGB image) from a map folder, or None."""
+    from PIL import Image
+    art = _minimap_rgba_in_folder(folder)
+    if art is None:
+        return None
+    sheet = Image.new('RGBA', art.size, (232, 216, 172, 255))
+    sheet.alpha_composite(art)
+    return sheet.convert('RGB')
+
+
+def _render_minimap_from_map(m, starts, below: bool = False):
+    """Render an authentic sepia-ink RGBA lobby minimap straight from a parsed .map
+    when a loose .map upload has no accompanying .tga file."""
+    import numpy as np
+    from types import SimpleNamespace
+    from companion.generation import minimap as minimap_module
+    from companion import studio_terrain as st, studio_editor as se
+    hm = m.heightmap()
+    z = np.asarray(hm['elevations'], dtype=np.float32) * 0.0390625
+    b = int(hm['border'])
+    H, W = z.shape
+    x, y = st.world_coords(H, W, b)
+    sl = st.slope_of(z)
+    sd = np.full((H, W), 1e9, dtype=np.float32)
+    for sx, sy in (starts or ()):
+        sd = np.minimum(sd, np.hypot(x - sx, y - sy))
+    wl, has_w = se._read_water_level(m)
+    eff_wl = float(wl) if (has_w and wl is not None) else None
+    rock = None
+    if below:
+        _, rock, _ = st.underground_masks(z, np.zeros((H, W), dtype=np.int8))
+    objs = list(m.objects())
+    road_lines = se._extract_minimap_roads(objs)
+    mini_t = SimpleNamespace(
+        z=z, slope=sl, border=b,
+        width=max(1, W - 2 * b), height=max(1, H - 2 * b),
+        start_dist=sd, water_level=eff_wl, rock=rock,
+        corridors=[], road_lines=road_lines,
+    )
+    return minimap_module.render(mini_t, size=minimap_module.SIZE)
 
 
 def picture(root: Path, name: str):
@@ -844,12 +885,13 @@ def _analyze_folder_for_studio(project_dir: Path, folder_name: str, source: str 
     # Render crisp top-down Plan image & lobby minimap into project_dir
     preview_img = preview_module.render_map(m, size=900)
     preview_img.convert('RGB').save(project_dir / 'preview.png')
-    minimap_img = _picture_in_folder(project_dir)
+    minimap_img = _minimap_rgba_in_folder(project_dir)
     if minimap_img is None:
-        # Parchment-framed fallback minimap when a loose .map or custom map has no .tga
-        thumb = preview_img.convert('RGB').resize((256, 256), Image.Resampling.LANCZOS)
-        minimap_img = thumb
-    minimap_img.convert('RGB').save(project_dir / 'minimap.png')
+        try:
+            minimap_img = _render_minimap_from_map(m, starts, below=(realm == 'underground'))
+        except Exception:
+            minimap_img = preview_img.convert('RGBA').resize((256, 256), Image.Resampling.LANCZOS)
+    minimap_img.convert('RGBA').save(project_dir / 'minimap.png')
 
     return SimpleNamespace(
         title=title,

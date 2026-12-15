@@ -698,11 +698,89 @@ def main() -> int:
               and 'laid' in s_prd['message'].lower(),
               f'sm_len={len(sm_pts)}, conn={s_pf["guardrail"]["connected"]}, rd={s_prd["message"]}')
 
-        # 18. Lazy disk flush (RefPack + minimap TGA + map.ini)
+        # Hover markers in Inspect for Watchtower (RuinedTower), Single Assets, Bridges, Scenes & Fords
+        from companion import app as web_app
+        proj_mk = _make_project(tmp, below=False)
+        studio_editor.state_payload('mk1', proj_mk)
+        smk1 = studio_editor.apply_action('mk1', proj_mk, 'add_object', {'template': 'RuinedTower', 'u': 0.22, 'v': 0.82})
+        smk2 = studio_editor.apply_action('mk1', proj_mk, 'add_object', {'template': 'LB_LightHouse', 'u': 0.78, 'v': 0.22})
+        smk3 = studio_editor.apply_action('mk1', proj_mk, 'add_bridge', {'u0': 0.48, 'v0': 0.75, 'u1': 0.72, 'v1': 0.75, 'template': 'ShireBridge'})
+        smk4 = studio_editor.apply_action('mk1', proj_mk, 'stamp_scene', {'kind': 'ruin', 'culture': 'gondor', 'u': 0.78, 'v': 0.82})
+        markers = web_app._markers(proj_mk['result'])
+        mk_names = [m['name'] for m in markers]
+        wt_obj = next((o for o in proj_mk['editor'].objects if o['template'] == 'RuinedTower'), None)
+        wt_owner = dict((p[0], p[2]) for p in wt_obj['properties']).get('originalOwner') if wt_obj else None
+        check('Ruined Watchtower, Single Assets, Bridges & Scenes emit Inspect hover markers and neutral garrison owner',
+              'Ruined Watchtower' in mk_names
+              and 'Harbour Lighthouse' in mk_names
+              and 'Shire Arched Bridge' in mk_names
+              and any('Ruin' in n for n in mk_names)
+              and wt_owner == 'PlyrNeutral/teamPlyrNeutral',
+              f'names={mk_names}, wt_owner={wt_owner}')
+
+        # Lobby minimap integrity after edits (surface + underground + roads + TGA export)
+        from companion.generation import minimap as minimap_mod
+        mini_arr = np.asarray(proj_mk['result'].minimap_image)
+        ink_rgb = np.array(minimap_mod.INK, dtype=np.uint8)
+        mini_rgb_ok = bool(np.all(mini_arr[:, :, :3] == ink_rgb))
+        mini_alpha = mini_arr[:, :, 3]
+        mini_has_trans = bool((mini_alpha == 0).sum() > 1000)
+        mini_has_ink = bool((mini_alpha >= 100).sum() > 500)
+        studio_editor.flush_to_disk(proj_mk)
+        tga_files = {p.name: p.stat().st_size for p in proj_mk['dir'].glob('*.tga')}
+        art_tga = next((p for p in proj_mk['dir'].glob('*_art.tga')), None)
+        tga_size_ok = bool(art_tga and art_tga.stat().st_size == 65580)
+        ini_lines = (proj_mk['dir'] / 'map.ini').read_text(encoding='cp1252').splitlines()
+        no_dup_title = not (len(ini_lines) >= 2 and ini_lines[0].startswith('; ') and ini_lines[1].startswith('; ') and '; forge-settings:' not in ini_lines[1])
+        # Underground minimap after cavern edit also renders authentic sepia ink
+        ug_mini = np.asarray(proj_ug['result'].minimap_image)
+        ug_mini_ok = bool(ug_mini.shape == (256, 256, 4) and np.all(ug_mini[:, :, :3] == ink_rgb) and (ug_mini[:, :, 3] >= 180).sum() > 500)
+        check('Edited Lobby minimap renders authentic sepia ink on alpha (surface & underground) and writes 65,580-byte _art.tga',
+              mini_arr.shape == (256, 256, 4) and mini_rgb_ok and mini_has_trans and mini_has_ink
+              and tga_size_ok and no_dup_title and ug_mini_ok,
+              f'shape={mini_arr.shape}, rgb_ok={mini_rgb_ok}, trans={(mini_alpha==0).sum()}, ink={(mini_alpha>=100).sum()}, tga={tga_files}, ug={ug_mini_ok}, ini0={ini_lines[:2]}')
+
+        # 18. Lazy disk flush (RefPack + minimap TGA + map.ini) — including freshly cloned variants without an open session
         studio_editor.flush_to_disk(proj)
         check('flush_to_disk writes final .map, .tga minimaps, and clears editor_dirty',
               not proj.get('editor_dirty') and any(proj['dir'].glob('*.map'))
               and any(proj['dir'].glob('*.tga')))
+
+        # Undo restores StandingWaterAreas (multi-plane waterfalls) & profile.weights; direct flush works on cloned variants
+        proj_wf2 = _make_project(tmp, below=False)
+        from mapworkshop.formats.water import standing_water as _sw
+        from mapworkshop.mapkit.graphics import records as _recs
+        wf_areas = [
+            dict(id=1, name='Water', layer='Water', uv_speed=.035, additive=0, bump_texture='WaterRippleBump.tga',
+                 sky_texture='SkyEnv.tga', points=[(-300, -300), (3300, -300), (3300, 3300), (-300, 3300)],
+                 water_height=40, shader='wtr_Riv_pond.W3D', depth_colors='LUTDepthTint.tga'),
+            dict(id=2, name='tarn', layer='Water', uv_speed=.03, additive=0, bump_texture='WaterRippleBump.tga',
+                 sky_texture='SkyEnv.tga', points=[(100, 100), (200, 100), (200, 200), (100, 200)],
+                 water_height=165, shader='wtr_Riv03.W3D', depth_colors='LUTDepthTint.tga'),
+        ]
+        proj_wf2['result'].map.chunk('StandingWaterAreas').data = _sw(wf_areas)
+        studio_editor.state_payload('wf_undo', proj_wf2)
+        orig_w2 = dict(proj_wf2['result'].profile.weights)
+        studio_editor.apply_action('wf_undo', proj_wf2, 'set_water_level', {'enabled': False})
+        studio_editor.apply_action('wf_undo', proj_wf2, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': False})
+        studio_editor.apply_action('wf_undo', proj_wf2, 'undo', {})
+        studio_editor.apply_action('wf_undo', proj_wf2, 'undo', {})
+        restored_areas = list(_recs(proj_wf2['result'].map, 'StandingWaterAreas'))
+        clone_res = studio_editor.clone_variant_result('wf_undo', proj_wf2, 'DirectFlushClone')
+        clone_dir = tmp / 'direct_flush_clone'
+        from companion import maps_library as _ml
+        _ml.write_studio_working_files(clone_dir, clone_res, write_map=True, write_origin=True, clear_caches=False)
+        clone_proj = {'result': clone_res, 'dir': clone_dir, 'editor_dirty': True}
+        studio_editor.flush_to_disk(clone_proj)
+        clone_art = next((p for p in clone_dir.glob('*_art.tga')), None)
+        clone_map = next((p for p in clone_dir.glob('*.map')), None)
+        check('Undo restores multi-plane StandingWaterAreas & profile.weights; direct flush packs cloned variant + _art.tga',
+              len(restored_areas) == 2 and any(a['water_height'] == 165 for a in restored_areas)
+              and dict(proj_wf2['result'].profile.weights) == orig_w2
+              and not clone_proj.get('editor_dirty')
+              and clone_art is not None and clone_art.stat().st_size == 65580
+              and clone_map is not None and clone_map.read_bytes()[:4] == b'EAR\x00',
+              f'areas={len(restored_areas)}, weights={proj_wf2["result"].profile.weights}, art={clone_art}')
 
     total = passed + failed
     print(f'\n{passed}/{total} studio editor tests passed')

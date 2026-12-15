@@ -49,6 +49,7 @@ def _next_uid(prefix: str = 'Ed') -> str:
 
 
 SITE_TEMPLATES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
+GARRISON_TEMPLATES = ('RuinedTower',)
 LAIR_TEMPLATES = (
     'WargLair', 'CaveTrollLair', 'CaveTrollLairSnow', 'BarrowWightLair',
     'SpiderLair', 'FireDrakeLair', 'MoriarGoblinLair', 'MoriarGoblinLairSnow',
@@ -92,6 +93,7 @@ SINGLE_ASSET_LIBRARY = [
     {'template': 'Barrel', 'label': 'Supply Barrel', 'category': 'Props & Camps'},
     {'template': 'Bones04', 'label': 'Scattered Bones', 'category': 'Battlefield'},
 ]
+SINGLE_ASSET_BY_TEMPLATE = {a['template']: a for a in SINGLE_ASSET_LIBRARY}
 
 # Region road/trail templates (fallback-safe retail SAGE road names)
 ROAD_TEMPLATES = {
@@ -373,6 +375,32 @@ def mirror_segments(a: tuple[float, float], b: tuple[float, float], mode: str,
     return out or [(a, b)]
 
 
+def _chunk_bytes(m, chunk_name: str) -> bytes | None:
+    """Safely read raw bytes of a named top-level chunk if present in Map `m`."""
+    try:
+        names = {m.names[c.name_id] for c in m.chunks}
+        if chunk_name in names:
+            return bytes(m.chunk(chunk_name).data)
+    except Exception:
+        pass
+    return None
+
+
+def _restore_chunk_bytes(m, chunk_name: str, data: bytes | None, default_version: int = 2):
+    """Restore raw bytes of a named chunk in Map `m` (used on Undo/Redo/Reset/Revert)."""
+    if data is None:
+        return
+    try:
+        from mapworkshop.mapkit import blank
+        names = {m.names[c.name_id] for c in m.chunks}
+        if chunk_name in names:
+            m.chunk(chunk_name).data = bytes(data)
+        else:
+            blank.add_chunk(m, chunk_name, version=default_version, data=bytes(data))
+    except Exception:
+        pass
+
+
 @dataclass
 class _Snapshot:
     label: str
@@ -388,6 +416,10 @@ class _Snapshot:
     scene_groups: dict
     scenery_stash: dict = field(default_factory=lambda: {'trees': [], 'shrubs': [], 'rocks': []})
     primary_region_override: str | None = None
+    fords: list[tuple[float, float]] = field(default_factory=list)
+    lighting_bytes: bytes | None = None
+    water_chunk_bytes: bytes | None = None
+    profile_weights: dict | None = None
 
 
 @dataclass
@@ -413,6 +445,10 @@ class EditorSession:
     scenery_base: dict = field(default_factory=lambda: {'trees': 0, 'shrubs': 0, 'rocks': 0})
     scenery_stash: dict = field(default_factory=lambda: {'trees': [], 'shrubs': [], 'rocks': []})
     primary_region_override: str | None = None
+    fords: list[tuple[float, float]] = field(default_factory=list)
+    lighting_bytes: bytes | None = None
+    water_chunk_bytes: bytes | None = None
+    profile_weights: dict | None = None
     baseline: _Snapshot | None = None
     history_base: _Snapshot | None = None
     history: list[dict] = field(default_factory=list)
@@ -443,6 +479,10 @@ class EditorSession:
             scene_groups=copy.deepcopy(self.scene_groups),
             scenery_stash=copy.deepcopy(self.scenery_stash),
             primary_region_override=self.primary_region_override,
+            fords=list(self.fords),
+            lighting_bytes=self.lighting_bytes,
+            water_chunk_bytes=self.water_chunk_bytes,
+            profile_weights=dict(self.profile_weights) if self.profile_weights is not None else None,
         )
 
     def restore(self, snap: _Snapshot):
@@ -458,6 +498,10 @@ class EditorSession:
         self.scene_groups = copy.deepcopy(snap.scene_groups)
         self.scenery_stash = copy.deepcopy(snap.scenery_stash)
         self.primary_region_override = snap.primary_region_override
+        self.fords = list(snap.fords)
+        self.lighting_bytes = snap.lighting_bytes
+        self.water_chunk_bytes = snap.water_chunk_bytes
+        self.profile_weights = dict(snap.profile_weights) if snap.profile_weights is not None else None
 
     def push_undo(self, label: str):
         self.undo_stack.append(self.snapshot(label))
@@ -542,6 +586,10 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
         ini=str(getattr(result, 'ini', None) or ''),
         objects=objs,
         scene_groups={},
+        fords=[(float(fx), float(fy)) for fx, fy in (getattr(result, 'fords', None) or [])],
+        lighting_bytes=_chunk_bytes(m, 'GlobalLighting'),
+        water_chunk_bytes=_chunk_bytes(m, 'StandingWaterAreas'),
+        profile_weights=dict(getattr(getattr(result, 'profile', None), 'weights', None) or {}),
     )
     sess.guardrail = _run_guardrail(sess)
     sess.budgets = _compute_budgets(sess)
@@ -878,12 +926,22 @@ def _paired_flag_index(sess: EditorSession, site_obj: dict) -> int | None:
 
 
 def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed: bool = True,
-                            water_changed: bool = False):
+                            water_changed: bool = False, restore_chunks: bool = False):
     """Commit EditorSession into `result.map`, refresh fast preview + plain `.map` + metadata."""
     from mapworkshop.mapkit import blank
 
     result = project['result']
     m = result.map
+
+    if restore_chunks:
+        _restore_chunk_bytes(m, 'GlobalLighting', sess.lighting_bytes, default_version=3)
+        if sess.water_chunk_bytes is not None:
+            _restore_chunk_bytes(m, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
+        elif water_changed:
+            _write_water_level(m, sess.water_level if sess.has_water else None)
+    elif water_changed:
+        _write_water_level(m, sess.water_level if sess.has_water else None)
+        sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
 
     if terrain_changed:
         blank.set_heights(m, sess.z)
@@ -899,8 +957,11 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
             # Fallback if a custom map has non-standard texture sizes
             blank.set_materials(m, sess.palette, sess.labels, blocked=imp, blend_edges=True)
 
-    if water_changed:
-        _write_water_level(m, sess.water_level if sess.has_water else None)
+    if sess.profile_weights is not None and getattr(result, 'profile', None) is not None:
+        try:
+            result.profile.weights = dict(sess.profile_weights)
+        except Exception:
+            pass
 
     m.set_objects(sess.objects)
 
@@ -916,7 +977,7 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
         ox, oy = float(o['x']), float(o['y'])
         if tpl in LAIR_TEMPLATES:
             placed_lairs.append((tpl, ox, oy, 1))
-        elif tpl in SITE_TEMPLATES:
+        elif tpl in SITE_TEMPLATES or tpl in GARRISON_TEMPLATES:
             placed_sites.append((tpl, ox, oy))
         elif tpl == 'FarmTemplate':
             owner_i = 0
@@ -928,6 +989,8 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.placed_lairs = placed_lairs
     result.placed_sites = placed_sites
     result.farms = farms
+    result.fords = list(sess.fords)
+    result.editor_scenes = {gid: dict(g) for gid, g in sess.scene_groups.items()}
     lair_cnt = {}
     for tpl_l, *_ in placed_lairs:
         lair_cnt[tpl_l] = lair_cnt.get(tpl_l, 0) + 1
@@ -962,12 +1025,9 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     prev_img = preview.render_map(m, size=900)
     result.preview_image = prev_img
 
-    # Render crisp minimap image directly from current z/slope/starts/water
-    mini_t = _make_minimap_terrain(sess)
-    try:
-        mini_img = minimap.render(mini_t, size=minimap.SIZE)
-    except Exception:
-        mini_img = prev_img.resize((256, 256), Image.Resampling.LANCZOS).convert('RGBA')
+    # Render authentic sepia-ink RGBA lobby minimap from current z/slope/starts/water/roads/trees
+    mini_t, mini_forest = _make_minimap_terrain(sess)
+    mini_img = minimap.render(mini_t, size=minimap.SIZE, forest=mini_forest)
     result.minimap_image = mini_img
 
     # Persist preview, minimap, uncompressed working .map (~4 ms), and invalidate cached overlays/3D
@@ -978,9 +1038,63 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     project['editor_dirty'] = True
 
 
+def _extract_minimap_roads(objects: list[dict]) -> list[list[tuple[float, float]]]:
+    """Chain paired BFME2 road segment objects (flags 2=START -> 4=END) into world-space polylines."""
+    polylines: list[list[tuple[float, float]]] = []
+    n = len(objects)
+    for i in range(n - 1):
+        oa = objects[i]
+        if not (int(oa.get('flags', 0)) & 2):
+            continue
+        ob = objects[i + 1]
+        if not (int(ob.get('flags', 0)) & 4):
+            continue
+        pa = (float(oa.get('x', 0.0)), float(oa.get('y', 0.0)))
+        pb = (float(ob.get('x', 0.0)), float(ob.get('y', 0.0)))
+        if polylines and math.hypot(pa[0] - polylines[-1][-1][0], pa[1] - polylines[-1][-1][1]) <= 15.0:
+            polylines[-1].append(pb)
+        else:
+            polylines.append([pa, pb])
+    return polylines
+
+
+def _extract_minimap_forest(sess: EditorSession):
+    """Build a lightweight 0..1 canopy field from surface tree objects for lobby-minimap stippling."""
+    if sess.below:
+        return None
+    H, W = sess.z.shape
+    b = sess.border
+    rows: list[int] = []
+    cols: list[int] = []
+    for o in sess.objects:
+        if _is_road_obj(o):
+            continue
+        tpl = str(o.get('template', ''))
+        layer = str(_prop_dict(o).get('objectLayer', ''))
+        if preview.kind(tpl) == 'tree' or layer in ('FeatureTrees', 'Trees'):
+            r = round(float(o.get('y', 0.0)) / st.CELL) + b
+            c = round(float(o.get('x', 0.0)) / st.CELL) + b
+            if 0 <= r < H and 0 <= c < W:
+                rows.append(r)
+                cols.append(c)
+    if not rows:
+        return None
+    forest = np.zeros((H, W), dtype=np.float32)
+    rr = np.asarray(rows, dtype=np.int32)
+    cc = np.asarray(cols, dtype=np.int32)
+    for dr in range(-3, 4):
+        for dc in range(-3, 4):
+            if dr * dr + dc * dc <= 10:
+                forest[np.clip(rr + dr, 0, H - 1), np.clip(cc + dc, 0, W - 1)] = 1.0
+    return forest
+
+
 def _make_minimap_terrain(sess: EditorSession):
-    """Lightweight terrain duck-type compatible with companion.generation.minimap.render."""
+    """Terrain duck-type + canopy field compatible with companion.generation.minimap.render."""
     sl = st.slope_of(sess.z)
+    H, W = sess.z.shape
+    play_w = max(1, W - 2 * sess.border)
+    play_h = max(1, H - 2 * sess.border)
     starts = sess.starts()
     if starts:
         sd = np.full(sess.z.shape, 1e9, dtype=np.float32)
@@ -988,9 +1102,10 @@ def _make_minimap_terrain(sess: EditorSession):
             sd = np.minimum(sd, np.hypot(sess.x - sx, sess.y - sy))
     else:
         sd = np.full(sess.z.shape, 1e9, dtype=np.float32)
-    if sess.water_level is not None and not sess.below:
-        water = sess.z < float(sess.water_level)
-        depth = np.maximum(0.0, float(sess.water_level) - sess.z)
+    wl = float(sess.water_level) if (sess.has_water and sess.water_level is not None) else None
+    if wl is not None:
+        water = sess.z < wl
+        depth = np.maximum(0.0, wl - sess.z)
     else:
         water = np.zeros(sess.z.shape, dtype=bool)
         depth = np.zeros(sess.z.shape, dtype=np.float32)
@@ -1001,31 +1116,52 @@ def _make_minimap_terrain(sess: EditorSession):
     else:
         rock = None
         abyss = np.zeros(sess.z.shape, dtype=bool)
-    return SimpleNamespace(
-        z=sess.z, slope=sl, border=sess.border, start_dist=sd,
-        water=water, depth=depth, water_level=sess.water_level,
+    road_lines = _extract_minimap_roads(sess.objects)
+    forest = _extract_minimap_forest(sess)
+    mini_t = SimpleNamespace(
+        z=sess.z, slope=sl, border=sess.border,
+        width=play_w, height=play_h, start_dist=sd,
+        water=water, depth=depth, water_level=wl,
         rock=rock, abyss=abyss, extent=(sess.ex, sess.ey),
+        corridors=[], road_lines=road_lines,
     )
+    return mini_t, forest
 
 
 def flush_to_disk(project: dict, pack=None):
     """Persist edited map with RefPack compression + regenerated in-game `.tga` minimap.
 
     Called lazily before Install, Save for later, Export, or Play so interactive edits stay fast.
+    Works both for active editor sessions and freshly cloned variants (where `project['editor']`
+    may not be initialized yet).
     """
     if not project.get('editor_dirty'):
         return
-    sess = project.get('editor')
-    if sess is None:
-        return
+    import contextlib
     from companion.bridge import build
+    from companion import maps_library
 
-    with sess.lock:
+    sess = project.get('editor')
+    guard = sess.lock if sess is not None else contextlib.nullcontext()
+    with guard:
         result = project['result']
         folder = Path(project['dir'])
         existing = sorted(folder.glob('*.map'))
         native_name = existing[0].stem if existing else (''.join(c for c in result.title if c.isalnum()) or 'GeneratedMap')
-        build.write_map(result.map, folder, native_name, result.title, ini=result.ini, pack=pack)
+        ini_raw = getattr(result, 'ini', None) or ''
+        lines = ini_raw.splitlines(keepends=True)
+        if lines and lines[0].startswith('; ') and maps_library.SETTINGS_TAG not in lines[0]:
+            ini_body = ''.join(lines[1:])
+        else:
+            ini_body = ini_raw
+        full_ini = f'; {result.title}\n{ini_body}' if ini_body else f'; {result.title}\n'
+        try:
+            full_ini.encode('ascii')
+            build.write_map(result.map, folder, native_name, result.title, ini=ini_body, pack=pack)
+        except UnicodeEncodeError:
+            safe_title = result.title.encode('ascii', errors='replace').decode('ascii')
+            build.write_map(result.map, folder, native_name, safe_title, ini='', pack=pack)
+            maps_library._replace(folder / 'map.ini', full_ini.encode('cp1252', errors='replace'))
         build.write_minimap(folder, native_name, result.minimap_image, picture=result.preview_image)
         project['editor_dirty'] = False
 
@@ -1079,8 +1215,11 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
             })
             continue
 
-        if tpl in SITE_TEMPLATES:
-            lbl = {'Outpost': 'Outpost', 'Inn': 'Inn', 'SignalFire': 'Signal Fire', 'ShipWright': 'Port'}.get(tpl, tpl)
+        if tpl in SITE_TEMPLATES or tpl in GARRISON_TEMPLATES:
+            lbl = {
+                'Outpost': 'Outpost', 'Inn': 'Inn', 'SignalFire': 'Signal Fire',
+                'ShipWright': 'Port', 'RuinedTower': 'Ruined Watchtower',
+            }.get(tpl, tpl)
             out.append({
                 'id': uid, 'kind': 'site', 'template': tpl, 'label': lbl,
                 'u': u, 'v': v, 'x': round(ox, 1), 'y': round(oy, 1), 'angle': round(ang, 3),
@@ -1112,8 +1251,10 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
                 'a_uv': [au, av], 'b_uv': [bu, bv],
             })
         elif str(props.get('objectLayer') or '') in ('EditorAsset', 'Landmarks'):
+            meta_a = SINGLE_ASSET_BY_TEMPLATE.get(tpl)
             out.append({
-                'id': uid, 'kind': 'asset', 'template': tpl, 'label': tpl,
+                'id': uid, 'kind': 'asset', 'template': tpl,
+                'label': meta_a['label'] if meta_a else tpl,
                 'u': u, 'v': v, 'x': round(ox, 1), 'y': round(oy, 1), 'angle': round(ang, 3),
             })
 
@@ -1621,6 +1762,16 @@ def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: floa
         sess.objects.extend([obj, flg])
         return True, f'Placed {template} + Capture Flag and leveled organic pad.'
 
+    if template in GARRISON_TEMPLATES:
+        ok_p, adj_ang, reason = _validate_placement(sess, 'site', template, wx, wy, angle)
+        if not ok_p:
+            return False, reason
+        _resculpt_object_spot(sess, 'site', template, wx, wy, adj_ang)
+        obj = _new_obj(template, wx, wy, 0.0, adj_ang, layer='Objectives', owner='PlyrNeutral/teamPlyrNeutral')
+        sess.objects.append(obj)
+        lbl = SINGLE_ASSET_BY_TEMPLATE.get(template, {}).get('label', template)
+        return True, f'Placed {lbl} (garrisonable tower) and leveled organic pad.'
+
     if template in LAIR_TEMPLATES:
         ok_p, adj_ang, reason = _validate_placement(sess, 'lair', template, wx, wy, angle)
         if not ok_p:
@@ -2023,6 +2174,7 @@ def _do_set_atmosphere(project: dict, sess: EditorSession, mood_choice: str) -> 
         ini = (ini + '\n\n' + weather_block.strip() + '\n').lstrip('\n')
     sess.ini = ini
     sess.atmosphere = mood_choice
+    sess.lighting_bytes = _chunk_bytes(m, 'GlobalLighting')
     return True, f'Switched atmosphere to {mood_choice}.'
 
 
@@ -2165,7 +2317,7 @@ def _do_set_scenery_frequency(sess: EditorSession, category: str, scale: float,
                             return False
             return True
 
-        rng = random.Random(int(seed) + hash(cat) % 9973)
+        rng = random.Random(int(seed) + sum(ord(c) for c in cat) * 37)
         tries = min(need * 18, 12000)
         for _ in range(tries):
             if len(keep) >= target:
@@ -2229,6 +2381,7 @@ def _do_set_global_biome(project: dict, sess: EditorSession, region_id: str,
                 swapped += 1
 
     # Sync profile region weights so summary tags / future grove defaults reflect the new global biome
+    sess.profile_weights = {rid: 1.0}
     res = project.get('result')
     if res is not None and getattr(res, 'profile', None) is not None:
         try:
@@ -2396,7 +2549,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                     msg = f'Moved bridge: {b_msg}'
                 else:
                     is_base = str(_prop_dict(obj).get('waypointName') or '').startswith('Player_')
-                    kind = 'base' if is_base else ('port' if tpl == 'ShipWright' else ('site' if tpl in SITE_TEMPLATES else ('lair' if tpl in LAIR_TEMPLATES else ('farm' if tpl == 'FarmTemplate' else 'asset'))))
+                    kind = 'base' if is_base else ('port' if tpl == 'ShipWright' else ('site' if (tpl in SITE_TEMPLATES or tpl in GARRISON_TEMPLATES) else ('lair' if tpl in LAIR_TEMPLATES else ('farm' if tpl == 'FarmTemplate' else 'asset'))))
                     old_xy = (float(obj['x']), float(obj['y']))
                     cur_ang = float(obj.get('angle', 0.0))
 
@@ -2524,7 +2677,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                     )
                     sess.imp_ov[deck] = 0
                     terrain_changed = True
-                elif tpl in SITE_TEMPLATES or tpl in LAIR_TEMPLATES or is_base:
+                elif tpl in SITE_TEMPLATES or tpl in GARRISON_TEMPLATES or tpl in LAIR_TEMPLATES or is_base:
                     ox, oy = float(obj['x']), float(obj['y'])
                     rad_h = 220.0 if is_base else 110.0
                     sess.z, _ = st.relax_vacated_pad(sess.z, sess.x, sess.y, ox, oy, rad_h, sess.water_level, sess.below)
@@ -2738,6 +2891,14 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                         sess.water_level = new_wl
                         sess.has_water = True
                         water_changed = True
+                    if action == 'carve_ford':
+                        mid_i = len(path_pts) // 2
+                        if len(path_pts) >= 3:
+                            mx, my = path_pts[mid_i]
+                        else:
+                            mx, my = 0.5 * (sa_pt[0] + sb_pt[0]), 0.5 * (sa_pt[1] + sb_pt[1])
+                        if all(math.hypot(mx - fx, my - fy) > 90.0 for fx, fy in sess.fords):
+                            sess.fords.append((float(mx), float(my)))
                 all_changed |= ch
             sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below, sess.x, sess.y)
             _cull_invalid_vegetation_and_reseat(sess, all_changed)
@@ -2773,6 +2934,14 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                         sess.water_level = new_wl
                         sess.has_water = True
                         water_changed = True
+                    if action == 'carve_ford':
+                        mid_i = len(path_pts) // 2
+                        if len(path_pts) >= 3:
+                            mx, my = path_pts[mid_i]
+                        else:
+                            mx, my = 0.5 * (sa_pt[0] + sb_pt[0]), 0.5 * (sa_pt[1] + sb_pt[1])
+                        if all(math.hypot(mx - fx, my - fy) > 90.0 for fx, fy in sess.fords):
+                            sess.fords.append((float(mx), float(my)))
                     all_changed |= ch
             else:
                 a = _uv_to_world(sess, params['u'], params['v'])
@@ -2795,6 +2964,14 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                         sess.water_level = new_wl
                         sess.has_water = True
                         water_changed = True
+                    if action == 'carve_ford':
+                        mid_i = len(path_pts) // 2
+                        if len(path_pts) >= 3:
+                            mx, my = path_pts[mid_i]
+                        else:
+                            mx, my = 0.5 * (sa_pt[0] + sb_pt[0]), 0.5 * (sa_pt[1] + sb_pt[1])
+                        if all(math.hypot(mx - fx, my - fy) > 90.0 for fx, fy in sess.fords):
+                            sess.fords.append((float(mx), float(my)))
                     all_changed |= ch
             sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level, sess.below, sess.x, sess.y)
             _cull_invalid_vegetation_and_reseat(sess, all_changed)
@@ -3067,7 +3244,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             if prev_snap is not None:
                 sess.restore(prev_snap)
             sess.last_message = f"Undid: {popped['label']}"
-            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True)
+            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True, restore_chunks=True)
             return state_payload(project_id, project)
 
         if action == 'redo':
@@ -3078,7 +3255,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             sess.history.append(entry)
             sess.restore(entry['snap'])
             sess.last_message = f"Redid: {entry['label']}"
-            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True)
+            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True, restore_chunks=True)
             return state_payload(project_id, project)
 
         if action == 'reset_all':
@@ -3090,7 +3267,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             sess.history_base = sess.baseline
             sess.edit_count = 0
             sess.last_message = 'Restored map to its original pre-edit state.'
-            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True)
+            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True, restore_chunks=True)
             return state_payload(project_id, project)
 
         if action == 'revert_edit':
@@ -3109,7 +3286,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                 if prev_snap is not None:
                     sess.restore(prev_snap)
                 sess.last_message = f'Reverted edit: {removed_label}'
-                _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True)
+                _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True, restore_chunks=True)
                 return state_payload(project_id, project)
 
             # Selective replay: restore snapshot before `idx`, then replay entries idx+1..N cleanly!
@@ -3118,6 +3295,8 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             tail = sess.history[idx + 1:]
             if prev_snap is not None:
                 sess.restore(prev_snap)
+                _restore_chunk_bytes(project['result'].map, 'GlobalLighting', sess.lighting_bytes, default_version=3)
+                _restore_chunk_bytes(project['result'].map, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
             new_history = list(prefix)
             skipped = 0
             for ent in tail:
@@ -3132,6 +3311,9 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
                         replayed_ok = True
                     else:
                         replayed_ok, _m, _l, _tc, _wc = _execute_edit(project, sess, ent['action'], copy.deepcopy(ent['params']))
+                        if replayed_ok and _wc:
+                            _write_water_level(project['result'].map, sess.water_level if sess.has_water else None)
+                            sess.water_chunk_bytes = _chunk_bytes(project['result'].map, 'StandingWaterAreas')
                     if replayed_ok:
                         ent_copy = dict(ent)
                         ent_copy['snap'] = sess.snapshot(ent['label'])
@@ -3144,7 +3326,7 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             sess.redo_entries.clear()
             skip_note = f' ({skipped} dependent edit{"s" if skipped != 1 else ""} skipped)' if skipped else ''
             sess.last_message = f'Reverted edit: {removed_label}{skip_note}'
-            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True)
+            _sync_result_and_commit(project, sess, terrain_changed=True, water_changed=True, restore_chunks=True)
             return state_payload(project_id, project)
 
         # Normal edit action: stamp deterministic seed so future selective replays match identically
@@ -3156,15 +3338,22 @@ def apply_action(project_id: str, project: dict, action: str, params: dict) -> d
             ok, msg, label, terrain_changed, water_changed = _execute_edit(project, sess, action, call_params)
         except Exception:
             sess.restore(pre_snap)
+            _restore_chunk_bytes(project['result'].map, 'GlobalLighting', sess.lighting_bytes, default_version=3)
+            _restore_chunk_bytes(project['result'].map, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
             raise
 
         if ok:
+            if water_changed:
+                _write_water_level(project['result'].map, sess.water_level if sess.has_water else None)
+                sess.water_chunk_bytes = _chunk_bytes(project['result'].map, 'StandingWaterAreas')
             sess.edit_count += 1
             sess.last_message = msg
             _record_history_entry(sess, action, call_params, label, msg)
-            _sync_result_and_commit(project, sess, terrain_changed=terrain_changed, water_changed=water_changed)
+            _sync_result_and_commit(project, sess, terrain_changed=terrain_changed, water_changed=False)
         else:
             sess.restore(pre_snap)
+            _restore_chunk_bytes(project['result'].map, 'GlobalLighting', sess.lighting_bytes, default_version=3)
+            _restore_chunk_bytes(project['result'].map, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
             sess.last_message = msg
 
         return state_payload(project_id, project)
@@ -3229,12 +3418,18 @@ def clone_variant_result(project_id: str, project: dict, new_title: str | None =
         cloned = copy.copy(src)
         cloned.map = cloned_map
         cloned.title = title
+        if getattr(src, 'profile', None) is not None:
+            cloned.profile = copy.copy(src.profile)
+            if getattr(src.profile, 'weights', None) is not None:
+                cloned.profile.weights = dict(src.profile.weights)
         cloned.starts = list(src.starts)
         cloned.placed_lairs = list(src.placed_lairs)
         cloned.placed_sites = list(src.placed_sites)
         cloned.farms = list(src.farms)
         cloned.places = list(src.places)
         cloned.fords = list(src.fords)
+        cloned.roads = copy.deepcopy(getattr(src, 'roads', {}))
+        cloned.editor_scenes = copy.deepcopy(getattr(src, 'editor_scenes', {}))
         cloned.features = copy.deepcopy(src.features)
         cloned.checks = copy.deepcopy(src.checks)
         cloned.vegetation = copy.deepcopy(src.vegetation)
