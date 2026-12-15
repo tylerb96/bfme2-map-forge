@@ -78,7 +78,12 @@ YARD_SOLID = 450.0   # trees, rocks and solid objects from here out (the AI's ba
 FARM_FOOTPRINT = 60.0   # no rock or solid prop within this of a farm site (the farm: a 56 x 75 box, ini FarmInterface)
 TREE_CAP = 1150      # BFME2 draws at most 1,200 TREE-kind objects; anything past it silently vanishes
 SHRUB_CAP = 1900     # and 2,000 SHRUB-kind
-SCALE = dict(core=(1.1, 1.55, 1.3), edge=(.8, 1.1, .95), shrub=(.8, 1.2, 1.0))
+# A tree's size (objectPrototypeScale). EA's own maps leave every tree at 1.0 (skirmish p5-p95 .98-1.03); ours ran .86-1.54
+# within one wood - big core trees beside small edge ones read as a mish-mash of every size (owner 2026-12-12: forests
+# "seem rather motley"; combtest/treesize.py). Now a wood's trees are about one size, a little smaller at its edge, and
+# woods differ from each other by their age (WOOD_AGE).
+SCALE = dict(core=(1.12, 1.32, 1.22), edge=(1.0, 1.18, 1.09), shrub=(.8, 1.2, 1.0))
+WOOD_AGE = .1          # one wood's trees all this much bigger or smaller than another's, at most (broad noise)
 
 
 def masks(t, farms, objectives, builds=False):
@@ -381,6 +386,14 @@ class _Placer:
         self.largest = {'solid': 0.0, 'small': 0.0}
         self.counts = Counter()
         self.kinds = Counter()
+        self._age = None
+
+    def age(self, r, c):
+        """How old the woods here are (a factor round 1): broad noise, so neighbouring trees share it."""
+        if self._age is None:
+            a = fbm(self.t.sx, self.t.sy, scale=1400, seed=self.seed + 391, octaves=2)
+            self._age = 1 + WOOD_AGE * np.clip(a / .45, -1, 1)
+        return float(self._age[r, c])
 
     def _near(self, grid, x, y, gap):
         cells = self.grids[grid]
@@ -425,7 +438,8 @@ class _Placer:
         extra = []
         if k:
             lo, hi, mode = scale or (SCALE['shrub'] if k == 'shrub' else SCALE['core'])
-            extra = [('objectPrototypeScale', 2, round(local.triangular(lo, hi, mode), 3))]
+            size = local.triangular(lo, hi, mode) * (self.age(r, c) if k == 'tree' else 1.0)
+            extra = [('objectPrototypeScale', 2, round(size, 3))]
         add_object(self.m, template, x, y, angle=local.random() * math.tau, layer=layer, extra=extra)
         self.grids[grid].setdefault((int(x // 100), int(y // 100)), []).append((x, y, gap))
         self.largest[grid] = max(self.largest[grid], gap)

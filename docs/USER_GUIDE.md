@@ -59,7 +59,8 @@ Every kind of ground has its own things in it, as on the official and the best c
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
 the woods, dead trees on the plains (old bones too, in the dark lands), spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
-snow; where the ground has none it is the same thing without the snow. Grass and shrubs stop at the
+snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
+a little smaller along its edge, older woods taller than young ones - not big and small mixed at random. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
 its low side meets the ground, as on the official maps, so no end hangs in the air; where that would bury it,
 it goes elsewhere. Rocks too: once everything is placed, each rock is settled into the slope it lies on (a boulder
