@@ -59,7 +59,11 @@ Every kind of ground has its own things in it, as on the official and the best c
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
 the woods, dead trees on the plains (old bones too, in the dark lands), spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
-snow; where the ground has none it is the same thing without the snow. Grass and shrubs stop at the
+snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
+a little smaller along its edge, older woods taller than young ones - not big and small mixed at random - and its kinds grow in patches: a stretch of
+edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. A cliff
+face is several of the region's rock and cliff textures in patches, as on the official mountain maps, not one
+strip repeated round every face. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
 its low side meets the ground, as on the official maps, so no end hangs in the air; where that would bury it,
 it goes elsewhere. Rocks too: once everything is placed, each rock is settled into the slope it lies on (a boulder
@@ -156,6 +160,7 @@ updates; copy that file to take them to another PC.
 |---|---|
 | **Realm** | *Surface*, or *Underground halls* - a Moria-style delving of great halls and tunnels carved from rock. *Auto* may go underground under Moria (and rarely Erebor), but stays on the surface when you've chosen a *Land and sea*, *Landform* or *Water* setting, since a delving has none of them. Underground maps ignore the surface settings (they're greyed out). |
 | **Caverns** | Shown when a map is or may be underground: *Chasms* (a chasm in every share, sheer-sided and black at the bottom as if it went down forever, crossed only on stone bridges where the tunnels meet them, with thin waterfalls pouring off their lips into the dark), *Underground lake* (a deep black lake filling the central hall, with an island shrine in the middle reached by a stone bridge from every tunnel, and arms of the lake reaching the cavern walls where falls pour in), or plain *Halls*. In a lake or halls delving the outer cavern of each base's share may be a *grotto*: a deep pool fed by a fall off its far wall, the way through it kept dry. Underground water and chasms can't be crossed except by the bridges: armies walk the deck itself, with deep water or the drop beneath it and a level landing at each end. A crossing where a bridge can't stand well (uneven banks, too long a span) is a plain causeway of rock instead, so armies always get across. The delving's whole plan is drawn per map too: a *ring* of halls round a central hall (a pillared great hall, a ring gallery or a warren), *crossroads* (broad processional galleries from a great hall out to gate halls between the bases), *mine workings* (veins branching from each base to junctions between neighbours, with dead-end diggings), *natural caverns* (no carved tunnels - chains of rough caves, wide and narrow by turns) or a *dwarf city* (streets and plazas round the middle). The result's realm line names the plan. Where the bases stand is drawn per map as well: round the central hall (two or more teams facing each other across it), or in *front lines* (each of two teams in a row along its own side of the map, a long battle ground between), *staggered* (a team's bases at two depths, one forward, one held back), and in a free-for-all an *arc* round a hub set off to one side (three to five players), a *two-depth ring* (every other base further out) or *corner keeps* (each base deep in the rock near a corner, with long ways in). Every side of a team game gets the same pattern; a mirrored free-for-all keeps to the ring, or corner keeps for two players (or four on a square map). The realm line names any of these. Most delvings are no longer one flat floor: by chance the bases' halls stand on *raised* shelves, the delving falls in *terraces* (the bases' halls highest, the galleries and outer caverns a level down, the great hall and battle caverns at the bottom), or everything stands above a *sunken middle*; wide, gentle ramps run down the ways between levels, every base's hall is level ground, and on a fair map every base stands at the same height. Water, bridges and falls keep the floor's own height round them; the realm line names the levels too. Most delvings also open a *battle cavern* between neighbouring bases - a broad open cave with a wide passage from each, kept clear of pillars - so armies have room to fight as well as tunnels to hold. Beyond its own hall each base's share has room to grow: usually two *expansion caverns* - big open caves, one tucked beside the base and safe to settle, one out towards the middle and fought over - each holding a lair, a site or an Outpost to take (a fair map gives every base the same number; a mirrored one the same caves); the underground lake comes up less often than the chasms and halls. The plan is fitted to the rock before anything is carved: halls keep walls of rock between them, tunnels are dug through rock rather than drawn across open floor, and floor no army could reach is left as rock. In a team game each team shares one great cavern on its side, with ways out on more than one side of it, and base caverns vary in shape (round, long, lobed, twin, pillared). Side rooms branch off the ways as dead ends. Some two-team delvings take a bolder form: a *rift* (a bottomless chasm across the delving between the two sides, crossed by bridges and narrow causeways of living rock) or a *descent* (both teams along the top, a wall of living rock between them, every way running down - to a front cavern just below the wall, the great hall or lake, and a battle cavern at the bottom - so the sides never meet across the top). About half of delvings hide one *remarkable room* in their most out-of-the-way side chamber, and big ones sometimes have two: a hoard of gold, a dragon lying dead on its treasure, a tomb with rows of columns and guardian statues, an old dwarf forge, or a spider's den full of webs and cocooned victims. The map's description hints at it, never where. A few dwarf delvings (most often over a rift) are a *Dwarrowdelf*: a vast great hall and every large floor raised on a forest of great columns, the rift deeper still with lava pouring off its lips into the dark, crossed only on causeways of rock. On *Auto*, underground maps get outposts and signal fires instead of Inns (a timber village house doesn't belong in a delving); an Inn count you type is still placed. The solid rock between the halls is black, as on EA's own cave maps, so the halls look carved out of the dark; nothing that grows or carries snow is set underground. Each delving is also one of three kinds, by region and chance: *dwarf halls* (planned - many-sided halls and square rooms, straight galleries, worked stone floors, rows of columns, banners, gold in the tombs, warm lamp-light; the mines at the edges left as raw rock with carts, wheels and timber), *goblin warrens* (dark and filthy - fallen columns, bones, webs, crude timber, a smoky red gloom) or *natural caverns* (bare living rock and fallen boulders, no masonry, cold light). Erebor and Dale lean to dwarf halls, Mordor and Isengard to warrens. |
+| **Cave rules** | Underground only, *On* unless you turn it off: tunnel walls feel solid. Catapults and trebuchets need a clear shot, as archers and giants already do, so a hall can't be shelled through the rock from a tunnel its defenders can't reach; and every unit sees less far where rock crowds round it - about half as far in a narrow tunnel, as far as usual in an open hall. The rules are written into the map's own settings file (map.ini), so they change nothing outside that map. |
 | **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain* (a light shower that keeps the land and minimap readable), *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
 | **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands and draws them by the land: nearly every route in settled country, fewer in the wilds, few or none in a marsh, and never a road that lies mostly in the water. A paved road never runs into a marsh: near marsh ground it goes on as a trodden track. Routes that run side by side share one road, joining and parting like a Y. Where a main route fords a river in settled land, a stone bridge may span it, now and then: armies cross on the deck, the water under it deep, and where the ford is wider than the bridge they can still wade beside it. Two bridges never stand side by side: where two routes would cross at one place, one bridge serves both. |
 | **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |
@@ -208,6 +213,17 @@ among them, at a stock-map density), or type a
 number; 0 means none. A map holds up to 10 sites in all: ask for more and it takes 10, leaving out from the kinds you asked for most, and says so. Left to Random, a map gets as many lairs as
 suit its size, up to **Max lairs** (16 unless you change it) - sometimes fewer: lairs fill in
 round the map where they fit, they never reshape it.
+
+**Garrison towers** - ruined towers any player can fill with their own units, as on the
+official War of the Ring maps (empty when the game starts, like theirs). They stand only where a
+tower means something: by a bridge or a ford, at the mouth of a pass, or on a rise looking
+down on a route - never out in open ground and never in a base (at least ~950 from every
+one). On *Auto* about one map in two gets them, where the land has such places; on
+*Balanced* and *Mirror* maps every base gets one at about the same distance from it, or no
+base does (so they are rarer there). Pick a number and that many are placed as far as the
+land allows, and the result says if fewer fitted (beside a route between the bases, when
+the places that mean something run out). *None*: no towers. (The towers by an uneven
+team's passes, under *Help for the smaller side*, come on top.)
 
 **Lair nests** - a nest is 2-5 lairs of the same creatures packed together (three most
 often), usually the region's own and far from the bases: a harder fight for a bigger reward
@@ -390,17 +406,21 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   before.
 - **Snow.** Snow lies a set height above the bases' own ground, so how snowy a map is follows its region, not
   how high the land happened to be drawn: snow on the Ettenmoors' rises, Moria's mountains snow-topped, Erebor
-  green with snow only on the highest crags, as on EA's own maps. Where snow meets grass it thins out
+  green with snow only on the highest crags, as on EA's own maps. It lies on peaks, rims and slopes: a broad flat
+  table just over the snow height stays bare on top, with snow along its edge (only well above it is the high ground
+  white all over). Where snow meets grass it thins out
   over a broken band of snowy earth, and bare rock up by the snow is snow-dusted, not a hard white edge.
 - **Grown features.** The generator reads the land and grows a few bold shapes where it already leans that way: an existing rise
-  made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes),
+  made into a long bluff, a rift or gorge along the low ground, a mountain ridge along the high ground (crossed at passes;
+  a rift's sides wander in and out as it goes, never two ruler-straight walls),
   flat-topped mesas or a great plateau on the highs, hollows in the lows, a broken crater wall, tablelands at different
   heights, long swells. The region leans the odds - ridges in the mountains, long steps in Rohan, tablelands in Harad.
 - **Levels and ground.** Most maps stand on two to four levels. The ground itself is smooth, rolling or rugged by chance.
-- **Bases at their own height.** A base's yard is level, but bases needn't all stand at one height - one may hold a rise,
-  another a valley floor.
+- **Bases at their own height.** A base's yard is level for the fortress and its first buildings (out to about 400-550,
+  as on EA's maps), and the land comes back round it within a few hundred more; bases needn't all stand at one height -
+  one may hold a rise, another a valley floor.
 - **The frame.** Mountains, low hills, a cliff wall, or woods closing in at the edge.
-- **Size.** On Auto, each map is a little roomier or tighter than the last (up to about a fifth), never smaller than its bases, farms and water need. Below Mirror, maps for 7 or 8 players are about 15% wider, so their bases have room to stand somewhere other than round the edge. About a third of the maps that can be are rectangles (two-sided games, and free-for-alls below Mirror - since 0.9.9.2 those of 6-8 players too, never on a ring then); half the 4-player Mirror maps put each base in a corner, so the land is mirrored across the map's own axes - a square map of four corners.
+- **Size.** On Auto, a surface map is sized by the land you can play on, like the official maps: each player gets about 1.3 to 1.5 times as much dry ground they can walk on as on EA's multiplayer maps, so a map with a lot of water or mountains is larger overall and a dry open one smaller. It is never smaller than its bases, farms and islands need, or than the water you asked for (a great lake, pools) or a coast's sea needs. The land's shapes - hills, ridges, coves, ponds, landform pieces - are drawn to the map's size, so a smaller map is as full as a larger one, each thing a little smaller; it keeps the lairs and sites a player had before, a little closer together. A size you pick (Small to Huge) is kept as picked, and underground maps keep their own sizes. Below Mirror, maps for 7 or 8 players are about 15% wider, so their bases have room to stand somewhere other than round the edge. About a third of the maps that can be are rectangles (two-sided games, and free-for-alls below Mirror - since 0.9.9.2 those of 6-8 players too, never on a ring then); half the 4-player Mirror maps put each base in a corner, so the land is mirrored across the map's own axes - a square map of four corners.
 - **Free-for-all layouts.** Three or more players need not stand on a ring: below Mirror, a free-for-all on any land may
   be laid out *free* (each base drawn anywhere on the map, kept apart, drawn again until each has about the same ground -
   never nudged back into a ring; the likeliest near *Balanced* and below), as a grid, a dice (corners, sides, one in the middle; no base in an inland
@@ -468,6 +488,10 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 | *Great lake* | One big lake: round a central hill or plateau as a moat (the hill an island, a causeway facing each base), in a crater's floor, or in the middle of open country. |
 | *Scattered pools* | Many small ponds. |
 | *Marshland* | Low ground broken into shallow pools and reedy hummocks - slow, but wadeable. Open meres in one stretch, reed beds with a few pools in the next. Its edge wanders and the ground eases down into it, no sheer bank. |
+
+A river or stream rises at one edge of the map and leaves by another, its course through the land between the
+bases - since 0.9.9.3 also on maps below Mirror, where most rivers used to run round the outside of the playable
+map and were never seen. Now and then one runs near the edge, inside it.
 
 How deep water behaves in the game: water more than 6 deep blocks armies; less can be
 waded. Lakes and rivers are deep bank to bank - only a narrow shelf along the shore can be
@@ -612,7 +636,8 @@ minimap drawing; type in the filter to find one.
   your friends again - everyone needs the same copy.
 - **Use these settings** - maps made with Map Forge remember how they were made. This puts
   all of it back into the forge (the spot, players, every setting and the seed): **Forge**
-  then makes the same map again, or clear the seed (Advanced) for a new one like it. It
+  then makes the same map again (since 0.9.9.3 also a map the forge had to try again for balance: its
+  seed is the one the forge started from), or clear the seed (Advanced) for a new one like it. It
   works on a map a friend made and sent you, too. Maps made before this version, or with
   other tools, have no settings to load.
 

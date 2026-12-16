@@ -11,12 +11,19 @@ for p in (ROOT / 'src', ROOT / 'vendor' / 'bfme2-map-studio' / 'src'):
     sys.path.insert(0, str(p))
 
 
+# Files that name units only to write rules for them into map.ini, never placing them on a map (a flying beast has
+# no texture of its own to draw: not a fault).
+NOT_PLACED = {'cave_rules.py'}
+
+
 def named_templates(templates):
     """Every quoted word in the generator's code and data that is a template's name."""
     words = set()
     src = ROOT / 'src' / 'companion'
     for pattern in ('*.py', '*.yaml', '*.json'):
         for p in src.rglob(pattern):
+            if p.name in NOT_PLACED:
+                continue
             words |= set(re.findall(r"['\"]([A-Za-z][A-Za-z0-9_]{3,})['\"]", p.read_text(encoding='utf-8', errors='replace')))
     return sorted(w for w in words if w.lower() in templates)
 

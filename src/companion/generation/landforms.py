@@ -45,7 +45,7 @@ import random
 
 import numpy as np
 
-from mapworkshop.mapkit.earth import fbm
+from companion.generation.feature_scale import fbm, m
 
 from companion.generation import odds
 
@@ -364,7 +364,7 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         z = z + shoulder * smoothstep(ex * .1, ex * .2, r) * keep
     elif form == 'dunes':
         heading = rng.uniform(0, math.pi)
-        wave = rng.uniform(240, 420)
+        wave = m(rng.uniform(240, 420))
         u = sx * math.cos(heading) + sy * math.sin(heading)
         u = u + 120 * fbm(sx, sy, scale=900, seed=seed + 1595, octaves=2)
         crest = np.abs(np.sin(u / wave * math.pi)) ** .7
@@ -499,8 +499,8 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
                 break
         if not found:
             continue
-        size = dict(spire=rng.uniform(45, 75), mesa=rng.uniform(280, 400), gully=rng.uniform(50, 80),
-                    knolls=rng.uniform(70, 110), dell=rng.uniform(200, 300)).get(kind, rng.uniform(130, 260))
+        size = m(dict(spire=rng.uniform(45, 75), mesa=rng.uniform(280, 400), gully=rng.uniform(50, 80),
+                      knolls=rng.uniform(70, 110), dell=rng.uniform(200, 300)).get(kind, rng.uniform(130, 260)))
         height = dict(spire=rng.uniform(70, 120), mesa=rng.uniform(40, 60), gully=-rng.uniform(25, 40),
                       knolls=rng.uniform(20, 35), dell=-rng.uniform(18, 30)).get(kind, rng.uniform(35, 75)) * (.7 + .6 * rough)
         turn = rng.uniform(0, math.pi)
@@ -628,7 +628,7 @@ def hero(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mirro
         return z, None
     heading = rng.uniform(0, math.pi)
     length = min(ex, ey) * rng.uniform(.22, .36)
-    width = rng.uniform(260, 420)
+    width = m(rng.uniform(260, 420))
     height = (130 + 90 * rough) * rng.uniform(.85, 1.2)
     dx, dy = x - px, y - py
     u = (dx * math.cos(heading) + dy * math.sin(heading)) / length
@@ -761,7 +761,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     if 'spurs' in parts:
         # From the edge towards the middle, between neighbouring bases.
         length = (.3 + .32 * amount) * R
-        width = rng.uniform(260, 420) * (.8 + .4 * amount)
+        width = m(rng.uniform(260, 420)) * (.8 + .4 * amount)
         bend = rng.uniform(-.25, .25)
         for g in gaps:
             L_, w_ = length * jit(), width * jit()
@@ -780,7 +780,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     if 'outcrops' in parts:
         # Big outcrops on a ring round the middle (Tournament Hills).
         ring = base_r * rng.uniform(.42, .62)
-        size = rng.uniform(220, 330) * (.8 + .45 * amount)
+        size = m(rng.uniform(220, 330)) * (.8 + .45 * amount)
         per = 1 if amount < .5 else 2
         offs = [rng.uniform(-.5, .5) for _ in range(per)]
         turn = rng.uniform(0, math.pi)
@@ -795,7 +795,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     if 'crown' in parts:
         # An inner ring of heights round the middle, open where each base's road comes in.
         cr = base_r * rng.uniform(.38, .5)
-        thick = rng.uniform(140, 210) * (.8 + .4 * amount)
+        thick = m(rng.uniform(140, 210)) * (.8 + .4 * amount)
         cc = crown_at or center              # Natural/Wild: round the landform's off-centre middle (terrain.build)
         ang = np.arctan2(y - cc[1], x - cc[0])
         rho_c = rho if crown_at is None else np.hypot(x - cc[0], y - cc[1])
@@ -828,7 +828,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         u, v = _local(x, y, center, gaps[0] + turn)    # u runs along the ridge line
         if stagger:
             v = v - stagger * np.tanh(u / 250.0)       # two spurs, offset either side of the middle
-        thick = rng.uniform(120, 190) * (.8 + .4 * amount)
+        thick = m(rng.uniform(120, 190)) * (.8 + .4 * amount)
         # A ridge is never a ruler line: it wanders (folded on a fair map, so
         # both sides still get the same ridge).
         bend = fbm(nx, ny, scale=1400, seed=seed + 5103, octaves=2) * (170 if fair else 260)
@@ -841,7 +841,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         holes = np.zeros(z.shape, bool)
         for k in range(cuts):
             at = -span + 2 * span * (k + .5) / cuts
-            wide = rng.uniform(180, 280)
+            wide = m(rng.uniform(180, 280))
             if fair:
                 holes |= np.abs(np.abs(u) - abs(at)) < wide     # the same gaps either side of the middle
             else:
@@ -849,7 +849,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         if vary and random.Random(seed + 8631).random() < .4:
             # Now and then one more gap, anywhere along it (own dice: the shared ones stay as they were).
             er = random.Random(seed + 8632)
-            at, wide = er.uniform(-span * .8, span * .8), er.uniform(180, 280)
+            at, wide = er.uniform(-span * .8, span * .8), m(er.uniform(180, 280))
             holes |= (np.abs(np.abs(u) - abs(at)) < wide) if fair else (np.abs(u - at) < wide)
         field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
         pieces.append(('divide', gaps[0]))

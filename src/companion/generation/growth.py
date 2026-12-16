@@ -176,6 +176,16 @@ def seg_dist(land, pts):
     return d
 
 
+def wander(land, d, amount, salt):
+    """A distance from a trench's path (seg_dist) bent by broad noise, so its banks wander in and out. The path runs
+    over the coarse grid, straight for long stretches on open ground, and banks at a fixed distance from it were two
+    ruler-straight cliffs, 40-50 high, dark with rock, through the open land (the owner's black streaks, Dol Hirnor
+    Highlands, 2026-12-14; combination sweep S10). `amount` ~ the floor's width: it never pinches shut. No dice drawn:
+    the features after it come out as before. (Tried on ridges too: a ridge along the frame then drew a longer crease
+    parallel to the map's edge - knobs nat-5 - so ridges keep their own flanks.)"""
+    return d + amount * fbm(land.x, land.y, scale=800.0, seed=land.seed + salt, octaves=2)
+
+
 def ramps_at(land, spots, count, radius=None):
     inside = [p for p in spots if 0 < p[0] < land.ex and 0 < p[1] < land.ey] or list(spots)
     picks = land.rng.sample(inside, min(count, len(inside))) if inside else []
@@ -267,7 +277,7 @@ def trench(land):
     kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
     depth = rng.triangular(25, 80, 35)
     floor = rng.uniform(350, 950)
-    d = seg_dist(land, pts)
+    d = wander(land, seg_dist(land, pts), .55 * floor, 9341)
     reach = floor / 2 + .75 * depth / RAMP_SLOPE + 60           # past the banks either side, eased as a ramp
     return wall(floor / 2 - d, -depth, kind, ramps_across(land, pts, 4, rng.randint(2, 4), reach)), \
         dict(kind='trench', edge=kind, depth=round(depth), floor=round(floor))
@@ -469,7 +479,9 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
         # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
         # Folded noise: a fair map's shares keep the same outline.
-        wob = np.clip(150 + 220 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 320)
+        # (owner 2026-12-15: a fortress's ground "just needs to be buildable for the AI to build the core buildings
+        # right around it" - level to ~510-690 and back to the land by ~780, as EA's maps; was 660-980, eased to 1,150)
+        wob = np.clip(60 + 120 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 180)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
             w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend

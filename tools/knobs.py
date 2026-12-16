@@ -85,7 +85,7 @@ def _make(job):
         extent=tuple(r.extent),
         lair_kinds=_tally(k for k, *_ in r.placed_lairs), site_kinds=_tally(k for k, *_ in r.placed_sites),
         templates=_tally(o['template'] for o in r.map.objects()),
-        digest=_digest(t, r),
+        digest=_digest(t, r), seed=r.seed,
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
@@ -456,6 +456,14 @@ CHECKS = [
      + [job('sl-p3', players=3, symmetry=dict(lairs=100, sites=100)),
         job('sl-teams', teams=[2, 2], symmetry=dict(terrain=100, bases=100, lairs=100, sites=100))],
      lambda m: _copies(m)),
+    ('towers: typed counts placed or explained, never in a base; fair maps alike for every base; None is none',
+     [job('tw-fair', fairness=90, towers=4), job('tw-wild', fairness=10, seed=4242, towers=4),
+      job('tw-none', fairness=10, seed=4242, towers=0)],
+     lambda m: _towers(m)),
+    ('cave rules: underground maps carry them in map.ini (Off: none), never a surface map; the map itself the same',
+     [job('cr-on', players=2, realm='underground'), job('cr-off', players=2, realm='underground', cave_rules=False),
+      job('cr-surf', players=2, realm='surface')],
+     lambda m: _cave_rules(m)),
     ('map size: small < medium < large < huge',
      [job(f'size-{v}', map_size=v) for v in ('small', 'medium', 'large', 'huge')],
      lambda m: None if [m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]
@@ -470,9 +478,13 @@ CHECKS = [
      lambda m: _counts(m)),
     ('seed: the same seed and settings give the same map; another seed another',
      [job('seed-a', seed=4242), job('seed-b', seed=4242), job('seed-c', seed=4243),
-      job('seed-ug-a', spot='moria', realm='underground', seed=99), job('seed-ug-b', spot='moria', realm='underground', seed=99)],
+      job('seed-ug-a', spot='moria', realm='underground', seed=99), job('seed-ug-b', spot='moria', realm='underground', seed=99),
+      # a map the balance retry made (shire 4247: the first try is lopsided, the second wins) gives back the seed it
+      # was asked for - from the winning try's own seed it could try again and keep another map (0.9.9.2)
+      job('seed-retry', spot='shire', seed=4247, retry=True)],
      lambda m: 'same seed, different maps' if m['seed-a']['digest'] != m['seed-b']['digest']
      else 'same seed, different underground maps' if m['seed-ug-a']['digest'] != m['seed-ug-b']['digest']
+     else f"a retried map gave back seed {m['seed-retry']['seed']}, not 4247" if m['seed-retry']['seed'] != 4247
      else 'another seed gave the same map' if m['seed-a']['digest'] == m['seed-c']['digest'] else None),
     ('region: each region dresses the map its own way',
      [job(f'region-{k}', spot=k, seed=31) for k in ('rohan', 'mirkwood', 'mordor', 'shire')],
@@ -913,6 +925,40 @@ def _same_play(spots, starts, heads, slack=450.0):
             col = [ds[i] for ds in dists]
             if max(col) - min(col) > slack:
                 return f'{kind} at {[round(c) for c in col]} from their bases'
+    return None
+
+
+def _cave_rules(m):
+    rules = lambda k: 'ATTACK_NEEDS_LINE_OF_SIGHT' in m[k]['ini'] and 'MinVisionBonusPercent' in m[k]['ini']
+    if not rules('cr-on'):
+        return 'cr-on: an underground map without the cave rules'
+    if rules('cr-off') or 'Object ' in m['cr-off']['ini']:
+        return 'cr-off: cave rules turned off but written'
+    if 'Object ' in m['cr-surf']['ini']:
+        return 'cr-surf: cave rules on a surface map'
+    if m['cr-on']['digest'] != m['cr-off']['digest']:
+        return 'cr-on/cr-off: the rules changed the map itself, not only its map.ini'
+    return None
+
+
+def _towers(m):
+    for key in ('tw-fair', 'tw-wild'):
+        r = m[key]
+        tw = r['features'].get('towers') or []
+        if not tw:
+            return f'{key}: no towers for a typed 4'
+        if len(tw) < 4 and not any('tower' in w for w in r['warnings']):
+            return f'{key}: {len(tw)} of 4 towers, unexplained'
+        near = [min(math.dist((x, y), s) for s in r['starts']) for x, y, _ in tw]
+        if min(near) < 900:
+            return f'{key}: a tower {min(near):.0f} from a base'
+    fair = m['tw-fair']
+    tw = fair['features'].get('towers') or []
+    d = [min(math.dist((x, y), s) for x, y, _ in tw) for s in fair['starts']]
+    if len(tw) == 4 and max(d) - min(d) > 450:
+        return f'tw-fair: bases {[round(v) for v in d]} from their nearest tower'
+    if m['tw-none']['features'].get('towers'):
+        return 'tw-none: towers on a map asked for none'
     return None
 
 

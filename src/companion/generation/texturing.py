@@ -20,6 +20,7 @@ from companion.generation.terrain import gaussian
 
 CLIFF_SLOPE = .8
 IMPASSABLE_SLOPE = .95
+SNOW_DEEP = 120.0     # this far above the snowline a broad rise lies white too, flat or not (below it only rims, peaks, slopes)
 
 
 def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
@@ -82,9 +83,15 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         # Snow lies on peaks and ridges (high AND standing above their
         # surroundings or steep), in broken patches - not as white sheets
         # over the flat top of the map's rim.
+        # A raised table about as wide as the broad blur stands above it everywhere, so its whole flat top went
+        # white - houses and farm sites on a snowfield on a warm map (combination sweep S6). Its rim's edge and a
+        # peak's own top stand above the ground just round them (crest); the broad rise counts only well above
+        # the line, where the high ground is snowbound anyway.
         prominence = z - gaussian(z, 18)
-        peak = (prominence > 6) | (slope > .2)
-        labels[(z > eco.snowline + 30 * mid) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
+        crest = z - gaussian(z, 5)
+        line = eco.snowline + 30 * mid
+        peak = (slope > .2) | (crest > 2.5) | ((prominence > 6) & (z > line + SNOW_DEEP))
+        labels[(z > line) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
 
     if t.water_level is not None:
         labels[(t.water_dist < 24 + 16 * fine) & (slope < .65)] = ri['shore']
@@ -106,7 +113,12 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
 # Each role's texture gets up to three companions of its own kind - the textures painted beside it on the
 # official maps (biomes.texture_companions) - laid in natural patches over the role's ground.
 ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',), litter=('grass', 'dirt'),
-                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',), snow=('snow',))
+                  dirt=('dirt',), shore=('dirt', 'sand'), rock=('rock',), snow=('snow',),
+                  # Cliff faces too: one cliff texture on every face showed the same strip everywhere (owner
+                  # 2026-12-11: "so repeated and not natural"). EA's mountain maps lay 17-28 textures on steep
+                  # ground, the commonest on 27-64% of it, and map almost none (Grey Mountains, Ettenmoors,
+                  # Blue Mountain; combtest/cliffmix.py). Its companions are laid as ground, unmapped, like EA's.
+                  cliff=('cliff', 'rock'))
 MAX_TEXTURES = 36      # official maps: median 31, up to 94
 MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
 VARIANT_SHARE = .45    # of a role's ground, laid in its companions
