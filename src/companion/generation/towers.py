@@ -22,6 +22,7 @@ import numpy as np
 TOWER, TOWER_SNOW = 'RuinedTower', 'RuinedTowerSnow'
 AUTO_CHANCE = .5           # Auto: maps that get towers, where the land offers places for them
 CLEAR_OF_BASE = 950.0      # never in a base's own ground (a free defence for one player; its buildings reach ~600)
+SQUEEZE_CLEAR = 900.0      # a typed count that doesn't fit is squeezed to this (a crowded small map: knobs tw-fair, 2026-12-16)
 STEP = 80.0                # candidate spots every this far
 NEAR_CROSSING = 550.0      # a bridgehead or ford tower stands within this of the crossing's end
 NARROW = 320.0             # a route cell with blocked ground (rock, cliff, deep water) closer than this is a pass
@@ -45,7 +46,7 @@ def _walk(t):
     return walk
 
 
-def candidates(t, starts, avoid, farms):
+def candidates(t, starts, avoid, farms, clear=CLEAR_OF_BASE):
     """[(x, y, reasons, score)]: level dry ground beside a route (not on it), clear of bases, farms and
     objectives; `reasons` empty where nothing but the route itself makes it a place (typed counts only)."""
     from companion.generation import economy, terrain
@@ -67,7 +68,7 @@ def candidates(t, starts, avoid, farms):
             cd = t.corridor_dist[r, c]
             if not 140 <= cd <= 500 or clearance[r, c] < 120:
                 continue
-            if min(math.dist((x, y), s) for s in starts) < CLEAR_OF_BASE:
+            if min(math.dist((x, y), s) for s in starts) < clear:
                 continue
             if any(math.dist((x, y), (ax, ay)) < ar for ax, ay, ar in avoid):
                 continue
@@ -188,6 +189,8 @@ def place(m, t, starts, count, fair, avoid, farms, seed, snowy=False, center=Non
     if want <= 0:
         return [], None
     spots = candidates(t, starts, avoid, farms)
+    if typed and len(spots) < want:
+        spots = candidates(t, starts, avoid, farms, clear=SQUEEZE_CLEAR)   # squeezed in, still well clear of a base
     if not typed and not fair:
         spots = [s for s in spots if s[2]]          # Auto: only where a tower means something
     chosen = choose(spots, starts, want, fair, rng, typed, center)

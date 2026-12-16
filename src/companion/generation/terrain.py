@@ -46,6 +46,7 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import thermal_erosion
 from companion.generation.feature_scale import fbm, gradient_noise, m
 from mapworkshop.mapkit.relief import distance_to
+from mapworkshop.mapkit.earth import gradient_noise as _broad_gradient
 
 from companion.generation import landforms
 from companion.generation.symmetry import mirror_fold
@@ -586,6 +587,8 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
         rim_hgt = rim_hgt * .3
     if frame == 'cliffs':
         # a sheer wall at the very edge (impassable, like the mountains it stands for), the plains up to its foot
+        # Its foot wanders in and out along the edge (a fixed 260 drew a picture frame round the map - straight sides,
+        # square corners: eyereview 2026-12-16 druadan_ffa4); folded noise, so a fair map's shares keep the same wall.
         rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .28, 260.0)) ** .5
         rim_hgt = rim_hgt * 1.15
     else:
@@ -1492,12 +1495,17 @@ def _bend(t, line, seed, keep_from=()):
     if len(line) < 4:
         return line
     amp = m(random.Random(seed).uniform(140, 240))
-    bent = _meander(line, amp, seed)
-    bent = [line[0]] + bent[1:-1] + [line[-1]]
-    for px, py in resample(bent, 40.0):
-        if any(math.dist((px, py), q) < 1000 for q in keep_from):
-            return line
-    return bent
+    # A base keeps its 1,000 clear - or as clear as the straight way already passes it. A bend that fails is tried
+    # gentler before the way is left straight (on the smaller maps nearly every full bend came within 1,000 of
+    # some base and the ways across ran as ruler-straight spokes through the middle: eyereview 2026-12-16 chetwood).
+    pts = resample(line, 40.0)
+    room = [min(1000.0, min(math.dist(p, q) for p in pts) - 40.0) for q in keep_from]
+    for k in (1.0, .6, .35):
+        bent = _meander(line, amp * k, seed, scaled=False)
+        bent = [line[0]] + bent[1:-1] + [line[-1]]
+        if all(math.dist(p, q) >= r for p in resample(bent, 40.0) for q, r in zip(keep_from, room)):
+            return bent
+    return line
 
 
 def _ways_across(t, center, seed):
@@ -2082,15 +2090,16 @@ def _feeder(t, lake, rng, seed):
     return True
 
 
-def _meander(line, amplitude, seed, wave=900.0, ripple=230.0, ease=300.0):
+def _meander(line, amplitude, seed, wave=900.0, ripple=230.0, ease=300.0, scaled=True):
     # wave/ripple: the bends' lengths; ease: how far from each end they fade in. The defaults suit long rivers;
     # a short stream needs its own, or it comes out ruler-straight (a 600-long stream was all ease and no bend).
     pts = resample(line, 40.0)
     if len(pts) < 4:
         return line
     s = np.arange(len(pts)) * 40.0
-    off = amplitude * gradient_noise(s, np.full_like(s, .37), wave, seed)
-    off += .35 * amplitude * gradient_noise(s, np.full_like(s, 2.71), ripple, seed + 1)
+    gn = gradient_noise if scaled else _broad_gradient   # (a road's bends aren't drawn to the map's size: scaled=False)
+    off = amplitude * gn(s, np.full_like(s, .37), wave, seed)
+    off += .35 * amplitude * gn(s, np.full_like(s, 2.71), ripple, seed + 1)
     taper = np.minimum(1, np.minimum(s, s[-1] - s) / ease)
     out = []
     for i, (px, py) in enumerate(pts):
@@ -2818,7 +2827,7 @@ def _wind(t, line, seed):
     Ends stay put: they meet bases and other roads."""
     if len(line) < 4:
         return line
-    bent = _meander(line, amplitude=m(random.Random(seed).uniform(110, 190)), seed=seed)
+    bent = _meander(line, amplitude=m(random.Random(seed).uniform(110, 190)), seed=seed, scaled=False)
     bent = [line[0]] + bent[1:-1] + [line[-1]]
 
     def trouble(pts):

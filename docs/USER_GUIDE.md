@@ -217,7 +217,7 @@ round the map where they fit, they never reshape it.
 official War of the Ring maps (empty when the game starts, like theirs). They stand only where a
 tower means something: by a bridge or a ford, at the mouth of a pass, or on a rise looking
 down on a route - never out in open ground and never in a base (at least ~950 from every
-one). On *Auto* about one map in two gets them, where the land has such places; on
+one, or ~900 when a number you pick needs the room). On *Auto* about one map in two gets them, where the land has such places; on
 *Balanced* and *Mirror* maps every base gets one at about the same distance from it, or no
 base does (so they are rarer there). Pick a number and that many are placed as far as the
 land allows, and the result says if fewer fitted (beside a route between the bases, when

@@ -165,7 +165,9 @@ ECOLOGIES = {
     'moria': Ecology(
         textures=dict(bed='RocksMud05', shore='DirtCaradhras04', grass='GrassEregion07', grass_alt='GrassIsengard03',
                       grass_lush='GrassEregion07', litter='DirtCaradhras04', dirt='DirtCaradhras04',
-                      track='StoneCaradhras01', rock='RockCaradhras04', snow='SnowCaradhras06', cliff='CliffCaradhras02'),
+                      track='DirtCaradhras02', rock='RockCaradhras04', snow='SnowCaradhras06', cliff='CliffCaradhras02',
+                      # T-21: green crop rows tiled into a grey lattice on this cold upland, the flagstone track read blue
+                      field='DirtCaradhras01'),
         canopy=[['TreeEvergreen01b', 'TreeEvergreen02b', 'TreeEvergreen01c']],
         margin_trees=['TreeEvergreen03b'],
         edge_shrubs=['SnowyShrub04', 'SnowyShrub05', 'OptBushLG06'], under_shrubs=['SnowyShrub01'],
