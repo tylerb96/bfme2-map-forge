@@ -862,18 +862,20 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     # held off the farm rings: 780-1,250 all round, by the farm setting - the same empty ring on every map.) A base
     # left short of its farm minimum gets the rock pulled back round it (terrain.ease_rock).
     lean = np.clip(fbm(nx, ny, scale=900.0, seed=seed + 5122, octaves=2) + .5, 0, 1)
-    near = ROCK_NEAR + (100.0 if farm_min >= 8 else 0.0) + ROCK_LEAN * lean
+    # (the wandering extra drawn to the map - feature_scale: held at full size, a map shrunk to its land lost a quarter
+    # of its rock to the bases' clear rings - tools/variety, 2026-12-16; the fortress's own 650 stays)
+    near = ROCK_NEAR + (100.0 if farm_min >= 8 else 0.0) + m(ROCK_LEAN) * lean
     # (the line wanders: a plain distance cut a spur's end into an arc of a circle round the base, too steep for the
     # outline's own noise to break - natural.py, knobs nat-7/nat-9)
-    near = near + 150 * np.clip(fbm(nx, ny, scale=320.0, seed=seed + 5121, octaves=2) + .5, 0, 1)   # (outward only)
-    keep = smoothstep(near, near + 300, start_dist)
+    near = near + m(150) * np.clip(fbm(nx, ny, scale=320.0, seed=seed + 5121, octaves=2) + .5, 0, 1)   # (outward only)
+    keep = smoothstep(near, near + m(300), start_dist)
     field = np.where(keep > 0, field * keep - 60 * (1 - keep), -1e9)
     # Leave room for the lairs, sites and hamlets: the rock takes at most a
     # share of the open ground beyond the farm rings (a crown with spurs on a
     # 4-player map took a third of the whole map and left room for 3 of 6
     # lairs). Over that, the thinnest rock goes first.
     inside = (x > 0) & (y > 0) & (x < ex) & (y < ey)
-    free = inside & (start_dist > near + 300)
+    free = inside & (start_dist > near + m(300))
     cap = {'some': .35, 'lots': .6}.get(choice, .45) * float(free.sum())
     thr = 30.0
     if float(((field > thr) & inside).sum()) > cap:
