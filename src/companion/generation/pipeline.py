@@ -106,16 +106,18 @@ CORE_FARM_GAP = 2                # more apart than this between bases, on the fa
 # 30-34k, 8 players 23,400. Ours gave 1.5-2.6x that (combtest/autoland.py, 72 Auto maps, 12 common lineups), so the
 # AI's waves trickled across them one by one (owner 2026-11-30). LAND_SLACK: a little roomier than EA's median.
 LAND_PER_PLAYER = {2: 48600, 3: 36000, 4: 34000, 5: 32500, 6: 31500, 7: 27500, 8: 24000}
-LAND_SLACK = 1.15
-SIZE_TO_LAND = .72      # the first guess: the old Auto size times this (measured), then put right by the land made
-LAND_BAND = (.85, 1.2)  # land per player within this of the target: kept; else the map is made again at the right size
-COAST_BACK = 1150.0     # a coast's sea starts this far behind its bases at most: 780 of land kept, ~370 of sea
+LAND_SLACK = 1.4        # owner 2026-12-15: "Aim for about 1.3-1.5 times EA size" (with LAND_BAND)
+SIZE_TO_LAND = .8      # the first guess: the old Auto size times this (measured), then put right by the land made
+LAND_BAND = (.93, 1.07)  # land per player within this of the target: kept; else the map is made again at the right size
+FEATURE_POWER = 1.0     # the land's features shrink as the map's side to this power (1: in step with it)
+COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs more to wander (knobs shore-coast-3p, 4p)
+COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
-LAIR_CLEAR_FLOOR = 620.0     # the closest EA puts a lair to a start (crowded 8-player Evendim)
+LAIR_CLEAR_FLOOR = 700.0     # never nearer: a base's safe zone (lairs.START_SAFE 400) and the widest guards' reach (drakes 300)
 LAIR_CLEAR_SHARE = .46       # lairs no further out than this share of the gap between the two nearest bases
 SITE_CLEAR = 650.0           # capturable sites can sit nearer - they're prizes, not threats
 SIZE_CELLS = dict(small=400, medium=500, large=600, huge=720)
@@ -419,6 +421,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     result and a score (lower is better) that generate() uses to decide
     whether a retry with a nudged seed did better."""
     warnings = []
+    from companion.generation import feature_scale
+    feature_scale.set_scale(1.0)        # full-size features unless this map is shrunk to its land (below)
     # How many identical shares the map is mirrored into: one per player in
     # free-for-all, one per team when the teams are the same size (2v2, 3v3,
     # 2v2v2...), none for uneven teams (3v1).
@@ -495,11 +499,15 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # A coast keeps land 780 round each base (landmass._coast) and its bases stand ~.28 of the width out: on a
         # map much under ~5,200 the sea behind them had only the corners left - a coast that hardly reached the
         # play (knobs shore-coast-2p, 2026-12-15).
-        coast_need = int(math.ceil(COAST_BACK / (.5 - .28) / 100) * 10) if land_kind == 'coast' else 0
+        sides_ = len(teams) if teams else player_count
+        back_ = COAST_BACK if sides_ <= 2 else COAST_BACK_RING   # (3+ sides: the sea behind each, gaps between)
+        coast_need = int(math.ceil(back_ / (.5 - .28) / 100) * 10) if land_kind == 'coast' else 0
         size = max(least, island_need, coast_need, int(round(size * size_scale / 10) * 10))
         # Lairs and sites are counted as for the map's old size, so players get as many as before, a little
         # closer together, as on EA's maps (counted from the smaller area, a 3-player map got 1 site; EA ~4).
         count_scale = unscaled / size
+        # ...and the land's features drawn to the map: a smaller map as busy as before (feature_scale).
+        feature_scale.set_scale(min(1.0, size / unscaled) ** FEATURE_POWER)
     # A rectangle, by its own dice: the same area, the long side across the two sides' line.
     aspect, wide = map_shape(options, seed, fold, below, width_given, mirror, ring=0 if teams else player_count)
     if aspect > 1:
@@ -778,8 +786,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # start (median 1,090; closest 618, on crowded 8-player Evendim).
     lair_clear = LAIR_CLEAR if player_count <= 4 else (LAIR_CLEAR_CROWDED if player_count <= 6 else LAIR_CLEAR_PACKED)
     # ...and never so far that the ground between two near bases has no room for either's lairs: just under half the
-    # nearest gap between bases, down to EA's own closest (620). On maps sized by their land a 6-player grid stood
-    # 1,720 apart and lairs had to be 900 from every base - the middle bases' lairs went to a neighbour (knobs kinds-6p).
+    # nearest gap between bases, down to the floor below. On maps sized by their land a 6-player grid stood
+    # 1,720 apart and lairs had to be 900 from every base - the middle bases' lairs went to a neighbour (knobs kinds-6p);
+    # never under the floor, where a lair's guards would reach into a base (knobs nest-15).
     if len(starts) > 1:
         gap = min(math.dist(a, b) for i, a in enumerate(starts) for b in starts[i + 1:])
         lair_clear = min(lair_clear, max(LAIR_CLEAR_FLOOR, LAIR_CLEAR_SHARE * gap))
@@ -1035,7 +1044,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                             rings.append((lo2, hi2 - lo2))
                     if hi > lo:
                         rings.append((lo, hi - lo))
-                for clear_i, band in rings + [(lair_clear, b) for b in (lair_band, max(lair_band, 2300.0), 3000.0)]:
+                # (last, nearer the base down to the floor: on a map sized by its land a 3-player share had no room
+                # 920 out and the lifted lair was lost - knobs sl-p3, 2026-12-16)
+                for clear_i, band in rings + [(lair_clear, b) for b in (lair_band, max(lair_band, 2300.0), 3000.0)] + \
+                        ([(LAIR_CLEAR_FLOOR, max(lair_band, 2300.0))] if lair_clear > LAIR_CLEAR_FLOOR else []):
                     if lack <= 0:
                         break
                     more, _ = lairs.place_lairs_fair_retrying(

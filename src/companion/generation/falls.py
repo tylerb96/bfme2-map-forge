@@ -31,6 +31,7 @@ COUNT = ((0, .3), (1, .42), (2, .22), (3, .06))
 DROP = (40.0, 170.0)               # the drops a fall is made for
 FAR_FROM_BASE = 1150.0             # from a base's start (its yard and first farm ring stay as they are)
 FAR_FROM_ROAD = 220.0
+REACH = 300 + 95 * 1.6               # a fall's stream and tarn reach this far inland at most (plan's look: run, tarn)
 APART = 800.0
 SOUND = 'Amb_WaterfallMoria'
 SPARES = 3            # sites planned beyond the falls wanted
@@ -82,6 +83,13 @@ def _site(t, px, py, ux, uy, L):
         if (not inside(x, y) or abs(float(_at(t, t.z, x, y)) - H) > 16 or _at(t, t.slope, x, y) > .3
                 or _at(t, t.water, x, y) or _at(t, t.corridor_dist, x, y) < FAR_FROM_ROAD * .6
                 or _at(t, t.start_dist, x, y) < FAR_FROM_BASE):
+            return None
+    # ...and its whole stream and the tarn at its head (the look's longest run and widest tarn: carve) clear of the
+    # roads - the upper water is deep, and no ford is laid on it (knobs wm-streams-8p, 2026-12-16: a road ran through
+    # a tarn 300 inland, past the first 200 looked at)
+    for k in range(200, int(REACH) + 1, 20):
+        x, y = top[0] + ux * k, top[1] + uy * k
+        if inside(x, y) and _at(t, t.corridor_dist, x, y) < FAR_FROM_ROAD:
             return None
     if (_at(t, t.start_dist, *foot) < FAR_FROM_BASE or _at(t, t.corridor_dist, *foot) < FAR_FROM_ROAD
             or _at(t, t.corridor_dist, *top) < FAR_FROM_ROAD):

@@ -270,21 +270,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
             return False
         return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
 
-    def owner(p):
-        return min(range(len(starts)), key=lambda i: math.dist(p, starts[i]))
-
-    # Which base each share is (frames hold a base's own place): a copy must stand on its own share's ground -
-    # nearer its own base than any other. Not asked before, as the bigger maps always left room; on maps sized by
-    # their land (pipeline.LAND_PER_PLAYER) a copy carried into a crowded share landed nearer a neighbour, and one
-    # player got two Inns and another none (knobs fairness kinds-6p, 2026-12-15). Team shares (fewer frames than
-    # bases) are left as they were.
-    home = [owner(f[0]) for f in frames]
-    one_each = len(frames) == len(starts)
-
-    def own_ground(c, k):
-        return not one_each or owner(c) == home[k]
-
-    def nearby(kind, q, also, base=None, k=None):
+    def nearby(kind, q, also, base=None):
         """The copy's own spot, or the nearest acceptable one within NUDGE:
         ground that is mirrored only roughly (rock walls, a terrain dial under
         100) would otherwise refuse most copies. At each step out, the ways that
@@ -298,9 +284,12 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
                 d = math.dist(q, base)
                 ring.sort(key=lambda c: abs(math.dist(c, base) - d))
             for c in ring:
-                if fits(kind, c, also) and (k is None or own_ground(c, k)):
+                if fits(kind, c, also):
                     return c
         return None
+
+    def owner(p):
+        return min(range(len(starts)), key=lambda i: math.dist(p, starts[i]))
 
     left_out = []
     pool = list(base_candidates)
@@ -308,11 +297,11 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
         rng.shuffle(pool)
         pool.sort(key=lambda p: -min((math.dist(p, (x, y)) for _, x, y, _ in placed), default=1e9))
         for p in pool:
-            if not fits(kind, p) or not own_ground(p, 0):
+            if not fits(kind, p):
                 continue
             copies = [p]
             for k in range(1, order):
-                q = nearby(kind, turned(p, k), copies, frames[k][0], k)
+                q = nearby(kind, turned(p, k), copies, frames[k][0])
                 if q is None:
                     break
                 copies.append(q)
