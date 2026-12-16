@@ -461,6 +461,7 @@ function resetAll() {
   $('towers').value = 'auto';
   $('max-nests').value = '4';
   $('ai-expansion').value = 'on';
+  $('cave-rules').value = 'on';
   $('underdog').value = 'auto';
   $('base-layout').value = 'auto';
   $('seed-input').value = '';
@@ -690,6 +691,7 @@ function requestBody(seedOverride) {
     towers: $('towers').value === 'auto' ? 'auto' : parseInt($('towers').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
+    cave_rules: $('cave-rules').value !== 'off',
     underdog: $('underdog').value,
     base_layout: $('base-layout').value,
     geography: parseInt($('geography').value, 10),
@@ -1567,6 +1569,7 @@ function applySettings(s) {
   $('towers').value = String(s.towers ?? 'auto');
   $('max-nests').value = String(s.max_nests ?? 4);
   $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
+  $('cave-rules').value = s.cave_rules === false ? 'off' : 'on';
   $('underdog').value = s.underdog || 'auto';
   $('base-layout').value = s.base_layout || 'auto';
   // setSeg('layout') re-syncs the team chips, which may reset the sizes.

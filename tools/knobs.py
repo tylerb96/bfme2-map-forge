@@ -460,6 +460,10 @@ CHECKS = [
      [job('tw-fair', fairness=90, towers=4), job('tw-wild', fairness=10, seed=4242, towers=4),
       job('tw-none', fairness=10, seed=4242, towers=0)],
      lambda m: _towers(m)),
+    ('cave rules: underground maps carry them in map.ini (Off: none), never a surface map; the map itself the same',
+     [job('cr-on', players=2, realm='underground'), job('cr-off', players=2, realm='underground', cave_rules=False),
+      job('cr-surf', players=2, realm='surface')],
+     lambda m: _cave_rules(m)),
     ('map size: small < medium < large < huge',
      [job(f'size-{v}', map_size=v) for v in ('small', 'medium', 'large', 'huge')],
      lambda m: None if [m[f'size-{v}']['extent'][0] for v in ('small', 'medium', 'large', 'huge')]
@@ -921,6 +925,19 @@ def _same_play(spots, starts, heads, slack=450.0):
             col = [ds[i] for ds in dists]
             if max(col) - min(col) > slack:
                 return f'{kind} at {[round(c) for c in col]} from their bases'
+    return None
+
+
+def _cave_rules(m):
+    rules = lambda k: 'ATTACK_NEEDS_LINE_OF_SIGHT' in m[k]['ini'] and 'MinVisionBonusPercent' in m[k]['ini']
+    if not rules('cr-on'):
+        return 'cr-on: an underground map without the cave rules'
+    if rules('cr-off') or 'Object ' in m['cr-off']['ini']:
+        return 'cr-off: cave rules turned off but written'
+    if 'Object ' in m['cr-surf']['ini']:
+        return 'cr-surf: cave rules on a surface map'
+    if m['cr-on']['digest'] != m['cr-off']['digest']:
+        return 'cr-on/cr-off: the rules changed the map itself, not only its map.ini'
     return None
 
 

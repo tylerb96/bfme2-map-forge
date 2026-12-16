@@ -49,6 +49,7 @@ class Options:
     nests: object = 'auto'          # 'auto' (rare, by chance) or a number the player requires
     max_nests: int = 4              # Auto never makes more nests than this
     towers: object = 'auto'         # ruined towers to garrison (towers.py): 'auto' (by chance) or a number; 0 = none
+    cave_rules: bool = True         # underground: siege needs a clear shot, sight shrinks in tunnels (cave_rules.py)
     flow: str = 'auto'              # internal for now (roadmap F1-F8): auto | classic
     geography: int = 50             # 0-100: how much Auto leans on what is around the spot (geo_odds.py);
                                     # 0 = the spot doesn't matter (owner: default 85, like the other dials)
@@ -1363,6 +1364,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         low, high = underground.camera_ground(getattr(t, 'top_lift', 0.0))
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
         ini += underground.lighting(m, getattr(t, 'delving', None))
+        if options.cave_rules:
+            from companion.generation import cave_rules
+            ini += cave_rules.text()       # the map's own map.ini: nothing outside this map changes
         underground.add_cave_sky(m, t)
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
