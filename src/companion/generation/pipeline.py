@@ -99,10 +99,24 @@ BALANCED_TOLERANCE = 0.12        # Balanced and up: a share more than 12% off eq
 NARROW_1V1 = 1000.0              # a 1v1's narrowest land front under this is a fault (retried)
 CORE_FARMS = 1500.0              # a base's core farm sites stand within this of its fortress
 CORE_FARM_GAP = 2                # more apart than this between bases, on the fair settings, counts against the map
+# Auto maps sized by the land you can play on, as EA's are (owner 2026-12-15: "Making map playable areas similar to EA
+# could be done. Our maps have a lot more water I think so we need to go by playable regions and not just raw map
+# size"). EA's multiplayer maps (local/scratch/official.py, the game's own pathing grid, border left out) give each
+# player this much dry walkable ground, in cells of 10 x 10: 2 players a median 48,600 (35-74k), 3-6 players
+# 30-34k, 8 players 23,400. Ours gave 1.5-2.6x that (combtest/autoland.py, 72 Auto maps, 12 common lineups), so the
+# AI's waves trickled across them one by one (owner 2026-11-30). LAND_SLACK: a little roomier than EA's median.
+LAND_PER_PLAYER = {2: 48600, 3: 36000, 4: 34000, 5: 32500, 6: 31500, 7: 27500, 8: 24000}
+LAND_SLACK = 1.15
+SIZE_TO_LAND = .72      # the first guess: the old Auto size times this (measured), then put right by the land made
+LAND_BAND = (.85, 1.2)  # land per player within this of the target: kept; else the map is made again at the right size
+COAST_BACK = 1150.0     # a coast's sea starts this far behind its bases at most: 780 of land kept, ~370 of sea
+FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
+LAIR_CLEAR_FLOOR = 620.0     # the closest EA puts a lair to a start (crowded 8-player Evendim)
+LAIR_CLEAR_SHARE = .46       # lairs no further out than this share of the gap between the two nearest bases
 SITE_CLEAR = 650.0           # capturable sites can sit nearer - they're prizes, not threats
 SIZE_CELLS = dict(small=400, medium=500, large=600, huge=720)
 RELIEF = dict(flat=(.08, 0.0, .2), rolling=(.3, .05, .55), hilly=(.55, .25, .35), mountainous=(.85, .7, .1))
@@ -306,16 +320,68 @@ def auto_camera(width, height):
     return DEFAULT_CAMERA_HEIGHT
 
 
+class _Resize(Exception):
+    """An Auto map's land came out too far from its target: make it again at this size scale."""
+    def __init__(self, scale):
+        super().__init__(scale)
+        self.scale = scale
+
+
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
                    options):
     """One attempt at a map inside its own odds session: every weighted Auto
     draw goes through generation/odds.py, which applies the session's tilts
-    (none yet) and logs the draws into result.odds."""
-    with odds.session(_tilt_providers(options)) as session:
-        result, score = _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests,
-                                 sym, seed, options)
+    (none yet) and logs the draws into result.odds. An Auto map whose
+    playable land is far off its target is made once more at the size that
+    land says (_Resize), from the same seed."""
+    scale, settle = SIZE_TO_LAND, True
+    while True:
+        try:
+            with odds.session(_tilt_providers(options)) as session:
+                result, score = _attempt(drawn_polygon, player_count, teams, width, height, lair_requests,
+                                         site_requests, sym, seed, options, size_scale=scale, settle=settle)
+            break
+        except _Resize as again:
+            scale, settle = again.scale, False
     result.odds = session.log
     return result, score
+
+
+def _water_short(t, asked, land_kind='continent'):
+    """Whether the map's water came out short of what makes it that map: a sea landmass with almost no sea (under
+    4% of the map), a great lake the player asked for under 8% of the map's width in radius, or fewer than three
+    pools (the forms' own sizes: landmass.py, terrain._flood_lake, _wedge_ponds)."""
+    sea = getattr(t, 'sea', None)
+    if land_kind not in ('continent', None) and sea is not None and float(sea.mean()) < .04:
+        return True
+    if asked not in ('lake', 'pools'):
+        return False
+    side = min(t.width, t.height) * terrain.CELL
+    real = [lk for lk in t.lakes if not lk.get('tarn')]
+    if asked == 'lake':
+        return not any(lk['radius'] / side >= .08 or lk.get('moat') for lk in real)
+    return len(real) < 3
+
+
+def land_target(player_count):
+    """Dry walkable cells a player gets on an Auto map (LAND_PER_PLAYER, LAND_SLACK)."""
+    n = max(2, min(8, int(player_count)))
+    return LAND_PER_PLAYER[n] * LAND_SLACK
+
+
+def playable_land(t):
+    """Dry walkable cells inside the border, by the generator's own walkable rule (terrain.build: not past the
+    impassable slope, not deep water, not rock)."""
+    from companion.generation import texturing
+    b = t.border
+    z = t.z
+    dy, dx = np.gradient(z, terrain.CELL)
+    w = np.hypot(dx, dy) < texturing.IMPASSABLE_SLOPE
+    if t.water_level is not None:
+        w &= z >= t.water_level - terrain.DEEP_WATER
+    if getattr(t, 'rock', None) is not None:
+        w &= ~t.rock
+    return int(w[b:w.shape[0] - b, b:w.shape[1] - b].sum())
 
 
 def _tilt_providers(options):
@@ -345,7 +411,8 @@ def _terrain_tick(fraction):
 terrain.PROGRESS = _terrain_tick
 
 
-def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options):
+def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options,
+             size_scale=1.0, settle=False):
     """One attempt at a map, start to finish: region blend, size, bases,
     terrain (surface or underground), economy, lairs and sites, features,
     textures, life, weather and the output files' images. Returns the
@@ -379,6 +446,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                       weights=(2, 4, 7, 12, 16, 18, 15, 12, 8, 6))[0]
     farm_min = max(1, min(10, int(farm_min)))
     size = SIZE_CELLS.get(options.map_size) or terrain.default_extent(player_count)
+    island_need = 0
+    count_scale = 1.0
     # The land against the sea (landmass.py): drawn now, as it sets the room
     # the map needs and where the bases stand. Underground there's no sea.
     land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count)
@@ -404,6 +473,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # Islands need room for their farm rings and a strait between them.
         share = landmass.start_radius(land_kind, .35)
         need = landmass.island_cells(land_kind, player_count, teams, farm_min, share)
+        island_need = need
         if need > size and options.map_size == 'auto':
             size = min(need, landmass.MAX_CELLS)
         if need > size:
@@ -419,6 +489,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         size = least
     width_given = width is not None
     below = _is_underground(profile, options, seed)
+    if options.map_size == 'auto' and not width_given and not below:
+        # Sized by its playable land (LAND_PER_PLAYER): never under what its bases, farms and islands need.
+        unscaled = size
+        # A coast keeps land 780 round each base (landmass._coast) and its bases stand ~.28 of the width out: on a
+        # map much under ~5,200 the sea behind them had only the corners left - a coast that hardly reached the
+        # play (knobs shore-coast-2p, 2026-12-15).
+        coast_need = int(math.ceil(COAST_BACK / (.5 - .28) / 100) * 10) if land_kind == 'coast' else 0
+        size = max(least, island_need, coast_need, int(round(size * size_scale / 10) * 10))
+        # Lairs and sites are counted as for the map's old size, so players get as many as before, a little
+        # closer together, as on EA's maps (counted from the smaller area, a 3-player map got 1 site; EA ~4).
+        count_scale = unscaled / size
     # A rectangle, by its own dice: the same area, the long side across the two sides' line.
     aspect, wide = map_shape(options, seed, fold, below, width_given, mirror, ring=0 if teams else player_count)
     if aspect > 1:
@@ -602,6 +683,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50, dial=sym['terrain'],
                           links=layout_open, blocked=layout_blocked,
                           front=flow_kind if flow_kind not in ('classic', 'natural') else None)
+        if options.map_size == 'auto' and not width_given and size_scale < 1.0 and _water_short(t, options.water, land_kind):
+            # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
+            # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
+            raise _Resize(min(1.0, size_scale * FARM_GROW))
+        if settle and options.map_size == 'auto' and not width_given:
+            # Sized by its land: the first guess put right once by the land this map actually has (its water,
+            # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
+            ratio = playable_land(t) / (land_target(player_count) * player_count)
+            if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
+                raise _Resize(size_scale * min(1.5, max(.6, ratio ** -.5)))
 
     surface_falls, fall_areas, fall_streams = [], [], []
     if not below:
@@ -632,6 +723,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not below and land_kind in ISLAND_OUTPOST_KINDS:
         short = max(farm_min, min(6, economy.wanted(farm_min))) - min(per_base)
         island_outposts = 0 if short <= 0 else 1 if short <= 2 else 2
+    if (min(per_base) < farm_min and not island_outposts and not below and options.map_size == 'auto'
+            and not width_given and size_scale < 1.0):
+        # Sized by its land and a base came out short of its farms (a 4v4 coast: 4 of 6): the map grows a step and
+        # is made again, up to its old size - a smaller map never costs a base its farm floor.
+        raise _Resize(min(1.0, size_scale * FARM_GROW))
     if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
                         f'map size, or less impassable rock, fits more.')
@@ -675,11 +771,18 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # rougher one as a last resort - the pad is levelled after (knobs kinds-4p: two bases of a grid had no site).
     ROUGH = [False]
 
-    lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count, width=width,
-                                       height=height, seed=seed, max_total=options.max_lairs)
+    lair_counts = lairs.resolve_counts(lair_requests or {}, profile, player_count=player_count,
+                                       width=int(round(width * count_scale)), height=int(round(height * count_scale)),
+                                       seed=seed, max_total=options.max_lairs)
     # Keep creeps out of the bases: the stock maps put lairs 900-1,500 from a
     # start (median 1,090; closest 618, on crowded 8-player Evendim).
     lair_clear = LAIR_CLEAR if player_count <= 4 else (LAIR_CLEAR_CROWDED if player_count <= 6 else LAIR_CLEAR_PACKED)
+    # ...and never so far that the ground between two near bases has no room for either's lairs: just under half the
+    # nearest gap between bases, down to EA's own closest (620). On maps sized by their land a 6-player grid stood
+    # 1,720 apart and lairs had to be 900 from every base - the middle bases' lairs went to a neighbour (knobs kinds-6p).
+    if len(starts) > 1:
+        gap = min(math.dist(a, b) for i, a in enumerate(starts) for b in starts[i + 1:])
+        lair_clear = min(lair_clear, max(LAIR_CLEAR_FLOOR, LAIR_CLEAR_SHARE * gap))
     # Perfect symmetry for lairs or sites needs shares that are true copies:
     # mirrored ground, bases on the regular ring, and more than one share.
     # Each share's frame: its (first) base and that base's heading to the middle.
@@ -860,8 +963,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # end of a stream are too small); an explicit request may use any shore.
     big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \
         or bool(getattr(t, 'sea', None) is not None and t.sea.any())
-    site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count, width=width,
-                                                  height=height, seed=seed, water_available=bool(shore) and big_water)
+    site_counts = capturable_sites.resolve_counts(site_requests or {}, player_count=player_count,
+                                                  width=int(round(width * count_scale)),
+                                                  height=int(round(height * count_scale)), seed=seed,
+                                                  water_available=bool(shore) and big_water)
     inn_typed = not lairs.is_random((site_requests or {}).get('Inn', 'random'))
     if below and site_counts.get('Inn') and not inn_typed:
         # Underground no Inns on Auto: the game's only inn is a timber house from the villages of men, out of place in a
