@@ -110,6 +110,7 @@ LAND_SLACK = 1.4        # owner 2026-12-15: "Aim for about 1.3-1.5 times EA size
 SIZE_TO_LAND = .8      # the first guess: the old Auto size times this (measured), then put right by the land made
 LAND_BAND = (.93, 1.07)  # land per player within this of the target: kept; else the map is made again at the right size
 FEATURE_POWER = 1.0     # the land's features shrink as the map's side to this power (1: in step with it)
+PORT_ISLE = 400          # an islet this many walkable cells (4 ha) or more on the open sea counts as land: a port fits
 COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs more to wander (knobs shore-coast-3p, 4p)
 COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
@@ -372,9 +373,13 @@ def land_target(player_count):
 
 
 def playable_land(t):
-    """Dry walkable cells inside the border, by the generator's own walkable rule (terrain.build: not past the
-    impassable slope, not deep water, not rock)."""
+    """Dry walkable cells inside the border that some base can walk to, by the generator's own walkable rule
+    (terrain.build: not past the impassable slope, not deep water, not rock). Land no base reaches - a plateau
+    walled by cliffs, a pocket behind rock, an islet with no base - is not land a player gets, and isn't counted
+    (owner 2026-12-16: "make sure we are taking into account that our maps may produce inaccessible parts of the
+    map that shouldn't be included"). On island maps each base floods its own island."""
     from companion.generation import texturing
+    from companion.generation.fastflood import flood, label
     b = t.border
     z = t.z
     dy, dx = np.gradient(z, terrain.CELL)
@@ -383,7 +388,25 @@ def playable_land(t):
         w &= z >= t.water_level - terrain.DEEP_WATER
     if getattr(t, 'rock', None) is not None:
         w &= ~t.rock
-    return int(w[b:w.shape[0] - b, b:w.shape[1] - b].sum())
+    inner = np.zeros(w.shape, bool)
+    inner[b:w.shape[0] - b, b:w.shape[1] - b] = True
+    w &= inner
+    seeds = [t.cell(x, y) for x, y in t.starts]
+    seeds = [c for c in seeds if w[c]]
+    if not seeds:
+        return int(w.sum())
+    reach = flood(w, seeds)
+    sea = getattr(t, 'sea', None)
+    if sea is not None and sea.any():
+        # ...and land across the sea big enough for a port: reachable by boat (owner 2026-12-16: "Playable land can
+        # include islands reachable by boat if there is a port") - ports are placed later, so any islet on the open
+        # sea that could hold one counts.
+        shore = terrain.distance_to(sea) * terrain.CELL < 60
+        lab, size = label(w & ~reach)
+        port = np.unique(lab[shore & (lab > 0)])
+        port = port[size[port] >= PORT_ISLE]
+        reach |= np.isin(lab, port)
+    return int(reach.sum())
 
 
 def _tilt_providers(options):
