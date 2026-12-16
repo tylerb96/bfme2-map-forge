@@ -479,7 +479,9 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
         # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
         # Folded noise: a fair map's shares keep the same outline.
-        wob = np.clip(150 + 220 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 320)
+        # (owner 2026-12-15: a fortress's ground "just needs to be buildable for the AI to build the core buildings
+        # right around it" - level to ~510-690 and back to the land by ~780, as EA's maps; was 660-980, eased to 1,150)
+        wob = np.clip(60 + 120 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 180)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
             w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend

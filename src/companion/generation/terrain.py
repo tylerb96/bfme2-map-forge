@@ -43,7 +43,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image, ImageDraw
 
-from mapworkshop.mapkit.earth import fbm, gradient_noise, thermal_erosion
+from mapworkshop.mapkit.earth import thermal_erosion
+from companion.generation.feature_scale import fbm, gradient_noise, m
 from mapworkshop.mapkit.relief import distance_to
 
 from companion.generation import landforms
@@ -62,6 +63,10 @@ WATER_CLEAR = 1100.0
 # On a crowded map (6+ bases) each base's ground stays level out to here under the tiers and grown features, for
 # its farm rings.
 CROWD_YARD = 1000.0       # (was 1500: 8 such discs flattened most of the map back; farms per base unchanged at 830-1500 - local/scratch/crowd_farms.py)
+YARD_SHIFT = 0.0                # the level yard's edge this far past START_FLAT on average (was 120)
+YARD_WANDER = 70.0              # ...wandering this far in and out (was 150)
+YARD_BLEND = 600.0              # the yard's edge eased back into the land by here, past the wander (was START_BLEND)
+YARD_CALM = .85                 # the land's relief kept round a base, out to START_CALM (was .55)
 START_CALM = 1200.0             # relief is softened out to here, for the farm rings
 RIVER_CLEAR_OF_STARTS = 1450.0  # river centrelines stay at least this far from every start
 RIVER_OFF_MAP = 120.0           # a river's route cost per coarse cell off the playable map (near a base: 80)
@@ -680,10 +685,13 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     nearest = np.argmin(np.stack([np.hypot(x - px, y - py) for px, py in starts]), axis=0)
     own = np.asarray(levels, float)[nearest]
     calm = smoothstep(START_BLEND * .8, START_CALM, start_dist)
-    z = own + (z - own) * (.55 + .45 * calm)
-    # The level ground's edge wanders (between ~560 and ~770 from the base)
-    # rather than ending in a perfect circle; at least 560 stays level for
-    # the fortress and its buildings. On a fair map every base gets the same
+    z = own + (z - own) * (YARD_CALM + (1 - YARD_CALM) * calm)
+    # The level ground's edge wanders (between ~380 and ~520 from the base)
+    # rather than ending in a perfect circle; at least ~380 stays level for
+    # the fortress and its core buildings, and the land comes back by ~600 as on EA's maps (level to ~450,
+    # 70% of the open land's slope by 600-750; ours were level to 570-770 and calm to 1,000 - a flat disc that took
+    # much of a smaller map: owner 2026-12-15 "the enforced flat area around the fortress is making it look weird";
+    # "just needs to be buildable for the AI to build the core buildings right around it"). On a fair map every base gets the same
     # outline, turned to face the middle.
     plateau = np.full((H, W), np.inf)
     fair_edge = mirror >= FOLD and symmetry > 1
@@ -691,9 +699,9 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         heading = math.atan2(center[1] - py, center[0] - px)
         rng_ = random.Random(seed + 2200 + (0 if fair_edge else 17 * i))
         # (owner 2026-12-01: the round yards were the one shape every map shared - wander further, outward)
-        shift = 120 + 150 * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
+        shift = YARD_SHIFT + YARD_WANDER * np.clip(_wobble(x - px, y - py, rng_, turn=heading), -1, 1)
         plateau = np.minimum(plateau, np.hypot(x - px, y - py) - shift * smoothstep(START_FLAT * .8, START_FLAT, np.hypot(x - px, y - py) + 150))
-    flat = 1 - smoothstep(START_FLAT, START_BLEND, plateau)
+    flat = 1 - smoothstep(START_FLAT, YARD_BLEND, plateau)
     z = z * (1 - flat) + own * flat
 
     # 3b. The landform archetype (landforms.py): the map's one big idea.
@@ -988,7 +996,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                     _wedge_ponds(t, wseed + 11, rng, center, start_angle, n, per_wedge=per - made, small='tiny')
             else:
                 for k in range(rng.randint(3, 6)):
-                    _lake(t, wseed + k, rng, avoid=center, radius=rng.uniform(110, 210))
+                    _lake(t, wseed + k, rng, avoid=center, radius=m(rng.uniform(110, 210)))
         for e in ([form] if central and form.get('spots') else []) + extra_lakes:
             # a lake in each bowl of a paired basin or an extra one, each copy the first turned with its share (a
             # fair map's alike)
@@ -1024,7 +1032,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                     # river; the rest are tarns of their own.
                     lrng = random.Random(wseed + 777 + k)
                     roll = lrng.random()
-                    r_ = lrng.uniform(260, 420)
+                    r_ = m(lrng.uniform(260, 420))
                     spot = _on_river(t, lrng, r_) if t.rivers and roll < .4 else None
                     if spot is not None:
                         _lake(t, wseed + 13 * k, rng, at=spot, radius=r_, central=False)
@@ -1125,7 +1133,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                       fair=t.fold > 1, start_flat=START_FLAT,
                                       weights=getattr(profile, 'weights', None), avoid=avoid, road=road,
                                       water_level=t.water_level, no_cliffs=rock == 'none',
-                                      yard=START_FLAT + 380 if len(starts) <= 5 else CROWD_YARD)
+                                      yard=YARD_BLEND if len(starts) <= 5 else YARD_BLEND + 200)
     if rock == 'none':
         # Rock: None means no impassable ground the map didn't already have: wherever the tiers and grown features
         # pushed a slope past the game's limit (texturing flags > IMPASSABLE_SLOPE), their rise is spread wider,
@@ -1483,7 +1491,7 @@ def _bend(t, line, seed, keep_from=()):
     road), kept only if it stays clear of the bases' yards it must keep out of."""
     if len(line) < 4:
         return line
-    amp = random.Random(seed).uniform(140, 240)
+    amp = m(random.Random(seed).uniform(140, 240))
     bent = _meander(line, amp, seed)
     bent = [line[0]] + bent[1:-1] + [line[-1]]
     for px, py in resample(bent, 40.0):
@@ -2175,7 +2183,7 @@ def _wedge_pond(t, seed, rng, center, start_angle, n, small):
     """One pond in each wedge: a spot tried in wedge 0 and turned to the
     others, kept only if clear of every base in all of them."""
     ex, ey = t.extent
-    radius = rng.uniform(70, 110) if small == 'tiny' else (rng.uniform(110, 190) if small else rng.uniform(170, 260))
+    radius = m(rng.uniform(70, 110) if small == 'tiny' else (rng.uniform(110, 190) if small else rng.uniform(170, 260)))
     for _ in range(60):              # find a spot clear of every base (same in every wedge)
         frac = rng.uniform(.12, .42)
         # Towards a side of the wedge: its middle is where the rivers run.
@@ -2374,14 +2382,14 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     sym=n: a lake in the middle of an n-player mirrored map, shaped with
     n-fold symmetry (_sym_lake) so it sits the same way towards every base."""
     if sym > 1 and at is not None:
-        return _sym_lake(t, seed, rng, at, radius or rng.uniform(260, 420), sym,
+        return _sym_lake(t, seed, rng, at, radius or m(rng.uniform(260, 420)), sym,
                          central=True if central is None else central)
     h, w = t.z.shape
     best = None
     if at is not None:
         r, c = t.cell(*at)
         best = (0, r, c)
-    radius = radius or rng.uniform(260, 420)
+    radius = radius or m(rng.uniform(260, 420))
     # On a sea map the lowest ground is the sea: a lake there is lost in it.
     sea = getattr(t, 'sea', None)
     sea_dist = distance_to(sea) * CELL if at is None and sea is not None and sea.any() else None
@@ -2389,7 +2397,7 @@ def _lake(t, seed, rng, at=None, radius=None, avoid=None, central=None, turn=0.0
     # ground. A big lake that finds no such room shrinks and looks again,
     # rather than silently not being made.
     for attempt in range(0 if at is not None else 5):
-        need = max(1900.0, radius + START_BLEND * .95) if attempt == 0 else radius + START_BLEND * .95
+        need = max(m(1900.0), radius + START_BLEND * .95) if attempt == 0 else radius + START_BLEND * .95
         for _ in range(500):
             r, c = rng.randrange(t.border + 40, h - t.border - 40), rng.randrange(t.border + 40, w - t.border - 40)
             if t.start_dist[r, c] < need:
@@ -2810,7 +2818,7 @@ def _wind(t, line, seed):
     Ends stay put: they meet bases and other roads."""
     if len(line) < 4:
         return line
-    bent = _meander(line, amplitude=random.Random(seed).uniform(110, 190), seed=seed)
+    bent = _meander(line, amplitude=m(random.Random(seed).uniform(110, 190)), seed=seed)
     bent = [line[0]] + bent[1:-1] + [line[-1]]
 
     def trouble(pts):
@@ -2854,6 +2862,9 @@ def _corridors(t, center, seed):
             dl = np.hypot(t.x - lx, t.y - ly)
             lake_water |= dl < lake['radius'] * 1.6
             lake_inner |= dl < max(lake['radius'] * .75, lake['radius'] - 70)
+        # ...an interior is open water well out from every shore: the circle above also took in a stream's narrow mouth
+        # where it left a pond, and the one road that way crossed it unforded (knobs wm-streams-8p, 2026-12-16)
+        lake_inner &= distance_to(~t.water) * CELL > 70
         if getattr(t, 'sea', None) is not None:
             lake_water |= t.sea
         lake_water &= t.water

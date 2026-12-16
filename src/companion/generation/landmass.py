@@ -37,7 +37,10 @@ import random
 
 import numpy as np
 
-from mapworkshop.mapkit.earth import fbm
+from companion.generation.feature_scale import fbm, m
+# A coast's broad swings in and out stay at full size on a smaller map (only its bays and coves shrink): shorter
+# waves averaged out round the middle and the shore read as one arc (knobs shore-coast-2p, nat-7, 2026-12-16).
+from mapworkshop.mapkit.earth import fbm as broad_fbm
 
 from companion.generation import odds
 
@@ -216,8 +219,8 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         # and the whole may lean into an oval or sit off-centre where the map
         # allows (a fair map of 3+ shares must stay n-fold alike).
         rr = _stretched(rng, X, Y, rho, ang, center, R, fair, folds)
-        big = fbm(nx, ny, scale=rng.uniform(1200, 2100), seed=seed + 6319, octaves=2)
-        gulf = _smooth(.05, .45, fbm(nx, ny, scale=rng.uniform(600, 950), seed=seed + 6320, octaves=2))
+        big = broad_fbm(nx, ny, scale=rng.uniform(1200, 2100), seed=seed + 6319, octaves=2)
+        gulf = _smooth(.05, .45, broad_fbm(nx, ny, scale=rng.uniform(600, 950), seed=seed + 6320, octaves=2))
         fray = fbm(nx, ny, scale=rng.uniform(200, 300), seed=seed + 6321, octaves=2)
         lobe_fold = folds if fair else rng.choice((1, 2, 2, 3))           # broad lobes for _unround
 
@@ -813,12 +816,12 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
         turn = _smooth(.45, 1.0, np.abs(d) / np.maximum(w, 1e-6) + .18 * bays)
         ik = base_r + (inner - base_r) * far
         shore = np.minimum(shore, ik + (R * 1.6 - ik) * turn)
-    shore = shore + rng.uniform(220, 340) * bays                                      # headlands and bays
+    shore = shore + rng.uniform(220, 340) * bays    # (full height: the bays' waves shrink, their reach in and out doesn't)                                      # headlands and bays
     # ...and the shore behind the bases no arc round the middle: broad swings
     # in and out, and now and then a deep gulf.
-    big = fbm(nx, ny, scale=rng.uniform(1200, 2000), seed=seed + 6319, octaves=2)
-    gulf = _smooth(.2, .65, fbm(nx, ny, scale=rng.uniform(600, 900), seed=seed + 6320, octaves=2))
-    shore = shore + rng.uniform(1400, 2400) * big - rng.uniform(400, 800) * gulf
+    big = broad_fbm(nx, ny, scale=rng.uniform(1200, 2000), seed=seed + 6319, octaves=2)
+    gulf = _smooth(.2, .65, broad_fbm(nx, ny, scale=rng.uniform(600, 900), seed=seed + 6320, octaves=2))
+    shore = shore + rng.uniform(1400, 2400) * big - rng.uniform(400, 800) * gulf   # (full size: broad_fbm)
     # (never into the middle: a coast, not an inland sea - its floor wandering too, else a shore pushed down onto it
     # is one arc round the middle: knobs shore-coast-4p once maps varied in size)
     floor = base_r * (1.02 + .14 * fbm(nx, ny, scale=rng.uniform(700, 1100), seed=seed + 6321, octaves=2))
@@ -899,7 +902,7 @@ def _bay(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, team
     mouth, tip = rng.uniform(280, 500), rng.uniform(100, 190)          # half-widths
     # The same windings in every inlet (a function of the distance in), so
     # every gap is a turned copy of the first on a fair map.
-    l1 = rng.uniform(1800, 3200)
+    l1 = m(rng.uniform(1800, 3200))
     amp = l1 * rng.uniform(.04, .11)                    # gentle bends, never a zigzag
     l2, p1, p2 = l1 * rng.uniform(.45, .6), rng.uniform(0, 2 * math.pi), rng.uniform(0, 2 * math.pi)
     edge = fbm(nx, ny, scale=rng.uniform(220, 340), seed=seed + 6316, octaves=3)
@@ -907,7 +910,7 @@ def _bay(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, team
     # channel ran ruler-straight like a canal: the inlet also swells and narrows along its
     # length, and its banks wobble on their own (own dice, so nothing else moves).
     srng = random.Random(seed + 6319)
-    l3, p3 = srng.uniform(650, 1100), srng.uniform(0, 2 * math.pi)
+    l3, p3 = m(srng.uniform(650, 1100)), srng.uniform(0, 2 * math.pi)
     wobble = srng.uniform(70, 120) * fbm(nx, ny, scale=srng.uniform(420, 620), seed=seed + 6318, octaves=2)
     water = np.zeros(x.shape, bool)
     for a, half in gaps:
