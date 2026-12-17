@@ -1,4 +1,9 @@
 {
+ "packaging/engine_archive.py": [
+  "archives",
+  "deletes-files",
+  "writes-files"
+ ],
  "run.py": [
   "network",
   "processes",
