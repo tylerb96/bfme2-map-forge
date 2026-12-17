@@ -12,7 +12,7 @@ version) serves every app release until the engine changes. The installer downlo
 is ticked and not already installed at that id (installer.iss).
 
 Beside the runtime (outside runtime.json, so the engine's id is unchanged) the zip carries what its licences
-ask of anyone who passes it on: LICENSES/ (OpenBFME's NOTICE with Electronic Arts' additional GPL terms, the
+ask of anyone who passes it on: licenses/ (OpenBFME's NOTICE with Electronic Arts' additional GPL terms, the
 licences of the third-party code built into OpenBFME, and Godot's licence with its third-party notices, as
 Engine.get_license_text/get_copyright_info/get_license_info print them; packaging/engine_licenses/) and
 CREDITS.txt: who made it and where the exact source of this build is.
@@ -50,15 +50,15 @@ OpenBFME - The Battle for Middle-earth II: The Rise of the Witch-king 2.01 rebui
   This build is from NotNBR's fork https://github.com/NotNBR/openbfme-godot (OpenBFME with the
   additions bfme2-map-studio needs), revision {revision}.
   Licence: GNU GPL version 3 with Electronic Arts' additional terms: licenses/OpenBFME-LICENSE and
-  LICENSES/OpenBFME-NOTICE.txt. The NOTICE also names the third-party code built into OpenBFME; their
-  licences are in LICENSES/.
+  licenses/OpenBFME-NOTICE.txt. The NOTICE also names the third-party code built into OpenBFME; their
+  licences are in licenses/.
 
 bfme2-map-studio - the map toolkit Map Forge is built on, whose Godot viewer draws the pictures
   by NotNBR: https://github.com/NotNBR/bfme2-map-studio
   Licence: GNU GPL version 3.
 
 Godot Engine {godot} - https://godotengine.org
-  Licence: MIT, with the notices of the third-party code in it: LICENSES/Godot-LICENSE.txt
+  Licence: MIT, with the notices of the third-party code in it: licenses/Godot-LICENSE.txt
 
 Source code
   OpenBFME as built here: revision {revision}, at {ENGINE_FORK}/tree/{revision}
@@ -87,7 +87,7 @@ def main():
     manifest = sha256(out / 'runtime.json')
     import json
     runtime = json.loads((out / 'runtime.json').read_text(encoding='utf-8'))
-    shutil.copytree(LICENSES, out / 'LICENSES')
+    shutil.copytree(LICENSES, out / 'licenses', dirs_exist_ok=True)     # beside OpenBFME's LICENSE
     (out / 'CREDITS.txt').write_text(credits(runtime['engine']['revision'], runtime['godot']), encoding='utf-8')
     engine_id = manifest[:12]
     archive = DIST / f'BFME2MapForge-Engine-{engine_id}.zip'

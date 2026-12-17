@@ -49,7 +49,7 @@ OpenBFME is not made by, affiliated with or endorsed by Electronic Arts, and nei
 **By the Godot Engine contributors:** <https://godotengine.org> · MIT
 
 Runs OpenBFME. Its licence and the notices of the code in it come with the engine download
-(`LICENSES/Godot-LICENSE.txt`).
+(`licenses/Godot-LICENSE.txt`).
 
 ## In the app itself
 
