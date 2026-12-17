@@ -535,7 +535,7 @@
   async function ensurePreview3D() {
     if (preview3d) return preview3d;
     if (preview3dLoading) return preview3dLoading;
-    preview3dLoading = import('./asset_preview3d.js')
+    preview3dLoading = import('/static/asset_preview3d.js')
       .then((mod) => {
         preview3d = mod.mountAssetPreview({
           stageEl: $('ed-3d-stage'),

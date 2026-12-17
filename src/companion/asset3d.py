@@ -52,6 +52,20 @@ def _ensure_assets():
     return _ASSETS, _MODELS
 
 
+def _safe_float(val, default: float = 0.0, digits: int | None = None) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        f = default
+    if not math.isfinite(f):
+        f = default
+    return round(f, digits) if digits is not None else f
+
+
+def _clean_arr(arr: np.ndarray) -> np.ndarray:
+    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def _resolve_proxy_template(template: str) -> str:
     tpl = str(template or '').strip()
     low = tpl.lower()
@@ -88,7 +102,9 @@ def model_payload(template: str) -> dict:
     if not mdl or not mdl.get('parts'):
         return {'ok': False, 'template': raw_tpl, 'proxy': tpl, 'reason': f'Empty W3D mesh for {tpl}'}
 
-    scale = float(tm.get('scale') or 1.0)
+    scale = _safe_float(tm.get('scale') or 1.0, default=1.0)
+    if scale <= 0:
+        scale = 1.0
     is_tree = bool(tm.get('tree'))
     is_snow = 'snow' in tpl.lower()
     tm_tex = str(tm.get('texture') or '').strip()
@@ -99,13 +115,13 @@ def model_payload(template: str) -> dict:
     bmax = np.array([-1e9, -1e9, -1e9], dtype=np.float64)
 
     for p in mdl['parts']:
-        pos = np.asarray(p['positions'], dtype=np.float32)
+        pos = _clean_arr(np.asarray(p['positions'], dtype=np.float32))
         idx = np.asarray(p['indices'], dtype=np.uint32).reshape(-1)
         if pos.size == 0 or idx.size == 0:
             continue
         if p.get('camera'):
             # Camera-oriented sprite particles/glows look odd as static planes; keep only if no solid parts exist later
-            pivot = np.asarray(p.get('pivot', (0.0, 0.0, 0.0)), dtype=np.float32)
+            pivot = _clean_arr(np.asarray(p.get('pivot', (0.0, 0.0, 0.0)), dtype=np.float32))
             pos = pos + pivot
 
         # Skip helper/bounding boxes that some W3D models leave unhidden
@@ -113,10 +129,10 @@ def model_payload(template: str) -> dict:
         if any(tok in pname for tok in ('obb', 'aabox', 'bound', 'hit', 'pick', 'collision', 'muzzle')):
             continue
 
-        nrm = np.asarray(p['normals'], dtype=np.float32)
+        nrm = _clean_arr(np.asarray(p['normals'], dtype=np.float32))
         if nrm.shape != pos.shape:
             nrm = np.zeros_like(pos, dtype=np.float32)
-        uv = np.asarray(p['uv'], dtype=np.float32)
+        uv = _clean_arr(np.asarray(p['uv'], dtype=np.float32))
         if len(uv) != len(pos):
             uv = np.zeros((len(pos), 2), dtype=np.float32)
 
@@ -136,7 +152,7 @@ def model_payload(template: str) -> dict:
 
         mat = p.get('material') or {}
         diff = mat.get('diffuse') or (1.0, 1.0, 1.0)
-        opacity = float(mat.get('opacity', 1.0))
+        opacity = _safe_float(mat.get('opacity', 1.0), default=1.0, digits=3)
 
         bmin = np.minimum(bmin, pos.min(axis=0))
         bmax = np.maximum(bmax, pos.max(axis=0))
@@ -147,15 +163,15 @@ def model_payload(template: str) -> dict:
             'name': pname,
             'vcount': int(len(pos)),
             'tcount': int(tris),
-            'positions': np.round(pos.astype(np.float64), 2).ravel().tolist(),
-            'normals': np.round(nrm.astype(np.float64), 3).ravel().tolist(),
-            'uv': np.round(uv.astype(np.float64), 4).ravel().tolist(),
+            'positions': np.round(_clean_arr(pos.astype(np.float64)), 2).ravel().tolist(),
+            'normals': np.round(_clean_arr(nrm.astype(np.float64)), 3).ravel().tolist(),
+            'uv': np.round(_clean_arr(uv.astype(np.float64)), 4).ravel().tolist(),
             'indices': idx.astype(np.int64).ravel().tolist(),
             'texture': tex_clean,
             'mode': str(p.get('mode') or 'opaque'),
             'two_sided': bool(p.get('two_sided')) or is_tree or (str(p.get('mode')) == 'alphatest'),
-            'diffuse': [round(float(c), 3) for c in diff[:3]],
-            'opacity': round(opacity, 3),
+            'diffuse': [_safe_float(c, default=1.0, digits=3) for c in diff[:3]],
+            'opacity': opacity,
         })
 
     if not parts_out:
@@ -166,12 +182,12 @@ def model_payload(template: str) -> dict:
         'template': raw_tpl,
         'proxy': tpl,
         'model': str(tm['model']),
-        'scale': round(scale, 4),
+        'scale': _safe_float(scale, default=1.0, digits=4),
         'tree': is_tree,
         'triangles': int(total_tris),
         'bounds': [
-            [round(float(v), 2) for v in bmin.tolist()],
-            [round(float(v), 2) for v in bmax.tolist()],
+            [_safe_float(v, default=0.0, digits=2) for v in bmin.tolist()],
+            [_safe_float(v, default=0.0, digits=2) for v in bmax.tolist()],
         ],
         'parts': parts_out,
     }
@@ -239,14 +255,16 @@ def scene_diorama_payload(label: str, items: list[dict], radius: float = 120.0) 
         mp = models[tpl]
         if not mp.get('ok'):
             continue
-        sc = float(it.get('scale') or 1.0)
+        sc = _safe_float(it.get('scale') or 1.0, default=1.0, digits=3)
+        if sc <= 0:
+            sc = 1.0
         pieces_out.append({
             'template': tpl,
-            'x': round(float(it.get('x', 0.0)), 2),
-            'y': round(float(it.get('y', 0.0)), 2),
-            'z': round(float(it.get('z', 0.0)), 2),
-            'angle': round(float(it.get('angle', 0.0)), 4),
-            'scale': round(sc, 3),
+            'x': _safe_float(it.get('x', 0.0), default=0.0, digits=2),
+            'y': _safe_float(it.get('y', 0.0), default=0.0, digits=2),
+            'z': _safe_float(it.get('z', 0.0), default=0.0, digits=2),
+            'angle': _safe_float(it.get('angle', 0.0), default=0.0, digits=4),
+            'scale': sc,
         })
         total_tris += int(mp.get('triangles', 0))
 
@@ -258,7 +276,7 @@ def scene_diorama_payload(label: str, items: list[dict], radius: float = 120.0) 
         'ok': True,
         'kind': 'diorama',
         'label': label,
-        'radius': round(float(radius), 1),
+        'radius': _safe_float(radius, default=120.0, digits=1),
         'total_pieces': len(items),
         'shown_pieces': len(pieces_out),
         'triangles': total_tris,

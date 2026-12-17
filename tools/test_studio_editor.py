@@ -827,12 +827,19 @@ def main() -> int:
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)
         cat_exp = studio_editor.catalog_payload()
         from companion import asset3d
+        import json as _json
         mdl_br = asset3d.model_payload('RivBridge')
-        check('Scene multi-select search, expanded asset catalog, and W3D 3D preview payloads work cleanly',
+        nan_clean = asset3d._clean_arr(np.array([1.0, np.nan, np.inf, -np.inf], dtype=np.float32))
+        nan_ok = (
+            bool(np.all(np.isfinite(nan_clean)))
+            and asset3d._safe_float(float('nan'), default=1.0) == 1.0
+            and bool(_json.dumps(mdl_br, allow_nan=False))
+        )
+        check('Scene multi-select search, expanded asset catalog, and W3D 3D preview payloads work cleanly without NaN',
               sc_multi['total_matches'] > 0 and sc_q['total_matches'] > 0
               and len(cat_exp['assets']) >= 60 and len(cat_exp.get('asset_categories', [])) >= 5
-              and isinstance(mdl_br, dict) and 'ok' in mdl_br,
-              f'multi={sc_multi["total_matches"]}, q={sc_q["total_matches"]}, assets={len(cat_exp["assets"])}, mdl={mdl_br.get("ok")}')
+              and isinstance(mdl_br, dict) and 'ok' in mdl_br and nan_ok,
+              f'multi={sc_multi["total_matches"]}, q={sc_q["total_matches"]}, assets={len(cat_exp["assets"])}, mdl={mdl_br.get("ok")}, nan_ok={nan_ok}')
 
     total = passed + failed
     print(f'\n{passed}/{total} studio editor tests passed')
