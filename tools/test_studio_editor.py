@@ -797,7 +797,7 @@ def main() -> int:
         dry_abut = ch_nat & (zb_new >= 41.0)
         p95_nat = float(np.percentile(sl_nat[dry_abut], 95)) if dry_abut.any() else 9.0
         check('Wide-bay bridge builds smooth organic SDF-filleted headlands without cliff-block walls',
-              br_nat is not None and 'jetties' in msg_nat and dry_abut.any() and p95_nat < st.CLIFF_SLOPE,
+              br_nat is not None and 'headlands' in msg_nat and dry_abut.any() and p95_nat < st.CLIFF_SLOPE,
               f'msg={msg_nat}, p95_slope={p95_nat:.3f}')
 
         # Global Biome Reskin also restyles regional houses, statues, fences, roads, and snow variants

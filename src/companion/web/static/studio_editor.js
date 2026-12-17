@@ -1091,6 +1091,7 @@
   }
 
   function rawPlanUv(e) {
+    if (e && e._uv3d) return e._uv3d.slice();
     const frame = $('viewer-frame')?.getBoundingClientRect();
     const box = viewBox();
     if (!frame || !box || !box.w || !box.h) return [0.5, 0.5];
@@ -1125,6 +1126,183 @@
     const gr = Math.max(0, Math.min(sz - 1, Math.floor(v * sz)));
     const gc = Math.max(0, Math.min(sz - 1, Math.floor(u * sz)));
     return pg.rows[gr]?.[gc] || '0';
+  }
+
+  function gapCodeAt(u, v) {
+    const pg = edState?.play_grid;
+    if (!pg || !pg.gap_rows || !pg.size) return '0';
+    const sz = pg.size;
+    const gr = Math.max(0, Math.min(sz - 1, Math.floor(v * sz)));
+    const gc = Math.max(0, Math.min(sz - 1, Math.floor(u * sz)));
+    return pg.gap_rows[gr]?.[gc] || '0';
+  }
+
+  // Exact 1:1 client-side match for studio_terrain.add_bridge_between + studio_editor.add_bridge
+  // so the UI NEVER shows green for a bridge that the backend will reject!
+  function checkBridgeLocal(aUv, bUv, reqTpl = 'auto') {
+    const ex = edState?.extent?.[0] || 4000;
+    const ey = edState?.extent?.[1] || 4000;
+    const edge = 60.0;
+    const MAX_SPAN = 1800.0;
+    const MAX_GAP = 1550.0;
+    const SHORE_SEARCH = 560.0;
+    let ax = aUv[0] * ex, ay = (1 - aUv[1]) * ey;
+    let bx = bUv[0] * ex, by = (1 - bUv[1]) * ey;
+    const rawL = Math.hypot(bx - ax, by - ay);
+    const toUv = (wx, wy) => [wx / Math.max(1, ex), 1 - wy / Math.max(1, ey)];
+    const inPlay = (wx, wy) => wx >= edge && wx <= ex - edge && wy >= edge && wy <= ey - edge;
+
+    const pickKit = (gapW) => {
+      const kitList = catalog?.bridges || [];
+      let k = kitList.find((x) => x.template === reqTpl);
+      if (!k) {
+        const autoTpl = (!edState?.below && gapW <= 235) ? 'ShireBridge' : 'IronHillsBridge01';
+        k = kitList.find((x) => x.template === autoTpl) || {
+          template: autoTpl,
+          label: autoTpl === 'ShireBridge' ? 'Shire Arched Bridge' : 'Iron Hills Stone Bridge',
+          length: autoTpl === 'ShireBridge' ? 258 : 474,
+          width: autoTpl === 'ShireBridge' ? 124 : 167,
+        };
+      }
+      return k;
+    };
+
+    const fail = (reason, spanU = rawL, kit = pickKit(rawL)) => ({
+      ok: false, reason, spanU, gapW: spanU,
+      snappedA: aUv, snappedB: bUv, deckA: aUv, deckB: bUv,
+      width: kit.width || 167, label: kit.label || 'Bridge',
+      template: kit.template || 'IronHillsBridge01', isShire: kit.template === 'ShireBridge',
+      usedHeadlands: false,
+    });
+
+    if (rawL < 60) return fail('Drag or click Bank B across water (min 60u)');
+    if (rawL > MAX_SPAN) return fail(`Crossing too wide (${Math.round(rawL)}u > ${MAX_SPAN}u)`);
+    if (!inPlay(ax, ay) || !inPlay(bx, by)) return fail('Both bridge banks must stay inside playable map');
+
+    const hasGapGrid = Boolean(edState?.play_grid?.gap_rows?.length);
+    const isGap = (wx, wy) => hasGapGrid && gapCodeAt(wx / ex, 1 - wy / ey) === '1';
+    const isDry = (wx, wy) => !hasGapGrid || gapCodeAt(wx / ex, 1 - wy / ey) === '0';
+
+    let ux = (bx - ax) / rawL, uy = (by - ay) / rawL;
+    if (isGap(ax, ay)) {
+      let found = null;
+      for (let step = 15; step <= SHORE_SEARCH; step += 15) {
+        const tx = ax - ux * step, ty = ay - uy * step;
+        if (!inPlay(tx, ty)) break;
+        if (isDry(tx, ty)) {
+          const tx2 = tx - ux * 40, ty2 = ty - uy * 40;
+          found = (inPlay(tx2, ty2) && isDry(tx2, ty2)) ? [tx2, ty2] : [tx, ty];
+          break;
+        }
+      }
+      if (!found) return fail('No dry land behind Bank A — start closer to shore');
+      ax = found[0]; ay = found[1];
+    }
+    if (isGap(bx, by)) {
+      let found = null;
+      for (let step = 15; step <= SHORE_SEARCH; step += 15) {
+        const tx = bx + ux * step, ty = by + uy * step;
+        if (!inPlay(tx, ty)) break;
+        if (isDry(tx, ty)) {
+          const tx2 = tx + ux * 40, ty2 = ty + uy * 40;
+          found = (inPlay(tx2, ty2) && isDry(tx2, ty2)) ? [tx2, ty2] : [tx, ty];
+          break;
+        }
+      }
+      if (!found) return fail('No dry land behind Bank B — end closer to shore');
+      bx = found[0]; by = found[1];
+    }
+
+    const L = Math.hypot(bx - ax, by - ay);
+    if (L > MAX_SPAN) return fail(`Dry banks too far apart (${Math.round(L)}u > ${MAX_SPAN}u)`, L);
+    ux = (bx - ax) / L; uy = (by - ay) / L;
+
+    // Dominant contiguous water/chasm gap along A -> B (matches Python!)
+    const samples = [];
+    for (let s = 0; s <= L + 1; s += 10) samples.push(s);
+    const intervals = [];
+    let runS = -1;
+    for (let i = 0; i < samples.length; i++) {
+      const w = isGap(ax + ux * samples[i], ay + uy * samples[i]);
+      if (w && runS < 0) runS = i;
+      else if (!w && runS >= 0) { intervals.push([runS, i - 1]); runS = -1; }
+    }
+    if (runS >= 0) intervals.push([runS, samples.length - 1]);
+
+    let g0 = L * 0.27, g1 = L * 0.73;
+    if (intervals.length) {
+      const merged = [intervals[0]];
+      for (let i = 1; i < intervals.length; i++) {
+        const prev = merged[merged.length - 1];
+        if (samples[intervals[i][0]] - samples[prev[1]] <= 30) prev[1] = intervals[i][1];
+        else merged.push(intervals[i]);
+      }
+      let best = merged[0], bestW = -1, bestDist = 1e9;
+      for (const iv of merged) {
+        const w = samples[iv[1]] - samples[iv[0]];
+        const md = Math.abs(0.5 * (samples[iv[0]] + samples[iv[1]]) - 0.5 * L);
+        if (w > bestW || (w === bestW && md < bestDist)) { best = iv; bestW = w; bestDist = md; }
+      }
+      g0 = samples[best[0]];
+      g1 = samples[best[1]] + 10;
+    }
+    const gapW = Math.max(40, g1 - g0);
+    const kit = pickKit(gapW);
+    if (gapW > MAX_GAP) return fail(`Open water gap too wide (${Math.round(gapW)}u > ${MAX_GAP}u)`, L, kit);
+
+    const sc = Math.max(0.85, Math.min(1.24, gapW / (0.68 * kit.length)));
+    const deckLen = kit.length * sc;
+    const deckWid = kit.width * sc;
+    const half = deckLen * 0.5;
+    const mid = 0.5 * (g0 + g1);
+    const cx = ax + ux * mid, cy = ay + uy * mid;
+    const dax = cx - ux * half, day = cy - uy * half;
+    const dbx = cx + ux * half, dby = cy + uy * half;
+    const usedHeadlands = gapW > 0.82 * deckLen;
+
+    // Exact fortress clearance & bridge overlap check matching studio_editor.py!
+    const baseClear = Math.min(165, Math.min(ex, ey) * 0.11);
+    const objs = edState?.editable_objects || [];
+    for (const o of objs) {
+      if (o.kind === 'base') {
+        const dMin = Math.min(
+          Math.hypot(cx - o.x, cy - o.y),
+          Math.hypot(dax - o.x, day - o.y),
+          Math.hypot(dbx - o.x, dby - o.y),
+        );
+        if (dMin < baseClear) {
+          return {
+            ok: false, reason: `Too close to Player ${o.player || ''} fortress (keep ${Math.round(baseClear)}u clear)`,
+            spanU: L, gapW, snappedA: toUv(ax, ay), snappedB: toUv(bx, by),
+            deckA: toUv(dax, day), deckB: toUv(dbx, dby), cx, cy, deckLen, width: deckWid,
+            label: kit.label, template: kit.template, isShire: kit.template === 'ShireBridge', usedHeadlands,
+          };
+        }
+      } else if (o.kind === 'bridge') {
+        if (Math.hypot(cx - o.x, cy - o.y) < 110) {
+          return {
+            ok: false, reason: 'Overlaps an existing bridge',
+            spanU: L, gapW, snappedA: toUv(ax, ay), snappedB: toUv(bx, by),
+            deckA: toUv(dax, day), deckB: toUv(dbx, dby), cx, cy, deckLen, width: deckWid,
+            label: kit.label, template: kit.template, isShire: kit.template === 'ShireBridge', usedHeadlands,
+          };
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      reason: usedHeadlands
+        ? `${kit.label} + smooth headlands · ${Math.round(L)}u`
+        : `${kit.label} · ${Math.round(deckLen)}u`,
+      spanU: L, gapW,
+      snappedA: toUv(ax, ay), snappedB: toUv(bx, by),
+      deckA: toUv(dax, day), deckB: toUv(dbx, dby),
+      cx, cy, deckLen, width: deckWid, scale: sc,
+      angle: Math.atan2(-ux, uy),
+      label: kit.label, template: kit.template, isShire: kit.template === 'ShireBridge',
+      usedHeadlands,
+    };
   }
 
   function checkSpotLocal(kind, tpl, u, v, excludeId = null) {
@@ -1232,6 +1410,7 @@
 
   function hitTestObject(u, v, box) {
     const objs = edState?.editable_objects || [];
+    if (is3d()) return last3dClient ? h3d.pickEditableObject(last3dClient[0], last3dClient[1], objs) : null;
     const hitPx = 15;
     const cx = u * box.w, cy = v * box.h;
     let best = null, bestD = hitPx;
@@ -1306,6 +1485,7 @@
 
   function renderCanvas() {
     if (!active || !host) return;
+    if (viewMode === '3d') { render3d(); return; }
     const cv = $('plan-overlay-canvas');
     const frame = $('viewer-frame');
     if (!cv || !frame) return;
@@ -1698,39 +1878,45 @@
       return;
     }
 
-    // 3. Live drag line / radius / Fortified Pocket preview (+ two-click Add Bridge preview!)
+    // 3. Live drag line / radius / Fortified Pocket preview (+ two-click Add Bridge preview with 1:1 backend validation!)
     const bridgeA = tool === 'add_bridge' ? (pointerDown && dragStartUv ? dragStartUv : pendingBridgeA) : null;
     const bridgeB = tool === 'add_bridge' ? (pointerDown && dragCurUv ? dragCurUv : (pendingBridgeA && hoverUv ? [Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1]))] : null)) : null;
     if (tool === 'add_bridge' && bridgeA && bridgeB) {
-      const spanU = Math.hypot((bridgeB[0] - bridgeA[0]) * ex, (bridgeB[1] - bridgeA[1]) * ey);
-      const valid = spanU >= 60 && spanU <= 1250;
       const reqTpl = $('ed-bridge-tpl')?.value || 'auto';
-      const kitObj = catalog?.bridges?.find((b) => b.template === reqTpl);
-      const isShire = reqTpl === 'ShireBridge' || (reqTpl === 'auto' && !edState?.below && spanU <= 260);
-      const brWid = kitObj ? kitObj.width : (isShire ? 124 : 167);
-      const brLbl = kitObj ? kitObj.label : (isShire ? 'Shire Bridge' : 'Stone Bridge');
-      const aMir = mirrorUvs(bridgeA[0], bridgeA[1]);
-      const bMir = mirrorUvs(bridgeB[0], bridgeB[1]);
-      const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i]]) : [[bridgeA, bridgeB]];
-      pairs.forEach(([a, b], idx) => {
-        const [ax, ay] = toPx(a[0], a[1]);
-        const [bx, by] = toPx(b[0], b[1]);
-        drawBridgeDeck(ctx, ax, ay, bx, by, brWid * pxPerUnit, isShire, true, valid, idx === 0, false);
+      const chk = checkBridgeLocal(bridgeA, bridgeB, reqTpl);
+      const valid = chk.ok;
+      const aMir = mirrorUvs(chk.deckA[0], chk.deckA[1]);
+      const bMir = mirrorUvs(chk.deckB[0], chk.deckB[1]);
+      const saMir = mirrorUvs(chk.snappedA[0], chk.snappedA[1]);
+      const sbMir = mirrorUvs(chk.snappedB[0], chk.snappedB[1]);
+      const pairs = aMir.length === bMir.length ? aMir.map((a, i) => [a, bMir[i], saMir[i] || a, sbMir[i] || bMir[i]]) : [[chk.deckA, chk.deckB, chk.snappedA, chk.snappedB]];
+      pairs.forEach(([da, db, sa, sb], idx) => {
+        const [dax, day] = toPx(da[0], da[1]);
+        const [dbx, dby] = toPx(db[0], db[1]);
+        const [sax, say] = toPx(sa[0], sa[1]);
+        const [sbx, sby] = toPx(sb[0], sb[1]);
+        // Show natural headland causeway approaches when crossing wide water
+        if (chk.usedHeadlands && valid) {
+          ctx.save();
+          ctx.strokeStyle = idx === 0 ? 'rgba(218, 178, 108, 0.72)' : 'rgba(218, 178, 108, 0.35)';
+          ctx.lineWidth = Math.max(8, chk.width * 0.85 * pxPerUnit);
+          ctx.lineCap = 'round';
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath();
+          ctx.moveTo(sax, say); ctx.lineTo(dax, day);
+          ctx.moveTo(dbx, dby); ctx.lineTo(sbx, sby);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawBridgeDeck(ctx, dax, day, dbx, dby, chk.width * pxPerUnit, chk.isShire, true, valid, idx === 0, false);
         ctx.save();
-        ctx.beginPath(); ctx.arc(ax, ay, 5.5, 0, Math.PI * 2); ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(sax, say, 5.5, 0, Math.PI * 2); ctx.arc(sbx, sby, 5.5, 0, Math.PI * 2);
         ctx.fillStyle = valid ? '#ffd666' : '#ff5e57'; ctx.fill();
         ctx.strokeStyle = '#1d140a'; ctx.lineWidth = 1.5; ctx.stroke();
         ctx.restore();
       });
       const [bx0, by0] = toPx(bridgeB[0], bridgeB[1]);
-      const tag = spanU < 60
-        ? 'Drag or click Bank B across water (min 60u)'
-        : (spanU > 1250
-          ? `✕ Span too wide (${Math.round(spanU)}u > 1,250u)`
-          : (spanU > (kitObj ? kitObj.length * 0.92 : 450)
-            ? `✓ ${brLbl} + rock jetties · ${Math.round(spanU)}u`
-            : `✓ ${brLbl} · ${Math.round(spanU)}u`));
-      drawCursorTag(ctx, bx0, by0, tag, valid, fw);
+      drawCursorTag(ctx, bx0, by0, valid ? `✓ ${chk.reason}` : `✕ ${chk.reason}`, valid, fw);
       return;
     }
 
@@ -2044,7 +2230,7 @@
         panStartPt = [e.clientX, e.clientY];
         panStartOff = [panX, panY];
         $('viewer-frame')?.classList.add('panning');
-        $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+        if (!e._uv3d) $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
       }
       return;
     }
@@ -2055,7 +2241,7 @@
       panStartPt = [e.clientX, e.clientY];
       panStartOff = [panX, panY];
       $('viewer-frame')?.classList.add('panning');
-      $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+      if (!e._uv3d) $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
       return;
     }
     const uv = clampedPlanUv(e);
@@ -2064,17 +2250,19 @@
 
     // Polyline Review Mode: grab & drag any control vertex live on the map!
     if (polyPhase === 'review') {
-      const cx = uv[0] * box.w, cy = uv[1] * box.h;
-      let hitIdx = -1, bestD = 16;
+      const [exW, eyW] = ext();
+      const sx = is3d() ? exW : box.w, sy = is3d() ? eyW : box.h;
+      const cx = uv[0] * sx, cy = uv[1] * sy;
+      let hitIdx = -1, bestD = is3d() ? 70 : 16;
       polyPts.forEach((p, idx) => {
-        const d = Math.hypot(p.u * box.w - cx, p.v * box.h - cy);
+        const d = Math.hypot(p.u * sx - cx, p.v * sy - cy);
         if (d < bestD) { bestD = d; hitIdx = idx; }
       });
       if (hitIdx >= 0) {
         polyDragIdx = hitIdx;
         polyDragMoved = false;
         pointerDown = true;
-        $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+        if (!e._uv3d) $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
         renderCanvas();
       }
       return;
@@ -2092,7 +2280,7 @@
     dragStartUv = uv;
     dragCurUv = uv;
     strokePts = [{ u: uv[0], v: uv[1] }];
-    $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
+    if (!e._uv3d) $('plan-overlay-canvas')?.setPointerCapture?.(e.pointerId);
 
     if (tool === 'select') {
       const hit = hitTestObject(uv[0], uv[1], box);
@@ -2311,6 +2499,13 @@
       } else {
         pendingBridgeA = null;
       }
+      const brChk = checkBridgeLocal(ptA, ptB, $('ed-bridge-tpl')?.value || 'auto');
+      if (!brChk.ok) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = `Bridge blocked: ${brChk.reason}`;
+        host?.toast?.(`Cannot place bridge: ${brChk.reason}`, true);
+        renderCanvas();
+        return;
+      }
       await runAction('add_bridge', {
         u0: ptA[0], v0: ptA[1], u1: ptB[0], v1: ptB[1],
         template: $('ed-bridge-tpl')?.value || 'auto',
@@ -2390,6 +2585,320 @@
     setZoom(zoom * factor, ax, ay);
   }
 
+  // ------------------------------------------------------------------ 3D BUILDER
+  // The same tools as the 2D Plan, used straight on the 3D terrain: view3d.js forwards the left button
+  // (in Tool Mode) and hover here; each event is turned into a ground pick (u, v) that the 2D handlers
+  // read through rawPlanUv, so every tool runs the very same checks and actions in both views.
+  let viewMode = '2d';
+  let h3d = null;
+  let cursor3d = null;
+  let last3dClient = null;
+  let brushPreviewOn = false;
+  let overlay3d = '';
+  let grid3d = false;
+
+  function is3d() { return viewMode === '3d' && !!h3d; }
+
+  function proxy3d(e) {
+    last3dClient = [e.clientX, e.clientY];
+    const p = h3d?.pickGround?.(e.clientX, e.clientY);
+    if (!p) return null;
+    cursor3d = p;
+    return {
+      _uv3d: [p.u, p.v],
+      button: e.button ?? 0,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      pointerId: e.pointerId,
+      shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+      preventDefault: () => e.preventDefault?.(),
+    };
+  }
+
+  function ext() {
+    const ex = edState?.extent?.[0] || 4000;
+    return [ex, edState?.extent?.[1] || ex];
+  }
+
+  function uvToW(u, v) {
+    const [ex, ey] = ext();
+    return [u * ex, (1 - v) * ey];
+  }
+
+  function updateHud() {
+    const hud = $('ed3d-cursor-hud');
+    if (!hud) return;
+    hud.classList.toggle('hidden', !is3d() || !cursor3d);
+    if (!cursor3d) return;
+    const p = cursor3d;
+    const water = p.underWater ? ` · ${Math.round(p.waterDepth)}u under water` : '';
+    if ($('ed3d-coords')) $('ed3d-coords').textContent = `X ${Math.round(p.x)} · Y ${Math.round(p.y)} · Z ${Math.round(p.z)}u · ${Math.round(p.slopeDeg)}°${water}`;
+    const tb = document.querySelector(`.ed-tool-btn.active`);
+    if ($('ed3d-tool-tag')) $('ed3d-tool-tag').textContent = tb?.textContent?.trim() || tool;
+  }
+
+  function callbacks3d() {
+    return {
+      onPointerDown: (e) => {
+        const p = proxy3d(e);
+        if (!p) return;
+        onPointerDown(p);
+        if (tool === 'brush' && pointerDown && brushMode !== 'impassable' && brushMode !== 'passable' && cursor3d) {
+          brushPreviewOn = true;
+          h3d.previewBrushStroke?.(cursor3d.x, cursor3d.y, currentRadiusUnits(), brushMode,
+            parseFloat($('ed-strength')?.value || '70') / 100, $('ed-falloff')?.value || 'soft', true);
+        }
+      },
+      onPointerMove: (e) => {
+        const p = proxy3d(e);
+        updateHud();
+        if (!p) return;
+        const before = strokePts.length;
+        onPointerMove(p);
+        if (brushPreviewOn && pointerDown && strokePts.length > before && cursor3d) {
+          h3d.previewBrushStroke?.(cursor3d.x, cursor3d.y, currentRadiusUnits(), brushMode,
+            parseFloat($('ed-strength')?.value || '70') / 100, $('ed-falloff')?.value || 'soft', false);
+        }
+      },
+      onPointerUp: async (e) => {
+        const p = proxy3d(e) || { ...(e || {}), _uv3d: hoverUv ? [Math.max(0, Math.min(1, hoverUv[0])), Math.max(0, Math.min(1, hoverUv[1]))] : [0.5, 0.5], preventDefault: () => {} };
+        const hadPreview = brushPreviewOn;
+        brushPreviewOn = false;
+        const rev = edState?.rev;
+        await onPointerUp(p);
+        // A refused or empty stroke leaves the previewed bumps behind: put the ground back.
+        if (hadPreview && edState?.rev === rev) h3d?.resetBrushPreview?.();
+      },
+      onRightClick: (e) => {
+        const p = proxy3d(e);
+        if (!p) return;
+        p.button = 2;
+        onPointerDown(p);
+      },
+      onPointerLeave: () => {
+        cursor3d = null;
+        hoverUv = null;
+        hoveredId = null;
+        updateHud();
+        render3d();
+      },
+      onShiftWheel: (e) => {
+        onWheel({
+          deltaY: e.deltaY, ctrlKey: false, metaKey: false,
+          clientX: e.clientX, clientY: e.clientY, preventDefault: () => e.preventDefault?.(),
+        });
+      },
+      wantsQE: () => (tool === 'stamp_scene' || tool === 'add_obj' || tool === 'add_lair' || tool === 'add_asset'),
+    };
+  }
+
+  function hexCol(css) {
+    return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
+  }
+
+  function render3d() {
+    if (!is3d()) return;
+    const spec = { rings: [], lines: [], ribbons: [], beacons: [], bridges: [], w3dGhost: null };
+    const objs = edState?.editable_objects || [];
+    const ring = (u, v, r, color, dashed = false) => {
+      const [x, y] = uvToW(u, v);
+      spec.rings.push({ x, y, r, color, dashed });
+    };
+    const ptsW = (pts) => pts.map((p) => uvToW(p.u, p.v));
+    const bridgeSpec = (chk, primary) => {
+      const [ax, ay] = uvToW(chk.deckA[0], chk.deckA[1]);
+      const [bx, by] = uvToW(chk.deckB[0], chk.deckB[1]);
+      return { ax, ay, bx, by, width: chk.width || 120, valid: !!chk.ok, primary, headlandA: !!chk.usedHeadlands, headlandB: !!chk.usedHeadlands };
+    };
+
+    // Selection & hover
+    for (const id of [selectedId, hoveredId]) {
+      const o = id && objs.find((x) => x.id === id);
+      if (!o) continue;
+      const r = o.kind === 'base' ? 150 : (o.kind === 'bridge' ? 90 : (o.kind === 'scene' ? 120 : 60));
+      spec.rings.push({ x: o.x, y: o.y, r, color: id === selectedId ? 0x7fd3ff : 0xffffff, dashed: id !== selectedId });
+    }
+    if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
+      const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
+      const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
+      const ok = draggingObj.kind === 'bridge' || checkSpotLocal(dKind, draggingObj.template, dragCurUv[0], dragCurUv[1], draggingObj.id).ok;
+      spec.lines.push({ pts: [[draggingObj.x, draggingObj.y], [tx, ty]], color: ok ? 0x74f584 : 0xff5b54, dashed: true });
+      spec.rings.push({ x: tx, y: ty, r: 70, color: ok ? 0x74f584 : 0xff5b54 });
+    }
+
+    const radiusTool = ['brush', 'grove', 'erase_scenery', 'biome_brush', 'cavern'].includes(tool)
+      || (tool === 'stamp_landform' && !isLineTool());
+    const brushCol = tool === 'brush' && brushMode === 'impassable' ? 0xff5555
+      : (tool === 'brush' && brushMode === 'carve_water' ? 0x58c0ff : 0xffd666);
+    if (radiusTool && hoverUv && !(polyPhase !== 'idle')) {
+      const [hu, hv] = hoverUv;
+      mirrorUvs(hu, hv).forEach(([mu, mv], k) => ring(mu, mv, currentRadiusUnits(), brushCol, k > 0));
+    }
+    if (STROKE_TOOLS.has(tool) && pointerDown && strokePts.length >= 2) {
+      spec.lines.push({ pts: ptsW(strokePts), color: brushCol });
+    }
+
+    // Placement tools: a live 3D model ghost (mirrored copies fainter), green where it may go.
+    const placeTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'add_obj' ? addTpl : null));
+    if ((placeTpl || tool === 'stamp_scene') && hoverUv) {
+      const pKind = placementKindFor(tool, placeTpl || ($('ed-scene-kind')?.value || 'village'));
+      const chk = pKind ? checkSpotLocal(pKind, placeTpl || ($('ed-scene-kind')?.value || 'village'), hoverUv[0], hoverUv[1]) : { ok: true };
+      const col = chk.ok ? 0x74f584 : 0xff5b54;
+      const inst = mirrorUvAngles(hoverUv[0], hoverUv[1], angleRad()).map(([mu, mv, ma], k) => {
+        const [x, y] = uvToW(mu, mv);
+        spec.rings.push({ x, y, r: tool === 'stamp_scene' ? 160 : 55, color: col, dashed: k > 0 });
+        return { x, y, angle: ma, scale: 1.0, primary: k === 0 };
+      });
+      if (placeTpl && tool !== 'stamp_scene') spec.w3dGhost = { template: placeTpl, valid: !!chk.ok, instances: inst };
+    }
+
+    // Bridges: the same check as the plan (and the server), drawn as a deck on the water.
+    if (tool === 'add_bridge') {
+      let a = null, b = null;
+      if (pointerDown && dragStartUv && dragCurUv) { a = dragStartUv; b = dragCurUv; }
+      else if (pendingBridgeA && hoverUv) { a = pendingBridgeA; b = hoverUv; }
+      if (pendingBridgeA) ring(pendingBridgeA[0], pendingBridgeA[1], 40, 0xffd666);
+      if (a && b) {
+        const [ex, ey] = ext();
+        if (Math.hypot((b[0] - a[0]) * ex, (b[1] - a[1]) * ey) >= 30) {
+          const chk = checkBridgeLocal(a, b, $('ed-bridge-tpl')?.value || 'auto');
+          spec.bridges.push(bridgeSpec(chk, true));
+          spec.lines.push({ pts: [uvToW(a[0], a[1]), uvToW(b[0], b[1])], color: chk.ok ? 0x74f584 : 0xff5b54, dashed: true });
+          if ($('ed-status-msg')) $('ed-status-msg').textContent = chk.ok ? `${chk.label}: ${Math.round(chk.gapW)}u gap — release to build` : `Bridge blocked: ${chk.reason}`;
+        }
+      }
+    } else if (isLineTool() && !isPolylineTool() && pointerDown && dragStartUv && dragCurUv) {
+      const pts = [uvToW(dragStartUv[0], dragStartUv[1]), uvToW(dragCurUv[0], dragCurUv[1])];
+      spec.ribbons.push({ pts, halfWidth: corridorWidthUnits() / 2, color: 0xffd666 });
+      spec.lines.push({ pts, color: 0xffd666 });
+    }
+
+    // Polylines (roads, passes, fords, ridges, tunnels): pins, the chain so far, the smoothed result.
+    if (isPolylineTool() && (polyPhase !== 'idle' || (pointerDown && dragStartUv && dragCurUv))) {
+      let pts = polyPhase === 'idle' ? [{ u: dragStartUv[0], v: dragStartUv[1] }, { u: dragCurUv[0], v: dragCurUv[1] }] : polyPts.slice();
+      if (polyPhase === 'chaining' && hoverUv) pts = pts.concat([{ u: Math.max(0, Math.min(1, hoverUv[0])), v: Math.max(0, Math.min(1, hoverUv[1])) }]);
+      const shown = polyPhase === 'review' ? smoothPolylineUv(pts, polySmoothing) : pts;
+      if (shown.length >= 2) {
+        const w = ptsW(shown);
+        if (isCorridorVisualTool()) spec.ribbons.push({ pts: w, halfWidth: corridorWidthUnits() / 2, color: 0x74f584 });
+        spec.lines.push({ pts: w, color: tool === 'draw_road' ? 0xe8c88a : 0xffd666 });
+        if (polyPhase === 'review') spec.lines.push({ pts: ptsW(pts), color: 0xffffff, dashed: true, opacity: 0.5 });
+      }
+      polyPts.forEach((p, k) => {
+        const [x, y] = uvToW(p.u, p.v);
+        spec.beacons.push({ x, y, color: k === polyDragIdx ? 0x7fd3ff : 0xffe078, size: 10, poleH: 30 });
+      });
+    }
+    h3d.setEditorVisuals?.(spec);
+    updateHud();
+  }
+
+  function overlayUrl3d() {
+    if (!overlay3d || !projectId) return null;
+    return `/api/projects/${projectId}/overlay/${overlay3d}.png?v=${edState?.rev ?? 0}_${Date.now()}`;
+  }
+
+  function syncModeUi() {
+    $('ed-mode-2d')?.classList.toggle('on', viewMode === '2d');
+    $('ed-mode-3d')?.classList.toggle('on', viewMode === '3d');
+    $('ed3d-toolbar')?.classList.toggle('hidden', viewMode !== '3d' || !active);
+    $('ed3d-cursor-hud')?.classList.toggle('hidden', viewMode !== '3d' || !active || !cursor3d);
+    const cam = $('ed3d-cam-toggle');
+    if (cam) {
+      const camOnly = !!h3d?.isCameraOnly?.();
+      cam.classList.toggle('on', camOnly);
+      cam.innerHTML = camOnly ? '&#9978; Camera Mode' : '&#9874; Tool Mode';
+    }
+    $('ed3d-grid-btn')?.classList.toggle('on', grid3d);
+  }
+
+  function clearPlanCanvas() {
+    const cv = $('plan-overlay-canvas');
+    if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  }
+
+  // Switch the editor between the 2D Plan and the 3D Builder (the edit session itself is shared).
+  async function setViewMode(mode) {
+    const want = mode === '3d' ? '3d' : '2d';
+    if (!active) { viewMode = want; return; }
+    pointerDown = false;
+    draggingObj = null;
+    if (want === '3d') {
+      setZoom(1.0);
+      viewMode = '3d';
+      clearPlanCanvas();
+      let handle = null;
+      try { handle = await host?.ensure3dView?.(); } catch (_) { handle = null; }
+      handle = handle || host?.get3dHandle?.();
+      if (!active || viewMode !== '3d') return;
+      if (!handle || !handle.setEditorMode) {
+        viewMode = '2d';
+        host?.toast?.('The 3D view could not be opened here — staying on the 2D Plan.', true);
+        host?.ensurePlanView?.();
+        syncModeUi();
+        renderCanvas();
+        return;
+      }
+      h3d = handle;
+      h3d.setEditorMode(true, callbacks3d());
+      h3d.setGrid?.(grid3d);
+      if (overlay3d) h3d.setOverlay?.(overlayUrl3d());
+      syncModeUi();
+      render3d();
+      if ($('ed-status-msg')) $('ed-status-msg').textContent = '3D Builder: left-click uses the tool · right-drag orbits · wheel zooms · Shift+Wheel sizes the brush.';
+    } else {
+      if (h3d) {
+        h3d.setEditorMode(false);
+        h3d.resetBrushPreview?.();
+        h3d.setOverlay?.(null);
+        h3d.setGrid?.(false);
+      }
+      h3d = null;
+      cursor3d = null;
+      viewMode = '2d';
+      host?.ensurePlanView?.();
+      syncModeUi();
+      requestAnimationFrame(() => { applyZoomTransform(); renderCanvas(); });
+    }
+  }
+
+  // The 3D scene was rebuilt after an edit: re-attach (a reload keeps the handle) and redraw.
+  function on3dReloaded() {
+    if (!active || viewMode !== '3d') return;
+    const handle = host?.get3dHandle?.();
+    if (handle && handle !== h3d) {
+      h3d = handle;
+      h3d.setEditorMode(true, callbacks3d());
+    }
+    if (h3d) {
+      h3d.setGrid?.(grid3d);
+      if (overlay3d) h3d.setOverlay?.(overlayUrl3d());
+    }
+    render3d();
+  }
+
+  function wire3dToolbar() {
+    $('ed-mode-2d')?.addEventListener('click', () => setViewMode('2d'));
+    $('ed-mode-3d')?.addEventListener('click', () => setViewMode('3d'));
+    $('ed3d-cam-toggle')?.addEventListener('click', () => {
+      if (!h3d) return;
+      h3d.setCameraOnly?.(!h3d.isCameraOnly?.());
+      syncModeUi();
+    });
+    document.querySelectorAll('#ed3d-toolbar [data-cam-preset]').forEach((b) => {
+      b.addEventListener('click', () => h3d?.setPreset?.(b.dataset.camPreset));
+    });
+    $('ed3d-grid-btn')?.addEventListener('click', () => {
+      grid3d = !grid3d;
+      h3d?.setGrid?.(grid3d);
+      syncModeUi();
+    });
+    $('ed3d-overlay-sel')?.addEventListener('change', (e) => {
+      overlay3d = e.target.value || '';
+      h3d?.setOverlay?.(overlayUrl3d());
+    });
+  }
+
   // ------------------------------------------------------------------ ENTER / EXIT / PUBLIC API
   async function enter() {
     if (!enabled) {
@@ -2399,8 +2908,10 @@
     const cur = host?.getCurrent?.();
     if (!cur) return;
     projectId = cur.project_id;
-    // Ensure we are on Plan view & Measure mode is off
-    host?.ensurePlanView?.();
+    // Start in the view that is showing: the 3D tab opens the 3D Builder, anything else the 2D Plan.
+    const start3d = !!host?.is3dViewActive?.();
+    if (!start3d) host?.ensurePlanView?.();
+    viewMode = '2d';
     active = true;
     pendingBridgeA = null;
     resetPolyline();
@@ -2421,11 +2932,22 @@
     setActiveTool('select');
     await Promise.all([loadCatalog(), refreshState()]);
     if ($('editor-workbench') && active) $('editor-workbench').dataset.ready = '1';
+    if (start3d && active) await setViewMode('3d');
+    else syncModeUi();
     requestAnimationFrame(() => { applyZoomTransform(); renderCanvas(); });
   }
 
   function exit() {
     if (!active) return;
+    if (h3d) {
+      h3d.setEditorMode(false);
+      h3d.resetBrushPreview?.();
+      h3d.setOverlay?.(null);
+      h3d.setGrid?.(false);
+    }
+    h3d = null;
+    cursor3d = null;
+    viewMode = '2d';
     active = false;
     pointerDown = false;
     panning = false;
@@ -2451,6 +2973,7 @@
     $('ed-compare-box')?.classList.add('hidden');
     $('dossier-tabs')?.classList.remove('hidden');
     document.querySelector('.dossier-body')?.classList.remove('hidden');
+    syncModeUi();
     host?.redrawPlanOverlay?.();
   }
 
@@ -2630,6 +3153,7 @@
 
   function init(callbacks) {
     host = callbacks;
+    wire3dToolbar();
     const cv = $('plan-overlay-canvas');
     if (cv) {
       cv.addEventListener('pointerdown', onPointerDown);
@@ -2875,6 +3399,9 @@
 
   window.StudioEditor = {
     init,
+    setViewMode,
+    on3dReloaded,
+    getViewMode: () => viewMode,
     enter,
     exit,
     setEnabled,

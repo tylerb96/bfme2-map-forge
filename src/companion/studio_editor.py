@@ -2593,19 +2593,19 @@ def _global_biome_role_tables():
 
 _REGION_BRIDGE_PREF = {
     'shire': ('ShireBridge', 'GenericTreeBridge', 'IronHillsBridge01'),
-    'lothlorien': ('ElvenBridge', 'RivBridge', 'GondorIthilienBridge'),
+    'lothlorien': ('ElvenBridge', 'RivBridge'),
     'mirkwood': ('GenericTreeBridge', 'ElvenBridge', 'RivBridge'),
     'fangorn': ('GenericTreeBridge', 'ShireBridge', 'IronHillsBridge01'),
-    'gondor': ('GondorIthilienBridge', 'RivBridge', 'ShireBridge'),
-    'fornost': ('GondorIthilienBridge', 'RivBridge', 'ShireBridge'),
-    'dale': ('GondorIthilienBridge', 'ShireBridge', 'IronHillsBridge01'),
+    'gondor': ('RivBridge', 'ShireBridge'),
+    'fornost': ('RivBridge', 'ShireBridge'),
+    'dale': ('ShireBridge', 'IronHillsBridge01'),
     'rohan': ('GenericTreeBridge', 'ShireBridge', 'IronHillsBridge01'),
     'mordor': ('LavaBridge', 'IronHillsBridge01'),
     'isengard': ('LavaBridge', 'IronHillsBridge01'),
     'moria': ('IronHillsBridge01', 'LavaBridge'),
     'erebor': ('IronHillsBridge01', 'ShireBridge'),
     'ettenmoors': ('IronHillsBridge01', 'LavaBridge'),
-    'harad': ('GondorIthilienBridge', 'GenericTreeBridge', 'IronHillsBridge01'),
+    'harad': ('GenericTreeBridge', 'IronHillsBridge01'),
     'rhun': ('IronHillsBridge01', 'GenericTreeBridge'),
 }
 
@@ -2975,12 +2975,23 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                     b_ux = (b_obj['b'][0] - b_obj['a'][0]) / b_len
                     b_uy = (b_obj['b'][1] - b_obj['a'][1]) / b_len
                     for end_pt, sgn in ((b_obj['a'], -1.0), (b_obj['b'], 1.0)):
-                        for step_d, spot_r in ((8.0, 52.0), (54.0, 40.0), (96.0, 30.0)):
+                        for step_d, spot_r in ((8.0, 56.0), (58.0, 44.0), (108.0, 32.0)):
                             sess.labels = st.paint_worn_spot(
                                 sess.labels, sess.palette, sess.z, sess.x, sess.y,
                                 end_pt[0] + sgn * b_ux * step_d, end_pt[1] + sgn * b_uy * step_d,
                                 spot_r, sess.water_level, sess.below,
                             )
+                    clear_mask_m = st.bridge_deck_mask_xy(
+                        sess.x, sess.y, b_obj['x'], b_obj['y'], b_obj['angle'],
+                        b_obj['template'], b_obj['scale'], extra_len=110.0, width_mult=1.50,
+                    )
+                    sess.objects = [
+                        o for o in sess.objects
+                        if not (_classify_template(o['template']) in ('tree', 'shrub', 'rock')
+                                and clear_mask_m[sess.cell(float(o['x']), float(o['y']))])
+                    ]
+                    if b_changed.any():
+                        _cull_invalid_vegetation_and_reseat(sess, b_changed)
                     terrain_changed = True
                     msg = f'Moved bridge: {b_msg}'
                 else:
@@ -3462,7 +3473,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                     b_uy = (b_obj['b'][1] - b_obj['a'][1]) / b_len
                     for end_pt, sgn in ((b_obj['a'], -1.0), (b_obj['b'], 1.0)):
                         # Organic tapered worn-earth approach track funneling smoothly onto the bridge ramp
-                        for step_d, spot_r in ((8.0, 52.0), (54.0, 40.0), (96.0, 30.0)):
+                        for step_d, spot_r in ((8.0, 56.0), (58.0, 44.0), (108.0, 32.0)):
                             sess.labels = st.paint_worn_spot(
                                 sess.labels, sess.palette, sess.z, sess.x, sess.y,
                                 end_pt[0] + sgn * b_ux * step_d, end_pt[1] + sgn * b_uy * step_d,
@@ -3470,7 +3481,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                             )
                     clear_mask = st.bridge_deck_mask_xy(
                         sess.x, sess.y, b_obj['x'], b_obj['y'], b_obj['angle'],
-                        b_obj['template'], b_obj['scale'], extra_len=90.0, width_mult=1.45,
+                        b_obj['template'], b_obj['scale'], extra_len=110.0, width_mult=1.50,
                     )
                     kept = []
                     for o in sess.objects:
@@ -3481,6 +3492,8 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                                 continue
                         kept.append(o)
                     sess.objects = kept
+                    if b_changed.any():
+                        _cull_invalid_vegetation_and_reseat(sess, b_changed)
                     sess.objects.append(_new_obj(
                         b_obj['template'], b_obj['x'], b_obj['y'], b_obj['z'], b_obj['angle'],
                         layer='Bridges', owner='PlyrCivilian/teamPlyrCivilian', scale=b_obj['scale'],

@@ -20,7 +20,7 @@ def start(name, *args, env=None):
     LOGS.mkdir(parents=True, exist_ok=True)
     log = open(LOGS / f'{name}.log', 'w', encoding='utf-8')
     return name, subprocess.Popen([PY, str(ROOT / 'tools' / f'{name}.py'), *args], cwd=ROOT, stdout=log,
-                                  stderr=subprocess.STDOUT, env={**os.environ, **(env or {})}), log
+                                  stderr=subprocess.STDOUT, env={**os.environ, 'PYTHONIOENCODING': 'utf-8', **(env or {})}), log
 
 
 def finish(job):
@@ -40,7 +40,7 @@ def main():
     t0 = time.time()
     # The GUI test's own server gets a few noise threads: it shares the cores.
     gui = start('gui_test', env={'BFME2_FBM_WORKERS': '3'})
-    quick = [start('test_updates'), start('test_fastnoise'), start('test_playability'), start('test_odds'), start('test_geography'), start('test_maps'), start('test_roads'), start('test_sites'), start('test_fastflood'), start('test_assets')]
+    quick = [start('test_updates'), start('test_fastnoise'), start('test_playability'), start('test_odds'), start('test_geography'), start('test_maps'), start('test_roads'), start('test_sites'), start('test_fastflood'), start('test_assets'), start('test_studio_editor'), start('test_option_sync')]
     codes = [finish(start('smoke'))]
     codes.append(finish(start('knobs', *sys.argv[1:])))
     codes += [finish(j) for j in quick] + [finish(gui)]

@@ -1089,6 +1089,65 @@ def main():
             wait_ed_idle()
             check('Undo and Redo step cleanly through edit history',
                   page.is_disabled('#ed-redo') and not page.is_disabled('#ed-undo'))
+            # 3D Builder: the same tools straight on the 3D terrain (view3d forwards the pointer to the editor)
+            def ed_state():
+                return page.evaluate("() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json())")
+
+            page.click('#ed-mode-3d')
+            try:
+                page.wait_for_function("() => window.StudioEditor.getViewMode() === '3d' && view3d && view3d.handle"
+                                       " || (view3d && view3d.failed) || window.StudioEditor.getViewMode() === '2d' && view3d && view3d.failed",
+                                       timeout=120000)
+            except Exception:
+                pass
+            in3d = page.evaluate("() => window.StudioEditor.getViewMode() === '3d' && !!(view3d && view3d.handle)")
+            if not in3d:
+                check('3D Builder opens (or the 2D Plan stays when the PC cannot draw 3D)',
+                      page.evaluate("() => window.StudioEditor.getViewMode()") == '2d' and page.is_visible('#view-preview'))
+            else:
+                page.wait_for_timeout(500)
+                check('3D Builder opens the 3D view with its toolbar and lights the mode switch',
+                      page.is_visible('#ed3d-toolbar') and page.is_visible('#view-3d canvas')
+                      and page.evaluate("() => document.querySelector('#ed-mode-3d').classList.contains('on')"))
+                page.evaluate("() => view3d.handle.setPreset('top')")
+                page.wait_for_timeout(400)
+                cv3 = page.locator('#view-3d canvas').first.bounding_box()
+                dry3 = page.evaluate('''([x0, y0, w, h]) => {
+                    const hd = view3d.handle;
+                    for (let r = 0; r < Math.min(w, h) / 2 - 20; r += 18) for (let a = 0; a < 6.28; a += .45) {
+                      const x = x0 + w / 2 + r * Math.cos(a), y = y0 + h / 2 + r * Math.sin(a);
+                      const p = hd.pickGround(x, y);
+                      if (p && p.inPlay && !p.underWater && p.slopeDeg < 12) return [x, y];
+                    }
+                    return null; }''', [cv3['x'], cv3['y'], cv3['width'], cv3['height']])
+                rev3 = ed_state()['rev']
+                page.evaluate("() => document.querySelector('.ed-tool-btn[data-tool=\"brush\"][data-bmode=\"raise\"]').click()")
+                if dry3:
+                    page.mouse.move(dry3[0], dry3[1])
+                    page.wait_for_timeout(150)
+                    hud3 = page.inner_text('#ed3d-coords') if page.is_visible('#ed3d-coords') else ''
+                    page.mouse.down()
+                    for k in range(10):
+                        page.mouse.move(dry3[0] + 5 * k, dry3[1] + 2 * k)
+                        page.wait_for_timeout(25)
+                    page.mouse.up()
+                    wait_ed_idle()
+                    after3 = ed_state()
+                    check('a Raise stroke drawn on the 3D terrain is applied as an edit, and the cursor box reads the ground',
+                          after3['rev'] > rev3 and hud3.startswith('X '), f"rev {rev3}->{after3['rev']} hud={hud3!r}")
+                    page.keyboard.press('Control+z')
+                    wait_ed_idle()
+                    check('Ctrl+Z undoes a 3D Builder edit', ed_state()['rev'] != after3['rev'])
+                else:
+                    check('found dry ground on the 3D terrain for a brush stroke', False)
+                page.click('#ed3d-cam-toggle')
+                check('Camera Mode hands the left button to the camera', page.evaluate('() => view3d.handle.isCameraOnly()'))
+                page.click('#ed3d-cam-toggle')
+                page.click('#ed-mode-2d')
+                page.wait_for_timeout(600)
+                check('2D Plan returns the editor to the plan',
+                      page.evaluate("() => window.StudioEditor.getViewMode()") == '2d' and page.is_visible('#view-preview')
+                      and not page.is_visible('#ed3d-toolbar'))
             page.click('#ed-exit-btn')
             check('Done button exits Edit Mode cleanly back to Tactical Dossier',
                   not page.is_visible('#editor-workbench') and page.is_visible('#dossier-tabs')

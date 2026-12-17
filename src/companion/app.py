@@ -803,6 +803,7 @@ def _start_engine_view(project_dir):
 def _stop_engine_view():
     from companion import engine_view
     engine_view.stop()
+    engine_view.stop_snapshot()
 
 
 atexit.register(_stop_engine_view)      # the game view's job closes with the app
@@ -849,14 +850,20 @@ TEXTURE_CACHE = config.STORE / 'cache' / 'terrain-textures'
 
 
 @app.get('/api/projects/{project_id}/scene3d')
-def project_scene3d(project_id: str):
+def project_scene3d(project_id: str, response: Response):
     from companion import scene3d
     project = _get_project(project_id)
     _map_ready(project)
+    edit_rev = int(project.get('_edit_rev', 0) or 0)
+    map_obj = project['result'].map if edit_rev > 0 else None
     try:
-        scene, _ = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
+        scene, _ = scene3d.cached(
+            project['dir'], project['result'].features.get('atmosphere'),
+            map_obj=map_obj, edit_rev=edit_rev,
+        )
     except Exception as error:
         raise HTTPException(500, f'Could not make the 3D scene ({error})')
+    response.headers['Cache-Control'] = 'no-store'
     return scene
 
 
@@ -865,11 +872,16 @@ def project_scene3d_data(project_id: str):
     from companion import scene3d
     project = _get_project(project_id)
     _map_ready(project)
+    edit_rev = int(project.get('_edit_rev', 0) or 0)
+    map_obj = project['result'].map if edit_rev > 0 else None
     try:
-        _, path = scene3d.cached(project['dir'], project['result'].features.get('atmosphere'))
+        _, path = scene3d.cached(
+            project['dir'], project['result'].features.get('atmosphere'),
+            map_obj=map_obj, edit_rev=edit_rev,
+        )
     except Exception as error:
         raise HTTPException(500, f'Could not make the 3D scene ({error})')
-    return FileResponse(path, media_type='application/octet-stream')
+    return FileResponse(path, media_type='application/octet-stream', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/api/terrain-textures/{name}.jpg')
@@ -1412,7 +1424,9 @@ def project_editor_apply(project_id: str, req: EditorActionRequest):
         raise HTTPException(400, str(error))
     except Exception as error:
         raise HTTPException(500, f'Editor action failed: {error}')
+    project['_edit_rev'] = int(project.get('_edit_rev', 0) or 0) + 1
     result = project['result']
+    st_payload['edit_rev'] = project['_edit_rev']
     st_payload['summary'] = _summary(result)
     st_payload['stats'] = _stats(result)
     st_payload['markers'] = _markers(result)
@@ -1479,11 +1493,79 @@ async def project_editor_import_heightmap(project_id: str, request: Request):
         st_payload = studio_editor.import_heightmap(project_id, project, data)
     except Exception as error:
         raise HTTPException(400, f'Could not read heightmap PNG: {error}')
+    project['_edit_rev'] = int(project.get('_edit_rev', 0) or 0) + 1
     result = project['result']
+    st_payload['edit_rev'] = project['_edit_rev']
     st_payload['summary'] = _summary(result)
     st_payload['stats'] = _stats(result)
     st_payload['markers'] = _markers(result)
     return st_payload
+
+
+class EngineSnapshotRequest(BaseModel):
+    target: list[float]
+    eye: list[float] | None = None
+    distance: float = 1500.0
+    elevation: float = 45.0
+    heading: float = 0.0
+    fov: float = 58.0
+    width: int = 1280
+    height: int = 800
+    caption: str | None = None
+
+
+@app.post('/api/projects/{project_id}/editor/engine-snapshot')
+def project_editor_engine_snapshot(project_id: str, req: EngineSnapshotRequest):
+    """Flush latest 3D/2D edits to disk and render an OpenBFME game-engine snapshot from the exact 3D camera."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    _map_ready(project)
+    st_eng = engine_view.status()
+    if st_eng['state'] != 'ready':
+        return {'snap_id': None, **st_eng}
+    _flush_editor_if_dirty(project)
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    snap_id = f'snap_{uuid.uuid4().hex[:10]}'
+    res = engine_view.start_snapshot(project['dir'], maps[0], req.model_dump(), snap_id)
+    res['image_url'] = f'/api/projects/{project_id}/editor/engine-snapshot/{snap_id}.png'
+    return res
+
+
+@app.get('/api/projects/{project_id}/editor/engine-snapshots')
+def project_editor_engine_snapshots(project_id: str):
+    """List previously rendered OpenBFME game-engine snapshots for this project."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    items = engine_view.list_snapshots(project['dir'])
+    for it in items:
+        sid = it.get('snap_id', '')
+        it['image_url'] = f'/api/projects/{project_id}/editor/engine-snapshot/{sid}.png'
+    return {'status': engine_view.status(), 'items': items}
+
+
+@app.get('/api/projects/{project_id}/editor/engine-snapshot/{snap_id}.png')
+def project_editor_engine_snapshot_png(project_id: str, snap_id: str):
+    from companion import engine_view
+    if not re.fullmatch(r'snap_[a-f0-9]{6,16}', snap_id):
+        raise HTTPException(404, 'No such snapshot')
+    project = _get_project(project_id)
+    path = engine_view.snapshots_folder(project['dir']) / f'{snap_id}.png'
+    if not path.is_file():
+        raise HTTPException(404, 'Snapshot image not ready')
+    return FileResponse(path, media_type='image/png', headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/projects/{project_id}/editor/engine-snapshot/{snap_id}')
+def project_editor_engine_snapshot_status(project_id: str, snap_id: str):
+    from companion import engine_view
+    if not re.fullmatch(r'snap_[a-f0-9]{6,16}', snap_id):
+        raise HTTPException(404, 'No such snapshot')
+    project = _get_project(project_id)
+    data = engine_view.read_snapshot(project['dir'], snap_id)
+    data['image_url'] = f'/api/projects/{project_id}/editor/engine-snapshot/{snap_id}.png'
+    return data
 
 
 # Your maps: the maps installed in the game's Maps folder ----------------------------------

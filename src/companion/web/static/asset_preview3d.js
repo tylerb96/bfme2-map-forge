@@ -23,7 +23,7 @@ function getTexture(name) {
   return tex;
 }
 
-function buildModelGroup(payload, extraScale = 1.0) {
+export function buildModelGroup(payload, extraScale = 1.0) {
   const root = new THREE.Group();
   const baseScale = (payload.scale || 1.0) * (extraScale || 1.0);
   const parts = payload.parts || [];
@@ -124,7 +124,7 @@ function buildFallbackGroup(hint) {
   return g;
 }
 
-function disposeGroup(group) {
+export function disposeGroup(group) {
   if (!group) return;
   group.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
@@ -135,7 +135,7 @@ function disposeGroup(group) {
   });
 }
 
-async function fetchModel(template) {
+export async function fetchModel(template) {
   const key = String(template || '').trim();
   if (!key) return { ok: false, reason: 'No template' };
   if (modelCache.has(key)) return modelCache.get(key);

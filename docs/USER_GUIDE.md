@@ -8,17 +8,27 @@ and play - alone, against the AI, or online with friends.
 Every setting in the app has a small **?** beside its name: click it for a one- or
 two-sentence reminder of what it does. This guide is the long version.
 
+The app has three rooms, chosen at the top of the window:
+
+- **War Table** - choose the place in Middle-earth and set up the map, then **Forge map**.
+- **Forged Maps** - look over the maps you forged (or any other map on your PC), change them in
+  the map editor, and install or export them.
+- **Map Library** - every map you have: the ones in the game and the ones stored away, sorted
+  into groups.
+
 - [Starting the app](#starting-the-app)
 - [1. Choose the land](#1-choose-the-land)
 - [2. Shape the map](#2-shape-the-map)
-  - [Players](#players-tab) - [Land](#land-tab) - [World](#world-tab) - [Objectives](#objectives-tab) - [Advanced](#advanced-tab)
+  - [Players and teams](#players-and-teams) - [Terrain](#terrain-tab) - [Water & Sea](#water--sea-tab) - [World & Sky](#world--sky-tab) - [Symmetry & Feel](#symmetry--feel-tab) - [Objectives & Seed](#objectives--seed-tab)
 - [The symmetry dials](#the-symmetry-dials)
 - [Water](#water)
 - [3. The result](#3-the-result)
+- [4. Edit the map](#4-edit-the-map)
 - [Installing and playing](#installing-and-playing)
 - [Playing online with friends](#playing-online-with-friends)
-- [Your maps](#your-maps)
+- [Map Library](#map-library)
 - [Updates](#updates)
+- [Settings](#settings)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -77,12 +87,15 @@ Longbottom's farms stand, very rarely, as landmarks. The Settlements and Ruins s
 never brings along the pieces a map-maker built the land itself from (whole mountains, cliff faces, great
 gates, a few models that draw broken), so it can't leave a block of rock standing on open grass. A dwarf scene with great walls or columns stands only at the foot of a mountainside or crag, where such halls are cut; and no scene brings an outpost or signal fire of its own - capturable buildings come only from the sites you set.
 
-The map shown is the game's own War of the Ring board, read from your BFME2 install. If
-the game can't be read, a simple drawn map of the regions stands in for it.
+The **Middle-earth location** panel on the War Table shows the game's own War of the Ring board, read
+from your BFME2 install (if the game can't be read, a simple drawn map of the regions stands in for it).
+Its expand button opens the board large, to zoom (wheel) and pan (right-drag) while you pick.
+*Spot* or *Area* chooses which of the first two below you're doing.
 
 - **Pick a spot** - click one point. The map is drawn from there.
-- **Draw an area** - click the corners of a shape and close it; the map is drawn from a
-  random point inside it (so each Forge can differ).
+- **Draw an area** - click the corners of a shape and close it (**Close** or Enter; **Undo** or
+  Backspace takes back a corner); the map is drawn from a random point inside it (so each Forge can
+  differ). **Reset** goes back to a random spot.
 - **Random spot** (or the **R** key) - lets the map choose where, and keeps it a surprise:
   the map just says *Random*, and each Forge draws a spot (a different one for every map
   of a run of variations). Mostly it lands in a region - every region has the same chance,
@@ -101,20 +114,29 @@ region is "the wilds", neutral country.
 ## 2. Shape the map
 
 Everything defaults to **Auto**, which lets the region decide. Change only what you care
-about. **Presets** (1v1 duel, 2v2 teams, Lake & ports, Moria delving...) set several
-things at once; each starts the landscape from scratch, while players and symmetry stay
-as they are unless the preset sets them.
+about. The settings sit on the War Table's **Map Sculptor** panel: players and teams at the top, the
+rest on five tabs (a dot on a tab means something on it is set away from Auto). **Recipes** (1v1 duel,
+2v2 teams, Lake & ports, Moria delving...) set several things at once; each starts the landscape from
+scratch, while players and symmetry stay as they are unless the recipe sets them. **Randomize world**
+rolls the landscape, symmetry, weather and spot at random and keeps your players and teams; **Roll
+terrain** and **Roll world** do the same for just their tab, and **All Auto** puts that tab back.
+**Reset all** puts every setting back to Auto.
 
-### Your own presets
+Beside the settings, the **Live map blueprint** sketches what you've asked for - the landform, land and
+sea, where the bases stand, the woods, hamlets and lairs - and the **Forge summary** lists it in
+words. The blueprint is a sketch to show the settings at a glance, not the map: the real map is only
+made when you forge it.
 
-Found settings you like? Under the built-in presets, **Save as preset…** asks for a name
+### Your own recipes
+
+Found settings you like? Under the ready-made recipes, type a name in the **Recipe name** box
 (up to 40 characters) and keeps every setting on the tabs - players and teams, the four
 symmetry dials and Look, every Land and World choice, forests, settlements, ruins, farm
 sites, lair and site counts, camera height. It does *not* keep the spot or the seed: a
 preset is a recipe, not a place. Saving under a name you already have asks before
 replacing it.
 
-Your presets appear as chips beside **Save as preset…**. Click one to load it: every
+Your recipes appear as chips under **Saved**. Click one to load it: every
 setting is put back exactly, while the spot you picked and any seed you typed stay as
 they are, so you can try one recipe across many places. The small **×** on a chip deletes
 it (after asking). You can keep up to 100.
@@ -129,7 +151,9 @@ They live in `presets.json` in the app's settings folder -
 (`%USERPROFILE%\.bfme2-companion\presets.json` when run from source) - so they survive
 updates; copy that file to take them to another PC.
 
-### Players tab
+### Players and teams
+
+At the top of the Map Sculptor, above the tabs.
 
 | Setting | What it does |
 |---|---|
@@ -137,24 +161,27 @@ updates; copy that file to take them to another PC.
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`) and three uneven sides (`3,2,2`, `3,3,2`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
 | **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. *Auto* and *None*: no extra help (as before). |
-| **Base layout** | Where the fortresses stand. *Auto* (the default) draws one by chance - see *Free-for-all layouts* and *Team layouts* below; the ring is one of many, and rare near *Balanced*. Or pick one. Free-for-all: *Ring*, *Free* (anywhere, each base with about the same ground), *Grid*, *Dice*, *Rows*. Teams: *Arcs*, *Front lines*, *Staggered*, *Corner camps*, *Team camps* (three or more teams), *Mixed*, *Crossed*. A pick is used at any symmetry setting, Mirror included (a grid's equal cells are as fair as a ring); one that can't work for these players or this land (a grid for 5 players, team camps for two teams, any team pattern on *Islands*) is replaced by one that can, and the result says so. |
-| **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
-| **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
-| **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
-| **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. About a third of 1v1s, two-team games and free-for-alls of 3-5 are rectangles - 1.1 to 1.4 times longer one way, like the official Fords of Isen or Withered Heath - with the same area as the square they replace. Between two sides the long side runs from one to the other; a free-for-all's bases stand on an oval. Mirrored free-for-alls, free-for-alls of 6-8, uneven teams and underground maps stay square (they couldn't be shared as evenly or as openly otherwise). |
 
-### Land tab
+### Terrain tab
 
 | Setting | What it does |
 |---|---|
 | **Landform** | The map's one big shape. *Open country*; *Central hill*; *Plateau* (a raised table with a cliff rim); *Crater* (a ring wall breached towards every base); *Basin & lake*; *Ridges & passes*; *Vales* (each base in its own valley); *High ground* (each base on a rise, valleys between); *Canyon* (gorges winding along the borders between the bases); *Terraces*; *Badlands* (gullies and rock spires); *Drumlin hills* (swarms of low, long hills over part of the land); *Dunes*. *Auto* picks one that suits the region - dunes in Harad, ridges in the mountains. Whatever the landform, most maps stand on two to four levels - broad tiers joined by a soft rise, a steep bank or a cliff line broken by ramps, with long ramps where the roads climb - and each base stands on its own level ground at its own height. See *What shapes every map* below. |
-| **Land and sea** | The shape of the land against the sea. *Continent*: land to every edge. *Island realm*: one great island ringed by sea - not a disc but a ragged coast of gulfs, headlands and bays, the sea close behind every base. *Inland sea*: a sea in the middle (with an island in it when there's room), its shore wandering out in bays and long arms between the bases - roughly centred on a fair map, and the lower the Terrain dial the likelier it lies well off to one side, and the farther (never at Mirror, about 3 maps in 8 at Balanced, 5 in 8 at Natural, every map at Wild). *Islands*: every team - or every player in a free-for-all - on its own island across deep water (when a free-for-all's bases stand off the ring, each island lies away from its nearest neighbours, not round one sea in the middle); armies cross by ship, from the port every island gets. The computer players rarely take to the sea, so Islands suits games between people. *Island chain*: the same islands joined by shallow sandbars an army can wade - the land war, and the AI, work as usual. A bar bows with the current, swells and narrows, its crest showing pale sand under a hand of water; where two islands get a second bar it comes ashore well apart from the first, never alongside it. A bar is a short wade: across a wide strait the land reaches out in spits from both shores and the bar joins their tips. On island chains and island realms no long shoal is laid across the open sea; armies reach the far islands by ship. *Coast*: the sea at every side's back - a shoreline of headlands and bays along part of the map's edge, land reaching the edge between, now and then a few sea stacks offshore. *Isthmus*: seas reaching in from the edge between the sides, so the land narrows to a neck armies must funnel across - two sides meet over a land bridge between two seas; more sides each reach a middle ground by their own neck. *Bay*: a long winding inlet between every two sides, its banks rising in cliffs along stretches; the land goes round its head. All of these keep every base joined by land. Every island gets a port (ShipWright), cut into the shore as a landing. On the other sea maps a base gets one only where a fleet built there does something an army on foot can't: carries troops to an enemy's door by a voyage clearly shorter than the march, reaches land no march reaches, or sails close enough to an enemy's base to bombard it - over water a ship can sail (deep, with room either side: not a ford, a river or a narrow arm). On Balanced and Mirror every side gets one or none does. So a coast with the sea at every side's back usually has no ports, and a sea between the bases has them. Ports stand well apart, never in a row on one beach. Islands are sized so each keeps its farm rings and a strait between them (the map grows as needed, up to 800 cells - more players, or more farm sites, need more room; the result says when the islands had to be small). *Auto* is mostly continents, now and then a coast, bay, isthmus, island realm, inland sea or island chain (with a Great lake, no isthmus or bay: the lake would fill the neck). On a 1v1, Auto draws island chains, inland seas and island realms less often - they wall the two bases apart - and a river runs along one flank as often as between the bases, so most 1v1s have a broad open front, as the official two-player maps do. Wherever two enemies would meet only through narrow ways, a further way is opened between them. |
 | **Impassable rock** | Mountain rock no army can cross, composing the map into rooms and passes the way the official maps do (on those, a median 23% of the ground is cliff). Each map draws its own shapes: *spurs* reaching in from the edge between the bases, *outcrops* round the middle, a *crown* (an inner ring of heights, open where each base's road comes in), a *divide* (one long ridge between the two sides of a 1v1 or a two-team map, with two or three gaps), or a ragged mountain *rim* - or a mix. The rock rises from a ragged foot and climbs to crags, never a flat-topped block. *Auto* lets the map choose (about one map in eight stays open); *None*, *Some* or *Lots* choose the amount. The rock keeps well clear of where the computer players build round their fortress (at least 650 from it; their buildings stand within about 500). Beyond that the land comes first: the rock may come close on one side of a base and stand further off on another, and the farm sites are found round it - only a base left short of its farm minimum has the rock pulled back round it. On a fair map every share gets the same rock, and a road always cuts a pass where it must cross. The result lists which kind was drawn. |
 | **Relief** | How rough the ground is: *Flat*, *Rolling*, *Hilly*, *Mountainous*. It changes only the roughness, never which landform you get. Whatever the relief, mountains stay in scale with the armies, as on the official maps: ground that would stand far above the land the armies walk on nearby (about 175 game units, 260 deep in a mountain range) is lowered as a whole, its peaks and saddles kept. |
-| **Water** | See [Water](#water). |
 | **Forest** | How much of the open land is wooded, 0-100%; far left is *Auto* (the region decides - Mirkwood is dense, Rohan is open). The game draws at most about 1,200 trees, so past about 50% the woods keep spreading but their trees stand further apart (and a little larger). At 0% only a handful of lone trees remain. |
 
-### World tab
+
+### Water & Sea tab
+
+| Setting | What it does |
+|---|---|
+| **Land and sea** | The shape of the land against the sea. *Continent*: land to every edge. *Island realm*: one great island ringed by sea - not a disc but a ragged coast of gulfs, headlands and bays, the sea close behind every base. *Inland sea*: a sea in the middle (with an island in it when there's room), its shore wandering out in bays and long arms between the bases - roughly centred on a fair map, and the lower the Terrain dial the likelier it lies well off to one side, and the farther (never at Mirror, about 3 maps in 8 at Balanced, 5 in 8 at Natural, every map at Wild). *Islands*: every team - or every player in a free-for-all - on its own island across deep water (when a free-for-all's bases stand off the ring, each island lies away from its nearest neighbours, not round one sea in the middle); armies cross by ship, from the port every island gets. The computer players rarely take to the sea, so Islands suits games between people. *Island chain*: the same islands joined by shallow sandbars an army can wade - the land war, and the AI, work as usual. A bar bows with the current, swells and narrows, its crest showing pale sand under a hand of water; where two islands get a second bar it comes ashore well apart from the first, never alongside it. A bar is a short wade: across a wide strait the land reaches out in spits from both shores and the bar joins their tips. On island chains and island realms no long shoal is laid across the open sea; armies reach the far islands by ship. *Coast*: the sea at every side's back - a shoreline of headlands and bays along part of the map's edge, land reaching the edge between, now and then a few sea stacks offshore. *Isthmus*: seas reaching in from the edge between the sides, so the land narrows to a neck armies must funnel across - two sides meet over a land bridge between two seas; more sides each reach a middle ground by their own neck. *Bay*: a long winding inlet between every two sides, its banks rising in cliffs along stretches; the land goes round its head. All of these keep every base joined by land. Every island gets a port (ShipWright), cut into the shore as a landing. On the other sea maps a base gets one only where a fleet built there does something an army on foot can't: carries troops to an enemy's door by a voyage clearly shorter than the march, reaches land no march reaches, or sails close enough to an enemy's base to bombard it - over water a ship can sail (deep, with room either side: not a ford, a river or a narrow arm). On Balanced and Mirror every side gets one or none does. So a coast with the sea at every side's back usually has no ports, and a sea between the bases has them. Ports stand well apart, never in a row on one beach. Islands are sized so each keeps its farm rings and a strait between them (the map grows as needed, up to 800 cells - more players, or more farm sites, need more room; the result says when the islands had to be small). *Auto* is mostly continents, now and then a coast, bay, isthmus, island realm, inland sea or island chain (with a Great lake, no isthmus or bay: the lake would fill the neck). On a 1v1, Auto draws island chains, inland seas and island realms less often - they wall the two bases apart - and a river runs along one flank as often as between the bases, so most 1v1s have a broad open front, as the official two-player maps do. Wherever two enemies would meet only through narrow ways, a further way is opened between them. |
+| **Water** | See [Water](#water). |
+| **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. About a third of 1v1s, two-team games and free-for-alls of 3-5 are rectangles - 1.1 to 1.4 times longer one way, like the official Fords of Isen or Withered Heath - with the same area as the square they replace. Between two sides the long side runs from one to the other; a free-for-all's bases stand on an oval. Mirrored free-for-alls, free-for-alls of 6-8, uneven teams and underground maps stay square (they couldn't be shared as evenly or as openly otherwise). |
+
+
+### World & Sky tab
 
 | Setting | What it does |
 |---|---|
@@ -170,7 +197,17 @@ Raising either slider never gives fewer of anything, and moving one never change
 the other gives. On a crowded map not everything asked for may fit; the result then says
 "2 of 3" against that feature.
 
-### Objectives tab
+### Symmetry & Feel tab
+
+| Setting | What it does |
+|---|---|
+| **Base layout** | Where the fortresses stand. *Auto* (the default) draws one by chance - see *Free-for-all layouts* and *Team layouts* below; the ring is one of many, and rare near *Balanced*. Or pick one. Free-for-all: *Ring*, *Free* (anywhere, each base with about the same ground), *Grid*, *Dice*, *Rows*. Teams: *Arcs*, *Front lines*, *Staggered*, *Corner camps*, *Team camps* (three or more teams), *Mixed*, *Crossed*. A pick is used at any symmetry setting, Mirror included (a grid's equal cells are as fair as a ring); one that can't work for these players or this land (a grid for 5 players, team camps for two teams, any team pattern on *Islands*) is replaced by one that can, and the result says so. |
+| **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
+| **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
+| **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
+| **Geography** | How much the land of the place you picked shapes the map - see [The Geography dial](#the-geography-dial). |
+
+### Objectives & Seed tab
 
 **AI fortress sites** - *On* (the default) puts invisible markers on the map that show the
 computer players where a new fortress fits: flat, open ground near each base, off the main
@@ -244,12 +281,13 @@ maps). Ports (ShipWrights) need a lake or the sea; one chosen at random goes onl
 (the same test as the sea maps' ports, above) - never on a pond, a river, or a pocket of deep water a ford or a
 sandbar shuts in. A port you ask for by number may stand on any lake.
 
-### Advanced tab
+**Seed** and **camera height** are at the foot of this tab:
 
 | Setting | What it does |
 |---|---|
-| **Seed** | The same seed, settings and spot give the same map again. Blank picks a new one each time (and avoids repeating the last two landforms). **Roll** fills in a random seed; **Keep this seed** on a result copies its seed here. |
+| **Seed** | The same seed, settings and spot give the same map again. Blank picks a new one each time (and avoids repeating the last two landforms). **Roll** fills in a random seed; **Keep seed** on a result copies its seed here. |
 | **Camera zoom-out height** | How far the in-game camera can zoom out. Empty means 650, what the community maps use. Type a number to choose your own (stock maps use 300); Settings can make your number the default. |
+
 
 ---
 
@@ -512,6 +550,12 @@ Ports (ShipWright sites) appear only on lake or sea shores, and at random only o
 
 ## 3. The result
 
+A forged map opens in the **Forged Maps** room. **Inspect** shows one map in full; **Gallery** shows
+every map of the session as cards (star the ones to **Keep**, discard the rest from the grid, or show
+*Kept only*); **Compare** puts two or more side by side. **Discard others** throws away every map you
+haven't starred. **Load custom map** opens any other map - one in your Map Library, or a `.zip` or
+`.map` file on your PC - to look at it the same way, without installing it.
+
 The map's **name** and **description** are written last, from the finished map: the name is in the
 language of its region and says what the map most is (an isle, a ford, a gorge, deep halls...), and the
 description - shown under the name and written into the map - tells what is really there: where the river
@@ -526,7 +570,10 @@ never given again; the name box's suggestion button offers another that fits the
   *Buildable* (level ground where buildings and farms can stand, steep but walkable ground, impassable
   ground), *Walkable* (where armies can go - cliffs, rock and deep water in red, fords and other
   wadeable water in pale blue), *Elevation* (low to high, with contour lines) and *Water depth*
-  (shallow water armies wade, deep water only ships cross). *Plan only* takes it off.
+  (shallow water armies wade, deep water only ships cross). *Plan only* takes it off. The *Clash heatmap*
+  glows where armies from different bases are likeliest to meet, worked out from the real walkable ground
+  between the fortresses. **Measure** (M) lets you drag on the plan to read a distance in game units and
+  how long a march it is; **Enlarge** opens the plan nearly full screen.
 - **Lobby minimap** - the preview the game shows in the skirmish list.
 - **Where it's from** - your spot on the map of Middle-earth.
 - **3D** - look around the map in 3D before you install it: the ground with the game's own
@@ -555,6 +602,9 @@ never given again; the name box's suggestion button offers another that fits the
 The facts beside it:
 
 - **Region mix** - the blend the map was drawn from.
+- **Predicted clash hotspots** and **Contested objectives & creep race timings** - where the fighting is
+  likely to start, and which lairs and sites each base can reach first (point at one to light it up on
+  the plan).
 - **Playability** - every base can reach every other; every AI farm site is reachable;
   the bases' ground is buildable; how evenly the walkable territory is shared; each base's
   core farm sites (within 1,500 of its fortress) - on Balanced and Mirror a map whose bases
@@ -565,8 +615,8 @@ The facts beside it:
   asked), **Life & scenery** (trees, shrubs, ambient sounds).
 - Any **warnings**, and *All details*.
 
-Buttons: **New seed** forges another map with the same settings; **Keep this seed** puts
-this map's seed in the Advanced tab; **Discard** throws it away. Earlier maps of the
+Buttons: **New seed** forges another map with the same settings; **Keep seed** puts
+this map's seed in the Objectives & Seed tab; **Discard** throws it away. Earlier maps of the
 session stay in the strip below; **&#9664; &#9654;** (or the left and right arrow keys)
 page through them.
 
@@ -584,6 +634,105 @@ for Mordor...).
 
 ---
 
+## 4. Edit the map
+
+**Edit Map** (or **E**) on the Plan or 3D tab opens the map editor on the map you're looking at - a
+map you just forged, or any map you opened with **Load custom map**. It changes this copy of the map
+only; nothing goes into the game until you **Install** it (or **Save for later** / **Export**), and the
+installed map then has your edits. **Settings -> Enable Interactive Studio Map Editor** turns the
+editor off if you'd rather not have it.
+
+### Working with the editor
+
+- **2D Plan** / **3D Builder** (top left) - edit on the top-down plan, or straight on the 3D terrain.
+  Every tool works in both, with the same checks. Opening the editor from the 3D tab starts in the 3D
+  Builder. In 3D, the left button uses the tool; right-drag turns the camera, middle-drag (or Space and
+  drag, or WASD) moves it, the wheel zooms, Shift+wheel sizes the brush, and **T** looks straight down.
+  **Tool Mode** / **Camera Mode** switches the left button to moving the camera; **RTS**, **Eye**,
+  **High** and **Top** are camera angles; **Grid** lays a grid and contour lines over the ground, and the
+  drape menu lays the plan's overlays (Clash heatmap, Buildable, Walkable, Elevation, Water depth) onto
+  the 3D ground. The box in the corner reads out the ground under the mouse - its position, height,
+  slope and any water depth. While you drag a ground brush the 3D ground rises and falls with it; the
+  edit itself is made when you let go.
+- **Undo** / **Redo** (Ctrl+Z, Ctrl+Y). The **Edit log** on the left lists every edit; **Revert** on one
+  takes back just that edit. **Reset** goes back to the map as it was before any edit; **Diff** compares
+  the edited map with the original; **Clone** keeps the edited map as a separate map in Forged Maps.
+  **Done** (or Esc) closes the editor.
+- **Mirror** - make every edit on each player's share at once: *2-Way* (turned half round the
+  centre), *N-Way* (round the centre for every player), *Left-Right*, *Top-Bottom* or *Diagonal*.
+- **Protect bases** (on by default) - brushes and landform stamps leave the fortresses' building
+  yards alone.
+- The bar under the map keeps watch as you work: *Bases connected* and how much of each base's yard is
+  still buildable, or a warning (a base cut off, a site stranded) with one-click fixes - **Carve Pass**,
+  **Add Bridge**, **Fix Stranded** - and the counts of trees and shrubs against the game's limits.
+- Plain wheel sizes the brush (Ctrl+wheel zooms the plan; **+**, **-** and **0** too); **[** and **]**
+  also size it; **Q** and **E** turn an object or scene before you place it. A green marker means it can
+  go there; red says why not.
+
+### The tools
+
+**Objects & AI**
+- **Select / Drag** - click a fortress, outpost, inn, port, lair, farm site, bridge or scene to see
+  it, drag it somewhere else (it's checked before it moves), Q/E to turn it, Delete to remove it.
+- **Add gameplay object** - an Outpost, Inn, Signal Fire, Port (it snaps to the nearest shore where a
+  ship can land), AI farm site, Fortress, or a creep lair of the kind you pick.
+- **AI economy refit** - gives every base the number of AI farm sites you choose, fitted round its
+  fortress (useful on custom maps whose computer players build too few farms).
+
+**Sculpt & Stamps**
+- **Ground brushes** - *Raise*, *Lower*, *Smooth*, *Flatten*, *Mound*, *Water* (dig down below the
+  water), *Block* (make ground impassable) and *Open* (make it passable again).
+- **Bridges, ramps, passes and roads** - *Add Bridge*: drag from one bank to the other (or click one bank,
+  then the other). The bridge snaps to the shores, picks a bridge that suits the span (or the one you
+  choose: Iron Hills, Shire, Rivendell, Lothlórien, woodland timber or Mordor obsidian), and
+  the ground at both ends is graded into a ramp that meets the land smoothly; the water under the deck is
+  deepened so no one wades underneath, and the shore is left where it was. Across water wider than the
+  bridge, the land is built out in natural headlands from both shores to meet it. While you drag, the
+  bridge shows green where it can be built and red with the reason where it can't (too wide - up to 1,550
+  of open water, banks no more than 1,800 apart - too close to a fortress, or on top of another bridge).
+  *Ramp*, *Carve Pass*, *Pinch Choke* (raise crags on both sides of a way), *Carve Ford*, *Deepen* (a
+  channel) and *Draw Road* follow a line: drag it, or click point after point and right-click (or
+  Enter) when done; then the **Smooth** slider rounds the curve, the points can still be dragged, and
+  **Apply** (or Enter, or right-click) makes it.
+- **Landform stamps** - a hill, plateau, crater, basin, lake, island, dunes, canyon or mountain range,
+  stamped where you click (drag to size one; a canyon or range follows a line like a road), and the
+  **Fortified pocket** - a ring of high ground with one way in, its walls as thick and its gateway as wide
+  as you set (drag to aim the gateway, or turn it with the wheel).
+
+**Foliage & Erase**
+- **Trees**, **Shrubs & grass**, **Rocks** - paint woods, undergrowth and rocks from the region you
+  pick; **Global map frequency** thins or thickens them over the whole map.
+- **Erase brush** - takes away only the kinds you tick: trees, shrubs, rocks, props, roads, farm sites or
+  bridges.
+
+**Scenes & Assets**
+- **Scene stamper** - set down a whole scene (a farmstead, a camp, a ruin, a battlefield...) of the
+  culture you choose.
+- **Landmarks & single assets** - search the game's buildings, statues, trees and rocks by name or
+  category (tick several kinds at once) and place one; the panel above shows the chosen model in 3D,
+  read from your install, to turn and look at before you place it.
+
+**World & Relocate**
+- **Move island** - pick up an island and set it down elsewhere, its ports with it.
+- **Underground cavern sculptor** (underground maps) - carve a hall or tunnel, fill rock back in, carve a
+  chasm, or move a room.
+- **Biome paint** - repaint the ground in another region's look, under the brush or over the whole map
+  (**Global reskin**, which restyles the houses, statues, fences and roads to the new region too).
+- **Water level** - raise or lower the water over the whole map (flood or drain it).
+- **Atmosphere & sky** - change the weather and light.
+- **16-bit heightmap** - **Export .png** saves the ground's heights as a picture for another program;
+  **Import .png** brings an edited one back.
+
+### Render Game Engine View
+
+In the 3D view, **Render Game Engine View** takes a picture of the map as the game engine itself draws
+it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.
+It takes a little while; the picture then opens beside the 3D view to compare, and **Snapshots** keeps
+every one you've taken of this map. When the engine isn't set up on your PC, the button says what's
+needed instead.
+
+---
+
 ## Installing and playing
 
 - **Install into BFME2** copies the map into your Maps folder
@@ -591,6 +740,8 @@ for Mordor...).
   It shows up in the skirmish map list the next time the game scans its maps (opening the
   skirmish lobby).
 - **Install & launch** also starts the game.
+- **Save for later** keeps the map in Map Forge's own store instead (*Stored on PC* in the Map
+  Library): not in the game's list until you activate it there.
 
 Each map is a folder holding the `.map` (compressed, like the stock maps), its lobby
 preview `.tga` and a `map.ini` (weather and water settings).
@@ -606,7 +757,7 @@ stuck on `map.ini`. The reliable way:
 1. Press **Export** on the result and choose where to save the `.zip` of the map folder (the app
    offers your Downloads folder and tells you where it went, with *Show in folder*)
    with a short README.
-2. Send it to everyone. Each player installs it with **Your maps -> Import a map**
+2. Send it to everyone. Each player installs it with **Map Library -> Import .zip(s)**
    (if they have Map Forge), or unzips it into their Maps folder (paste `%APPDATA%`
    into the Explorer address bar, then `My Battle for Middle-earth II Files\Maps`).
 3. Host as usual - everyone already has the map, so nothing needs transferring.
@@ -618,51 +769,48 @@ Every player must have the *same* copy: if you regenerate or rename a map, send 
 
 ---
 
-## Your maps
+## Map Library
 
-**Your maps** (top right) lists every map in your BFME2 Maps folder, newest first, with its
-minimap drawing; type in the filter to find one.
+The **Map Library** room holds every custom map you have - the ones in the game and the ones Map
+Forge keeps stored away - made with Map Forge or not, each with its minimap drawing.
 
-- **Import a map (.zip)** - installs a map a friend sent you (the zip from *Download for
-  friends*, or any zip holding one map folder). Only map files are taken (the `.map`,
-  `map.ini`, its pictures), and only into that map's own folder; if a folder of that name
-  is installed already, you're asked before it's replaced.
-- Pick a map to see its players and size, and change:
-  - **Camera zoom-out height** - how far the camera zooms out in game (650 is what the
-    community maps use);
-  - **Falling weather** - none, light rain or snow. The light a map was forged with (a
-    rainy map's dimmer light, say) stays as it is: to change that, forge it again.
-  **Save changes** writes them into the installed map. If you play it online, send it to
-  your friends again - everyone needs the same copy.
-- **Use these settings** - maps made with Map Forge remember how they were made. This puts
-  all of it back into the forge (the spot, players, every setting and the seed): **Forge**
-  then makes the same map again (since 0.9.9.3 also a map the forge had to try again for balance: its
-  seed is the one the forge started from), or clear the seed (Advanced) for a new one like it. It
-  works on a map a friend made and sent you, too. Maps made before this version, or with
-  other tools, have no settings to load.
+- **In Game** maps are in your BFME2 Maps folder and show in the skirmish list. **Stored on PC** maps are
+  kept in Map Forge's own folder, out of the game's list until you want them. Each map's switch moves it
+  between the two (**Activate** / **Deactivate**), so you can keep the game's list short without
+  deleting anything. Filter by *All / In Game / Stored on PC*, by *Map Forge / Other*, search by name,
+  and sort by newest, name or oldest.
+- Click a map to see it: its players and size, and the settings you can change -
+  - **Camera zoom-out height** - how far the camera zooms out in game (650 is what the community maps
+    use);
+  - **Falling weather** - none, light rain or snow. The light a map was forged with (a rainy map's
+    dimmer light, say) stays as it is: to change that, forge it again.
+  **Save changes** writes them into the map. If you play it online, send it to your friends again -
+  everyone needs the same copy. From there too: **Rename** (the map's folder, its file and the name the
+  lobby shows all change together - the game finds a map by them), **Inspect & edit** (opens it in
+  Forged Maps, with the [map editor](#4-edit-the-map)), export it as a .zip, or delete it.
+- **Load into War Table** - maps made with Map Forge remember how they were made. This puts all of it
+  back into the War Table (the spot, players, every setting and the seed): **Forge map** then makes the
+  same map again (since 0.9.9.3 also a map the forge had to try again for balance: its seed is the one the
+  forge started from), or clear the seed (Objectives & Seed tab) for a new one like it. It works on a map
+  a friend made and sent you, too. Maps made by older versions that didn't yet record them, or with other tools, have no settings to
+  load.
+- **Import .zip(s)** (or drop .zip files anywhere on the room) - installs maps a friend sent you: a single
+  map, or a pack of many (as Export makes). Only map files are taken (the `.map`, `map.ini`, its
+  pictures), and only into each map's own folder; nothing is installed from a zip unless all of it checks
+  out, and a map already installed is only replaced if you say so.
+- **Multi-select** - tick several maps (or **Select all**), then activate or deactivate them, add them to
+  or take them out of a group, add or remove a **lobby prefix** (type one such as `[MF] ` and put it in
+  front of every picked map's name - maps that have it already are left alone - so your maps sort
+  together in the lobby), **Export selected as one .zip**, or **Delete selected**.
+- **Groups** - make your own collections (**+ New**, with a name and a colour) and drag maps onto them
+  (hold Ctrl to keep a map in both groups). A group can **Activate all** its maps, **Deactivate all**,
+  **Solo in game** (activate this group and deactivate every map outside it - say, just your 2v2 maps
+  for tonight), give all its maps a lobby prefix (**Edit & prefix**), **Export .zip**, or be deleted (the
+  group only, or its maps too).
+- **Trash** - a deleted map goes to Map Forge's own trash (never the game's folder), after asking. The
+  **Trash Vault** brings any of them back for 30 days, or deletes them for good.
 
-### Manage maps
-
-**Manage maps** (beside *Import a map*) works on every custom map in your Maps folder - made
-with Map Forge or not - several at a time. Tick the maps (or **Select all** / **None**; the
-filter narrows the list), then:
-
-- **View** / **Use settings** - with one map picked: open it in Your maps, or load how it was
-  forged into the forge.
-- **Rename** - with one map picked, type the new name in the box. The map's folder, its
-  file and the name the lobby shows all change together (the game finds a map by them).
-- **Add prefix** / **Remove prefix** - type a prefix such as `[MF] ` and put it in front of
-  every picked map's name (maps that have it already are left alone), or take it off, so
-  your maps sort together in the lobby.
-- **Export** - the picked maps as one .zip, each in its own folder, to send to friends.
-- **Import** - one or more .zip files at once: a single map, or a pack of many (as Export
-  makes). Nothing is installed from a zip unless all of it checks out; maps already
-  installed are only replaced if you say so.
-- **Delete** - moves the picked maps into Map Forge's own trash (not the game's folder) after
-  asking. **Recently deleted** at the bottom brings any of them back for 30 days.
-
-Renamed or re-prefixed a map you play online? Everyone needs the same copy - export it
-again.
+Renamed or re-prefixed a map you play online? Everyone needs the same copy - export it again.
 
 ---
 
@@ -683,6 +831,27 @@ you keep the version you have; it is offered again next time you start Map Forge
 rather not be asked, tick **Settings -> Install updates automatically** (off by default): the
 update then starts by itself after a short countdown - press **Cancel** in the bar to skip it
 this time. A map that is being forged is finished first.
+
+When Map Forge starts again after an update, a **What's new** window shows that release's notes (taken
+from the same release Map Forge already asked GitHub about); close it and it isn't shown again. Click the
+version number beside the title at any time to see the notes of the latest release.
+
+---
+
+## Settings
+
+**Settings** (top right):
+
+- **Game folder** - the folder with `lotrbfme2.exe`.
+- **Maps folder** - where active maps are installed (the game's own Maps folder unless you change it).
+- **Interface scale** - how large text, buttons and panels are drawn. *Auto* suits the screen (1080p,
+  1440p, 4K); or pick 90% to 200%. Ctrl and + / - / 0 change it too.
+- **Default camera height** - the camera zoom-out height new maps get (community maps use 650, stock
+  maps 300).
+- **Install updates automatically** - see [Updates](#updates).
+- **Enable Interactive Studio Map Editor** - shows the **Edit Map** button (on by default).
+
+**?** beside Settings lists the keyboard shortcuts.
 
 ---
 

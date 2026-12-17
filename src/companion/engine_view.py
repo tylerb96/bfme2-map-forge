@@ -221,6 +221,139 @@ def run(map_path, out):
     _write(out, data)
 
 
+def snapshots_folder(project_dir):
+    return folder(project_dir) / 'snapshots'
+
+
+_snap_job = {'proc': None, 'dir': None, 'id': None}
+
+
+def _snap_running(project_dir, snap_id):
+    with _lock:
+        p = _snap_job['proc']
+        return p is not None and p.poll() is None and _snap_job['dir'] == str(project_dir) and _snap_job['id'] == snap_id
+
+
+def stop_snapshot():
+    with _lock:
+        p, _snap_job['proc'], _snap_job['dir'], _snap_job['id'] = _snap_job['proc'], None, None, None
+    if p is not None and p.poll() is None:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
+        else:
+            p.kill()
+
+
+def _write_json(path, data):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data), encoding='utf-8')
+    tmp.replace(path)
+
+
+def list_snapshots(project_dir):
+    sdir = snapshots_folder(project_dir)
+    if not sdir.is_dir():
+        return []
+    out = []
+    for meta in sorted(sdir.glob('snap_*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            d = json.loads(meta.read_text(encoding='utf-8'))
+            if d.get('state') == 'done' and (sdir / f"{d['snap_id']}.png").is_file():
+                out.append(d)
+        except (OSError, ValueError, KeyError):
+            continue
+    return out[:24]
+
+
+def read_snapshot(project_dir, snap_id):
+    sdir = snapshots_folder(project_dir)
+    meta = sdir / f'{snap_id}.json'
+    if not meta.is_file():
+        return dict(snap_id=snap_id, state='none')
+    try:
+        data = json.loads(meta.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return dict(snap_id=snap_id, state='working')
+    if data.get('state') == 'working' and not _snap_running(project_dir, snap_id):
+        if (sdir / f'{snap_id}.png').is_file():
+            data['state'] = 'done'
+        else:
+            data['state'] = 'failed'
+            data.setdefault('error', 'The game engine snapshot process ended unexpectedly.')
+    return data
+
+
+def start_snapshot(project_dir, map_path, camera_spec, snap_id):
+    """Render a single OpenBFME game-engine PNG snapshot matching the exact 3D Builder camera."""
+    st = status()
+    if st['state'] != 'ready':
+        return dict(snap_id=snap_id, state=st['state'], reason=st['reason'], guide=st['guide'])
+    if getattr(sys, 'frozen', False):
+        return dict(snap_id=snap_id, state='unavailable', reason='Game view engine is not part of this packaged build.', guide=[])
+    # Avoid OpenBFME user-map copy collision with any running background batch or previous snapshot
+    stop()
+    stop_snapshot()
+    sdir = snapshots_folder(project_dir)
+    sdir.mkdir(parents=True, exist_ok=True)
+    spec_path = sdir / f'{snap_id}_spec.json'
+    meta_path = sdir / f'{snap_id}.json'
+    _write_json(spec_path, camera_spec)
+    init = dict(
+        snap_id=snap_id, state='working', started=time.time(),
+        camera=camera_spec, caption=camera_spec.get('caption') or '3D Builder View',
+    )
+    _write_json(meta_path, init)
+    flags = 0
+    if os.name == 'nt':
+        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
+    args = [sys.executable, '-m', 'companion.engine_view', '--snapshot', str(map_path), str(sdir), snap_id, str(spec_path)]
+    with _lock:
+        _snap_job['proc'] = subprocess.Popen(
+            args, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=str(Path(__file__).resolve().parents[2]),
+        )
+        _snap_job['dir'] = str(project_dir)
+        _snap_job['id'] = snap_id
+    return init
+
+
+def run_snapshot(map_path, out_dir, snap_id, spec_path):
+    """Subprocess entrypoint: render one exact OrbitView snapshot via OpenBFME Godot viewer."""
+    from mapworkshop.render import godot
+    from mapworkshop.render.camera import OrbitView
+    out = Path(out_dir)
+    meta_path = out / f'{snap_id}.json'
+    started = time.time()
+    spec = json.loads(Path(spec_path).read_text(encoding='utf-8'))
+    data = dict(
+        snap_id=snap_id, state='working', started=started,
+        camera=spec, caption=spec.get('caption') or '3D Builder View',
+    )
+    _write_json(meta_path, data)
+    try:
+        tx, ty = float(spec['target'][0]), float(spec['target'][1])
+        target = (tx, ty, float(spec['target'][2])) if len(spec['target']) >= 3 else (tx, ty)
+        eye = tuple(float(v) for v in spec['eye'][:3]) if spec.get('eye') and len(spec['eye']) >= 3 else None
+        dist = max(150.0, min(18000.0, float(spec.get('distance', 1500.0))))
+        elev = max(6.0, min(88.0, float(spec.get('elevation', 45.0))))
+        heading = float(spec.get('heading', 0.0)) % 360.0
+        fov = max(25.0, min(95.0, float(spec.get('fov', 58.0))))
+        w = max(640, min(1920, int(spec.get('width', 1280))))
+        h = max(400, min(1200, int(spec.get('height', 800))))
+        view = OrbitView(target=target, distance=dist, elevation=elev, heading=heading, fov=fov, eye=eye)
+        godot.render(Path(map_path), [(snap_id, view)], out, size=(w, h), progress=lambda line: None)
+        if (out / f'{snap_id}.png').is_file():
+            data.update(state='done', file=f'{snap_id}.png', size=[w, h], seconds=round(time.time() - started, 1))
+        else:
+            data.update(state='failed', error='OpenBFME finished without writing the snapshot image.', seconds=round(time.time() - started, 1))
+    except Exception as error:
+        data.update(state='failed', error=str(error)[:320], seconds=round(time.time() - started, 1))
+    _write_json(meta_path, data)
+
+
 if __name__ == '__main__':
     import companion  # noqa: F401  (the toolkit's import paths)
-    run(sys.argv[1], sys.argv[2])
+    if len(sys.argv) >= 6 and sys.argv[1] == '--snapshot':
+        run_snapshot(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    else:
+        run(sys.argv[1], sys.argv[2])

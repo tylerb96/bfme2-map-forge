@@ -735,6 +735,10 @@
             <div id="editor-topbar" class="editor-topbar hidden" role="toolbar" aria-label="Map editor controls">
               <div class="ed-top-left">
                 <button type="button" id="ed-hist-toggle" class="ghost small-btn hidden" title="Show chronological Edit Log panel">&#9776; Log</button>
+                <span class="ed-mode-switch" id="ed-mode-switch" role="group" aria-label="Editor viewport mode">
+                  <button type="button" id="ed-mode-2d" class="on" title="Edit on the top-down 2D Plan">2D Plan</button>
+                  <button type="button" id="ed-mode-3d" title="Edit directly in interactive 3D Builder viewport">3D Builder</button>
+                </span>
                 <button type="button" id="ed-undo" class="ghost small-btn" disabled title="Undo last edit (Ctrl+Z)">&#8630; Undo</button>
                 <button type="button" id="ed-redo" class="ghost small-btn" disabled title="Redo edit (Ctrl+Y)">&#8631; Redo</button>
                 <label class="ed-inline-ctrl" title="Mirror object placement, brushes, stamps, and bridges across the map automatically">
@@ -803,9 +807,37 @@
                 <div id="view-3d" class="view view3d" aria-label="The map in 3D">
                   <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
                   <div class="view3d-tools">
+                    <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Render Game Engine View</button>
+                    <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
                     <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
                     <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
+                  </div>
+                  <div id="ed3d-toolbar" class="ed3d-toolbar hidden" role="toolbar" aria-label="3D Builder viewport tools">
+                    <button type="button" id="ed3d-cam-toggle" class="ghost small-btn" title="Switch between Tool Mode (left-click edits) and Orbit Camera Mode (left-drag pans)">&#9874; Tool Mode</button>
+                    <span class="ed3d-presets" role="group" aria-label="3D Camera presets">
+                      <button type="button" class="ghost small-btn" data-cam-preset="rts" title="Classic BFME2 skirmish angle">RTS</button>
+                      <button type="button" class="ghost small-btn" data-cam-preset="eye" title="Low cinematic vista angle">Eye</button>
+                      <button type="button" class="ghost small-btn" data-cam-preset="tactical" title="High tactical angle">High</button>
+                      <button type="button" class="ghost small-btn" data-cam-preset="top" title="Top-down north-up editing angle (T)">Top</button>
+                    </span>
+                    <button type="button" id="ed3d-grid-btn" class="ghost small-btn" title="Toggle 3D tactical 100u/500u grid, elevation contours &amp; playable border">Grid</button>
+                    <select id="ed3d-overlay-sel" class="ed3d-overlay-sel" title="Drape a 2D tactical layer directly onto the 3D terrain">
+                      <option value="">3D Terrain only</option>
+                      <option value="pathing">Drape: Clash heatmap</option>
+                      <option value="buildable">Drape: Buildable</option>
+                      <option value="walkable">Drape: Walkable</option>
+                      <option value="elevation">Drape: Elevation</option>
+                      <option value="water">Drape: Water depth</option>
+                    </select>
+                  </div>
+                  <div id="view3d-snap-status" class="view3d-snap-status hidden" role="status" aria-live="polite">
+                    <span class="spinner small-spin" aria-hidden="true"></span>
+                    <span id="view3d-snap-status-txt">Rendering Game Engine View&hellip;</span>
+                  </div>
+                  <div id="ed3d-cursor-hud" class="ed3d-cursor-hud hidden" aria-live="polite">
+                    <span id="ed3d-coords" class="ed3d-coords">X 0 &middot; Y 0 &middot; Z 0u</span>
+                    <span id="ed3d-tool-tag" class="ed3d-tool-tag"></span>
                   </div>
                 </div>
                 <div id="view-game" class="view gameview" aria-label="The map as the game draws it">
@@ -1797,6 +1829,29 @@
       </ul>
     </div>
   </div>
+</div>
+
+<!-- Game Engine View Snapshot Viewer Modal -->
+<div id="engine-snap-modal" class="engine-snap-modal hidden" role="dialog" aria-label="Game Engine View Snapshot">
+  <div class="guide-bar">
+    <div class="esnap-head-left">
+      <strong id="esnap-title">Game Engine View Snapshot</strong>
+      <span id="esnap-meta" class="muted small"></span>
+    </div>
+    <div class="esnap-head-actions">
+      <button type="button" id="esnap-compare-btn" class="ghost small-btn hidden" title="Toggle between the authentic OpenBFME Game Engine render and the 3D Builder view">Compare 3D Builder</button>
+      <button type="button" id="esnap-fly-btn" class="ghost small-btn" title="Move the 3D Builder camera back to this exact snapshot angle">Fly 3D Camera Here</button>
+      <button type="button" id="esnap-rerender-btn" class="ghost small-btn" title="Render a fresh Game Engine snapshot from the current 3D view">Render Current View</button>
+      <a id="esnap-dl-btn" class="ghost small-btn" download="game_engine_snapshot.png">Download PNG</a>
+      <button type="button" id="esnap-close" class="ghost small-btn">Close</button>
+    </div>
+  </div>
+  <div class="esnap-stage">
+    <span id="esnap-mode-pill" class="esnap-mode-pill">OpenBFME Game Engine Render</span>
+    <img id="esnap-img" alt="Rendered BFME2 game engine snapshot">
+    <div id="esnap-msg" class="esnap-msg hidden"></div>
+  </div>
+  <div id="esnap-strip" class="esnap-strip hidden"></div>
 </div>
 
 <!-- Post-Update In-App Changelog Modal -->

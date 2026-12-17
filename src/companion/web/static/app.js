@@ -140,7 +140,7 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['engine-snap-modal', 'changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -2979,28 +2979,35 @@ function renderCompare() {
 }
 
 // =============================================================== 7. VIEWER TABS, 3D, GAME VIEW, ACTIONS
+function activateViewerTab(viewName, { fromEditor = false } = {}) {
+  document.querySelectorAll('.vtab').forEach((x) => x.classList.toggle('active', x.dataset.view === viewName));
+  $('view-preview').classList.toggle('active', viewName === 'preview');
+  $('view-minimap-wrap').classList.toggle('active', viewName === 'minimap');
+  $('view-origin').classList.toggle('active', viewName === 'origin');
+  $('view-3d').classList.toggle('active', viewName === '3d');
+  $('view-game').classList.toggle('active', viewName === 'game');
+  $('plan-meta-row').classList.toggle('hidden', viewName !== 'preview');
+  $('overlay-bar').classList.toggle('hidden', viewName !== 'preview');
+  $('overlay-key').classList.toggle('hidden', viewName !== 'preview' || !overlayShown);
+  $('measure-btn').classList.toggle('hidden', viewName !== 'preview');
+  const canEditHere = viewName === 'preview' || viewName === '3d';
+  $('edit-map-btn')?.classList.toggle('hidden', !canEditHere || !window.StudioEditor?.isEnabled());
+  $('plan-overlay-canvas').classList.toggle('hidden', viewName !== 'preview');
+  if (viewName !== 'preview') $('ruler-readout')?.classList.add('hidden');
+  if (viewName !== 'preview' && measureMode) toggleMeasure(false);
+  if (!fromEditor && window.StudioEditor?.isEditing()) {
+    if (viewName === '3d') window.StudioEditor.setViewMode?.('3d');
+    else if (viewName === 'preview') window.StudioEditor.setViewMode?.('2d');
+    else window.StudioEditor.exit();
+  }
+  $('enlarge-btn').classList.toggle('hidden', viewName === '3d' || viewName === 'game');
+  if (viewName === '3d') open3d(); else view3d?.handle?.hide();
+  if (viewName === 'game') openGame();
+  if (viewName === 'preview') drawPlanOverlay();
+}
+
 document.querySelectorAll('.vtab').forEach((t) => {
-  t.onclick = () => {
-    document.querySelectorAll('.vtab').forEach((x) => x.classList.toggle('active', x === t));
-    $('view-preview').classList.toggle('active', t.dataset.view === 'preview');
-    $('view-minimap-wrap').classList.toggle('active', t.dataset.view === 'minimap');
-    $('view-origin').classList.toggle('active', t.dataset.view === 'origin');
-    $('view-3d').classList.toggle('active', t.dataset.view === '3d');
-    $('view-game').classList.toggle('active', t.dataset.view === 'game');
-    $('plan-meta-row').classList.toggle('hidden', t.dataset.view !== 'preview');
-    $('overlay-bar').classList.toggle('hidden', t.dataset.view !== 'preview');
-    $('overlay-key').classList.toggle('hidden', t.dataset.view !== 'preview' || !overlayShown);
-    $('measure-btn').classList.toggle('hidden', t.dataset.view !== 'preview');
-    $('edit-map-btn')?.classList.toggle('hidden', t.dataset.view !== 'preview' || !window.StudioEditor?.isEnabled());
-    $('plan-overlay-canvas').classList.toggle('hidden', t.dataset.view !== 'preview');
-    if (t.dataset.view !== 'preview') $('ruler-readout')?.classList.add('hidden');
-    if (t.dataset.view !== 'preview' && measureMode) toggleMeasure(false);
-    if (t.dataset.view !== 'preview' && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
-    $('enlarge-btn').classList.toggle('hidden', t.dataset.view === '3d' || t.dataset.view === 'game');
-    if (t.dataset.view === '3d') open3d(); else view3d?.handle?.hide();
-    if (t.dataset.view === 'game') openGame();
-    if (t.dataset.view === 'preview') drawPlanOverlay();
-  };
+  t.onclick = () => activateViewerTab(t.dataset.view);
 });
 
 const gameView = { id: null, timer: null, shown: null, result: null };
@@ -3090,12 +3097,27 @@ function showShot(id, shot, started) {
 }
 
 let view3d = null;
+let view3dPromise = null;
 async function open3d() {
-  if (!current) return;
+  if (!current) return null;
   const id = current.project_id;
-  if (view3d?.id === id) { view3d.handle?.show(); return; }
+  refreshEngineSnapshots(id);
+  if (view3d?.id === id && view3d.handle) {
+    view3d.handle.show();
+    if (view3d.stale) {
+      view3d.stale = false;
+      const bust = `?v=${Date.now()}`;
+      try {
+        await view3d.handle.reload(`/api/projects/${id}/scene3d${bust}`, `/api/projects/${id}/scene3d.bin${bust}`);
+        $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
+          + (view3d.handle.scene.starts || []).map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
+      } catch (_) {}
+    }
+    return view3d.handle;
+  }
+  if (view3d?.id === id && view3d.loading && view3dPromise) return view3dPromise;
   close3d();
-  view3d = { id, loading: true };
+  view3d = { id, loading: true, stale: false };
   const frame = $('view-3d'), status = $('view3d-status');
   frame.querySelectorAll('.view3d-stage').forEach((el) => el.remove());
   const stage = document.createElement('div');
@@ -3104,27 +3126,34 @@ async function open3d() {
   status.textContent = 'Building the 3D view...';
   status.classList.remove('hidden', 'err');
   const started = performance.now();
-  try {
-    const mod = await import('/static/view3d.js');
-    const handle = await mod.open(stage, `/api/projects/${id}/scene3d`, `/api/projects/${id}/scene3d.bin`,
-      (name) => `/api/terrain-textures/${encodeURIComponent(name)}.jpg`,
-      { onProgress: (text) => { status.textContent = text; } });
-    if (view3d?.id !== id) { handle.dispose(); return; }
-    view3d = { id, handle, seconds: (performance.now() - started) / 1000 };
-    status.classList.add('hidden');
-    $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
-      + handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
-    if (!$('view-3d').classList.contains('active')) handle.hide();
-  } catch (error) {
-    if (view3d?.id !== id) return;
-    view3d = { id, failed: true };
-    status.textContent = error.message || String(error);
-    status.classList.add('err');
-  }
+  view3dPromise = (async () => {
+    try {
+      const mod = await import('/static/view3d.js');
+      const bust = current._editRev ? `?v=${encodeURIComponent(current._editRev)}` : '';
+      const handle = await mod.open(stage, `/api/projects/${id}/scene3d${bust}`, `/api/projects/${id}/scene3d.bin${bust}`,
+        (name) => `/api/terrain-textures/${encodeURIComponent(name)}.jpg`,
+        { onProgress: (text) => { status.textContent = text; } });
+      if (view3d?.id !== id) { handle.dispose(); return null; }
+      view3d = { id, handle, stale: false, seconds: (performance.now() - started) / 1000 };
+      status.classList.add('hidden');
+      $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
+        + handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
+      if (!$('view-3d').classList.contains('active')) handle.hide();
+      return handle;
+    } catch (error) {
+      if (view3d?.id !== id) return null;
+      view3d = { id, failed: true };
+      status.textContent = error.message || String(error);
+      status.classList.add('err');
+      return null;
+    }
+  })();
+  return view3dPromise;
 }
 function close3d() {
   view3d?.handle?.dispose();
   view3d = null;
+  view3dPromise = null;
   $('view-3d').classList.remove('full');
   document.body.classList.remove('view3d-full');
 }
@@ -3136,6 +3165,228 @@ $('view3d-full').onclick = () => {
   document.body.classList.toggle('view3d-full', full);
   view3d?.handle?.canvas?.focus();
 };
+
+// ---------------- Render Game Engine View (exact 3D camera -> OpenBFME snapshot) ----------------
+const engineSnaps = { projectId: null, items: [], activeSnap: null, builderRefs: {}, comparing: false, pollTimer: null, rendering: false };
+
+async function refreshEngineSnapshots(pid) {
+  if (!pid) return;
+  try {
+    const res = await fetch(`/api/projects/${pid}/editor/engine-snapshots`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (current?.project_id !== pid) return;
+    engineSnaps.projectId = pid;
+    engineSnaps.items = data.items || [];
+    const cnt = engineSnaps.items.length;
+    $('view3d-snaps-btn')?.classList.toggle('hidden', cnt === 0);
+    if ($('view3d-snaps-cnt')) $('view3d-snaps-cnt').textContent = String(cnt);
+  } catch (_) {}
+}
+
+function showEngineSnapModal(snap, errorInfo = null) {
+  engineSnaps.activeSnap = snap || null;
+  engineSnaps.comparing = false;
+  const img = $('esnap-img');
+  const msg = $('esnap-msg');
+  const cmpBtn = $('esnap-compare-btn');
+  const flyBtn = $('esnap-fly-btn');
+  const dlBtn = $('esnap-dl-btn');
+  const pill = $('esnap-mode-pill');
+
+  if (errorInfo) {
+    if ($('esnap-title')) $('esnap-title').textContent = 'Game Engine View Unavailable';
+    if ($('esnap-meta')) $('esnap-meta').textContent = '';
+    img?.classList.add('hidden');
+    pill?.classList.add('hidden');
+    cmpBtn?.classList.add('hidden');
+    flyBtn?.classList.add('hidden');
+    dlBtn?.classList.add('hidden');
+    if (msg) {
+      const guideLi = (errorInfo.guide || []).map((g) => `<li>${escapeHtml(g)}</li>`).join('');
+      msg.innerHTML = `<p><strong>${escapeHtml(errorInfo.reason || 'Could not render the game engine view.')}</strong></p>${guideLi ? `<ul>${guideLi}</ul>` : ''}`;
+      msg.classList.remove('hidden');
+    }
+    $('esnap-strip')?.classList.add('hidden');
+    openOverlay('engine-snap-modal');
+    return;
+  }
+
+  msg?.classList.add('hidden');
+  img?.classList.remove('hidden');
+  pill?.classList.remove('hidden');
+  flyBtn?.classList.remove('hidden');
+  dlBtn?.classList.remove('hidden');
+
+  const cam = snap.camera || {};
+  const tx = cam.target ? Math.round(cam.target[0]) : 0;
+  const ty = cam.target ? Math.round(cam.target[1]) : 0;
+  const elev = cam.elevation !== undefined ? `${Math.round(cam.elevation)}°` : '';
+  const head = cam.heading !== undefined ? `${Math.round(cam.heading)}°` : '';
+  const secs = snap.seconds ? ` · ${snap.seconds}s` : '';
+  if ($('esnap-title')) $('esnap-title').textContent = snap.caption || 'Game Engine View Snapshot';
+  if ($('esnap-meta')) $('esnap-meta').textContent = `Target (${tx}, ${ty}) · Elev ${elev} · Heading ${head}${secs}`;
+  if (img) img.src = `${snap.image_url}?t=${Date.now()}`;
+  if (pill) pill.textContent = 'OpenBFME Game Engine Render';
+  if (dlBtn) {
+    dlBtn.href = snap.image_url;
+    dlBtn.download = `${(current?.title || 'map').replace(/[^a-z0-9_-]+/gi, '_')}_${snap.snap_id}.png`;
+  }
+  const hasBuilderRef = Boolean(engineSnaps.builderRefs[snap.snap_id]);
+  if (cmpBtn) {
+    cmpBtn.classList.toggle('hidden', !hasBuilderRef);
+    cmpBtn.textContent = 'Compare 3D Builder';
+    cmpBtn.classList.remove('on');
+  }
+
+  const strip = $('esnap-strip');
+  if (strip) {
+    if (engineSnaps.items.length > 1) {
+      strip.innerHTML = engineSnaps.items.map((it) => `
+        <button type="button" class="esnap-thumb ${it.snap_id === snap.snap_id ? 'active' : ''}" data-sid="${escapeHtml(it.snap_id)}">
+          <img src="${escapeHtml(it.image_url)}" alt="${escapeHtml(it.caption || 'Snapshot')}">
+          <span>${escapeHtml(it.caption || it.snap_id)}</span>
+        </button>`).join('');
+      strip.querySelectorAll('.esnap-thumb').forEach((b) => {
+        b.onclick = () => {
+          const found = engineSnaps.items.find((x) => x.snap_id === b.dataset.sid);
+          if (found) showEngineSnapModal(found);
+        };
+      });
+      strip.classList.remove('hidden');
+    } else {
+      strip.classList.add('hidden');
+    }
+  }
+  openOverlay('engine-snap-modal');
+}
+
+async function renderGameEngineSnapshot() {
+  if (!current || engineSnaps.rendering) return;
+  const h = await open3d();
+  if (!h) { toast('Open the 3D view first to frame a Game Engine snapshot.', true); return; }
+  const pid = current.project_id;
+  const cam = h.getCamera();
+  const builderDataUrl = h.captureDataUrl();
+  const w = 1280;
+  const ht = Math.max(640, Math.min(960, Math.round(w / Math.max(1.2, Math.min(2.2, cam.aspect || 1.6)))));
+  const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const caption = `Game Engine View (${stamp})`;
+
+  engineSnaps.rendering = true;
+  const btn = $('view3d-engine-snap');
+  const pill = $('view3d-snap-status');
+  const pillTxt = $('view3d-snap-status-txt');
+  if (btn) btn.disabled = true;
+  pill?.classList.remove('hidden');
+  if (pillTxt) pillTxt.textContent = 'Flushing edits & launching OpenBFME…';
+
+  const startedAt = Date.now();
+  try {
+    const res = await fetch(`/api/projects/${pid}/editor/engine-snapshot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target: cam.target,
+        eye: cam.eye,
+        distance: cam.distance,
+        elevation: cam.elevation,
+        heading: cam.heading,
+        fov: cam.fov,
+        width: w,
+        height: ht,
+        caption,
+      }),
+    });
+    if (!res.ok) {
+      toast(`Could not start Game Engine snapshot: ${await errorText(res)}`, true);
+      engineSnaps.rendering = false;
+      if (btn) btn.disabled = false;
+      pill?.classList.add('hidden');
+      return;
+    }
+    const job = await res.json();
+    if (!job.snap_id || (job.state !== 'working' && job.state !== 'done')) {
+      engineSnaps.rendering = false;
+      if (btn) btn.disabled = false;
+      pill?.classList.add('hidden');
+      showEngineSnapModal(null, job);
+      return;
+    }
+    if (builderDataUrl) engineSnaps.builderRefs[job.snap_id] = builderDataUrl;
+
+    const poll = async () => {
+      if (current?.project_id !== pid) {
+        engineSnaps.rendering = false;
+        if (btn) btn.disabled = false;
+        pill?.classList.add('hidden');
+        return;
+      }
+      const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      if (pillTxt) pillTxt.textContent = `Rendering Game Engine View… ${secs}s`;
+      try {
+        const pr = await fetch(`/api/projects/${pid}/editor/engine-snapshot/${job.snap_id}`);
+        if (!pr.ok) throw new Error(`HTTP ${pr.status}`);
+        const st = await pr.json();
+        if (st.state === 'done') {
+          engineSnaps.rendering = false;
+          if (btn) btn.disabled = false;
+          pill?.classList.add('hidden');
+          await refreshEngineSnapshots(pid);
+          showEngineSnapModal(st);
+          return;
+        }
+        if (st.state === 'failed' || st.state === 'none') {
+          engineSnaps.rendering = false;
+          if (btn) btn.disabled = false;
+          pill?.classList.add('hidden');
+          showEngineSnapModal(null, { reason: st.error || 'OpenBFME snapshot render failed.' });
+          return;
+        }
+      } catch (err) {
+        engineSnaps.rendering = false;
+        if (btn) btn.disabled = false;
+        pill?.classList.add('hidden');
+        toast(`Snapshot poll error: ${err}`, true);
+        return;
+      }
+      engineSnaps.pollTimer = setTimeout(poll, 900);
+    };
+    engineSnaps.pollTimer = setTimeout(poll, 700);
+  } catch (err) {
+    engineSnaps.rendering = false;
+    if (btn) btn.disabled = false;
+    pill?.classList.add('hidden');
+    toast(`Could not render Game Engine View: ${err}`, true);
+  }
+}
+
+$('view3d-engine-snap')?.addEventListener('click', renderGameEngineSnapshot);
+$('view3d-snaps-btn')?.addEventListener('click', () => {
+  if (engineSnaps.items.length) showEngineSnapModal(engineSnaps.items[0]);
+});
+$('esnap-close')?.addEventListener('click', () => closeOverlay('engine-snap-modal'));
+$('esnap-compare-btn')?.addEventListener('click', () => {
+  const snap = engineSnaps.activeSnap;
+  if (!snap || !engineSnaps.builderRefs[snap.snap_id]) return;
+  engineSnaps.comparing = !engineSnaps.comparing;
+  $('esnap-img').src = engineSnaps.comparing ? engineSnaps.builderRefs[snap.snap_id] : `${snap.image_url}?t=${Date.now()}`;
+  $('esnap-compare-btn').textContent = engineSnaps.comparing ? 'Show Game Engine' : 'Compare 3D Builder';
+  $('esnap-compare-btn').classList.toggle('on', engineSnaps.comparing);
+  if ($('esnap-mode-pill')) $('esnap-mode-pill').textContent = engineSnaps.comparing ? '3D Builder Reference View' : 'OpenBFME Game Engine Render';
+});
+$('esnap-fly-btn')?.addEventListener('click', async () => {
+  const cam = engineSnaps.activeSnap?.camera;
+  closeOverlay('engine-snap-modal');
+  if (cam) {
+    const h = await open3d();
+    h?.setCameraView(cam);
+  }
+});
+$('esnap-rerender-btn')?.addEventListener('click', () => {
+  closeOverlay('engine-snap-modal');
+  renderGameEngineSnapshot();
+});
 
 let toastTimer = null;
 function hideToast() { clearTimeout(toastTimer); $('action-status').classList.add('hidden'); }
@@ -5109,9 +5360,18 @@ async function init() {
       ensurePlanView: () => {
         if (measureMode) toggleMeasure(false);
         if (!$('view-preview').classList.contains('active')) {
-          document.querySelector('.vtab[data-view="preview"]')?.click();
+          activateViewerTab('preview', { fromEditor: true });
         }
       },
+      ensure3dView: async () => {
+        if (measureMode) toggleMeasure(false);
+        if (!$('view-3d').classList.contains('active')) {
+          activateViewerTab('3d', { fromEditor: true });
+        }
+        return open3d();
+      },
+      get3dHandle: () => (view3d && view3d.id === current?.project_id ? view3d.handle : null),
+      is3dViewActive: () => $('view-3d').classList.contains('active'),
       onEdited: (data) => {
         if (!current) return;
         if (data.summary) current.summary = data.summary;
@@ -5126,7 +5386,22 @@ async function init() {
           $('save-btn')?.classList.remove('hidden');
           $('save-later-btn')?.classList.remove('hidden');
         }
-        if (view3d && view3d.id === current.project_id) close3d();
+        if (view3d && view3d.id === current.project_id) {
+          if (view3d.handle && $('view-3d').classList.contains('active')) {
+            const id = current.project_id;
+            view3d.stale = false;
+            view3d.handle.reload(`/api/projects/${id}/scene3d${bust}`, `/api/projects/${id}/scene3d.bin${bust}`)
+              .then(() => {
+                if (view3d?.handle && view3d.id === id) {
+                  $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
+                    + (view3d.handle.scene.starts || []).map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
+                  window.StudioEditor?.on3dReloaded?.(bust);
+                }
+              }).catch(() => { view3d.stale = true; });
+          } else {
+            view3d.stale = true;
+          }
+        }
         renderIntel(current);
         window._refreshHeroTags?.(current);
         window._refreshDossierDetails?.(current);

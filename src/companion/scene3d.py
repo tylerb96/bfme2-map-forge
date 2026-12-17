@@ -34,10 +34,10 @@ from pathlib import Path
 
 import numpy as np
 
-SCENE_VERSION = 3
+SCENE_VERSION = 4
 MAX_MESH = 512                      # vertices along the longer side of the ground mesh
 PLAYER_COLORS = ['#e35548', '#438fe5', '#55bd56', '#e3cb51', '#b56bea', '#42c6c3', '#f08a3c', '#e8e8e8']
-SITES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
+SITES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower', 'RuinedTowerSnow')
 BUILDING_LAYERS = {'Hamlet': 'house', 'Camp': 'camp', 'Ruins': 'ruin', 'RuinRubble': 'ruin', 'Monument': 'monument',
                    'Landmark': 'monument', 'PassRuins': 'ruin'}
 ROCK_LAYERS = ('Scree', 'SteepScree', 'BoulderGroups', 'Boulders', 'Stones', 'Rocks', 'RockOutcrops')
@@ -153,15 +153,15 @@ def _water_level(m):
         return None
 
 
-def build(map_path, atmosphere=None):
-    """(scene dict, binary payload) for the map at `map_path`. The payload holds
+def build(map_source, atmosphere=None):
+    """(scene dict, binary payload) for a .map Path or in-memory Map object. The payload holds
     the ground mesh's heights (Float32, world units, row-major from the south-
     west corner of the whole grid, border included) then each cell's texture
     index (Uint8); the dict says where."""
     from mapworkshop.formats.map import Map
     from mapworkshop.formats.terrain import decode_blend, playable_extent
     from companion.biomes.ecology import kind
-    m = Map(Path(map_path).read_bytes())
+    m = map_source if hasattr(map_source, 'heightmap') else Map(Path(map_source).read_bytes())
     hm = m.heightmap()
     border = int(hm['border'])
     z = (hm['elevations'] * 0.0390625).astype(np.float32)          # rows = y (south first), columns = x
@@ -180,9 +180,22 @@ def build(map_path, atmosphere=None):
 
     from companion.studio_terrain import BRIDGE_KITS
     catalog = _catalog_cached()
-    out = dict(starts=[], farms=[], lairs=[], sites=[], bridges=[], buildings=[], trees=[], shrubs=[], rocks=[])
+    out = dict(starts=[], farms=[], lairs=[], sites=[], bridges=[], roads=[], buildings=[], trees=[], shrubs=[], rocks=[])
+    pending_road = None
     for o in m.objects():
         template, x, y = o['template'], float(o['x']), float(o['y'])
+        flags = int(o.get('flags', 0))
+        if flags & 2:  # roads.START
+            pending_road = (round(x), round(y), template)
+            continue
+        if flags & 4:  # roads.END
+            if pending_road is not None:
+                rx0, ry0, rtpl = pending_road
+                rk = 1 if 'trail' in rtpl.lower() or 'foot' in rtpl.lower() else (2 if 'mordor' in rtpl.lower() else 0)
+                out['roads'].append([rx0, ry0, round(x), round(y), rk])
+                pending_road = None
+            continue
+        pending_road = None
         props = {k: v for k, _, v in o['properties']}
         layer = props.get('objectLayer', '')
         angle = round(float(o.get('angle') or 0.0), 3)
@@ -247,12 +260,12 @@ def build(map_path, atmosphere=None):
     return scene, heights + classes.tobytes()
 
 
-def cached(project_dir, atmosphere=None):
+def cached(project_dir, atmosphere=None, map_obj=None, edit_rev=0):
     """The project's scene, built once and kept beside it (built again when
-    its .map is newer). Returns (scene dict, path of the binary payload)."""
+    its .map is newer or `edit_rev` advances). Returns (scene dict, path of the binary payload)."""
     project_dir = Path(project_dir)
     with _lock_for(project_dir):          # the warm-up after Forge and a tab click may ask at once
-        return _cached(project_dir, atmosphere)
+        return _cached(project_dir, atmosphere, map_obj=map_obj, edit_rev=int(edit_rev or 0))
 
 
 _LOCKS = {}
@@ -264,17 +277,34 @@ def _lock_for(project_dir):
         return _LOCKS.setdefault(str(project_dir), threading.Lock())
 
 
-def _cached(project_dir, atmosphere):
+def _cached(project_dir, atmosphere, map_obj=None, edit_rev=0):
+    meta, data = project_dir / 'scene3d.json', project_dir / 'scene3d.bin'
+    if map_obj is not None and edit_rev > 0:
+        if meta.exists() and data.exists():
+            try:
+                scene = json.loads(meta.read_text(encoding='utf-8'))
+                if scene.get('version') == SCENE_VERSION and int(scene.get('edit_rev', -1)) == edit_rev:
+                    return scene, data
+            except (OSError, ValueError):
+                pass
+        scene, payload = build(map_obj, atmosphere)
+        scene['edit_rev'] = edit_rev
+        data.write_bytes(payload)
+        meta.write_text(json.dumps(scene, separators=(',', ':')), encoding='utf-8')
+        return scene, data
     maps = sorted(project_dir.glob('*.map'))
     if not maps:
         raise FileNotFoundError('This project has no map file')
     map_path = maps[0]
-    meta, data = project_dir / 'scene3d.json', project_dir / 'scene3d.bin'
     if meta.exists() and data.exists() and meta.stat().st_mtime >= map_path.stat().st_mtime:
-        scene = json.loads(meta.read_text(encoding='utf-8'))
-        if scene.get('version') == SCENE_VERSION:
-            return scene, data
+        try:
+            scene = json.loads(meta.read_text(encoding='utf-8'))
+            if scene.get('version') == SCENE_VERSION and int(scene.get('edit_rev', 0)) == edit_rev:
+                return scene, data
+        except (OSError, ValueError):
+            pass
     scene, payload = build(map_path, atmosphere)
+    scene['edit_rev'] = edit_rev
     data.write_bytes(payload)
     meta.write_text(json.dumps(scene, separators=(',', ':')), encoding='utf-8')
     return scene, data

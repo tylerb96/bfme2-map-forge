@@ -202,7 +202,6 @@ def render_map(m, size=900):
         'IronHillsBridge01': (210, 194, 166, 255),
         'ShireBridge': (196, 168, 126, 255),
         'RivBridge': (226, 224, 214, 255),
-        'GondorIthilienBridge': (216, 212, 200, 255),
         'ElvenBridge': (222, 214, 186, 255),
         'GenericTreeBridge': (168, 126, 84, 255),
         'LavaBridge': (122, 114, 118, 255),

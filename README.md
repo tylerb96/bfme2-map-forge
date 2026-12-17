@@ -67,6 +67,8 @@ local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
 local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
 local\winvenv\Scripts\python tools\gui_test.py # click through the interface in Edge (pip install playwright once)
+local\winvenv\Scripts\python tools\test_studio_editor.py  # the map editor's tools on throwaway maps
+local\winvenv\Scripts\python tools\test_maps.py           # the Map Library in a throwaway folder
 local\winvenv\Scripts\python tools\suite.py    # all of the above side by side and the unit tests (~35 min)
 local\winvenv\Scripts\python tools\test_assets.py  # every template the generator names draws from the game's files
 local\winvenv\Scripts\python tools\stress.py 200   # many random maps through every hard playability check
@@ -111,8 +113,14 @@ own module with a docstring explaining the why:
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
 | Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
 
-The web UI is `src/companion/web/` (plain HTML/CSS/JS) and the API is
-`src/companion/app.py`.
+The web UI is `src/companion/web/` (plain HTML/CSS/JS: `app.js` the rooms, `blueprint.js` the War
+Table's sketch, `view3d.js` the 3D view, `studio_editor.js` the map editor, `asset_preview3d.js` its model
+preview) and the API is `src/companion/app.py`. Behind them: `maps_library.py` (the Map Library: active
+and stored maps, groups, trash, imports), `overlays.py` (the plan's overlays and clash heatmap),
+`scene3d.py` and `asset3d.py` (the 3D view's scene and the game's models, read from the install),
+`engine_view.py` (the Game view and engine snapshots, through OpenBFME), `option_rules.py` (which War
+Table settings go together), and the map editor's `studio_editor.py` (the edit session, undo and checks)
+and `studio_terrain.py` (its ground tools: brushes, stamps, bridges, passes, roads).
 
 Things learned about the game (stock-map measurements, AI farm markers, camera height,
 lobby-preview orientation, map transfer) are noted in the docstrings where they're used.
