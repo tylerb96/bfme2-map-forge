@@ -1077,8 +1077,8 @@ button.tool.on, button.tool.on:hover:not(:disabled) {
 
 .viewer { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding-right: 4px; }
 .viewer-bar { flex: 0 0 auto; margin-bottom: .46rem; }
-.tabs.small { margin: 0; align-items: center; }
-.viewer-tools-right { margin-left: auto; display: inline-flex; gap: .32rem; align-items: center; }
+.tabs.small { margin: 0; align-items: center; flex-wrap: wrap; row-gap: .3rem; }
+.viewer-tools-right { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: .32rem; align-items: center; }
 #measure-btn.on, #measure-btn.on:hover {
   background: rgba(231, 194, 104, .22);
   border-color: var(--gold);
@@ -2498,6 +2498,11 @@ input[type=range]:focus { box-shadow: none; border-color: var(--gold); }
 .view3d-status.err { color: var(--bad); }
 .view3d-tools { position: absolute; top: .5rem; right: .5rem; display: flex; gap: .32rem; z-index: 8; }
 .view3d-tools button, .view3d-tools select { font-size: .74rem; padding: .24rem .5rem; background: rgba(16, 13, 9, .85); width: auto; }
+.view3d-tools .engine-snap-btn { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #1a1208; border-color: var(--gold); }
+.view3d-tools.in-bar { position: static; align-items: center; flex-wrap: nowrap; z-index: auto; }
+.view3d-tools.in-bar button, .view3d-tools.in-bar select { white-space: nowrap; }
+.view3d-tools.in-bar .engine-snap-btn { box-shadow: none; }
+.view3d:not(.full) .ed3d-toolbar { top: .5rem; }
 .view3d-help { position: absolute; left: .5rem; bottom: .45rem; right: .5rem; font-size: .75rem; color: rgba(239, 229, 207, .82); text-shadow: 0 1px 2px #000; pointer-events: none; }
 .view3d-tip { position: absolute; transform: translate(-50%, -140%); padding: .22rem .55rem; border-radius: 6px; border: 1px solid var(--gold); background: rgba(16, 13, 9, .92); color: var(--text); font-size: .76rem; white-space: nowrap; pointer-events: none; z-index: 9; }
 .view3d.full { position: fixed; inset: 0; z-index: 85; border-radius: 0; }

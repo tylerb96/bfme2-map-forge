@@ -3004,6 +3004,21 @@ function activateViewerTab(viewName, { fromEditor = false } = {}) {
   if (viewName === '3d') open3d(); else view3d?.handle?.hide();
   if (viewName === 'game') openGame();
   if (viewName === 'preview') drawPlanOverlay();
+  place3dTools();
+}
+
+// The 3D view's buttons (game engine view, whole map, go to base, full window) sit in the bar above the
+// picture, beside Edit Map, so they never cover the map; in Full window they float over it, where there's room.
+function place3dTools() {
+  const tools = document.querySelector('.view3d-tools');
+  const bar = document.querySelector('.viewer-tools-right');
+  if (!tools || !bar) return;
+  const view = $('view-3d');
+  const full = view.classList.contains('full');
+  if (full && tools.parentElement !== view) view.insertBefore(tools, view.children[1] || null);
+  if (!full && tools.parentElement !== bar) bar.prepend(tools);
+  tools.classList.toggle('in-bar', !full);
+  tools.classList.toggle('hidden', !view.classList.contains('active'));
 }
 
 document.querySelectorAll('.vtab').forEach((t) => {
@@ -3156,6 +3171,7 @@ function close3d() {
   view3dPromise = null;
   $('view-3d').classList.remove('full');
   document.body.classList.remove('view3d-full');
+  place3dTools();
 }
 $('view3d-reset').onclick = () => view3d?.handle?.reset();
 $('view3d-base').onchange = (e) => { if (e.target.value) view3d?.handle?.focusBase(Number(e.target.value)); e.target.value = ''; };
@@ -3163,6 +3179,7 @@ $('view3d-full').onclick = () => {
   const full = !$('view-3d').classList.contains('full');
   $('view-3d').classList.toggle('full', full);
   document.body.classList.toggle('view3d-full', full);
+  place3dTools();
   view3d?.handle?.canvas?.focus();
 };
 

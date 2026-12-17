@@ -723,9 +723,10 @@ editor off if you'd rather not have it.
 - **16-bit heightmap** - **Export .png** saves the ground's heights as a picture for another program;
   **Import .png** brings an edited one back.
 
-### Render Game Engine View
+### Game engine view
 
-In the 3D view, **Render Game Engine View** takes a picture of the map as the game engine itself draws
+On the 3D tab, **Game engine view** (in the bar above the picture, beside Whole map, Go to base and Full
+window) takes a picture of the map as the game engine itself draws
 it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.
 It takes a little while; the picture then opens beside the 3D view to compare, and **Snapshots** keeps
 every one you've taken of this map. When the engine isn't set up on your PC, the button says what's
