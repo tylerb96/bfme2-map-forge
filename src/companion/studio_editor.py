@@ -647,6 +647,8 @@ class _Snapshot:
     lighting_bytes: bytes | None = None
     water_chunk_bytes: bytes | None = None
     profile_weights: dict | None = None
+    areas: list = field(default_factory=list)
+    wp_links: list = field(default_factory=list)
 
 
 @dataclass
@@ -676,6 +678,8 @@ class EditorSession:
     lighting_bytes: bytes | None = None
     water_chunk_bytes: bytes | None = None
     profile_weights: dict | None = None
+    areas: list = field(default_factory=list)
+    wp_links: list = field(default_factory=list)
     baseline: _Snapshot | None = None
     history_base: _Snapshot | None = None
     history: list[dict] = field(default_factory=list)
@@ -710,6 +714,8 @@ class EditorSession:
             lighting_bytes=self.lighting_bytes,
             water_chunk_bytes=self.water_chunk_bytes,
             profile_weights=dict(self.profile_weights) if self.profile_weights is not None else None,
+            areas=_copy(self.areas),
+            wp_links=list(self.wp_links),
         )
 
     def restore(self, snap: _Snapshot):
@@ -729,6 +735,8 @@ class EditorSession:
         self.lighting_bytes = snap.lighting_bytes
         self.water_chunk_bytes = snap.water_chunk_bytes
         self.profile_weights = dict(snap.profile_weights) if snap.profile_weights is not None else None
+        self.areas = _copy(getattr(snap, 'areas', None) or [])
+        self.wp_links = list(getattr(snap, 'wp_links', None) or [])
 
     def push_undo(self, label: str):
         self.undo_stack.append(self.snapshot(label))
@@ -817,6 +825,8 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
         lighting_bytes=_chunk_bytes(m, 'GlobalLighting'),
         water_chunk_bytes=_chunk_bytes(m, 'StandingWaterAreas'),
         profile_weights=dict(getattr(getattr(result, 'profile', None), 'weights', None) or {}),
+        areas=_read_areas(m),
+        wp_links=_read_links(m),
     )
     sess.guardrail = _run_guardrail(sess)
     sess.budgets = _compute_budgets(sess)
@@ -1172,6 +1182,8 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     elif water_changed:
         _write_water_level(m, sess.water_level if sess.has_water else None)
         sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
+
+    _write_markers(m, sess)
 
     if terrain_changed:
         blank.set_heights(m, sess.z)
@@ -1858,6 +1870,154 @@ def _do_add_pond(project: dict, sess: EditorSession, polys: list[list[tuple[floa
     return f'Made {len(made)} pond{"s" if len(made) != 1 else ""} (water at {levels}).'
 
 
+# ====================================================================== WAYPOINTS AND AREAS
+# Named waypoints (one, or a path of linked ones), Gollum's spawn points and named areas, as Worldbuilder writes them
+# (ObjectsList waypoints, WaypointsList links, TriggerAreas). They matter to scripts; skirmish itself reads the
+# players' starts (locked here) and Gollum's spawn points.
+WAYPOINT_TEMPLATE = '*Waypoints/Waypoint'
+_MARKER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_ ]{0,47}$')
+GOLLUM_SPAWN = 'SpawnPoint_SkirmishGollum_'
+
+
+def _read_areas(m) -> list:
+    from mapworkshop.formats import sections
+    try:
+        return [dict(name=str(a['name']), layer=str(a.get('layer') or ''), id=int(a['id']),
+                     points=[(float(x), float(y)) for x, y in a['points']], unknown_u32=int(a.get('unknown_u32') or 0))
+                for a in sections.read(m, 'TriggerAreas')]
+    except Exception:
+        return []
+
+
+def _read_links(m) -> list:
+    from mapworkshop.formats import sections
+    try:
+        return [(int(l['start_id']), int(l['end_id'])) for l in sections.read(m, 'WaypointsList')]
+    except Exception:
+        return []
+
+
+def _write_markers(m, sess: EditorSession):
+    """TriggerAreas and WaypointsList from the session (added when missing and there is something to write)."""
+    from mapworkshop.formats import sections
+    from mapworkshop.mapkit import blank
+    names = {m.names[c.name_id] for c in m.chunks}
+    for chunk, value in (('TriggerAreas', [dict(name=a['name'], layer=a.get('layer') or '', id=int(a['id']),
+                                                points=[tuple(p) for p in a['points']],
+                                                unknown_u32=int(a.get('unknown_u32') or 0)) for a in sess.areas]),
+                         ('WaypointsList', [dict(start_id=int(a), end_id=int(b)) for a, b in sess.wp_links])):
+        if chunk not in names:
+            if not value:
+                continue
+            blank.add_chunk(m, chunk, version=1, data=b'\0\0\0\0')
+        try:
+            if sections.read(m, chunk) != value:
+                sections.write(m, chunk, value)
+        except Exception:
+            sections.write(m, chunk, value)
+
+
+def _waypoints(sess: EditorSession) -> list:
+    return [o for o in sess.objects if o.get('template') == WAYPOINT_TEMPLATE]
+
+
+def markers_payload(sess: EditorSession) -> dict:
+    wps = []
+    for o in _waypoints(sess):
+        p = _prop_dict(o)
+        name = str(p.get('waypointName') or '')
+        wps.append(dict(name=name, id=int(p.get('waypointID') or 0), x=round(float(o['x']), 1), y=round(float(o['y']), 1),
+                        locked=bool(re.fullmatch(r'Player_\d+_Start', name)), gollum=name.startswith(GOLLUM_SPAWN)))
+    return dict(waypoints=wps, links=[list(l) for l in sess.wp_links],
+                areas=[dict(name=a['name'], points=[[round(x, 1), round(y, 1)] for x, y in a['points']]) for a in sess.areas])
+
+
+def _unique_marker(name: str, taken: set) -> str:
+    if name not in taken:
+        return name
+    base = re.sub(r'[_ ]?\d+$', '', name) or name
+    n = 2
+    while f'{base} {n}' in taken:
+        n += 1
+    return f'{base} {n}'
+
+
+def _do_add_waypoints(sess: EditorSession, pts: list, name: str, kind: str, link: bool) -> str:
+    pts = [(float(x), float(y)) for x, y in pts][:64]
+    if not pts:
+        raise ValueError('Click on the map to place a waypoint.')
+    if any(not (0.0 <= x <= sess.ex and 0.0 <= y <= sess.ey) for x, y in pts):
+        raise ValueError('Waypoints go inside the playable map.')
+    taken = {str(_prop_dict(o).get('waypointName') or '') for o in _waypoints(sess)}
+    next_id = max([int(_prop_dict(o).get('waypointID') or 0) for o in _waypoints(sess)], default=0) + 1
+    names = []
+    if kind == 'gollum':
+        k = 1
+        for _ in pts:
+            while f'{GOLLUM_SPAWN}{k}' in taken:
+                k += 1
+            names.append(f'{GOLLUM_SPAWN}{k}')
+            taken.add(names[-1])
+        link = False
+    else:
+        name = re.sub(r'\s+', ' ', str(name or '').strip()) or 'Waypoint'
+        if not _MARKER_NAME.match(name):
+            raise ValueError('A waypoint name is letters, digits, spaces and _ (starting with a letter, 48 at most).')
+        if re.fullmatch(r'Player_\d+_Start', name) or name.startswith(GOLLUM_SPAWN):
+            raise ValueError('That name belongs to the game (player starts, Gollum); choose another.')
+        for i in range(len(pts)):
+            nm = _unique_marker(name if len(pts) == 1 else f'{name} {i + 1}', taken)
+            names.append(nm)
+            taken.add(nm)
+    ids = []
+    for (x, y), nm in zip(pts, names):
+        o = _new_obj(WAYPOINT_TEMPLATE, x, y, layer='EditorWaypoints', owner='/team', uid=nm,
+                     extra=[('waypointID', 1, next_id), ('waypointName', 3, nm), ('waypointTypeOption', 3, '')])
+        sess.objects.append(o)
+        ids.append(next_id)
+        next_id += 1
+    if link and len(ids) > 1:
+        sess.wp_links.extend(zip(ids[:-1], ids[1:]))
+    if kind == 'gollum':
+        return f'Placed {len(ids)} Gollum spawn point' + ('s' if len(ids) != 1 else '') + '.'
+    return (f'Placed a path of {len(ids)} waypoints ({names[0]} to {names[-1]}).' if len(ids) > 1 and link
+            else f'Placed waypoint{"s" if len(ids) != 1 else ""} {", ".join(names[:4])}{" ..." if len(names) > 4 else ""}.')
+
+
+def _do_add_area(sess: EditorSession, pts: list, name: str) -> str:
+    pts = [(max(0.0, min(sess.ex, float(x))), max(0.0, min(sess.ey, float(y)))) for x, y in pts][:256]
+    if len(pts) < 3:
+        raise ValueError('An area needs at least three corners.')
+    area = 0.5 * abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1])))
+    if area < 400.0:
+        raise ValueError('That area is too small.')
+    name = re.sub(r'\s+', ' ', str(name or '').strip()) or 'Area'
+    if not _MARKER_NAME.match(name):
+        raise ValueError('An area name is letters, digits, spaces and _ (starting with a letter, 48 at most).')
+    name = _unique_marker(name, {a['name'] for a in sess.areas})
+    sess.areas.append(dict(name=name, layer='', id=max([int(a['id']) for a in sess.areas], default=0) + 1,
+                           points=pts, unknown_u32=0))
+    return f'Drew area {name} ({len(pts)} corners).'
+
+
+def _do_delete_marker(sess: EditorSession, kind: str, name: str) -> str:
+    if kind == 'area':
+        before = len(sess.areas)
+        sess.areas = [a for a in sess.areas if a['name'] != name]
+        if len(sess.areas) == before:
+            raise ValueError(f'No area named {name}.')
+        return f'Removed area {name}.'
+    hit = [o for o in _waypoints(sess) if str(_prop_dict(o).get('waypointName') or '') == name]
+    if not hit:
+        raise ValueError(f'No waypoint named {name}.')
+    if re.fullmatch(r'Player_\d+_Start', name):
+        raise ValueError("A player's start stays; move the fortress instead.")
+    wid = int(_prop_dict(hit[0]).get('waypointID') or 0)
+    sess.objects = [o for o in sess.objects if o is not hit[0]]
+    sess.wp_links = [(a, b) for a, b in sess.wp_links if wid not in (a, b)]
+    return f'Removed waypoint {name}.'
+
+
 # ====================================================================== SUN AND LIGHT
 # Worldbuilder's global lighting, simply: where the sun stands (compass bearing, height above the horizon), its colour
 # and the shade's (ambient) colour, written to the map's GlobalLighting for its time of day; the fill lights stay.
@@ -2252,6 +2412,7 @@ def state_payload(project_id: str, project: dict) -> dict:
             'edit_count': sess.edit_count,
             'can_undo': len(sess.history) > 0,
             'last_pasted': list(getattr(sess, 'last_pasted', None) or []),
+            'marks': markers_payload(sess),
             'can_redo': len(sess.redo_entries) > 0,
             'undo_label': sess.history[-1]['label'] if sess.history else '',
             'redo_label': sess.redo_entries[-1]['label'] if sess.redo_entries else '',
@@ -4329,6 +4490,21 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'add_waypoints':
+            pts = [_uv_to_world(sess, p['u'], p['v']) for p in (params.get('points') or [])]
+            kind = 'gollum' if params.get('kind') == 'gollum' else 'custom'
+            label = 'Gollum Spawn' if kind == 'gollum' else 'Waypoint'
+            msg = _do_add_waypoints(sess, pts, str(params.get('name') or ''), kind, bool(params.get('link', True)))
+
+        elif action == 'add_area':
+            pts = [_uv_to_world(sess, p['u'], p['v']) for p in (params.get('points') or [])]
+            label = 'Area'
+            msg = _do_add_area(sess, pts, str(params.get('name') or ''))
+
+        elif action == 'delete_marker':
+            label = 'Remove ' + ('Area' if params.get('kind') == 'area' else 'Waypoint')
+            msg = _do_delete_marker(sess, 'area' if params.get('kind') == 'area' else 'waypoint', str(params.get('name') or ''))
 
         elif action == 'set_lighting':
             label = 'Sun & Light' + (f" ({str(params.get('preset')).title()})" if params.get('preset') else '')

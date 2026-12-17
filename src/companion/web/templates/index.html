@@ -1031,6 +1031,29 @@
                       <button type="button" id="ed-refit-all-btn" class="ghost small-btn">Refit All Bases</button>
                     </div>
                   </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Waypoints &amp; Areas</span>
+                      <span class="ed-inline-row" style="gap:.3rem">
+                        <button type="button" class="ed-tool-btn" data-tool="add_waypoints">&#9670; Waypoint</button>
+                        <button type="button" class="ed-tool-btn" data-tool="add_area">&#11040; Area</button>
+                      </span>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">For scripts, as Worldbuilder writes them; skirmish itself reads the players' starts and Gollum's spawn points.</p>
+                    <div class="ed-inline-row ed-subrow">
+                      <select id="ed-wp-kind" title="What a click places">
+                        <option value="single">One waypoint</option>
+                        <option value="path">A path (linked)</option>
+                        <option value="gollum">Gollum spawn point</option>
+                      </select>
+                      <input type="text" id="ed-wp-name" value="Waypoint" maxlength="48" title="Waypoint name" style="flex:1;min-width:0">
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <span class="muted small">Area name</span>
+                      <input type="text" id="ed-area-name" value="Area" maxlength="48" style="flex:1;min-width:0">
+                    </div>
+                    <div id="ed-mk-list" class="ed-mk-list"></div>
+                  </div>
                 </div>
 
                 <!-- TAB 2: SCULPT BRUSHES, PATHING & LANDFORM STAMPS -->

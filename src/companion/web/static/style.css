@@ -3795,3 +3795,7 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .ed-tex-sw .ed-tex-sub { font-size: .58rem; color: var(--muted, #9aa); padding: 0 .15rem .1rem; text-align: left; }
 .ed-tex-sw:hover { border-color: rgba(255,214,102,.55); }
 .ed-tex-sw.on { border-color: #ffd666; box-shadow: 0 0 0 1px #ffd666; }
+
+.ed-mk-list { margin-top: .35rem; max-height: 9rem; overflow-y: auto; display: flex; flex-direction: column; gap: .15rem; }
+.ed-mk-row { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
+.ed-mk-row > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -74,10 +74,11 @@
   const POLYLINE_BASE_TOOLS = new Set([
     'draw_road', 'draw_wall', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
   ]);
-  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture', 'add_pond']);
+  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture', 'add_pond', 'add_area']);
 
   function isPolylineTool() {
     if (POLYLINE_BASE_TOOLS.has(tool)) return true;
+    if (tool === 'add_waypoints' && ($('ed-wp-kind')?.value || 'single') === 'path') return true;
     if (tool === 'stamp_landform' && (landformKind === 'ridge' || landformKind === 'canyon')) return true;
     if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'carve_chasm')) return true;
     return false;
@@ -159,6 +160,8 @@
     resetPolyline();
     if (tool === 'draw_road') {
       await runAction('draw_road', { points: pts, smoothing: sm, style: $('ed-road-style')?.value || 'paved' });
+    } else if (tool === 'add_waypoints') {
+      await runAction('add_waypoints', { points: pts, name: $('ed-wp-name')?.value || 'Waypoint', link: true });
     } else if (tool === 'draw_wall') {
       await runAction('draw_wall', { points: pts, kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
     } else if (tool === 'stamp_landform') {
@@ -659,6 +662,8 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      add_waypoints: 'Click to place a waypoint (Path: click point after point, right-click, then Apply).',
+      add_area: 'Drag a loop round the ground the area should cover.',
       draw_wall: 'Drag a straight line, or click corner after corner and right-click to finish (Enter builds it).',
       add_pond: 'Drag a loop round the ground that should hold the water (on higher ground than the map\'s own water).',
       paint_texture: 'Paint the chosen texture: click or drag · [ / ] or Shift+wheel resize · steep cliffs keep their cliff texture.',
@@ -743,6 +748,8 @@
       paint_texture: ['Painting texture…', 'Blending the ground textures'],
       add_pond: ['Making the pond…', 'Carving its basin and filling it'],
       draw_wall: ['Building the wall…', 'Laying its pieces end to end'],
+      add_waypoints: ['Placing…', 'Adding the waypoints'],
+      add_area: ['Drawing the area…', 'Saving its outline'],
       set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
       set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
       set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
@@ -832,6 +839,7 @@
     if (!edState) return;
     texLoad(false);
     lightLoad();
+    markersList();
     $('ed-undo').disabled = !edState.can_undo;
     $('ed-redo').disabled = !edState.can_redo;
     $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
@@ -1528,6 +1536,7 @@
     drawMirrorGuides(ctx, box);
 
     drawInspectPlan(ctx, toPx);
+    drawMarkersPlan(ctx, toPx);
 
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
@@ -2005,7 +2014,7 @@
     }
     if (pointerDown && dragStartUv && dragCurUv) {
       if (STROKE_TOOLS.has(tool) && strokePts.length >= 1) {
-        const strokeCol = tool === 'draw_road' ? '#f2c777' : tool === 'add_pond' ? '#58c0ff'
+        const strokeCol = tool === 'draw_road' ? '#f2c777' : tool === 'add_pond' ? '#58c0ff' : tool === 'add_area' ? '#ff9de2'
           : (tool === 'erase_scenery' ? '#ff7066'
             : (tool === 'grove' ? '#70e075'
               : (tool === 'biome_brush' ? '#b88cff'
@@ -2017,19 +2026,19 @@
           const mp = mirrorUvs(p.u, p.v);
           for (let mi = 0; mi < Math.min(mirPaths.length, mp.length); mi++) mirPaths[mi].push(mp[mi]);
         });
-        const rPx = tool === 'draw_road' || tool === 'add_pond' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
+        const rPx = tool === 'draw_road' || tool === 'add_pond' || tool === 'add_area' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
         mirPaths.forEach((path, idx) => {
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
-          if (tool === 'add_pond' && path.length >= 3) {          // the pond's outline, closed and filled
+          if ((tool === 'add_pond' || tool === 'add_area') && path.length >= 3) {   // the outline, closed and filled
             ctx.beginPath();
             path.forEach(([pu, pv], k) => { const [px, py] = toPx(pu, pv); if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
             ctx.closePath();
-            ctx.fillStyle = idx === 0 ? 'rgba(88,192,255,.28)' : 'rgba(88,192,255,.14)';
+            ctx.fillStyle = tool === 'add_area' ? 'rgba(255,157,226,.18)' : (idx === 0 ? 'rgba(88,192,255,.28)' : 'rgba(88,192,255,.14)');
             ctx.fill();
           }
-          if (tool === 'draw_road' || tool === 'add_pond') {
+          if (tool === 'draw_road' || tool === 'add_pond' || tool === 'add_area') {
             ctx.strokeStyle = idx === 0 ? strokeCol : 'rgba(242, 199, 119, 0.55)';
             ctx.lineWidth = idx === 0 ? 4.5 : 3;
             ctx.beginPath();
@@ -2177,7 +2186,7 @@
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
       const pCheck = pKind ? checkSpotLocal(pKind, pTpl, hoverUv[0], hoverUv[1]) : null;
       const mPts = mirrorUvAngles(hoverUv[0], hoverUv[1], angleRad());
-      const isBrush = (STROKE_TOOLS.has(tool) && tool !== 'add_pond') || tool === 'stamp_landform' || tool === 'cavern';
+      const isBrush = (STROKE_TOOLS.has(tool) && tool !== 'add_pond' && tool !== 'add_area') || tool === 'stamp_landform' || tool === 'cavern';
       const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit)
         : (pKind === 'base' ? Math.max(14, 220 * pxPerUnit)
           : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : Math.max(10, 110 * pxPerUnit)));
@@ -2482,6 +2491,16 @@
       if (Math.hypot(endUv[0] - startUv[0], endUv[1] - startUv[1]) > 0.01) {
         await runAction('draw_wall', { points: [{ u: startUv[0], v: startUv[1] }, { u: endUv[0], v: endUv[1] }],
           kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
+      }
+    } else if (tool === 'add_waypoints') {
+      const wk = $('ed-wp-kind')?.value || 'single';
+      await runAction('add_waypoints', { points: [{ u: endUv[0], v: endUv[1] }], kind: wk === 'gollum' ? 'gollum' : 'custom',
+        name: $('ed-wp-name')?.value || 'Waypoint', link: false });
+    } else if (tool === 'add_area') {
+      if (strokePts.length < 6) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Drag a loop round the ground the area should cover.';
+      } else {
+        await runAction('add_area', { points: strokePts, name: $('ed-area-name')?.value || 'Area' });
       }
     } else if (tool === 'add_pond') {
       if (strokePts.length < 6) {
@@ -3202,6 +3221,84 @@
     $('ed-light-reset')?.addEventListener('click', () => { if (light.data) lightShow(light.data); (h3d || (typeof view3d !== 'undefined' ? view3d?.handle : null))?.previewSun?.(null); });
   }
 
+
+  // ------------------------------------------------------------------ Waypoints and areas
+  // Shown while either tool is in hand: waypoints (players' starts grey, Gollum's purple, the map maker's gold),
+  // the links of paths, and the named areas; the card lists the map maker's own with a remove button each.
+  const MARKER_TOOLS = new Set(['add_waypoints', 'add_area']);
+  const markerLabel = (w) => (w.gollum ? `Gollum ${w.name.split('_').pop()}` : (w.locked ? w.name.replace(/^Player_(\d+)_Start$/, 'Start $1') : w.name));
+  function markerColour(w) { return w.locked ? '#c9c9c9' : (w.gollum ? '#c38cff' : '#ffd666'); }
+
+  function drawMarkersPlan(ctx, toPx) {
+    if (!MARKER_TOOLS.has(tool) || !edState?.marks) return;
+    const [ex, ey] = ext();
+    const mk = edState.marks;
+    const at = (x, y) => toPx(x / ex, 1 - y / ey);
+    const byId = new Map(mk.waypoints.map((w) => [w.id, w]));
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    for (const a of mk.areas) {
+      ctx.beginPath();
+      a.points.forEach(([x, y], k) => { const [px, py] = at(x, y); if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,157,226,.12)'; ctx.fill();
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(255,157,226,.95)'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      const cx = a.points.reduce((t, p) => t + p[0], 0) / a.points.length;
+      const cy = a.points.reduce((t, p) => t + p[1], 0) / a.points.length;
+      const [px, py] = at(cx, cy);
+      ctx.fillStyle = '#ffd3f1'; ctx.textAlign = 'center'; ctx.fillText(a.name, px, py);
+    }
+    ctx.strokeStyle = 'rgba(255,214,102,.9)'; ctx.lineWidth = 2;
+    for (const [a, b] of mk.links) {
+      const wa = byId.get(a), wb = byId.get(b);
+      if (!wa || !wb) continue;
+      const [ax, ay] = at(wa.x, wa.y), [bx, by] = at(wb.x, wb.y);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      const ang = Math.atan2(by - ay, bx - ax), mx = (ax + bx) / 2, my = (ay + by) / 2;
+      ctx.beginPath(); ctx.moveTo(mx + 6 * Math.cos(ang), my + 6 * Math.sin(ang));
+      ctx.lineTo(mx + 6 * Math.cos(ang + 2.5), my + 6 * Math.sin(ang + 2.5));
+      ctx.lineTo(mx + 6 * Math.cos(ang - 2.5), my + 6 * Math.sin(ang - 2.5)); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,214,102,.9)'; ctx.fill();
+    }
+    ctx.textAlign = 'left';
+    for (const w of mk.waypoints) {
+      const [px, py] = at(w.x, w.y);
+      ctx.beginPath(); ctx.moveTo(px, py - 6); ctx.lineTo(px + 6, py); ctx.lineTo(px, py + 6); ctx.lineTo(px - 6, py); ctx.closePath();
+      ctx.fillStyle = markerColour(w); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(markerLabel(w), px + 9, py + 5);
+      ctx.fillStyle = markerColour(w); ctx.fillText(markerLabel(w), px + 8, py + 4);
+    }
+    ctx.restore();
+  }
+
+  function markers3d(spec) {
+    if (!MARKER_TOOLS.has(tool) || !edState?.marks) return;
+    const mk = edState.marks;
+    const byId = new Map(mk.waypoints.map((w) => [w.id, w]));
+    for (const w of mk.waypoints) spec.rings.push({ x: w.x, y: w.y, r: 16, color: hexCol(markerColour(w)) });
+    for (const [a, b] of mk.links) {
+      const wa = byId.get(a), wb = byId.get(b);
+      if (wa && wb) spec.lines.push({ pts: [[wa.x, wa.y], [wb.x, wb.y]], color: 0xffd666 });
+    }
+    for (const a of mk.areas) spec.lines.push({ pts: [...a.points, a.points[0]], color: 0xff9de2, dashed: true });
+  }
+
+  function markersList() {
+    const box = $('ed-mk-list');
+    if (!box || !edState?.marks) return;
+    const mk = edState.marks;
+    const rows = [
+      ...mk.waypoints.filter((w) => !w.locked).map((w) => ({ kind: 'waypoint', name: w.name, label: markerLabel(w), tag: w.gollum ? 'spawn point' : 'waypoint' })),
+      ...mk.areas.map((a) => ({ kind: 'area', name: a.name, label: a.name, tag: 'area' })),
+    ];
+    box.innerHTML = rows.length
+      ? rows.map((r) => `<div class="ed-mk-row"><span title="${escapeHtml(r.name)}">${escapeHtml(r.label)}</span><span class="muted small">${r.tag}</span><button type="button" class="ghost small-btn" data-mk-kind="${r.kind}" data-mk-name="${escapeHtml(r.name)}" title="Remove">&#10005;</button></div>`).join('')
+      : '<div class="muted small">None yet. The players\' starts are not listed: they move with their fortresses.</div>';
+    box.querySelectorAll('[data-mk-name]').forEach((b) => {
+      b.onclick = () => runAction('delete_marker', { kind: b.dataset.mkKind, name: b.dataset.mkName });
+    });
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -3229,6 +3326,7 @@
       spec.rings.push({ x: o.x, y: o.y, r, color: id === selectedId ? 0x7fd3ff : 0xffffff, dashed: id !== selectedId });
     }
     inspect3d(spec);
+    markers3d(spec);
     if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
       const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
@@ -3247,8 +3345,8 @@
     }
     if (STROKE_TOOLS.has(tool) && pointerDown && strokePts.length >= 2) {
       const pts = ptsW(strokePts);
-      if (tool === 'add_pond') pts.push(pts[0]);
-      spec.lines.push({ pts, color: tool === 'add_pond' ? 0x58c0ff : brushCol });
+      if (tool === 'add_pond' || tool === 'add_area') pts.push(pts[0]);
+      spec.lines.push({ pts, color: tool === 'add_pond' ? 0x58c0ff : (tool === 'add_area' ? 0xff9de2 : brushCol) });
     }
 
     // Placement tools: a live 3D model ghost (mirrored copies fainter), green where it may go.

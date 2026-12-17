@@ -972,6 +972,36 @@ def main() -> int:
               and (lt3['azimuth'], lt3['elevation']) == (272, 11),
               f'before={lt0}, dusk={lt1}, typed={lt2}, undone={lt3}')
 
+        # Waypoints and areas: a linked path, Gollum spawn points, a named area reach the map's chunks; a player's start
+        # is refused; deleting a path waypoint drops its links; undo brings it back
+        proj_mk = _make_project(tmp / 'marks', below=False)
+        from mapworkshop.formats import sections as _sections
+        st_mk = studio_editor.apply_action('marks', proj_mk, 'add_waypoints', {
+            'points': [{'u': 0.3, 'v': 0.3}, {'u': 0.5, 'v': 0.32}, {'u': 0.7, 'v': 0.3}], 'name': 'Raid Path', 'link': True})
+        studio_editor.apply_action('marks', proj_mk, 'add_waypoints', {'points': [{'u': 0.5, 'v': 0.6}], 'kind': 'gollum'})
+        studio_editor.apply_action('marks', proj_mk, 'add_area', {
+            'points': [{'u': 0.4, 'v': 0.4}, {'u': 0.6, 'v': 0.4}, {'u': 0.6, 'v': 0.55}, {'u': 0.4, 'v': 0.55}], 'name': 'Ford Watch'})
+        m_mk = proj_mk['result'].map
+        wl = _sections.read(m_mk, 'WaypointsList')
+        ta = _sections.read(m_mk, 'TriggerAreas')
+        wnames = [str(dict((k, v) for k, _, v in o['properties']).get('waypointName')) for o in m_mk.objects() if o['template'] == '*Waypoints/Waypoint']
+        start_refused = False
+        try:
+            studio_editor.apply_action('marks', proj_mk, 'delete_marker', {'kind': 'waypoint', 'name': 'Player_1_Start'})
+        except ValueError:
+            start_refused = True
+        studio_editor.apply_action('marks', proj_mk, 'delete_marker', {'kind': 'waypoint', 'name': 'Raid Path 2'})
+        links_after = _sections.read(m_mk, 'WaypointsList')
+        studio_editor.apply_action('marks', proj_mk, 'undo', {})
+        links_undone = _sections.read(m_mk, 'WaypointsList')
+        new_gollum = [n for n in wnames if n.startswith('SpawnPoint_SkirmishGollum_')]
+        check('waypoints and areas: a linked path, Gollum spawn points and an area reach the map; starts stay; undo restores',
+              len(wl) == 2 and {'Raid Path 1', 'Raid Path 2', 'Raid Path 3'} <= set(wnames) and len(new_gollum) >= 1
+              and len(set(wnames)) == len(wnames) and [a['name'] for a in ta] == ['Ford Watch'] and len(ta[0]['points']) == 4
+              and start_refused and links_after == [] and len(links_undone) == 2
+              and len(st_mk['marks']['links']) == 2,
+              f'links={wl}, names={wnames}, areas={[a["name"] for a in ta]}, start_refused={start_refused}, after={links_after}, undone={links_undone}')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)
