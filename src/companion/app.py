@@ -1618,6 +1618,17 @@ class EngineLiveCamera(BaseModel):
     height: int | None = None
 
 
+@app.get('/api/projects/{project_id}/editor/probe')
+def editor_probe(project_id: str, x0: float, y0: float, x1: float | None = None, y1: float | None = None):
+    """Height, slope and ground at a point; with a second point the line's length, rise, height profile, the walk
+    round obstacles and march times."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.probe_payload(project_id, project, x0, y0, x1, y1)
+
+
 @app.get('/api/projects/{project_id}/editor/lighting')
 def editor_lighting(project_id: str):
     """The map's sun (bearing, height, colours) and the lighting presets."""

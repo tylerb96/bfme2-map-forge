@@ -2301,6 +2301,95 @@ def texture_at(project_id: str, project: dict, x: float, y: float) -> str | None
         return sess.palette[i] if 0 <= i < len(sess.palette) else None
 
 
+# ====================================================================== MEASURE AND HEIGHT PROBE
+FOOT_SPEED, HORSE_SPEED = 60.0, 100.0          # game units a second, as the plan's Measure (soldiers, cavalry)
+
+
+def _cell_of(sess: EditorSession, x: float, y: float) -> tuple[int, int]:
+    return sess.cell(float(x), float(y))
+
+
+def _ground_at(sess: EditorSession, walk: np.ndarray, sl: np.ndarray, r: int, c: int) -> str:
+    z = float(sess.z[r, c])
+    if sess.water_level is not None and not sess.below and float(sess.water_level) - z > 0:
+        return 'deep water' if not walk[r, c] else 'shallow water'
+    if not walk[r, c]:
+        return 'cliff' if sl[r, c] > st.IMPASSABLE_SLOPE else 'impassable'
+    return 'flat ground' if sl[r, c] < st.CLIFF_SLOPE * 0.5 else 'sloped ground'
+
+
+def _walk_distance(walk: np.ndarray, a: tuple[int, int], b: tuple[int, int], cell: float) -> float | None:
+    """Length of the shortest walk from cell a to b over walkable cells (octagonal steps on a grid at most ~220 a
+    side), or None when b can't be reached."""
+    k = max(1, int(np.ceil(max(walk.shape) / 220)))
+    h, w = walk.shape[0] // k, walk.shape[1] // k
+    g = walk[:h * k, :w * k].reshape(h, k, w, k).mean(axis=(1, 3)) >= 0.5
+    a2 = (min(h - 1, a[0] // k), min(w - 1, a[1] // k))
+    b2 = (min(h - 1, b[0] // k), min(w - 1, b[1] // k))
+    g[a2] = g[b2] = True
+    seen = np.zeros_like(g)
+    seen[a2] = True
+    front = seen.copy()
+    for step in range(1, h * w):
+        grow = front.copy()
+        grow[1:, :] |= front[:-1, :]
+        grow[:-1, :] |= front[1:, :]
+        grow[:, 1:] |= front[:, :-1]
+        grow[:, :-1] |= front[:, 1:]
+        if step % 2:                                     # every other step diagonals too: octagonal distance
+            grow[1:, 1:] |= front[:-1, :-1]
+            grow[1:, :-1] |= front[:-1, 1:]
+            grow[:-1, 1:] |= front[1:, :-1]
+            grow[:-1, :-1] |= front[1:, 1:]
+        front = grow & g & ~seen
+        if not front.any():
+            return None
+        seen |= front
+        if seen[b2]:
+            return step * k * cell * 1.04               # the octagon's small shortfall to a true circle
+    return None
+
+
+def probe_payload(project_id: str, project: dict, x0: float, y0: float, x1: float | None = None,
+                  y1: float | None = None) -> dict:
+    """At a point: height, slope, ground and texture. Along a line: its length, rise, a 48-point height profile, the
+    steepest stretch, the walk round obstacles, and march times."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        walk = _walkable_grid(sess)
+        sl = st.slope_of(sess.z)
+
+        def point(x, y):
+            r, c = _cell_of(sess, x, y)
+            i = int(sess.labels[r, c])
+            depth = (float(sess.water_level) - float(sess.z[r, c])) if sess.water_level is not None and not sess.below else 0.0
+            return dict(x=round(x, 1), y=round(y, 1), z=round(float(sess.z[r, c]), 1),
+                        slope=round(float(np.degrees(np.arctan(sl[r, c]))), 1), ground=_ground_at(sess, walk, sl, r, c),
+                        water_depth=round(depth, 1) if depth > 0 else 0.0,
+                        texture=sess.palette[i] if 0 <= i < len(sess.palette) else None)
+        out = dict(a=point(float(x0), float(y0)))
+        if x1 is None or y1 is None:
+            return out
+        out['b'] = point(float(x1), float(y1))
+        dist = float(np.hypot(float(x1) - float(x0), float(y1) - float(y0)))
+        n = 48
+        prof, blocked = [], 0
+        for t in np.linspace(0.0, 1.0, n):
+            r, c = _cell_of(sess, float(x0) + (float(x1) - float(x0)) * t, float(y0) + (float(y1) - float(y0)) * t)
+            prof.append(round(float(sess.z[r, c]), 1))
+            blocked += int(not walk[r, c])
+        steep = max((abs(prof[i + 1] - prof[i]) / max(1e-6, dist / (n - 1)) for i in range(n - 1)), default=0.0)
+        walk_d = _walk_distance(walk, _cell_of(sess, x0, y0), _cell_of(sess, x1, y1), float(st.CELL)) if dist > 1 else 0.0
+        if walk_d is not None:
+            walk_d = max(walk_d, dist)
+        out.update(distance=round(dist), rise=round(out['b']['z'] - out['a']['z'], 1), profile=prof,
+                   steepest=round(float(np.degrees(np.arctan(steep))), 1), blocked_share=round(blocked / n, 2),
+                   walk=round(walk_d) if walk_d is not None else None,
+                   foot_s=round((walk_d if walk_d is not None else dist) / FOOT_SPEED),
+                   horse_s=round((walk_d if walk_d is not None else dist) / HORSE_SPEED))
+        return out
+
+
 # ====================================================================== CATALOG PAYLOAD
 def catalog_payload() -> dict:
     """Return Studio Editor palettes (regions, landforms, lairs, sites, scenes, assets, atmospheres)."""

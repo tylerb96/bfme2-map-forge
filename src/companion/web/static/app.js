@@ -2431,7 +2431,10 @@ function drawPlanOverlay() {
 }
 
 function toggleMeasure(force) {
-  if (force !== false && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
+  if (force !== false && window.StudioEditor?.isEditing()) {     // while editing: the editor's own measure tool
+    window.StudioEditor.setActiveTool('measure');
+    return;
+  }
   measureMode = force !== undefined ? force : !measureMode;
   $('measure-btn').classList.toggle('on', measureMode);
   $('viewer-frame').classList.toggle('measuring', measureMode);

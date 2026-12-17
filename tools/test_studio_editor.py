@@ -1002,6 +1002,23 @@ def main() -> int:
               and len(st_mk['marks']['links']) == 2,
               f'links={wl}, names={wnames}, areas={[a["name"] for a in ta]}, start_refused={start_refused}, after={links_after}, undone={links_undone}')
 
+        # Measure and height probe: a point's height and ground; a line's length, rise, profile, the walk round a river
+        # (longer than the straight line, or None when cut off) and march times
+        proj_pb = _make_project(tmp / 'probe', below=False)
+        sess_pb = studio_editor._ensure_session('probe', proj_pb)
+        pt_pb = studio_editor.probe_payload('probe', proj_pb, 300, 300)
+        ln_pb = studio_editor.probe_payload('probe', proj_pb, 100, 200, 460, 680)         # open ground: 600 long
+        bay_pb = studio_editor.probe_payload('probe', proj_pb, 150, 840, 400, 1100)       # round the bay's corner
+        across = studio_editor.probe_payload('probe', proj_pb, 450, 600, 750, 600)       # over the river: cut off
+        check('measure: height and ground at a point; length, rise, profile, walk and march times along a line',
+              abs(pt_pb['a']['z'] - sess_pb.z_at(300, 300)) < 0.11 and pt_pb['a']['ground'] in ('flat ground', 'sloped ground')
+              and ln_pb['distance'] == 600 and len(ln_pb['profile']) == 48 and ln_pb['walk'] is not None
+              and 600 <= ln_pb['walk'] <= 680 and ln_pb['foot_s'] == round(ln_pb['walk'] / 60)
+              and bay_pb['walk'] is not None and bay_pb['walk'] > bay_pb['distance'] * 1.12
+              and abs(ln_pb['rise'] - (ln_pb['b']['z'] - ln_pb['a']['z'])) < 0.11
+              and across['walk'] is None and across['blocked_share'] > 0.2,
+              f'point={pt_pb}, line={ {k: v for k, v in ln_pb.items() if k != "profile"} }, bay={bay_pb.get('walk')}/{bay_pb.get('distance')}, across={ {k: v for k, v in across.items() if k != "profile"} }')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

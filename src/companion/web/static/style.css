@@ -3799,3 +3799,4 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .ed-mk-list { margin-top: .35rem; max-height: 9rem; overflow-y: auto; display: flex; flex-direction: column; gap: .15rem; }
 .ed-mk-row { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
 .ed-mk-row > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-ms-profile { width: 100%; height: 70px; margin-top: .35rem; background: rgba(0,0,0,.25); border-radius: 4px; }

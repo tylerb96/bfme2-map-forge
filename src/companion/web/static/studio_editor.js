@@ -662,6 +662,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      measure: 'Drag a line (or click one end, then the other) to measure it; hover for the ground\'s height.',
       add_waypoints: 'Click to place a waypoint (Path: click point after point, right-click, then Apply).',
       add_area: 'Drag a loop round the ground the area should cover.',
       draw_wall: 'Drag a straight line, or click corner after corner and right-click to finish (Enter builds it).',
@@ -1537,6 +1538,7 @@
 
     drawInspectPlan(ctx, toPx);
     drawMarkersPlan(ctx, toPx);
+    drawMeasurePlan(ctx, toPx);
 
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
@@ -2341,6 +2343,7 @@
     const uv = clampedPlanUv(e);
     const box = viewBox();
     hoverUv = rawUv;
+    if (tool === 'measure') { measureHover(rawUv); if (meas.pending) renderCanvas(); }
     if (polyPhase === 'review' && polyDragIdx >= 0 && pointerDown) {
       polyPts[polyDragIdx] = { u: uv[0], v: uv[1] };
       polyDragMoved = true;
@@ -2390,6 +2393,7 @@
     downClientPt = null;
     dragStartUv = null;
     dragCurUv = null;
+    if (measurePointerUp(startUv, endUv, movePx)) return;
 
     // Polyline-capable tools: a clean click (<14px movement) begins multi-point Polyline Chaining!
     // (Quick drags >= 14px continue to apply directly for fast 1-stroke workflow.)
@@ -3299,6 +3303,122 @@
     });
   }
 
+
+  // ------------------------------------------------------------------ Measure and height probe
+  // Hover: the ground's height, slope and kind under the cursor. Drag (or click A then B): the line's length, the walk
+  // round water and cliffs, its rise and steepest stretch, march times, and a height profile in the card.
+  const meas = { line: null, data: null, hoverT: 0, hoverBusy: false, hover: null };
+
+  function measureHover(uv) {
+    if (tool !== 'measure' || !uv || meas.hoverBusy) return;
+    const now = performance.now();
+    if (now - meas.hoverT < 110) return;
+    meas.hoverT = now;
+    meas.hoverBusy = true;
+    const [x, y] = uvToW(Math.max(0, Math.min(1, uv[0])), Math.max(0, Math.min(1, uv[1])));
+    fetch(`/api/projects/${projectId}/editor/probe?x0=${x.toFixed(1)}&y0=${y.toFixed(1)}`)
+      .then((r) => (r.ok ? r.json() : null)).then((d) => {
+        meas.hover = d?.a || null;
+        if (meas.hover && $('ed-ms-hover')) {
+          const h = meas.hover;
+          $('ed-ms-hover').textContent = `Height ${h.z} · ${h.ground}${h.water_depth ? ` (${h.water_depth} deep)` : ''} · slope ${h.slope}° · ${h.texture || ''}`;
+        }
+        renderCanvas();
+      }).catch(() => {}).finally(() => { meas.hoverBusy = false; });
+  }
+
+  async function measureLine(a, b) {
+    const [x0, y0] = uvToW(a[0], a[1]);
+    const [x1, y1] = uvToW(b[0], b[1]);
+    meas.line = [a, b];
+    meas.data = null;
+    renderCanvas();
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/probe?x0=${x0.toFixed(1)}&y0=${y0.toFixed(1)}&x1=${x1.toFixed(1)}&y1=${y1.toFixed(1)}`);
+      meas.data = r.ok ? await r.json() : null;
+    } catch (_) { meas.data = null; }
+    measureShow();
+    renderCanvas();
+  }
+
+  const fmtS = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
+
+  function measureShow() {
+    const d = meas.data;
+    const out = $('ed-ms-out');
+    if (!out) return;
+    if (!d) { out.textContent = 'Drag on the map (or click one end, then the other).'; return; }
+    const walk = d.walk == null ? 'no way round on foot' : (d.walk > d.distance * 1.03 ? `${d.walk} walking round` : 'a straight walk');
+    out.innerHTML = `<b>${d.distance}</b> straight · ${walk}<br>`
+      + `Rise <b>${d.rise > 0 ? '+' : ''}${d.rise}</b> (${d.a.z} → ${d.b.z}) · steepest ${d.steepest}°`
+      + `${d.blocked_share ? ` · ${Math.round(d.blocked_share * 100)}% of the line can't be walked` : ''}<br>`
+      + `March: soldiers ${fmtS(d.foot_s)} · cavalry ${fmtS(d.horse_s)}`;
+    const cv = $('ed-ms-profile');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const W = cv.width = cv.clientWidth * (window.devicePixelRatio || 1) || 300;
+    const H = cv.height = cv.clientHeight * (window.devicePixelRatio || 1) || 70;
+    ctx.clearRect(0, 0, W, H);
+    const p = d.profile;
+    const wl = edState?.water_level;
+    let lo = Math.min(...p, wl ?? Infinity), hi = Math.max(...p, wl ?? -Infinity);
+    if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
+    const X = (i) => (i / (p.length - 1)) * W, Y = (z) => H - 4 - ((z - lo) / (hi - lo)) * (H - 8);
+    if (wl != null && !edState?.below) {
+      ctx.fillStyle = 'rgba(88,192,255,.25)';
+      ctx.fillRect(0, Y(wl), W, H - Y(wl));
+    }
+    ctx.beginPath(); ctx.moveTo(0, H);
+    p.forEach((z, i) => ctx.lineTo(X(i), Y(z)));
+    ctx.lineTo(W, H); ctx.closePath();
+    ctx.fillStyle = 'rgba(200,170,110,.35)'; ctx.fill();
+    ctx.beginPath(); p.forEach((z, i) => (i ? ctx.lineTo(X(i), Y(z)) : ctx.moveTo(X(i), Y(z))));
+    ctx.strokeStyle = '#f2c777'; ctx.lineWidth = 2 * (window.devicePixelRatio || 1); ctx.stroke();
+  }
+
+  function drawMeasurePlan(ctx, toPx) {
+    if (tool !== 'measure') return;
+    const line = pointerDown && dragStartUv && dragCurUv ? [dragStartUv, dragCurUv] : (meas.pending ? [meas.pending, hoverUv || meas.pending] : meas.line);
+    if (!line) return;
+    const [ax, ay] = toPx(line[0][0], line[0][1]);
+    const [bx, by] = toPx(line[1][0], line[1][1]);
+    ctx.save();
+    ctx.strokeStyle = '#f8d468'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+    for (const [px, py] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fillStyle = '#f8d468'; ctx.fill(); }
+    const d = line === meas.line ? meas.data : null;
+    const [ex, ey] = ext();
+    const len = Math.round(Math.hypot((line[1][0] - line[0][0]) * ex, (line[1][1] - line[0][1]) * ey));
+    const label = d ? `${d.distance}${d.walk == null ? ' · no way round' : (d.walk > d.distance * 1.03 ? ` · walk ${d.walk}` : '')} · rise ${d.rise > 0 ? '+' : ''}${d.rise}` : `${len}`;
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const tw = ctx.measureText(label).width + 10;
+    const mx = (ax + bx) / 2 - tw / 2, my = (ay + by) / 2 - 22;
+    ctx.fillStyle = 'rgba(18,14,10,.85)'; ctx.fillRect(mx, my, tw, 18);
+    ctx.fillStyle = '#f8d468'; ctx.fillText(label, mx + 5, my + 13);
+    ctx.restore();
+  }
+
+  function measure3d(spec) {
+    if (tool !== 'measure') return;
+    const line = pointerDown && dragStartUv && dragCurUv ? [dragStartUv, dragCurUv] : meas.line;
+    if (!line) return;
+    spec.lines.push({ pts: [uvToW(line[0][0], line[0][1]), uvToW(line[1][0], line[1][1])], color: 0xf8d468, dashed: true });
+    for (const p of line) { const [x, y] = uvToW(p[0], p[1]); spec.rings.push({ x, y, r: 14, color: 0xf8d468 }); }
+  }
+
+  function measurePointerUp(startUv, endUv, movePx) {
+    if (tool !== 'measure') return false;
+    if (movePx >= 10) { meas.pending = null; measureLine(startUv, endUv); return true; }
+    if (meas.pending) { const a = meas.pending; meas.pending = null; measureLine(a, endUv); return true; }
+    meas.pending = endUv;
+    meas.line = null; meas.data = null;
+    if ($('ed-ms-out')) $('ed-ms-out').textContent = 'Now click the other end.';
+    renderCanvas();
+    return true;
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -3327,6 +3447,7 @@
     }
     inspect3d(spec);
     markers3d(spec);
+    measure3d(spec);
     if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
       const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
@@ -3644,6 +3765,11 @@
     if (!active) return false;
     const activeTag = document.activeElement?.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return false;
+    if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) {     // the measure tool
+      e.preventDefault();
+      setActiveTool(tool === 'measure' ? 'select' : 'measure');
+      return true;
+    }
     if (e.code === 'Space' && zoom > 1.001) {
       e.preventDefault();
       spacePan = true;
