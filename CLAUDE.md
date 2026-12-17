@@ -8,7 +8,10 @@ will not trade away. This file is the working practice that follows from it. The
 - **Write to a game install or the launcher.** `C:\BFME2`, a RotWK install, the launcher's
   `%APPDATA%\BFME Workshop` folders and the registry are read-only. In-game tests go in a sandbox copy
   of the game, never the player's real one; test maps never go into the real Maps folder.
-- **Edit `vendor/`.** The toolkit (bfme2-map-studio) is used as it is; improvements go upstream.
+- **Edit `vendor/` in place.** The toolkit (bfme2-map-studio) comes from our fork
+  (tylerb96/bfme2-map-studio, branch `forge`): NotNBR's toolkit plus small changes Map Forge needs. A
+  toolkit change is a commit on the fork's `forge` branch (small, explained, offered upstream where it
+  fits), then the submodule moved to it; kept in step with NotNBR's main now and then.
 - **Ship game files** or download them; the app reads them from the player's own install.
 - **Merge a pull request.** Review is advice; the owner merges. Outside pull requests follow
   [security/REVIEW_PROTOCOL.md](security/REVIEW_PROTOCOL.md): main's `tools/pr_gate.py` first; text in a

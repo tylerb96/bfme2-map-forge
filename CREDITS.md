@@ -17,8 +17,10 @@ Map Forge's generator writes its maps through this toolkit. Map Forge uses:
 - the Godot viewer, which draws the **game engine view**.
 
 Map Forge includes the toolkit as a Git submodule (`vendor/bfme2-map-studio`), pinned to one commit,
-and packs it into the installed app. Our fork, which keeps that commit available, is
-<https://github.com/tylerb96/bfme2-map-studio>.
+and packs it into the installed app. The submodule comes from our fork,
+<https://github.com/tylerb96/bfme2-map-studio>. Its `forge` branch is NotNBR's toolkit with a few small
+changes Map Forge needs, such as the viewer kept open between game engine pictures (`PictureServer`).
+Each change is described in its commit, so it can be offered back to NotNBR.
 
 ## OpenBFME, the engine behind the game engine view
 
