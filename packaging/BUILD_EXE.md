@@ -20,6 +20,24 @@ Middle-earth II Files` folder the game used most recently.
 (`winget install JRSoftware.InnoSetup`) it also builds `dist\BFME2MapForge-<version>-Setup.exe` (the version from installer.iss)
 from `packaging\installer.iss`. Ship the folder (zipped) or the setup exe.
 
+### The game engine view's engine (its own download)
+`build_exe.bat` also runs `packaging\engine_archive.py`: it exports the OpenBFME runtime built in the
+toolkit (Godot, the OpenBFME library and its Godot project - no game files) to `dist\engine`, packs it as
+`dist\BFME2MapForge-Engine-<id>.zip` (made the same way every time, so the same engine gives the same
+bytes) and writes `dist\engine.iss`, from which the installer offers **Game engine view**: it downloads the
+zip from the GitHub release `engine-<id>`, checks its SHA-256, and unpacks it into `{app}\engine` - only
+when the engine isn't installed already at that id. `<id>` is the first 12 hex of the SHA-256 of the
+engine's `runtime.json` (its manifest of every file and hash).
+
+So before publishing an app release whose `engine.iss` names an id not yet on GitHub, publish the engine
+first, as a **pre-release** (so the app's update check, which reads the latest release, never takes it
+for an app version):
+
+    gh release create engine-<id> dist\BFME2MapForge-Engine-<id>.zip --prerelease --title "Game engine view engine <id>" --notes "..."
+
+Releases whose engine is unchanged reuse it. Without a built engine on the build machine the installer is
+made without the engine choice.
+
 The frozen app keeps its data in `%LOCALAPPDATA%\BFME2MapCompanion` (a toolkit
 workshop folder with the extracted game data, settings and scratch projects).
 Game data is never bundled: each player's own install is read on first run.

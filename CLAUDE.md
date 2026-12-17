@@ -60,4 +60,6 @@ will not trade away. This file is the working practice that follows from it. The
 Rare and earned. Version in `src/companion/__init__.py`, `pyproject.toml` and `packaging/installer.iss`;
 the full suite; `packaging\build_exe.bat`; the built exe smoke-tested; then a GitHub release with
 `BFME2MapForge-<version>-Setup.exe`, an identical copy named `BFME2MapForge-Setup.exe` (older updaters
-look for it), and the installer's SHA-256 in the notes (the updater checks it).
+look for it), and the installer's SHA-256 in the notes (the updater checks it). If the build's engine
+(`dist\engine.iss`) isn't on GitHub yet, publish its `engine-<id>` pre-release first
+([packaging/BUILD_EXE.md](packaging/BUILD_EXE.md)): the installer downloads the engine from it.

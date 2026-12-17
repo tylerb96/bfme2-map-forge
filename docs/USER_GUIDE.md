@@ -599,6 +599,18 @@ never given again; the name box's suggestion button offers another that fits the
   **Check again**; the 3D tab works without them. Map Forge only reads the game's files -
   it never installs, patches or downloads anything for the game, or writes to its folders.
 
+  In the installed app the engine is an optional part you choose in the installer
+  (**Game engine view**, ticked unless you pick *Map Forge only*). It is its own download of
+  about 100 MB, fetched only when it isn't installed already: updates to Map Forge keep it and
+  download it again only when the engine itself changes, and an update keeps the choice you
+  made. Left out, the tab and the 3D view's **Game engine view** button say so; run the installer
+  again and tick it to add it. The first picture after installing takes a few minutes longer:
+  the engine prepares itself once and gathers the game files it reads into its own working
+  folder - on the same drive as the game these are links to the game's own files and take no
+  extra space; on another drive they are copies. It needs a graphics card that can run Vulkan or
+  DirectX 12, as nearly every PC from the last ten years can. Uninstalling Map Forge removes the
+  engine and that working folder (your maps and settings stay); the game itself is never touched.
+
 The facts beside it:
 
 - **Region mix** - the blend the map was drawn from.

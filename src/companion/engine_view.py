@@ -272,6 +272,7 @@ def run(map_path, out):
     data = dict(state='working', done=0, total=total, shots=shots, started=started)
     _write(out, data)
     try:
+        _game_files()
         for group in groups:
             godot.render(Path(map_path), [(n, v) for n, _, v in group], out, size=SIZE, progress=lambda line: None)
             for n, caption, _ in group:
@@ -393,6 +394,7 @@ def run_snapshot(map_path, out_dir, snap_id, spec_path):
     )
     _write_json(meta_path, data)
     try:
+        _game_files()
         tx, ty = float(spec['target'][0]), float(spec['target'][1])
         target = (tx, ty, float(spec['target'][2])) if len(spec['target']) >= 3 else (tx, ty)
         eye = tuple(float(v) for v in spec['eye'][:3]) if spec.get('eye') and len(spec['eye']) >= 3 else None
@@ -411,6 +413,14 @@ def run_snapshot(map_path, out_dir, snap_id, spec_path):
     except Exception as error:
         data.update(state='failed', error=str(error)[:320], seconds=round(time.time() - started, 1))
     _write_json(meta_path, data)
+
+
+def _game_files():
+    """The game files the engine reads, gathered into its working folder before a picture (the renderer reads
+    RotWK's gi.dat while placing the map, ahead of its own gathering). Already there: a quick check. The first
+    time in the installed app: links to the player's own installs (copies across drives), never downloaded."""
+    from mapworkshop.native import openbfme
+    openbfme.assets(lambda line: None)
 
 
 def main(argv):
