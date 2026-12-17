@@ -1019,6 +1019,30 @@ def main() -> int:
               and across['walk'] is None and across['blocked_share'] > 0.2,
               f'point={pt_pb}, line={ {k: v for k, v in ln_pb.items() if k != "profile"} }, bay={bay_pb.get('walk')}/{bay_pb.get('distance')}, across={ {k: v for k, v in across.items() if k != "profile"} }')
 
+        # Ambient sound: the game's sounds listed by group; a bed replaces the old one at the centre, spread over the
+        # map; a point sound with a range; nothing that isn't one of the game's sounds
+        proj_sd = _make_project(tmp / 'sound', below=False)
+        sl_sd = studio_editor.sound_list()
+        if sl_sd['beds']:
+            studio_editor.apply_action('sound', proj_sd, 'set_sound_bed', {'template': sl_sd['beds'][0]})
+            studio_editor.apply_action('sound', proj_sd, 'set_sound_bed', {'template': sl_sd['beds'][-1]})
+            pt_name = next(n for g in sl_sd['groups'] for n in g['sounds'])
+            st_sd = studio_editor.apply_action('sound', proj_sd, 'add_sound', {'u': 0.25, 'v': 0.5, 'template': pt_name, 'range': 400})
+            beds_on_map = [o for o in proj_sd['result'].map.objects() if o['template'].lower().startswith('ambstream_')]
+            bad_refused = False
+            try:
+                studio_editor.apply_action('sound', proj_sd, 'add_sound', {'u': 0.3, 'v': 0.5, 'template': 'TreeShire01'})
+            except ValueError:
+                bad_refused = True
+            check('ambient sound: listed by group; one bed over the map; a point sound with its range; others refused',
+                  len(sl_sd['beds']) >= 10 and any(g['name'] == 'Water' for g in sl_sd['groups'])
+                  and len(beds_on_map) == 1 and beds_on_map[0]['template'] == sl_sd['beds'][-1]
+                  and st_sd['sounds']['bed'] == sl_sd['beds'][-1] and len(st_sd['sounds']['points']) == 1
+                  and st_sd['sounds']['points'][0]['range'] == 400 and bad_refused,
+                  f'beds={len(sl_sd["beds"])}, groups={[g["name"] for g in sl_sd["groups"]]}, on_map={[o["template"] for o in beds_on_map]}, sounds={st_sd["sounds"]}, bad_refused={bad_refused}')
+        else:
+            check('ambient sound: the game\'s sounds are listed', False, 'no sound beds found in the game data')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

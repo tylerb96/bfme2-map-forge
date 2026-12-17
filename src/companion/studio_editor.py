@@ -2301,6 +2301,109 @@ def texture_at(project_id: str, project: dict, x: float, y: float) -> str | None
         return sess.palette[i] if 0 <= i < len(sess.palette) else None
 
 
+# ====================================================================== AMBIENT SOUND
+# The game's own sound objects, as the official maps use them (generation/ambience.py): one AmbStream_* bed at the
+# centre with its range stretched over the map, and Amb_* point sounds where their source would be.
+SOUND_GROUPS = (
+    ('Water', ('water', 'ocean', 'wave', 'river', 'creek', 'lake', 'splash', 'waterfall', 'surf')),
+    ('Birds', ('bird', 'crow', 'owl', 'falcon', 'buzzard', 'gull', 'eagle')),
+    ('Wind', ('wind', 'storm', 'thunder', 'rain')),
+    ('Creatures', ('creature', 'critter', 'howl', 'wolf', 'insect', 'cricket', 'fly', 'frog', 'swamp', 'ronk', 'bat')),
+    ('Villages and camps', ('village', 'dog', 'chicken', 'stable', 'camp', 'fire', 'smith', 'mill', 'walla', 'cow', 'sheep', 'horse')),
+    ('Stone, wood and metal', ('rock', 'dirt', 'creak', 'shutter', 'metal', 'chain', 'tree')),
+    ('Fire and magic', ('lava', 'steam', 'hiss', 'magic', 'chime', 'torch')),
+)
+
+
+def _sound_group(name: str) -> str:
+    low = name.lower()
+    for group, words in SOUND_GROUPS:
+        if any(w in low for w in words):
+            return group
+    return 'Other'
+
+
+def _is_sound(tpl: str) -> bool:
+    low = str(tpl or '').lower()
+    return low.startswith('amb_') or low.startswith('ambstream_')
+
+
+def sound_list() -> dict:
+    """The game's ambient sounds: the beds (AmbStream_*) and the point sounds (Amb_*) by group."""
+    try:
+        from companion.biomes import ecology        # every game object (the 3D list holds only drawable ones)
+        templates = ecology._assets().templates
+    except Exception:
+        return dict(beds=[], groups=[])
+    names = sorted({t['name'] for t in templates.values() if _is_sound(t.get('name', ''))}, key=str.lower)
+    beds = [n for n in names if n.lower().startswith('ambstream_')]
+    groups: dict[str, list] = {}
+    for n in names:
+        if not n.lower().startswith('ambstream_'):
+            groups.setdefault(_sound_group(n), []).append(n)
+    order = [g for g, _ in SOUND_GROUPS] + ['Other']
+    return dict(beds=beds, groups=[dict(name=g, sounds=groups[g]) for g in order if g in groups])
+
+
+def sounds_payload(sess: EditorSession) -> dict:
+    """The map's sound bed and its point sounds (with their range where it's set)."""
+    bed, points = None, []
+    for o in sess.objects:
+        tpl = str(o.get('template') or '')
+        if not _is_sound(tpl):
+            continue
+        p = _prop_dict(o)
+        rng = float(p.get('objectSoundAmbientMaxRange') or 0.0) if p.get('objectSoundAmbientCustomized') else 0.0
+        if tpl.lower().startswith('ambstream_'):
+            bed = tpl
+        else:
+            points.append(dict(id=_object_uid(o), template=tpl, x=round(float(o['x']), 1), y=round(float(o['y']), 1),
+                               range=round(rng)))
+    return dict(bed=bed, points=points)
+
+
+def _sound_known(tpl: str) -> bool:
+    try:
+        from companion.biomes import ecology
+        return str(tpl).lower() in ecology._assets().templates
+    except Exception:
+        return False
+
+
+def _do_set_sound_bed(sess: EditorSession, tpl: str) -> str:
+    tpl = str(tpl or '').strip()
+    if tpl and (not tpl.lower().startswith('ambstream_') or not _sound_known(tpl)):
+        raise ValueError(f'{tpl} is not one of the game\'s sound beds.')
+    sess.objects = [o for o in sess.objects if not str(o.get('template') or '').lower().startswith('ambstream_')]
+    if not tpl:
+        return 'The map has no sound bed now (only its point sounds).'
+    reach = math.hypot(sess.ex, sess.ey) / 2
+    sess.objects.append(_new_obj(tpl, sess.ex / 2, sess.ey / 2, layer='Ambience', extra=[
+        ('objectSoundAmbientCustomized', 0, 1),
+        ('objectSoundAmbientMinRange', 2, float(round(reach * .95))),
+        ('objectSoundAmbientMaxRange', 2, float(round(reach * 1.05)))]))
+    return f'Sound bed: {tpl}.'
+
+
+def _do_add_sound(sess: EditorSession, pts: list, tpl: str, reach: float) -> str:
+    tpl = str(tpl or '').strip()
+    if not tpl.lower().startswith('amb_') or not _sound_known(tpl):
+        raise ValueError('Choose one of the game\'s point sounds first.')
+    extra = None
+    if reach and reach > 0:
+        reach = max(50.0, min(3000.0, float(reach)))
+        extra = [('objectSoundAmbientCustomized', 0, 1), ('objectSoundAmbientMinRange', 2, float(round(reach * .6))),
+                 ('objectSoundAmbientMaxRange', 2, float(round(reach)))]
+    placed = 0
+    for x, y in pts:
+        if 0.0 <= x <= sess.ex and 0.0 <= y <= sess.ey:
+            sess.objects.append(_new_obj(tpl, x, y, layer='EditorSound', extra=extra))
+            placed += 1
+    if not placed:
+        raise ValueError('Sounds go inside the playable map.')
+    return f'Placed {tpl}' + (f' x{placed}' if placed > 1 else '') + (f', heard to {round(reach)}' if extra else '') + '.'
+
+
 # ====================================================================== MEASURE AND HEIGHT PROBE
 FOOT_SPEED, HORSE_SPEED = 60.0, 100.0          # game units a second, as the plan's Measure (soldiers, cavalry)
 
@@ -2502,6 +2605,7 @@ def state_payload(project_id: str, project: dict) -> dict:
             'can_undo': len(sess.history) > 0,
             'last_pasted': list(getattr(sess, 'last_pasted', None) or []),
             'marks': markers_payload(sess),
+            'sounds': sounds_payload(sess),
             'can_redo': len(sess.redo_entries) > 0,
             'undo_label': sess.history[-1]['label'] if sess.history else '',
             'redo_label': sess.redo_entries[-1]['label'] if sess.redo_entries else '',
@@ -4579,6 +4683,17 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'set_sound_bed':
+            label = 'Sound Bed'
+            msg = _do_set_sound_bed(sess, str(params.get('template') or ''))
+
+        elif action == 'add_sound':
+            label = 'Sound'
+            sx, sy = _uv_to_world(sess, params['u'], params['v'])
+            pts = [(px, py) for px, py, _ in mirror_points(sx, sy, 0.0, str(params.get('mirror') or 'off'),
+                                                           sess.ex, sess.ey, max(2, len(sess.starts())))]
+            msg = _do_add_sound(sess, pts, str(params.get('template') or ''), float(params.get('range') or 0))
 
         elif action == 'add_waypoints':
             pts = [_uv_to_world(sess, p['u'], p['v']) for p in (params.get('points') or [])]

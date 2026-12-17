@@ -662,6 +662,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      add_sound: 'Click to place the chosen point sound (the ring shows how far it is heard).',
       measure: 'Drag a line (or click one end, then the other) to measure it; hover for the ground\'s height.',
       add_waypoints: 'Click to place a waypoint (Path: click point after point, right-click, then Apply).',
       add_area: 'Drag a loop round the ground the area should cover.',
@@ -841,6 +842,7 @@
     texLoad(false);
     lightLoad();
     markersList();
+    soundLoad();
     $('ed-undo').disabled = !edState.can_undo;
     $('ed-redo').disabled = !edState.can_redo;
     $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
@@ -1539,6 +1541,7 @@
     drawInspectPlan(ctx, toPx);
     drawMarkersPlan(ctx, toPx);
     drawMeasurePlan(ctx, toPx);
+    drawSoundsPlan(ctx, toPx);
 
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
@@ -2496,6 +2499,9 @@
         await runAction('draw_wall', { points: [{ u: startUv[0], v: startUv[1] }, { u: endUv[0], v: endUv[1] }],
           kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
       }
+    } else if (tool === 'add_sound') {
+      await runAction('add_sound', { u: endUv[0], v: endUv[1], template: $('ed-sd-point')?.value || '',
+        range: parseFloat($('ed-sd-range')?.value || '0') });
     } else if (tool === 'add_waypoints') {
       const wk = $('ed-wp-kind')?.value || 'single';
       await runAction('add_waypoints', { points: [{ u: endUv[0], v: endUv[1] }], kind: wk === 'gollum' ? 'gollum' : 'custom',
@@ -3419,6 +3425,71 @@
     return true;
   }
 
+
+  // ------------------------------------------------------------------ Ambient sound
+  // The map's sound bed (one, over the whole map) and its point sounds; shown with their ranges while placing.
+  const snd = { list: null };
+
+  function soundLoad() {
+    if (snd.list) { soundShow(); return; }
+    fetch('/api/editor/sounds').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d) return;
+      snd.list = d;
+      const pt = $('ed-sd-point');
+      if (pt) {
+        pt.innerHTML = d.groups.map((g) => `<optgroup label="${escapeHtml(g.name)}">${g.sounds.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n.replace(/^Amb_/, ''))}</option>`).join('')}</optgroup>`).join('');
+      }
+      soundShow();
+    }).catch(() => {});
+  }
+
+  function soundShow() {
+    const s = edState?.sounds;
+    const bed = $('ed-sd-bed');
+    if (bed && snd.list) {
+      const cur = s?.bed || '';
+      bed.innerHTML = `<option value="">(none)</option>` + snd.list.beds.map((n) => `<option value="${escapeHtml(n)}"${n === cur ? ' selected' : ''}>${escapeHtml(n.replace(/^AmbStream_/, ''))}</option>`).join('');
+    }
+    if ($('ed-sd-info') && s) $('ed-sd-info').textContent = `${s.points.length} point sound${s.points.length === 1 ? '' : 's'} on this map. Inspect Objects moves or removes them.`;
+  }
+
+  function soundWire() {
+    $('ed-sd-bed')?.addEventListener('change', () => runAction('set_sound_bed', { template: $('ed-sd-bed').value }));
+    $('ed-sd-range')?.addEventListener('input', () => {
+      const v = parseFloat($('ed-sd-range').value || '0');
+      if ($('ed-sd-range-out')) $('ed-sd-range-out').textContent = v > 0 ? `${v}` : 'game default';
+      renderCanvas();
+    });
+  }
+
+  function drawSoundsPlan(ctx, toPx) {
+    if (tool !== 'add_sound' || !edState?.sounds) return;
+    const [ex, ey] = ext();
+    const pxPer = Math.abs(toPx(1, 0)[0] - toPx(0, 0)[0]) / ex;
+    ctx.save();
+    for (const p of edState.sounds.points) {
+      const [px, py] = toPx(p.x / ex, 1 - p.y / ey);
+      if (p.range) {
+        ctx.beginPath(); ctx.arc(px, py, p.range * pxPer, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(140,220,200,.35)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(140,220,200,.95)'; ctx.fill();
+    }
+    const r = parseFloat($('ed-sd-range')?.value || '0');
+    if (hoverUv && r > 0) {
+      const [hx, hy] = toPx(hoverUv[0], hoverUv[1]);
+      ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(hx, hy, r * pxPer, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(140,220,200,.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function sounds3d(spec) {
+    if (tool !== 'add_sound' || !edState?.sounds) return;
+    for (const p of edState.sounds.points.slice(0, 400)) spec.rings.push({ x: p.x, y: p.y, r: Math.max(14, p.range || 0), color: 0x8cdcc8, dashed: !!p.range });
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -3448,6 +3519,7 @@
     inspect3d(spec);
     markers3d(spec);
     measure3d(spec);
+    sounds3d(spec);
     if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
       const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
@@ -3910,6 +3982,7 @@
     $('ed-insp-find')?.addEventListener('click', () => inspFind());
     texWire();
     lightWire();
+    soundWire();
     fetch('/api/editor/walls').then((r) => (r.ok ? r.json() : null)).then((d) => {
       const sel = $('ed-wall-kind');
       if (!d || !sel) return;

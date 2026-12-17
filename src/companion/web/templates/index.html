@@ -1264,6 +1264,23 @@
                     </div>
                     <div id="ed-asset-list" class="ed-asset-list"></div>
                   </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Ambient Sound</span>
+                      <button type="button" class="ed-tool-btn" data-tool="add_sound">&#128264; Place Sound</button>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <span class="muted small" title="The background sound over the whole map">Sound bed</span>
+                      <select id="ed-sd-bed" style="flex:1;min-width:0"></select>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <select id="ed-sd-point" style="flex:1;min-width:0" title="The point sound a click places"></select>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Heard to <b id="ed-sd-range-out">game default</b></span><input type="range" id="ed-sd-range" min="0" max="1500" step="25" value="0"></label>
+                    </div>
+                    <div id="ed-sd-info" class="muted small"></div>
+                  </div>
                 </div>
 
                 <!-- TAB 5: RELOCATION, CAVERNS, BIOME BRUSH, WATER, ATMOSPHERE & HEIGHTMAP -->

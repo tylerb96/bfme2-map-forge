@@ -1639,6 +1639,14 @@ def editor_lighting(project_id: str):
     return studio_editor.lighting_payload(project_id, project)
 
 
+@app.get('/api/editor/sounds')
+def editor_sounds():
+    """The game's ambient sounds: sound beds and point sounds by group."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    return studio_editor.sound_list()
+
+
 @app.get('/api/editor/walls')
 def editor_walls():
     """The wall kits and the game's fences, barricades and hedges (the Wall / Fence tool)."""
