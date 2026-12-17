@@ -690,6 +690,17 @@ editor off if you'd rather not have it.
   ship can land), AI farm site, Fortress, or a creep lair of the kind you pick.
 - **AI economy refit** - gives every base the number of AI farm sites you choose, fitted round its
   fortress (useful on custom maps whose computer players build too few farms).
+- **Inspect objects** - every other object on the map: trees, rocks, buildings, props, sounds. Click one
+  (Shift+click adds more, or drag a box round several, or find them by name) to see its name, position,
+  height, angle and size; type new values (or `+20` to add to them) and **Apply** to change them all,
+  Delete removes them. **Ctrl+C** copies the selection and **Ctrl+V** pastes it at the mouse - onto
+  another map too. Gameplay objects (fortresses, sites, lairs, farms, bridges) are shown but stay with
+  Select / Drag, which checks where they go.
+- **Waypoints & areas** - named waypoints (one per click, or a *path*: click point after point,
+  right-click, then Apply, and they are linked in order), Gollum's skirmish spawn points, and named areas
+  (drag a loop round the ground), as Worldbuilder writes them. They are for scripts: skirmish itself reads
+  only the players' starts (which stay with their fortresses) and Gollum's spawn points. The card lists
+  yours, each with a remove button.
 
 **Sculpt & Stamps**
 - **Ground brushes** - *Raise*, *Lower*, *Smooth*, *Flatten*, *Mound*, *Water* (dig down below the
@@ -706,6 +717,10 @@ editor off if you'd rather not have it.
   channel) and *Draw Road* follow a line: drag it, or click point after point and right-click (or
   Enter) when done; then the **Smooth** slider rounds the curve, the points can still be dragged, and
   **Apply** (or Enter, or right-click) makes it.
+- **Measure & height** (or **M**) - hover for the ground's height, slope and kind (water and how deep,
+  cliff) and its texture. Drag a line (or click one end, then the other) for its length, the walk round
+  water and cliffs (or that there is no way round on foot), the rise and the steepest stretch, how long
+  soldiers and cavalry take to march it, and its height profile with the water level.
 - **Landform stamps** - a hill, plateau, crater, basin, lake, island, dunes, canyon or mountain range,
   stamped where you click (drag to size one; a canyon or range follows a line like a road), and the
   **Fortified pocket** - a ring of high ground with one way in, its walls as thick and its gateway as wide
@@ -723,9 +738,30 @@ editor off if you'd rather not have it.
 - **Landmarks & single assets** - search the game's buildings, statues, trees and rocks by name or
   category (tick several kinds at once) and place one; the panel above shows the chosen model in 3D,
   read from your install, to turn and look at before you place it.
+- **Walls & fences** - drag a line (or click corner after corner and right-click) to build one of the
+  game's walls (Men of the West, Dwarven, Elven, Dol Guldur: segments end to end, a tower at every
+  corner, and a gate in the longest stretch if you tick **Gate**) or any of its fences, barricades and
+  hedges, laid end to end. Pieces that would stand in water or on a cliff are left out (the message says
+  how many); a line through a fortress's yard, a site, lair or farm, or one that would close a fortress
+  off from the others, isn't built.
+- **Ambient sound** - the **Sound bed** is the background sound over the whole map (or none); **Place
+  Sound** puts down one of the game's point sounds (water, birds, wind, creatures, villages...) where you
+  click, heard as far as the slider says (or the game's own distance). While placing, the plan shows the
+  map's point sounds and their ranges; Inspect objects moves or removes them.
 
 **World & Relocate**
 - **Move island** - pick up an island and set it down elsewhere, its ports with it.
+- **Sun & light** - a preset (dawn, morning, noon, afternoon, dusk, night) or the sun's bearing and
+  height and the colours of the sunlight and the shade. The 3D view shows it at once; **Apply** writes it
+  into the map, **Revert preview** goes back to the map's own light.
+- **Lake / pond** - drag a loop on higher ground and it becomes a lake with its own water: a shallow
+  shore and a deep middle that armies go round, as in the game. **Depth** sets how deep; the water
+  height is found from the ground round it unless you type one. It isn't made over fortresses, sites,
+  lairs or farms, or where it would sit at the level of the map's own water.
+- **Paint ground texture** - any of the game's ground textures (search them, or pick one already on the
+  map, or **Pick from map** with the eyedropper), painted under the brush with a natural or hard edge;
+  **Only over** (with its own **Pick**) paints over one texture only. Steep cliffs keep their cliff texture. A map holds up to 34
+  textures.
 - **Underground cavern sculptor** (underground maps) - carve a hall or tunnel, fill rock back in, carve a
   chasm, or move a room.
 - **Biome paint** - repaint the ground in another region's look, under the brush or over the whole map
@@ -737,7 +773,18 @@ editor off if you'd rather not have it.
 
 ### Game engine view
 
-On the 3D tab, **Game engine view** (in the bar above the picture, beside Whole map, Go to base and Full
+**Engine view** (on the 3D tab, in the bar above the picture) shows the map as the game engine itself
+draws it (OpenBFME's engine - see *Game view* above), live: the 3D camera moves it, and in the editor
+every tool works over it as in the 3D Builder. The first time it starts the engine and builds the map
+(up to a minute); after an edit the engine builds the map again (about 10 seconds) while the plain 3D view
+shows the edit. Click it again to go back to the plain 3D view; the choice is remembered. Without the
+engine on your PC, the button reads **Get the game engine view** with its size: it downloads the engine
+(about 100 MB) from Map Forge's own release on GitHub, checks it against the size and fingerprint built
+into the app, and installs it for your Windows user (in `%LOCALAPPDATA%\BFME2MapCompanion\engine`;
+uninstalling Map Forge removes it, and it never touches the game). Clicking the button while it
+downloads cancels. An engine from an older Map Forge says **Update the game engine view**.
+
+**Game engine view** (in the same bar, beside Whole map, Go to base and Full
 window) takes a picture of the map as the game engine itself draws
 it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.
 The first picture since Map Forge started takes a while (the engine starts and builds the map, under a
