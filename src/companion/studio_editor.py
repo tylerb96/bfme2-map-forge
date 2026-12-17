@@ -1828,6 +1828,7 @@ def state_payload(project_id: str, project: dict) -> dict:
             'dirty': sess.dirty,
             'edit_count': sess.edit_count,
             'can_undo': len(sess.history) > 0,
+            'last_pasted': list(getattr(sess, 'last_pasted', None) or []),
             'can_redo': len(sess.redo_entries) > 0,
             'undo_label': sess.history[-1]['label'] if sess.history else '',
             'redo_label': sess.redo_entries[-1]['label'] if sess.redo_entries else '',
@@ -3147,6 +3148,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
     protect = bool(params.get('protect_bases', True))
     n_players = max(2, len(sess.starts()))
     edit_seed = int(params.get('_seed') or (101 + sess.rev * 19))
+    sess.last_pasted = []          # the ids a paste made (state_payload), only for the edit that made them
 
     terrain_changed = False
     water_changed = False

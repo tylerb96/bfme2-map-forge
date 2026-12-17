@@ -985,6 +985,20 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Inspect Objects</span>
+                      <button type="button" class="ed-tool-btn" data-tool="inspect" title="Any object: trees, rocks, buildings, props">&#128269; Inspect</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Click any object on the map (trees, rocks, buildings, props), <kbd>Shift</kbd>+click to add more, or drag a box. Type new values and Apply; <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> copy and paste at the cursor (onto other maps too); <kbd>Del</kbd> removes.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <input id="ed-insp-q" type="search" placeholder="Find objects on this map by name" spellcheck="false" style="flex:1">
+                      <button type="button" id="ed-insp-find" class="ghost small-btn">Find</button>
+                    </div>
+                    <div id="ed-insp-found" class="ed-insp-found hidden"></div>
+                    <div id="ed-insp-box" class="ed-selected-box hidden"></div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Add Gameplay Object</span>
                       <span class="muted small">Click Plan to place</span>
                     </div>

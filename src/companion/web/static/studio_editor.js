@@ -641,6 +641,7 @@
       selectedId = null;
       renderSelectedBox();
     }
+    renderInspectBox();
     if ($('ed-pocket-opts')) $('ed-pocket-opts').classList.toggle('hidden', !isPocketTool());
     syncAsset3DPreview();
     const toolHints = {
@@ -652,6 +653,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      inspect: 'Click any object · Shift+click adds · drag a box for many · Ctrl+C / Ctrl+V copy & paste at the cursor · Del removes · Q/E turn.',
     };
     const lfHints = {
       canyon: 'Drag A → B, or left-click chain points & right-click to smooth a meandering canyon.',
@@ -799,6 +801,7 @@
       host?.onEdited?.(data);
       scheduleTacticsRefresh();
       renderCanvas();
+      if (insp.sel.length && !String(action).startsWith('inspect_')) inspRefresh();
       return data;
     } catch (err) {
       host?.toast?.(`Editor error: ${err}`, true);
@@ -1509,6 +1512,8 @@
 
     // 0. Subtle symmetry mirror axis guides whenever Mirror Mode is ON
     drawMirrorGuides(ctx, box);
+
+    drawInspectPlan(ctx, toPx);
 
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
@@ -2389,6 +2394,12 @@
       return;
     }
 
+    if (tool === 'inspect') {
+      await inspPointerUp(startUv, rawEnd, movePx, !!e.shiftKey);
+      renderCanvas();
+      return;
+    }
+
     const pKind = placementKindFor(tool, tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : addTpl));
     if (pKind) {
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
@@ -2692,6 +2703,292 @@
     };
   }
 
+
+  // ------------------------------------------------------------------ Object inspector
+  // Any object on the map (trees, rocks, buildings, props), as Worldbuilder's object properties: click one, Shift+click
+  // to add, drag a box for many, or find them by name; type to change them, Ctrl+C / Ctrl+V to copy and paste at the
+  // cursor (also onto another map), Delete to remove, Q/E to turn. Gameplay objects show, locked to their own tools.
+  const insp = { sel: [], copied: null };
+  try { insp.copied = JSON.parse(localStorage.getItem('forgeObjectClipboard') || 'null'); } catch (_) { insp.copied = null; }
+  const INSPECT_MAX_RINGS = 400;
+  const degOf = (rad) => Math.round(((((rad || 0) * 180) / Math.PI) % 360 + 360) % 360);
+
+  async function inspFetch(query) {
+    if (!projectId) return null;
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/objects?${new URLSearchParams(query)}`);
+      if (!r.ok) {
+        let msg = await r.text();
+        try { msg = JSON.parse(msg).detail || msg; } catch (_) {}
+        host?.toast?.(`Inspector: ${msg}`, true);
+        return null;
+      }
+      return await r.json();
+    } catch (err) {
+      host?.toast?.(`Inspector: ${err}`, true);
+      return null;
+    }
+  }
+
+  function inspSet(rows, add) {
+    if (add) {
+      const have = new Map(insp.sel.map((o) => [o.id, o]));
+      for (const o of rows) {
+        if (have.has(o.id) && rows.length === 1) have.delete(o.id);     // Shift+click on a picked one drops it
+        else have.set(o.id, o);
+      }
+      insp.sel = [...have.values()];
+    } else {
+      insp.sel = rows;
+    }
+    renderInspectBox();
+    renderCanvas();
+  }
+
+  async function inspRefresh() {
+    if (!insp.sel.length) return;
+    const data = await inspFetch({ ids: insp.sel.map((o) => o.id).join(','), limit: 5000 });
+    if (data) { insp.sel = data.objects; renderInspectBox(); renderCanvas(); }
+  }
+
+  async function inspPointerUp(startUv, endUv, movePx, add) {
+    const [ex] = ext();
+    if (movePx < 6) {
+      const [x, y] = uvToW(endUv[0], endUv[1]);
+      const box = viewBox();
+      const r = is3d() ? 45 : Math.max(20, (16 * ex) / Math.max(1, box.w));
+      const data = await inspFetch({ x, y, r, limit: 1 });
+      if (!data) return;
+      if (!data.objects.length) {
+        if (!add) inspSet([], false);
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'No object there. Drag a box to pick everything inside it.';
+        return;
+      }
+      inspSet(data.objects.slice(0, 1), add);
+      return;
+    }
+    const [x0, y0] = uvToW(startUv[0], startUv[1]);
+    const [x1, y1] = uvToW(endUv[0], endUv[1]);
+    const data = await inspFetch({ box: [x0, y0, x1, y1].map((n) => n.toFixed(1)).join(','), limit: 2000 });
+    if (!data) return;
+    inspSet(data.objects, add);
+    if (data.total > data.objects.length && $('ed-status-msg')) {
+      $('ed-status-msg').textContent = `${data.total} objects in the box; the first ${data.objects.length} are picked.`;
+    }
+  }
+
+  function inspFree() { return insp.sel.filter((o) => !o.locked); }
+
+  async function inspApply(set, delta) {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Only gameplay objects are picked: move those with Select.', true); return; }
+    const data = await runAction('inspect_edit', { ids: free.map((o) => o.id), set, delta });
+    if (data) await inspRefresh();
+  }
+
+  async function inspDelete() {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Only gameplay objects are picked: delete those with Select.', true); return; }
+    const data = await runAction('inspect_delete', { ids: free.map((o) => o.id) });
+    if (data) inspSet(insp.sel.filter((o) => o.locked), false);
+  }
+
+  function inspCopy() {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Pick some objects first (gameplay objects are not copied).', true); return; }
+    const cx = free.reduce((a, o) => a + o.x, 0) / free.length;
+    const cy = free.reduce((a, o) => a + o.y, 0) / free.length;
+    insp.copied = free.map((o) => ({ template: o.template, dx: +(o.x - cx).toFixed(1), dy: +(o.y - cy).toFixed(1), z: o.z, angle: o.angle, scale: o.scale }));
+    try { localStorage.setItem('forgeObjectClipboard', JSON.stringify(insp.copied)); } catch (_) {}
+    host?.toast?.(`Copied ${free.length} object${free.length === 1 ? '' : 's'}: Ctrl+V pastes them at the cursor.`);
+    renderInspectBox();
+  }
+
+  async function inspPaste() {
+    if (!insp.copied?.length) { host?.toast?.('Nothing copied yet: pick objects and press Ctrl+C.', true); return; }
+    const uv = hoverUv && hoverUv[0] >= 0 && hoverUv[0] <= 1 && hoverUv[1] >= 0 && hoverUv[1] <= 1 ? hoverUv : [0.5, 0.5];
+    const [x, y] = uvToW(uv[0], uv[1]);
+    const data = await runAction('inspect_paste', { x, y, items: insp.copied });
+    if (data?.last_pasted?.length) {
+      const got = await inspFetch({ ids: data.last_pasted.join(','), limit: 5000 });
+      if (got) inspSet(got.objects, false);
+    }
+  }
+
+  async function inspFind() {
+    const q = ($('ed-insp-q')?.value || '').trim();
+    const out = $('ed-insp-found');
+    if (!out) return;
+    if (!q) { out.classList.add('hidden'); out.innerHTML = ''; return; }
+    const data = await inspFetch({ q, limit: 1 });
+    if (!data) return;
+    out.classList.remove('hidden');
+    if (!data.templates.length) { out.innerHTML = '<p class="muted small">No object on this map matches.</p>'; return; }
+    out.innerHTML = `<p class="muted small">${data.total} match${data.total === 1 ? '' : 'es'} · click a name to pick them all (Shift adds)</p>` +
+      data.templates.slice(0, 40).map((t) => `<button type="button" class="ed-insp-tpl" data-tpl="${escapeHtml(t.template)}">` +
+        `<span>${escapeHtml(t.template)}</span><span class="muted small">${escapeHtml(t.kind)} · ${t.count}</span></button>`).join('');
+    out.querySelectorAll('[data-tpl]').forEach((b) => {
+      b.onclick = async (ev) => {
+        const got = await inspFetch({ q: b.dataset.tpl, limit: 5000 });
+        if (!got) return;
+        if (tool !== 'inspect') setActiveTool('inspect');
+        inspSet(got.objects.filter((o) => o.template === b.dataset.tpl), ev.shiftKey);
+      };
+    });
+  }
+
+  function inspNum(id) {
+    const el = $(id);
+    if (!el || el.value.trim() === '') return null;
+    const n = parseFloat(el.value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function renderInspectBox() {
+    const box = $('ed-insp-box');
+    if (!box) return;
+    const sel = insp.sel;
+    const copied = insp.copied?.length ? `${insp.copied.length} copied · Ctrl+V pastes at the cursor` : '';
+    if (!sel.length) {
+      box.classList.toggle('hidden', !copied);
+      box.innerHTML = copied ? `<p class="muted small" style="margin:0">Nothing picked · ${copied}</p>` : '';
+      return;
+    }
+    box.classList.remove('hidden');
+    const free = inspFree();
+    const locked = sel.length - free.length;
+    const lockNote = locked ? `<p class="muted small ed-insp-lock">${sel.length === 1 ? `This is ${escapeHtml(sel[0].locked)}.` : `${locked} gameplay object${locked === 1 ? '' : 's'} picked: left to their own tools.`}</p>` : '';
+    const copiedNote = copied ? `<p class="muted small" style="margin:.3rem 0 0">${copied}</p>` : '';
+    const buttons = `<div class="ed-inline-row" style="margin-top:.4rem;gap:.3rem;flex-wrap:wrap">
+        <button type="button" id="ed-insp-apply" class="primary small-btn" ${free.length ? '' : 'disabled'} title="Enter">Apply</button>
+        <button type="button" id="ed-insp-copy" class="ghost small-btn" ${free.length ? '' : 'disabled'} title="Ctrl+C">Copy</button>
+        <button type="button" id="ed-insp-paste" class="ghost small-btn" ${insp.copied?.length ? '' : 'disabled'} title="Ctrl+V pastes at the cursor">Paste</button>
+        <button type="button" id="ed-insp-del" class="ghost small-btn danger" ${free.length ? '' : 'disabled'} title="Delete">Delete</button>
+        <button type="button" id="ed-insp-clear" class="ghost small-btn" title="Esc">Clear</button>
+      </div>`;
+    if (sel.length === 1) {
+      const o = sel[0];
+      const dis = o.locked ? 'disabled' : '';
+      box.innerHTML = `
+        <div class="ed-sel-head"><strong>${escapeHtml(o.template)}</strong><span class="muted small">${escapeHtml(o.kind)}${o.owner ? ` · ${escapeHtml(o.owner)}` : ''}</span></div>
+        ${lockNote}
+        <div class="ed-insp-grid">
+          <label class="wide">Object<input id="ed-insp-tpl" type="text" value="${escapeHtml(o.template)}" ${dis} spellcheck="false"></label>
+          <label>X<input id="ed-insp-x" type="number" step="1" value="${o.x}" ${dis}></label>
+          <label>Y<input id="ed-insp-y" type="number" step="1" value="${o.y}" ${dis}></label>
+          <label>Height<input id="ed-insp-z" type="number" step="1" value="${o.z}" ${dis} title="Above the ground"></label>
+          <label>Angle °<input id="ed-insp-ang" type="number" step="5" value="${degOf(o.angle)}" ${dis}></label>
+          <label>Scale<input id="ed-insp-scale" type="number" step="0.05" min="0.1" max="10" value="${o.scale}" ${dis}></label>
+        </div>${copiedNote}${buttons}`;
+    } else {
+      const counts = new Map();
+      for (const o of sel) counts.set(o.template, (counts.get(o.template) || 0) + 1);
+      const list = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+        .map(([t, n]) => `<li><span>${escapeHtml(t)}</span><span class="muted">${n}</span></li>`).join('');
+      box.innerHTML = `
+        <div class="ed-sel-head"><strong>${sel.length} objects</strong><span class="muted small">${counts.size} kind${counts.size === 1 ? '' : 's'}</span></div>
+        <ul class="ed-insp-list">${list}${counts.size > 8 ? `<li class="muted">and ${counts.size - 8} more</li>` : ''}</ul>
+        ${lockNote}
+        <div class="ed-insp-grid">
+          <label>Move X by<input id="ed-insp-dx" type="number" step="10" placeholder="0"></label>
+          <label>Move Y by<input id="ed-insp-dy" type="number" step="10" placeholder="0"></label>
+          <label>Turn by °<input id="ed-insp-dang" type="number" step="15" placeholder="0"></label>
+          <label>Scale ×<input id="ed-insp-dscale" type="number" step="0.1" min="0.1" max="10" placeholder="1"></label>
+          <label class="wide">Replace all with<input id="ed-insp-tpl" type="text" placeholder="another object's name" spellcheck="false"></label>
+        </div>${copiedNote}${buttons}`;
+    }
+    $('ed-insp-apply').onclick = () => {
+      const set = {};
+      const delta = {};
+      const tpl = ($('ed-insp-tpl')?.value || '').trim();
+      if (sel.length === 1) {
+        const o = sel[0];
+        if (tpl && tpl !== o.template) set.template = tpl;
+        const x = inspNum('ed-insp-x'), y = inspNum('ed-insp-y'), z = inspNum('ed-insp-z');
+        const a = inspNum('ed-insp-ang'), sc = inspNum('ed-insp-scale');
+        if (x !== null && Math.abs(x - o.x) > 0.05) set.x = x;
+        if (y !== null && Math.abs(y - o.y) > 0.05) set.y = y;
+        if (z !== null && Math.abs(z - o.z) > 0.05) set.z = z;
+        if (a !== null && a !== degOf(o.angle)) set.angle = (a * Math.PI) / 180;
+        if (sc !== null && Math.abs(sc - o.scale) > 1e-3) set.scale = sc;
+      } else {
+        if (tpl) set.template = tpl;
+        const dx = inspNum('ed-insp-dx'), dy = inspNum('ed-insp-dy'), da = inspNum('ed-insp-dang'), ds = inspNum('ed-insp-dscale');
+        if (dx) delta.x = dx;
+        if (dy) delta.y = dy;
+        if (da) delta.angle = (da * Math.PI) / 180;
+        if (ds && ds !== 1) delta.scale = ds;
+      }
+      if (!Object.keys(set).length && !Object.keys(delta).length) { host?.toast?.('Nothing changed yet: type a new value first.'); return; }
+      inspApply(set, delta);
+    };
+    box.querySelectorAll('.ed-insp-grid input').forEach((el) => {
+      el.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('ed-insp-apply')?.click(); } };
+    });
+    $('ed-insp-copy').onclick = inspCopy;
+    $('ed-insp-paste').onclick = inspPaste;
+    $('ed-insp-del').onclick = inspDelete;
+    $('ed-insp-clear').onclick = () => inspSet([], false);
+  }
+
+  function drawInspectPlan(ctx, toPx) {
+    if (tool !== 'inspect') return;
+    const [ex, ey] = ext();
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    for (const o of insp.sel.slice(0, 3000)) {
+      const [px, py] = toPx(o.x / ex, 1 - o.y / ey);
+      ctx.strokeStyle = o.locked ? 'rgba(255,190,90,.95)' : 'rgba(127,211,255,.95)';
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (pointerDown && dragStartUv && dragCurUv) {
+      const [ax, ay] = toPx(dragStartUv[0], dragStartUv[1]);
+      const [bx, by] = toPx(dragCurUv[0], dragCurUv[1]);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(127,211,255,.95)';
+      ctx.fillStyle = 'rgba(127,211,255,.10)';
+      ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+      ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    }
+    ctx.restore();
+  }
+
+  function inspect3d(spec) {
+    if (tool !== 'inspect') return;
+    for (const o of insp.sel.slice(0, INSPECT_MAX_RINGS)) {
+      spec.rings.push({ x: o.x, y: o.y, r: Math.max(18, 22 * (o.scale || 1)), color: o.locked ? 0xffbe5a : 0x7fd3ff });
+    }
+    if (pointerDown && dragStartUv && dragCurUv) {
+      const [ax, ay] = uvToW(dragStartUv[0], dragStartUv[1]);
+      const [bx, by] = uvToW(dragCurUv[0], dragCurUv[1]);
+      spec.lines.push({ pts: [[ax, ay], [bx, ay], [bx, by], [ax, by], [ax, ay]], color: 0x7fd3ff, dashed: true });
+    }
+  }
+
+  function inspectKeys(e) {
+    if (tool !== 'inspect') return false;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === 'c') { e.preventDefault(); inspCopy(); return true; }
+    if (mod && k === 'v') { e.preventDefault(); inspPaste(); return true; }
+    if (mod && k === 'a') {
+      e.preventDefault();
+      const [ex, ey] = ext();
+      inspFetch({ box: `0,0,${ex},${ey}`, limit: 5000 }).then((d) => d && inspSet(d.objects, false));
+      return true;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && insp.sel.length) { e.preventDefault(); inspDelete(); return true; }
+    if (e.key === 'Escape' && insp.sel.length) { e.preventDefault(); inspSet([], false); return true; }
+    if ((k === 'q' || k === 'e') && !mod && inspFree().length) {
+      e.preventDefault();
+      inspApply({}, { angle: ((k === 'e' ? 15 : -15) * Math.PI) / 180 });
+      return true;
+    }
+    return false;
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -2718,6 +3015,7 @@
       const r = o.kind === 'base' ? 150 : (o.kind === 'bridge' ? 90 : (o.kind === 'scene' ? 120 : 60));
       spec.rings.push({ x: o.x, y: o.y, r, color: id === selectedId ? 0x7fd3ff : 0xffffff, dashed: id !== selectedId });
     }
+    inspect3d(spec);
     if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
       const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
@@ -3050,6 +3348,7 @@
       runAction('redo');
       return true;
     }
+    if (inspectKeys(e)) return true;
     if (e.key === 'Enter' && polyPhase !== 'idle') {
       e.preventDefault();
       if (polyPhase === 'chaining' && polyPts.length >= 2) {
@@ -3169,6 +3468,8 @@
     $('edit-map-btn')?.addEventListener('click', () => (active ? exit() : enter()));
     $('ed-exit-btn')?.addEventListener('click', exit);
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
+    $('ed-insp-find')?.addEventListener('click', () => inspFind());
+    $('ed-insp-q')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inspFind(); } });
     $('ed-redo')?.addEventListener('click', () => runAction('redo'));
     $('ed-reset-btn')?.addEventListener('click', () => runAction('reset_all'));
     $('ed-compare-btn')?.addEventListener('click', toggleCompare);

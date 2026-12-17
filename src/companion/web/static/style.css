@@ -3769,3 +3769,15 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .esnap-thumb img { width: 7.2rem; height: 4.5rem; object-fit: cover; border-radius: 2px; display: block; }
 .esnap-thumb.active { border-color: var(--gold); color: var(--gold-pale); }
 .esnap-thumb:hover { border-color: var(--gold-dim); }
+
+/* Object inspector (editor) */
+.ed-insp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: .3rem .45rem; margin-top: .35rem; }
+.ed-insp-grid label { display: flex; flex-direction: column; font-size: .78rem; color: var(--muted, #9aa); gap: .12rem; }
+.ed-insp-grid label.wide { grid-column: 1 / -1; }
+.ed-insp-grid input { width: 100%; min-width: 0; }
+.ed-insp-list { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .8rem; max-height: 9rem; overflow: auto; }
+.ed-insp-list li { display: flex; justify-content: space-between; gap: .5rem; }
+.ed-insp-lock { color: #ffbe5a; margin: .3rem 0 0; }
+.ed-insp-found { margin-top: .35rem; max-height: 12rem; overflow: auto; display: flex; flex-direction: column; gap: .15rem; }
+.ed-insp-tpl { display: flex; justify-content: space-between; gap: .5rem; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: .15rem .35rem; color: inherit; cursor: pointer; font-size: .8rem; }
+.ed-insp-tpl:hover { border-color: rgba(127,211,255,.6); background: rgba(127,211,255,.08); }
