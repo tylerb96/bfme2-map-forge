@@ -831,6 +831,7 @@
   function syncStateUi() {
     if (!edState) return;
     texLoad(false);
+    lightLoad();
     $('ed-undo').disabled = !edState.can_undo;
     $('ed-redo').disabled = !edState.can_redo;
     $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
@@ -3133,6 +3134,74 @@
     rad?.addEventListener('input', () => { if ($('ed-trad-out')) $('ed-trad-out').textContent = rad.value; renderCanvas(); });
   }
 
+
+  // ------------------------------------------------------------------ Sun and light
+  // The map's sun: presets (dawn ... night) and its bearing, height and colours; the 3D view previews before Apply.
+  const light = { data: null, pid: null };
+  const hexOf = (rgb) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+  function lightValues() {
+    return {
+      azimuth: parseFloat($('ed-light-az')?.value || '230'), elevation: parseFloat($('ed-light-el')?.value || '38'),
+      sun: rgbOf($('ed-light-sun')?.value || '#c7b89e'), ambient: rgbOf($('ed-light-amb')?.value || '#33363d'),
+    };
+  }
+
+  function lightShow(v) {
+    if ($('ed-light-az')) $('ed-light-az').value = String(Math.round(v.azimuth));
+    if ($('ed-light-el')) $('ed-light-el').value = String(Math.round(v.elevation));
+    if ($('ed-light-sun')) $('ed-light-sun').value = hexOf(v.sun);
+    if ($('ed-light-amb')) $('ed-light-amb').value = hexOf(v.ambient);
+    lightLabels();
+  }
+
+  function lightLabels() {
+    const az = Math.round(parseFloat($('ed-light-az')?.value || '0'));
+    const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(az / 45) % 8];
+    if ($('ed-light-az-out')) $('ed-light-az-out').textContent = `${az}° (${compass})`;
+    if ($('ed-light-el-out')) $('ed-light-el-out').textContent = `${Math.round(parseFloat($('ed-light-el')?.value || '0'))}°`;
+  }
+
+  function lightPreview() {
+    const v = lightValues();
+    const a = (v.azimuth * Math.PI) / 180, e = (Math.max(2, v.elevation) * Math.PI) / 180;
+    const dir = [-Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), -Math.sin(e)];
+    const sun = { terrain: { ambient: v.ambient, diffuse: v.sun, direction: dir },
+      objects: { ambient: v.ambient, diffuse: v.sun.map((c) => Math.min(1, c * 1.1)), direction: dir } };
+    (h3d || (typeof view3d !== 'undefined' ? view3d?.handle : null))?.previewSun?.(sun);
+  }
+
+  async function lightLoad() {
+    if (!projectId) return;
+    if (light.pid === projectId && light.data) return;
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/lighting`);
+      if (!r.ok) return;
+      light.data = await r.json();
+      light.pid = projectId;
+    } catch (_) { return; }
+    const box = $('ed-light-presets');
+    if (box) {
+      box.innerHTML = Object.keys(light.data.presets).map((k) => `<button type="button" class="ghost small-btn" data-light="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('');
+      box.querySelectorAll('[data-light]').forEach((b) => {
+        b.onclick = () => { lightShow(light.data.presets[b.dataset.light]); lightPreview(); light.preset = b.dataset.light; };
+      });
+    }
+    lightShow(light.data);
+  }
+
+  function lightWire() {
+    ['ed-light-az', 'ed-light-el', 'ed-light-sun', 'ed-light-amb'].forEach((id) => {
+      $(id)?.addEventListener('input', () => { light.preset = ''; lightLabels(); lightPreview(); });
+    });
+    $('ed-light-apply')?.addEventListener('click', async () => {
+      const data = await runAction('set_lighting', { ...lightValues(), preset: light.preset || '' });
+      if (data) { light.data = null; light.pid = null; lightLoad(); }
+    });
+    $('ed-light-reset')?.addEventListener('click', () => { if (light.data) lightShow(light.data); (h3d || (typeof view3d !== 'undefined' ? view3d?.handle : null))?.previewSun?.(null); });
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -3616,6 +3685,7 @@
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
     $('ed-insp-find')?.addEventListener('click', () => inspFind());
     texWire();
+    lightWire();
     fetch('/api/editor/walls').then((r) => (r.ok ? r.json() : null)).then((d) => {
       const sel = $('ed-wall-kind');
       if (!d || !sel) return;

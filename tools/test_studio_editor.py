@@ -953,6 +953,25 @@ def main() -> int:
               and all(o['template'] == 'ShireFence01' for o in f_objs) and 20 < f_gap < 45 and yard_refused,
               f'wall={sorted(set(w_tpls))} x{len(w_tpls)}, fences={len(f_objs)} gap={f_gap:.1f}, yard_refused={yard_refused}')
 
+        # Sun and light: a preset and a typed sun land in the map's lighting (read back the same), the 3D scene follows,
+        # undo restores
+        proj_lt = _make_project(tmp / 'light', below=False)
+        if 'GlobalLighting' not in {proj_lt['result'].map.names[c.name_id] for c in proj_lt['result'].map.chunks}:
+            studio_editor.apply_action('light', proj_lt, 'set_atmosphere', {'atmosphere': 'clear'})
+        lt0 = studio_editor.lighting_payload('light', proj_lt)
+        studio_editor.apply_action('light', proj_lt, 'set_lighting', {'preset': 'dusk'})
+        lt1 = studio_editor.lighting_payload('light', proj_lt)
+        studio_editor.apply_action('light', proj_lt, 'set_lighting', {'azimuth': 45, 'elevation': 60, 'sun': [0.9, 0.9, 0.9], 'ambient': [0.3, 0.3, 0.3]})
+        lt2 = studio_editor.lighting_payload('light', proj_lt)
+        sc_lt, _ = _sc.build(proj_lt['result'].map)
+        studio_editor.apply_action('light', proj_lt, 'undo', {})
+        lt3 = studio_editor.lighting_payload('light', proj_lt)
+        check('sun and light: a preset and typed values reach the map and its 3D scene, undo restores',
+              (lt1['azimuth'], lt1['elevation']) == (272, 11) and abs(lt1['sun'][2] - 0.36) < 0.01
+              and (lt2['azimuth'], lt2['elevation']) == (45, 60) and abs(sc_lt['sun']['terrain']['ambient'][0] - 0.3) < 0.01
+              and (lt3['azimuth'], lt3['elevation']) == (272, 11),
+              f'before={lt0}, dusk={lt1}, typed={lt2}, undone={lt3}')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

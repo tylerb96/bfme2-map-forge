@@ -1117,6 +1117,21 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
   });
   canvas.addEventListener('pointerleave', () => tip.classList.add('hidden'));
 
+  // The sun on the ground, the water and the objects (a reloaded scene's, or the editor's lighting preview).
+  function applySun(sun) {
+    const nextSun = toThree(sun.terrain.direction).multiplyScalar(-1).normalize();
+    terrainMat.uniforms.sunDir.value.copy(nextSun);
+    terrainMat.uniforms.ambient.value.set(...sun.terrain.ambient);
+    terrainMat.uniforms.diffuse.value.set(...sun.terrain.diffuse);
+    waterUniforms.sunDir.value.copy(nextSun);
+    waterUniforms.ambient.value.set(...sun.terrain.ambient);
+    waterUniforms.diffuse.value.set(...sun.terrain.diffuse);
+    objSun.color.set(...sun.objects.diffuse);
+    objSun.position.copy(toThree(sun.objects.direction).multiplyScalar(-1));
+    objAmb.color.set(...sun.objects.ambient);
+    dirty = true;
+  }
+
   // Raycaster for 3D Builder terrain & water picking
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -1490,16 +1505,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     world.background = nextFogCol.clone().lerp(new THREE.Color(0.55, 0.65, 0.78), scene.fog.name === 'underground' ? 0 : 0.35);
     world.fog.color.copy(nextFogCol);
     fogUniforms.fogColor.value.copy(nextFogCol);
-    const nextSun = toThree(scene.sun.terrain.direction).multiplyScalar(-1).normalize();
-    terrainMat.uniforms.sunDir.value.copy(nextSun);
-    terrainMat.uniforms.ambient.value.set(...scene.sun.terrain.ambient);
-    terrainMat.uniforms.diffuse.value.set(...scene.sun.terrain.diffuse);
-    waterUniforms.sunDir.value.copy(nextSun);
-    waterUniforms.ambient.value.set(...scene.sun.terrain.ambient);
-    waterUniforms.diffuse.value.set(...scene.sun.terrain.diffuse);
-    objSun.color.set(...scene.sun.objects.diffuse);
-    objSun.position.copy(toThree(scene.sun.objects.direction).multiplyScalar(-1));
-    objAmb.color.set(...scene.sun.objects.ambient);
+    applySun(scene.sun);
 
     // Rebuild water, objects, roads, bridges, and markers
     rebuildWater();
@@ -1640,6 +1646,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     isCameraOnly() { return rts.cameraOnly; },
     pickGround,
     pickEditableObject,
+    previewSun(sun) { applySun(sun || scene.sun); },
     heightAt(x, y) { return heightAt(x, y); },
     setEditorVisuals,
     previewBrushStroke,

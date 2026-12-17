@@ -1858,6 +1858,80 @@ def _do_add_pond(project: dict, sess: EditorSession, polys: list[list[tuple[floa
     return f'Made {len(made)} pond{"s" if len(made) != 1 else ""} (water at {levels}).'
 
 
+# ====================================================================== SUN AND LIGHT
+# Worldbuilder's global lighting, simply: where the sun stands (compass bearing, height above the horizon), its colour
+# and the shade's (ambient) colour, written to the map's GlobalLighting for its time of day; the fill lights stay.
+LIGHT_PRESETS = {
+    'dawn': dict(azimuth=90, elevation=14, sun=(1.00, 0.72, 0.50), ambient=(0.22, 0.20, 0.25)),
+    'morning': dict(azimuth=120, elevation=35, sun=(0.95, 0.88, 0.75), ambient=(0.22, 0.23, 0.26)),
+    'noon': dict(azimuth=180, elevation=64, sun=(0.86, 0.85, 0.80), ambient=(0.26, 0.27, 0.30)),
+    'afternoon': dict(azimuth=230, elevation=38, sun=(0.78, 0.72, 0.62), ambient=(0.20, 0.21, 0.24)),
+    'dusk': dict(azimuth=272, elevation=11, sun=(1.00, 0.56, 0.36), ambient=(0.20, 0.16, 0.22)),
+    'night': dict(azimuth=300, elevation=48, sun=(0.34, 0.42, 0.62), ambient=(0.10, 0.12, 0.19)),
+}
+
+
+def _sun_vector(azimuth: float, elevation: float) -> tuple[float, float, float]:
+    """The direction sunlight travels (map x east, y north, z up) from a sun at that compass bearing and height."""
+    a, e = math.radians(azimuth), math.radians(max(2.0, min(89.0, elevation)))
+    return (-math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), -math.sin(e))
+
+
+def _lighting_value(m):
+    from mapworkshop.formats import lighting
+    c = m.chunk('GlobalLighting')
+    return lighting.decode(c.data, c.version), c.version
+
+
+def lighting_payload(project_id: str, project: dict) -> dict:
+    """The sun of the map's time of day: bearing, height, sun and shade colours (0-1), and the presets."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        try:
+            value, _ = _lighting_value(project['result'].map)
+            tod = int(value.get('time_of_day') or 2)
+            cfg = value['configurations'][max(0, min(3, tod - 1))]
+            sun = next(l for l in cfg if l['target'] == 'terrain' and l['light_index'] == 0)
+            dx, dy, dz = (float(v) for v in sun['direction'])
+            flat = math.hypot(dx, dy)
+            az = (math.degrees(math.atan2(-dx, -dy)) + 360.0) % 360.0
+            el = math.degrees(math.atan2(-dz, flat)) if flat or dz else 45.0
+            out = dict(azimuth=round(az), elevation=round(el), sun=[round(float(v), 3) for v in sun['diffuse']],
+                       ambient=[round(float(v), 3) for v in sun['ambient']], time_of_day=tod)
+        except Exception:
+            out = dict(azimuth=230, elevation=38, sun=[0.78, 0.72, 0.62], ambient=[0.2, 0.21, 0.24], time_of_day=2)
+    out['presets'] = {k: dict(v, sun=list(v['sun']), ambient=list(v['ambient'])) for k, v in LIGHT_PRESETS.items()}
+    return out
+
+
+def _do_set_lighting(project: dict, sess: EditorSession, params: dict) -> str:
+    from mapworkshop.formats import lighting
+    m = project['result'].map
+    names = {m.names[c.name_id] for c in m.chunks}
+    if 'GlobalLighting' not in names:
+        raise ValueError('This map has no lighting to change.')
+    preset = LIGHT_PRESETS.get(str(params.get('preset') or ''))
+    pick = lambda key, default: params[key] if params.get(key) is not None else (preset or {}).get(key, default)
+    az = float(pick('azimuth', 230)) % 360.0
+    el = max(2.0, min(89.0, float(pick('elevation', 38))))
+    sun = [max(0.0, min(1.0, float(v))) for v in pick('sun', (0.78, 0.72, 0.62))][:3]
+    amb = [max(0.0, min(1.0, float(v))) for v in pick('ambient', (0.2, 0.21, 0.24))][:3]
+    if len(sun) != 3 or len(amb) != 3:
+        raise ValueError('A colour needs red, green and blue.')
+    value, version = _lighting_value(m)
+    direction = _sun_vector(az, el)
+    for cfg in value['configurations']:                 # every time slot: the map looks the same whichever is used
+        for light in cfg:
+            if light['light_index'] != 0:
+                continue
+            light['direction'] = direction
+            light['ambient'] = tuple(amb)
+            light['diffuse'] = tuple(sun) if light['target'] == 'terrain' else tuple(min(1.0, v * 1.1) for v in sun)
+    m.chunk('GlobalLighting').data = lighting.encode(value, version)
+    sess.lighting_bytes = _chunk_bytes(m, 'GlobalLighting')
+    return f'Sun set: bearing {round(az)}°, {round(el)}° up.'
+
+
 # ====================================================================== WALLS AND FENCES
 # Worldbuilder's wall and fence lines: a chain wall (the game's own wall kits, mapkit.walls: segments end to end, a
 # hub at every corner, a gate where asked) or a fence (any of the game's fences, barricades and hedges, end to end).
@@ -4255,6 +4329,10 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'set_lighting':
+            label = 'Sun & Light' + (f" ({str(params.get('preset')).title()})" if params.get('preset') else '')
+            msg = _do_set_lighting(project, sess, params)
 
         elif action == 'draw_wall':
             raw = params.get('points') or []

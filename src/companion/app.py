@@ -1618,6 +1618,16 @@ class EngineLiveCamera(BaseModel):
     height: int | None = None
 
 
+@app.get('/api/projects/{project_id}/editor/lighting')
+def editor_lighting(project_id: str):
+    """The map's sun (bearing, height, colours) and the lighting presets."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.lighting_payload(project_id, project)
+
+
 @app.get('/api/editor/walls')
 def editor_walls():
     """The wall kits and the game's fences, barricades and hedges (the Wall / Fence tool)."""

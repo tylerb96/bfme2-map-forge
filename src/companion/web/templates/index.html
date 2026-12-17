@@ -1260,6 +1260,24 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Sun &amp; Light</span>
+                      <span class="muted small">previews in 3D</span>
+                    </div>
+                    <div class="ed-inline-row ed-light-presets" id="ed-light-presets" style="flex-wrap:wrap;gap:.25rem"></div>
+                    <div class="ed-sliders">
+                      <label><span>Sun bearing <b id="ed-light-az-out">230&deg;</b></span><input type="range" id="ed-light-az" min="0" max="359" step="1" value="230"></label>
+                      <label><span>Sun height <b id="ed-light-el-out">38&deg;</b></span><input type="range" id="ed-light-el" min="3" max="88" step="1" value="38"></label>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <label class="ed-inline-ctrl" title="The sunlight's colour"><span>Sun</span><input type="color" id="ed-light-sun" value="#c7b89e"></label>
+                      <label class="ed-inline-ctrl" title="The colour of the shade"><span>Shade</span><input type="color" id="ed-light-amb" value="#33363d"></label>
+                      <button type="button" id="ed-light-apply" class="primary small-btn">Apply</button>
+                      <button type="button" id="ed-light-reset" class="ghost small-btn" title="Back to the map's own light">Revert preview</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Lake / Pond</span>
                       <button type="button" class="ed-tool-btn" data-tool="add_pond">&#128167; Draw Pond</button>
                     </div>
