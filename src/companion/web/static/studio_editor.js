@@ -24,6 +24,20 @@
   let cavernMode = 'carve_hall';
   let selectedAsset = 'ShireMill';
   let sceneVariant = null;
+  let selectedSceneId = null;
+  let sceneMatches = [];
+  let sceneViewAll = false;
+  let assetViewAll = false;
+  const selectedCultures = new Set();
+  const selectedKinds = new Set();
+  const selectedAssetCats = new Set();
+  let sceneSearchTimer = null;
+
+  // Live 3D W3D Asset / Scene Diorama Previewer
+  let preview3d = null;
+  let preview3dLoading = null;
+  let preview3dCollapsed = false;
+  let lastPreviewKey = '';
 
   let selectedId = null;
   let hoveredId = null;
@@ -301,16 +315,35 @@
     if ($('ed-biome-region') && !$('ed-biome-region').options.length) {
       $('ed-biome-region').innerHTML = regOpts;
     }
-    // Curated scene dropdowns
-    if ($('ed-scene-culture') && !$('ed-scene-culture').options.length) {
-      $('ed-scene-culture').innerHTML = catalog.scene_cultures.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c[0].toUpperCase() + c.slice(1))}</option>`).join('');
-      $('ed-scene-culture').value = catalog.scene_cultures.includes('rohan') ? 'rohan' : (catalog.scene_cultures[0] || '');
-    }
-    if ($('ed-scene-kind') && !$('ed-scene-kind').options.length) {
-      $('ed-scene-kind').innerHTML = catalog.scene_kinds.map((k) => `<option value="${escapeHtml(k)}">${escapeHtml(k[0].toUpperCase() + k.slice(1))}</option>`).join('');
-      $('ed-scene-kind').value = catalog.scene_kinds.includes('village') ? 'village' : (catalog.scene_kinds[0] || '');
-    }
-    updateSceneCount();
+    // Multi-select dropdowns for Curated Scenes (Cultures & Types) + Asset Categories
+    const cultureCounts = {};
+    const kindCounts = {};
+    Object.entries(catalog.scene_counts || {}).forEach(([kc, n]) => {
+      const [k, c] = kc.split('|');
+      if (c) cultureCounts[c] = (cultureCounts[c] || 0) + n;
+      if (k) kindCounts[k] = (kindCounts[k] || 0) + n;
+    });
+    buildMultiSelect(
+      'ed-ms-culture', 'Cultures',
+      (catalog.scene_cultures || []).map((c) => ({ value: c, label: c[0].toUpperCase() + c.slice(1), count: cultureCounts[c] || 0 })),
+      selectedCultures,
+      () => { selectedSceneId = null; sceneVariant = null; fetchScenes(); },
+    );
+    buildMultiSelect(
+      'ed-ms-kind', 'Types',
+      (catalog.scene_kinds || []).map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1), count: kindCounts[k] || 0 })),
+      selectedKinds,
+      () => { selectedSceneId = null; sceneVariant = null; fetchScenes(); },
+    );
+    const catCounts = {};
+    (catalog.assets || []).forEach((a) => { catCounts[a.category] = (catCounts[a.category] || 0) + 1; });
+    buildMultiSelect(
+      'ed-ms-asset-cat', 'Categories',
+      (catalog.asset_categories || Object.keys(catCounts)).map((cat) => ({ value: cat, label: cat, count: catCounts[cat] || 0 })),
+      selectedAssetCats,
+      () => renderAssetList($('ed-asset-search')?.value || ''),
+    );
+    fetchScenes();
     // Single asset list
     renderAssetList('');
     // Atmosphere buttons
@@ -326,23 +359,166 @@
     wireToolButtons();
   }
 
-  function updateSceneCount() {
+  function closeAllMultiSelects(exceptId = null) {
+    ['ed-ms-culture-pop', 'ed-ms-kind-pop', 'ed-ms-asset-cat-pop'].forEach((id) => {
+      if (id !== exceptId) $(id)?.classList.add('hidden');
+    });
+  }
+
+  function buildMultiSelect(prefix, title, options, selectedSet, onChange) {
+    const btn = $(`${prefix}-btn`);
+    const pop = $(`${prefix}-pop`);
+    if (!btn || !pop) return;
+
+    const refreshBtn = () => {
+      const n = selectedSet.size;
+      if (n === 0) {
+        btn.textContent = `${title}: All`;
+        btn.classList.remove('has-filter');
+      } else if (n === 1) {
+        const only = [...selectedSet][0];
+        const opt = options.find((o) => o.value === only);
+        btn.textContent = `${title}: ${opt ? opt.label : only}`;
+        btn.classList.add('has-filter');
+      } else {
+        btn.textContent = `${title}: ${n} selected`;
+        btn.classList.add('has-filter');
+      }
+    };
+
+    const renderPop = () => {
+      pop.innerHTML = `
+        <div class="ed-ms-pop-head">
+          <button type="button" class="ghost small-btn" data-ms-act="all">All</button>
+          <button type="button" class="ghost small-btn" data-ms-act="clear">Clear</button>
+        </div>
+        <div class="ed-ms-pop-list">
+          ${options.map((o) => `
+            <label class="ed-ms-opt">
+              <input type="checkbox" value="${escapeHtml(o.value)}" ${selectedSet.has(o.value) ? 'checked' : ''}>
+              <span>${escapeHtml(o.label)}</span>
+              ${o.count !== undefined ? `<em>${o.count}</em>` : ''}
+            </label>`).join('')}
+        </div>`;
+      pop.querySelector('[data-ms-act="all"]').onclick = (e) => {
+        e.stopPropagation();
+        selectedSet.clear();
+        renderPop();
+        refreshBtn();
+        onChange();
+      };
+      pop.querySelector('[data-ms-act="clear"]').onclick = (e) => {
+        e.stopPropagation();
+        selectedSet.clear();
+        renderPop();
+        refreshBtn();
+        onChange();
+      };
+      pop.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.onchange = (e) => {
+          e.stopPropagation();
+          if (cb.checked) selectedSet.add(cb.value);
+          else selectedSet.delete(cb.value);
+          refreshBtn();
+          onChange();
+        };
+      });
+    };
+
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const willOpen = pop.classList.contains('hidden');
+      closeAllMultiSelects(willOpen ? `${prefix}-pop` : null);
+      if (willOpen) renderPop();
+      pop.classList.toggle('hidden', !willOpen);
+    };
+    pop.onclick = (e) => e.stopPropagation();
+    refreshBtn();
+  }
+
+  async function fetchScenes() {
     if (!catalog) return;
-    const c = $('ed-scene-culture')?.value || '';
-    const k = $('ed-scene-kind')?.value || '';
-    const n = (catalog.scene_counts || {})[`${k}|${c}`] || 0;
-    if ($('ed-scene-count')) {
-      $('ed-scene-count').textContent = n > 0
-        ? `${n} matches (${catalog.total_scenes} total)`
-        : `0 exact · auto-fallback (${catalog.total_scenes} total)`;
+    const q = ($('ed-scene-search')?.value || '').trim();
+    const qs = new URLSearchParams();
+    if (selectedCultures.size) qs.set('cultures', [...selectedCultures].join(','));
+    if (selectedKinds.size) qs.set('kinds', [...selectedKinds].join(','));
+    if (q) qs.set('q', q);
+    qs.set('limit', sceneViewAll ? '3500' : '80');
+    try {
+      const res = await fetch(`/api/editor/scenes?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      sceneMatches = data.items || [];
+      if ($('ed-scene-count')) {
+        $('ed-scene-count').textContent = `${data.total_matches} matches (${data.total_scenes} total)`;
+      }
+      if (!selectedSceneId || !sceneMatches.some((s) => s.id === selectedSceneId)) {
+        selectedSceneId = sceneMatches.length ? sceneMatches[0].id : null;
+      }
+      renderSceneList(data.total_matches);
+      if (tool === 'stamp_scene') syncAsset3DPreview();
+    } catch (_) {}
+  }
+
+  function renderSceneList(totalMatches = sceneMatches.length) {
+    const box = $('ed-scene-list');
+    if (!box) return;
+    box.classList.toggle('expanded', sceneViewAll);
+    if ($('ed-scene-view-all')) {
+      $('ed-scene-view-all').textContent = sceneViewAll ? 'Compact' : `View all (${totalMatches})`;
+      $('ed-scene-view-all').classList.toggle('on', sceneViewAll);
     }
+    if (!sceneMatches.length) {
+      box.innerHTML = '<div class="muted small" style="padding:.4rem">No matching scenes — clear search or select more filters.</div>';
+      return;
+    }
+    // Cap initial DOM nodes to 350 even in View All unless searching, with a Load More footer if huge
+    const cap = sceneViewAll ? Math.min(sceneMatches.length, 450) : Math.min(sceneMatches.length, 80);
+    const slice = sceneMatches.slice(0, cap);
+    box.innerHTML = slice.map((s) => `
+      <button type="button" class="ed-scene-item ${tool === 'stamp_scene' && selectedSceneId === s.id ? 'active' : ''}" data-sid="${escapeHtml(s.id)}">
+        <div class="ed-scene-item-top">
+          <span>${escapeHtml(s.label)}</span>
+          <em class="muted small">${s.pieces} pcs · r${Math.round(s.radius)}u</em>
+        </div>
+        <div class="ed-scene-item-sub">${escapeHtml(s.summary || `${s.culture} ${s.kind}`)}</div>
+      </button>`).join('')
+      + (sceneMatches.length > cap
+        ? `<div class="muted small" style="padding:.35rem;text-align:center">Showing ${cap} of ${totalMatches} matches — narrow with search or Cultures/Types filters</div>`
+        : '');
+    box.querySelectorAll('.ed-scene-item').forEach((btn) => {
+      btn.onclick = () => {
+        selectedSceneId = btn.dataset.sid;
+        const sc = sceneMatches.find((x) => x.id === selectedSceneId);
+        if (sc) {
+          sceneVariant = sc.variant;
+          if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${sc.variant + 1}`;
+        }
+        setActiveTool('stamp_scene');
+        renderSceneList(totalMatches);
+        syncAsset3DPreview();
+      };
+    });
   }
 
   function renderAssetList(query) {
     const box = $('ed-asset-list');
     if (!box || !catalog) return;
-    const q = (query || '').trim().toLowerCase();
-    const list = catalog.assets.filter((a) => !q || a.label.toLowerCase().includes(q) || a.category.toLowerCase().includes(q) || a.template.toLowerCase().includes(q));
+    const tokens = (query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = catalog.assets.filter((a) => {
+      if (selectedAssetCats.size && !selectedAssetCats.has(a.category)) return false;
+      if (!tokens.length) return true;
+      const blob = `${a.label} ${a.category} ${a.template}`.toLowerCase();
+      return tokens.every((t) => blob.includes(t));
+    });
+    if ($('ed-asset-count')) {
+      $('ed-asset-count').textContent = `${list.length} / ${catalog.assets.length} assets`;
+    }
+    box.classList.toggle('expanded', assetViewAll);
+    if ($('ed-asset-view-all')) {
+      $('ed-asset-view-all').textContent = assetViewAll ? 'Compact' : `View all (${catalog.assets.length})`;
+      $('ed-asset-view-all').classList.toggle('on', assetViewAll);
+    }
     box.innerHTML = list.map((a) => (
       `<button type="button" class="ed-asset-item ${tool === 'add_asset' && selectedAsset === a.template ? 'active' : ''}" data-tpl="${escapeHtml(a.template)}">`
       + `<span>${escapeHtml(a.label)}</span><em class="muted small">${escapeHtml(a.category)}</em></button>`
@@ -354,6 +530,102 @@
         renderAssetList($('ed-asset-search')?.value || '');
       };
     });
+  }
+
+  async function ensurePreview3D() {
+    if (preview3d) return preview3d;
+    if (preview3dLoading) return preview3dLoading;
+    preview3dLoading = import('./asset_preview3d.js')
+      .then((mod) => {
+        preview3d = mod.mountAssetPreview({
+          stageEl: $('ed-3d-stage'),
+          titleEl: $('ed-3d-title'),
+          metaEl: $('ed-3d-meta'),
+          statusEl: $('ed-3d-status'),
+        });
+        return preview3d;
+      })
+      .catch(() => null);
+    return preview3dLoading;
+  }
+
+  function resolveActivePreviewTarget() {
+    // 1. Selected object on the map takes priority in Select mode
+    if (tool === 'select' && selectedId) {
+      const obj = (edState?.editable_objects || []).find((o) => o.id === selectedId);
+      if (obj) {
+        if (obj.kind === 'scene' && projectId) {
+          return { mode: 'group', projectId, groupId: obj.id, label: obj.label, angle: obj.angle || 0 };
+        }
+        return { mode: 'template', template: obj.template, label: obj.label, angle: obj.angle || 0 };
+      }
+    }
+    // 2. Active placement tools (before placing on the map!)
+    if (tool === 'add_obj') {
+      const tpl = addTpl === 'Player_Start' ? 'Player_1_Start' : addTpl;
+      const lblMap = { Outpost: 'Outpost', Inn: 'Inn', SignalFire: 'Signal Fire', ShipWright: 'Port (ShipWright)', FarmTemplate: 'AI Farm Site', Player_1_Start: 'Player Fortress' };
+      return { mode: 'template', template: tpl, label: lblMap[tpl] || tpl, angle: angleRad() };
+    }
+    if (tool === 'add_lair') {
+      const sel = $('ed-lair-tpl');
+      const tpl = sel?.value || 'WargLair';
+      const lbl = sel?.selectedOptions?.[0]?.textContent || tpl;
+      return { mode: 'template', template: tpl, label: lbl, angle: angleRad() };
+    }
+    if (tool === 'add_bridge') {
+      const sel = $('ed-bridge-tpl');
+      const raw = sel?.value || 'auto';
+      const tpl = raw === 'auto' ? 'IronHillsBridge01' : raw;
+      const lbl = raw === 'auto' ? 'Auto Bridge (Stone Span)' : (sel?.selectedOptions?.[0]?.textContent || tpl);
+      return { mode: 'template', template: tpl, label: lbl, angle: 0 };
+    }
+    if (tool === 'add_asset' && selectedAsset) {
+      const meta = (catalog?.assets || []).find((a) => a.template === selectedAsset);
+      return { mode: 'template', template: selectedAsset, label: meta ? meta.label : selectedAsset, angle: angleRad() };
+    }
+    if (tool === 'stamp_scene' && selectedSceneId) {
+      const sc = sceneMatches.find((s) => s.id === selectedSceneId);
+      return { mode: 'scene', sceneId: selectedSceneId, label: sc ? sc.label : 'Curated Scene', angle: angleRad() };
+    }
+    if (tool === 'grove') {
+      const sample = groveMode === 'trees' ? 'TreeShire01' : (groveMode === 'rocks' ? 'DarkRockGrey05' : 'OptBushLG06');
+      const lbl = groveMode === 'trees' ? 'Grove Tree Brush' : (groveMode === 'rocks' ? 'Rock Scatter Brush' : 'Shrub & Cover Brush');
+      return { mode: 'template', template: sample, label: lbl, angle: 0 };
+    }
+    return null;
+  }
+
+  async function syncAsset3DPreview(overrideTarget = null) {
+    const card = $('ed-asset-3d-card');
+    if (!card || !active) return;
+    const target = overrideTarget || resolveActivePreviewTarget();
+    if (!target) {
+      card.classList.add('hidden');
+      preview3d?.pause();
+      lastPreviewKey = '';
+      return;
+    }
+    card.classList.remove('hidden');
+    $('ed-3d-body')?.classList.toggle('hidden', preview3dCollapsed);
+    if (preview3dCollapsed) {
+      if ($('ed-3d-title')) $('ed-3d-title').textContent = target.label || target.template || 'Selected Asset';
+      preview3d?.pause();
+      return;
+    }
+    const pv = await ensurePreview3D();
+    if (!pv || !active) return;
+    pv.resume();
+    if (target.angle !== undefined) pv.setRotation(target.angle);
+    const key = JSON.stringify([target.mode, target.template, target.sceneId, target.groupId]);
+    if (key === lastPreviewKey) return;
+    lastPreviewKey = key;
+    if (target.mode === 'scene') {
+      await pv.showScene(target.sceneId, target.label);
+    } else if (target.mode === 'group') {
+      await pv.showSceneGroup(target.projectId, target.groupId, target.label);
+    } else {
+      await pv.showTemplate(target.template, target.label);
+    }
   }
 
   function setActiveTool(nextTool, extra = {}) {
@@ -369,7 +641,8 @@
       selectedId = null;
       renderSelectedBox();
     }
-    $('ed-pocket-opts')?.classList.toggle('hidden', !isPocketTool());
+    if ($('ed-pocket-opts')) $('ed-pocket-opts').classList.toggle('hidden', !isPocketTool());
+    syncAsset3DPreview();
     const toolHints = {
       add_bridge: 'Drag Bank A → Bank B (or click Bank A, then Bank B) to build the selected bridge asset.',
       ramp_tool: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts ramp width (Ctrl+Wheel zooms).',
@@ -684,6 +957,7 @@
     if (!obj) {
       box.classList.add('hidden');
       box.innerHTML = '';
+      syncAsset3DPreview();
       return;
     }
     box.classList.remove('hidden');
@@ -714,12 +988,27 @@
 
     const angInput = $('ed-sel-ang');
     if (angInput) {
-      angInput.oninput = () => { if ($('ed-sel-ang-out')) $('ed-sel-ang-out').textContent = `${angInput.value}°`; };
+      angInput.oninput = () => {
+        if ($('ed-sel-ang-out')) $('ed-sel-ang-out').textContent = `${angInput.value}°`;
+        preview3d?.setRotation((parseFloat(angInput.value) * Math.PI) / 180);
+      };
       angInput.onchange = () => runAction('rotate_object', { id: obj.id, angle: (parseFloat(angInput.value) * Math.PI) / 180 });
     }
     if ($('ed-sel-del')) $('ed-sel-del').onclick = () => runAction('delete_object', { id: obj.id });
+    if ($('ed-sel-swap-lair')) {
+      $('ed-sel-swap-lair').onchange = () => {
+        const sel = $('ed-sel-swap-lair');
+        syncAsset3DPreview({ mode: 'template', template: sel.value, label: sel.selectedOptions?.[0]?.textContent || sel.value, angle: obj.angle || 0 });
+      };
+    }
     if ($('ed-sel-swap-btn')) {
       $('ed-sel-swap-btn').onclick = () => runAction('swap_lair', { id: obj.id, template: $('ed-sel-swap-lair').value });
+    }
+    if ($('ed-sel-swap-bridge')) {
+      $('ed-sel-swap-bridge').onchange = () => {
+        const sel = $('ed-sel-swap-bridge');
+        syncAsset3DPreview({ mode: 'template', template: sel.value, label: sel.selectedOptions?.[0]?.textContent || sel.value, angle: obj.angle || 0 });
+      };
     }
     if ($('ed-sel-swap-bridge-btn')) {
       $('ed-sel-swap-bridge-btn').onclick = () => runAction('swap_bridge', { id: obj.id, template: $('ed-sel-swap-bridge').value });
@@ -727,6 +1016,7 @@
     if ($('ed-sel-refit-btn')) {
       $('ed-sel-refit-btn').onclick = () => runAction('refit_farms', { id: obj.id, count: parseInt($('ed-refit-count')?.value || '6', 10) });
     }
+    syncAsset3DPreview();
   }
 
   function baseImgBox() {
@@ -896,22 +1186,25 @@
 
   function drawCursorTag(ctx, px, py, text, ok, fw) {
     ctx.save();
-    ctx.font = '600 10.5px system-ui, sans-serif';
-    const padX = 7;
+    const uSc = window.uiScaleFactor ? window.uiScaleFactor() : 1;
+    const fSz = Math.round(10.5 * uSc * 10) / 10;
+    const bh = Math.round(20 * uSc);
+    ctx.font = `600 ${fSz}px system-ui, sans-serif`;
+    const padX = Math.round(7 * uSc);
     const tw = ctx.measureText(text).width + padX * 2;
     const lx = Math.max(6, Math.min(fw - tw - 6, px - tw / 2));
-    const ly = py > 34 ? py - 28 : py + 18;
+    const ly = py > bh + 18 ? py - bh - 10 : py + Math.round(18 * uSc);
     ctx.fillStyle = ok ? 'rgba(14, 28, 16, 0.92)' : 'rgba(42, 12, 10, 0.94)';
     ctx.strokeStyle = ok ? '#6de079' : '#ff645c';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = Math.max(1.2, 1.15 * uSc);
     ctx.beginPath();
-    ctx.roundRect(lx, ly, tw, 19, 4);
+    ctx.roundRect(lx, ly, tw, bh, Math.round(4 * uSc));
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = ok ? '#d8ffd8' : '#ffd5d2';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, lx + tw / 2, ly + 9.5);
+    ctx.fillText(text, lx + tw / 2, ly + bh / 2);
     ctx.restore();
   }
 
@@ -1076,26 +1369,28 @@
         ctx.stroke();
       }
 
+      const uSc = window.uiScaleFactor ? window.uiScaleFactor() : 1;
+      const rad = stObj.r * Math.min(1.45, uSc);
       if (isSel || isHov) {
         ctx.beginPath();
-        ctx.arc(px, py, stObj.r + 5, 0, Math.PI * 2);
+        ctx.arc(px, py, rad + Math.round(5 * uSc), 0, Math.PI * 2);
         ctx.strokeStyle = isSel ? '#ffe17d' : 'rgba(255,225,125,0.65)';
-        ctx.lineWidth = isSel ? 2.4 : 1.6;
+        ctx.lineWidth = (isSel ? 2.4 : 1.6) * Math.min(1.35, uSc);
         ctx.stroke();
       }
 
       ctx.beginPath();
-      ctx.arc(px, py, stObj.r, 0, Math.PI * 2);
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
       ctx.fillStyle = stObj.bg;
       ctx.fill();
       ctx.strokeStyle = stObj.col;
-      ctx.lineWidth = isSel ? 2.2 : 1.5;
+      ctx.lineWidth = (isSel ? 2.2 : 1.5) * Math.min(1.35, uSc);
       ctx.stroke();
 
       const t = stObj.tag(o);
       if (t) {
         ctx.fillStyle = stObj.col;
-        ctx.font = '700 8.5px system-ui, sans-serif';
+        ctx.font = `700 ${Math.round(8.5 * Math.min(1.45, uSc) * 10) / 10}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(t, px, py + 0.5);
@@ -1370,19 +1665,20 @@
         ctx.restore();
       }
       // Numbered interactive vertex dots
+      const uScP = window.uiScaleFactor ? Math.min(1.45, window.uiScaleFactor()) : 1;
       polyPts.forEach((p, k) => {
         const [px, py] = toPx(p.u, p.v);
         const isDrag = k === polyDragIdx;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(px, py, isDrag ? 8 : (polyPhase === 'review' ? 6.5 : 5.5), 0, Math.PI * 2);
+        ctx.arc(px, py, (isDrag ? 8 : (polyPhase === 'review' ? 6.5 : 5.5)) * uScP, 0, Math.PI * 2);
         ctx.fillStyle = polyPhase === 'review' ? '#ffe078' : '#f49f3a';
         ctx.fill();
         ctx.strokeStyle = '#1b1208';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.fillStyle = '#1b1208';
-        ctx.font = '700 8.5px system-ui, sans-serif';
+        ctx.font = `700 ${Math.round(8.5 * uScP * 10) / 10}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(k + 1), px, py + 0.5);
@@ -1924,11 +2220,13 @@
     } else if (tool === 'add_asset') {
       await runAction('add_object', { template: selectedAsset, u: rawEnd[0], v: rawEnd[1], angle: angleRad() });
     } else if (tool === 'stamp_scene') {
+      const sc = sceneMatches.find((s) => s.id === selectedSceneId) || sceneMatches[0];
       await runAction('stamp_scene', {
         u: rawEnd[0], v: rawEnd[1], angle: angleRad(),
-        kind: $('ed-scene-kind')?.value || 'village',
-        culture: $('ed-scene-culture')?.value || 'rohan',
-        variant: sceneVariant,
+        scene_id: sc ? sc.id : (selectedSceneId || ''),
+        kind: sc ? sc.kind : ([...selectedKinds][0] || 'village'),
+        culture: sc ? sc.culture : ([...selectedCultures][0] || 'rohan'),
+        variant: sc ? sc.variant : sceneVariant,
       });
     } else if (tool === 'brush') {
       const mode = (brushMode === 'impassable' || brushMode === 'passable') ? 'passability' : brushMode;
@@ -2142,6 +2440,8 @@
     $('result-pane')?.classList.remove('editing-mode');
     $('edit-map-btn')?.classList.remove('on');
     $('viewer-frame')?.classList.remove('editing', 'panning');
+    preview3d?.pause();
+    closeAllMultiSelects();
     $('editor-history-panel')?.classList.add('hidden');
     $('ed-hist-toggle')?.classList.add('hidden');
     $('editor-topbar')?.classList.add('hidden');
@@ -2320,6 +2620,7 @@
         const next = (cur + deltaDeg + 360) % 360;
         el.value = String(next);
         if ($('ed-ang-out')) $('ed-ang-out').textContent = `${next}°`;
+        preview3d?.setRotation((next * Math.PI) / 180);
         renderCanvas();
         return true;
       }
@@ -2442,20 +2743,77 @@
       });
     });
 
-    $('ed-bridge-tpl')?.addEventListener('change', () => renderCanvas());
+    $('ed-bridge-tpl')?.addEventListener('change', () => { renderCanvas(); syncAsset3DPreview(); });
+    $('ed-lair-tpl')?.addEventListener('change', () => { setActiveTool('add_lair'); syncAsset3DPreview(); });
+    $('ed-angle')?.addEventListener('input', () => preview3d?.setRotation(angleRad()));
     $('ed-water-on')?.addEventListener('change', () => {
       if ($('ed-water-lvl')) $('ed-water-lvl').disabled = !$('ed-water-on').checked;
     });
 
+    // 3D Asset Previewer controls
+    $('ed-3d-spin-btn')?.addEventListener('click', () => {
+      if (!preview3d) return;
+      const next = !preview3d.isSpinning();
+      preview3d.setSpin(next);
+      $('ed-3d-spin-btn')?.classList.toggle('on', next);
+    });
+    $('ed-3d-collapse-btn')?.addEventListener('click', () => {
+      preview3dCollapsed = !preview3dCollapsed;
+      $('ed-3d-body')?.classList.toggle('hidden', preview3dCollapsed);
+      if ($('ed-3d-collapse-btn')) $('ed-3d-collapse-btn').textContent = preview3dCollapsed ? 'Show' : 'Hide';
+      if (preview3dCollapsed) preview3d?.pause();
+      else syncAsset3DPreview();
+    });
+
     $('ed-mirror')?.addEventListener('change', () => renderCanvas());
-    $('ed-scene-culture')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
-    $('ed-scene-kind')?.addEventListener('change', () => { sceneVariant = null; if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = 'Auto'; updateSceneCount(); });
+    $('ed-scene-search')?.addEventListener('input', () => {
+      clearTimeout(sceneSearchTimer);
+      sceneSearchTimer = setTimeout(() => {
+        selectedSceneId = null;
+        fetchScenes();
+      }, 120);
+    });
+    $('ed-scene-view-all')?.addEventListener('click', () => {
+      sceneViewAll = !sceneViewAll;
+      if (sceneViewAll) {
+        if ($('ed-scene-search')) $('ed-scene-search').value = '';
+        selectedCultures.clear();
+        selectedKinds.clear();
+        if ($('ed-ms-culture-btn')) { $('ed-ms-culture-btn').textContent = 'Cultures: All'; $('ed-ms-culture-btn').classList.remove('has-filter'); }
+        if ($('ed-ms-kind-btn')) { $('ed-ms-kind-btn').textContent = 'Types: All'; $('ed-ms-kind-btn').classList.remove('has-filter'); }
+      }
+      fetchScenes();
+    });
     $('ed-scene-roll')?.addEventListener('click', () => {
-      sceneVariant = sceneVariant === null ? 1 : (sceneVariant + 1) % 9999;
-      if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${(sceneVariant % 99) + 1}`;
-      setActiveTool('stamp_scene');
+      if (sceneMatches.length) {
+        const curIdx = sceneMatches.findIndex((s) => s.id === selectedSceneId);
+        const pickIdx = sceneMatches.length > 1
+          ? (curIdx + 1 + Math.floor(Math.random() * (sceneMatches.length - 1))) % sceneMatches.length
+          : 0;
+        const pick = sceneMatches[pickIdx];
+        selectedSceneId = pick.id;
+        sceneVariant = pick.variant;
+        if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${pick.variant + 1}`;
+        setActiveTool('stamp_scene');
+        renderSceneList(sceneMatches.length);
+        syncAsset3DPreview();
+      } else {
+        sceneVariant = sceneVariant === null ? 1 : (sceneVariant + 1) % 9999;
+        if ($('ed-scene-var-lbl')) $('ed-scene-var-lbl').textContent = `#${(sceneVariant % 99) + 1}`;
+        setActiveTool('stamp_scene');
+      }
     });
     $('ed-asset-search')?.addEventListener('input', (e) => renderAssetList(e.target.value));
+    $('ed-asset-view-all')?.addEventListener('click', () => {
+      assetViewAll = !assetViewAll;
+      if (assetViewAll) {
+        if ($('ed-asset-search')) $('ed-asset-search').value = '';
+        selectedAssetCats.clear();
+        if ($('ed-ms-asset-cat-btn')) { $('ed-ms-asset-cat-btn').textContent = 'Categories: All'; $('ed-ms-asset-cat-btn').classList.remove('has-filter'); }
+      }
+      renderAssetList($('ed-asset-search')?.value || '');
+    });
+    document.addEventListener('click', () => closeAllMultiSelects());
 
     $('ed-water-apply')?.addEventListener('click', () => {
       runAction('set_water_level', {

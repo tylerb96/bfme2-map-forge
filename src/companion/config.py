@@ -27,6 +27,11 @@ DEFAULTS = {
     'auto_install': False,
     # Interactive Studio Map Editor inside Forged Maps Studio. Toggle off in Settings to hide editor tools cleanly.
     'studio_editor_enabled': True,
+    # GUI text & layout scaling: 'auto' adapts automatically from 1080p up to 4K displays, or an explicit percent
+    # ('90', '100', '115', '130', '150', '175', '200').
+    'ui_scale': 'auto',
+    # Set right before launching an in-app update installer so the newly updated app pops open an in-app changelog once.
+    'pending_changelog': None,
 }
 
 # BFME2 has shipped under both of these user-data folder names; which one the

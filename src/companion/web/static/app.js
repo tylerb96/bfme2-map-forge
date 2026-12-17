@@ -140,7 +140,7 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -157,6 +157,10 @@ function openOverlay(id) {
 function closeOverlay(id) {
   $(id).classList.add('hidden');
   if (id === 'map-modal') mapTip.classList.add('hidden');
+  if (id === 'changelog-modal' && changelogPending) {
+    changelogPending = false;
+    fetch('/api/changelog/dismiss', { method: 'POST' }).catch(() => {});
+  }
   if (id === 'board-modal') {
     const loc = document.querySelector('.location-card');
     if (loc && $('region-chips')) loc.insertBefore($('side-board-host'), $('region-chips'));
@@ -526,6 +530,8 @@ function captureControlSnapshot() {
     symTerrain: $('sym-terrain')?.value,
     aiExpansion: $('ai-expansion')?.value,
     baseLayout: $('base-layout')?.value,
+    caveRules: $('cave-rules')?.value,
+    towers: $('towers')?.value,
     sites: collectCounts('site-inputs'),
   };
 }
@@ -543,6 +549,8 @@ function restoreControlSnapshot(snap) {
     if ($('sym-terrain') && snap.symTerrain !== undefined) { $('sym-terrain').value = snap.symTerrain; refreshSym[0](); }
     if ($('ai-expansion') && snap.aiExpansion !== undefined) $('ai-expansion').value = snap.aiExpansion;
     if ($('base-layout') && snap.baseLayout !== undefined) $('base-layout').value = snap.baseLayout;
+    if ($('cave-rules') && snap.caveRules !== undefined) $('cave-rules').value = snap.caveRules;
+    if ($('towers') && snap.towers !== undefined) $('towers').value = snap.towers;
     document.querySelectorAll('#site-inputs input').forEach((i) => {
       const v = (snap.sites || {})[i.dataset.type];
       i.value = v === undefined || v === null ? '' : v;
@@ -645,6 +653,11 @@ function syncRealm() {
   if (caveRow) {
     caveRow.classList.remove('hidden');
     caveRow.classList.toggle('inactive', surface);
+  }
+  const caveRulesRow = $('cave-rules-row');
+  if (caveRulesRow) {
+    caveRulesRow.classList.remove('hidden');
+    caveRulesRow.classList.toggle('inactive', surface);
   }
   if ($('cave-help')) {
     $('cave-help').textContent = below
@@ -1009,6 +1022,7 @@ function syncOverrides() {
 
   if (state.realm && state.realm !== 'auto') push('world', 'Realm', segLabel('realm'), () => setSeg('realm', 'auto'));
   if (state.realm !== 'surface' && state.cave && state.cave !== 'auto') push('world', 'Caverns', segLabel('cave'), () => setSeg('cave', 'auto'));
+  if (state.realm !== 'surface' && $('cave-rules') && $('cave-rules').value === 'off') push('world', 'Cave rules', 'Off', () => { $('cave-rules').value = 'on'; syncOverrides(); });
   if (state.realm !== 'underground') {
     if (state.atmosphere && state.atmosphere !== 'auto') push('world', 'Sky', segLabel('atmosphere'), () => setSeg('atmosphere', 'auto'));
     if (state.roads && state.roads !== 'auto') push('world', 'Roads', segLabel('roads'), () => setSeg('roads', 'auto'));
@@ -1039,6 +1053,7 @@ function syncOverrides() {
   if ($('max-lairs').value !== '16' && $('max-lairs').value !== '') push('objectives', 'Max lairs', $('max-lairs').value, () => { $('max-lairs').value = '16'; syncOverrides(); });
   if ($('nests').value !== 'auto') push('objectives', 'Nests', $('nests').value, () => { $('nests').value = 'auto'; syncOverrides(); });
   if ($('max-nests').value !== '4') push('objectives', 'Max nests', $('max-nests').value, () => { $('max-nests').value = '4'; syncOverrides(); });
+  if (state.realm !== 'underground' && $('towers') && $('towers').value !== 'auto') push('objectives', 'Towers', $('towers').value === '0' ? 'None' : $('towers').value, () => { $('towers').value = 'auto'; syncOverrides(); });
   const lairC = Object.keys(collectCounts('lair-inputs')).length;
   const siteC = Object.keys(collectCounts('site-inputs')).length;
   if (lairC) push('objectives', 'Lair counts', `${lairC} set`, () => { document.querySelectorAll('#lair-inputs input').forEach((i) => { i.value = ''; }); syncOverrides(); });
@@ -1169,10 +1184,23 @@ function renderBlueprint() {
     + `<b>${escapeHtml(symName)}</b> symmetry${pocketTxt}, drawn from ${locTxt}${seedTxt}.`;
 }
 
-['farm-min', 'ai-expansion', 'base-layout', 'max-lairs', 'nests', 'max-nests', 'underdog', 'seed-input', 'camera-height', 'team-sizes'].forEach((id) => {
+['farm-min', 'ai-expansion', 'base-layout', 'cave-rules', 'towers', 'max-lairs', 'nests', 'max-nests', 'underdog', 'seed-input', 'camera-height', 'team-sizes'].forEach((id) => {
   const el = $(id);
   if (!el) return;
   const onChange = () => {
+    if (id === 'cave-rules' && !bindingGuard && el.value === 'off' && state.realm === 'surface') {
+      const snap = captureControlSnapshot();
+      setSegRaw('realm', 'underground');
+      syncRealm();
+      showBindingBanner(['Realm set to Underground halls — Cave rules only apply to underground maps.'], snap);
+    }
+    if (id === 'towers' && !bindingGuard && el.value !== 'auto' && state.realm === 'underground') {
+      const snap = captureControlSnapshot();
+      setSegRaw('realm', 'surface');
+      if (state.cave !== 'auto') setSegRaw('cave', 'auto');
+      syncRealm();
+      showBindingBanner(['Realm set to Surface — Garrison towers only spawn on Surface maps.'], snap);
+    }
     if (id === 'ai-expansion' && !bindingGuard && el.value === 'off' && state.realm !== 'surface') {
       const snap = captureControlSnapshot();
       setSegRaw('realm', 'surface');
@@ -1247,6 +1275,7 @@ $('roll-world-btn').onclick = () => {
 };
 $('reset-world-btn').onclick = () => {
   ['realm', 'cave', 'atmosphere', 'roads'].forEach((n) => setSeg(n, 'auto'));
+  if ($('cave-rules')) $('cave-rules').value = 'on';
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
   syncOverrides();
@@ -1527,8 +1556,10 @@ function resetAll() {
     $('farm-min').value = '6';
     $('max-lairs').value = '16';
     $('nests').value = 'auto';
+    if ($('towers')) $('towers').value = 'auto';
     $('max-nests').value = '4';
     $('ai-expansion').value = 'on';
+    if ($('cave-rules')) $('cave-rules').value = 'on';
     $('underdog').value = 'auto';
     if ($('base-layout')) $('base-layout').value = 'auto';
     $('seed-input').value = '';
@@ -1793,8 +1824,10 @@ function requestBody(seedOverride) {
     farm_min: $('farm-min').value === 'random' ? 'random' : parseInt($('farm-min').value, 10),
     max_lairs: Number.isNaN(parseInt($('max-lairs').value, 10)) ? 16 : Math.max(0, Math.min(40, parseInt($('max-lairs').value, 10))),
     nests: $('nests').value === 'auto' ? 'auto' : parseInt($('nests').value, 10),
+    towers: !$('towers') || $('towers').value === 'auto' ? 'auto' : parseInt($('towers').value, 10),
     max_nests: parseInt($('max-nests').value, 10),
     ai_expansion: $('ai-expansion').value !== 'off',
+    cave_rules: !$('cave-rules') || $('cave-rules').value !== 'off',
     underdog: $('underdog').value,
     base_layout: $('base-layout')?.value || 'auto',
     geography: parseInt($('geography').value, 10),
@@ -2219,7 +2252,8 @@ function drawMeasureLine(c, box, w, h, line, idxLabel, isDraft = false, minTop =
     c.stroke();
     if (isStart && idxLabel) {
       c.fillStyle = '#140e07';
-      c.font = '700 8.5px Segoe UI, system-ui, sans-serif';
+      const uSc = uiScaleFactor();
+      c.font = `700 ${Math.round(8.5 * uSc * 10) / 10}px Segoe UI, system-ui, sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillText(String(idxLabel), px, py + 0.5);
@@ -2228,22 +2262,25 @@ function drawMeasureLine(c, box, w, h, line, idxLabel, isDraft = false, minTop =
 
   // Directly ON-MAP travel timing badge at line midpoint (clear of top HUD bar & other badges)
   if (segPx >= 14) {
+    const uSc = uiScaleFactor();
     const { dist, footS, cavS } = measureStatsFor(line);
     const l1 = `#${idxLabel} · ${dist.toLocaleString()} u`;
     const l2 = `${footS}s foot · ${cavS}s cav`;
-    c.font = '700 10.5px Segoe UI, system-ui, sans-serif';
+    const f1 = Math.round(10.5 * uSc * 10) / 10;
+    const f2 = Math.round(10 * uSc * 10) / 10;
+    c.font = `700 ${f1}px Segoe UI, system-ui, sans-serif`;
     const w1 = c.measureText(l1).width;
-    c.font = '600 10px Segoe UI, system-ui, sans-serif';
+    c.font = `600 ${f2}px Segoe UI, system-ui, sans-serif`;
     const w2 = c.measureText(l2).width;
-    const bw = Math.max(w1, w2) + 14;
-    const bh = 30;
+    const bw = Math.max(w1, w2) + Math.round(14 * uSc);
+    const bh = Math.round(30 * uSc);
     const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
     // Slight perpendicular offset above the line (or below if near the top ruler bar)
     const nx = -(y2 - y1) / segPx, ny = (x2 - x1) / segPx;
     let offSign = ny <= 0 ? 1 : -1;
     if (my - bh < minTop + 6) offSign = -offSign;
-    const bx = Math.max(6, Math.min(w - bw - 6, mx + nx * 16 * offSign - bw * 0.5));
-    let by = Math.max(minTop, Math.min(h - bh - 6, my + ny * 16 * offSign - bh * 0.5));
+    const bx = Math.max(6, Math.min(w - bw - 6, mx + nx * 16 * uSc * offSign - bw * 0.5));
+    let by = Math.max(minTop, Math.min(h - bh - 6, my + ny * 16 * uSc * offSign - bh * 0.5));
     if (placedBoxes) {
       for (let tries = 0; tries < 5; tries++) {
         const hit = placedBoxes.find((b) => bx < b.x + b.w + 4 && bx + bw + 4 > b.x && by < b.y + b.h + 4 && by + bh + 4 > b.y);
@@ -2255,20 +2292,20 @@ function drawMeasureLine(c, box, w, h, line, idxLabel, isDraft = false, minTop =
 
     c.fillStyle = 'rgba(15, 11, 7, 0.92)';
     c.strokeStyle = col;
-    c.lineWidth = 1.4;
+    c.lineWidth = Math.max(1.4, 1.3 * uSc);
     c.beginPath();
-    c.roundRect(bx, by, bw, bh, 5);
+    c.roundRect(bx, by, bw, bh, Math.round(5 * uSc));
     c.fill();
     c.stroke();
 
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = col;
-    c.font = '700 10.5px Segoe UI, system-ui, sans-serif';
-    c.fillText(l1, bx + bw * 0.5, by + 9.5);
+    c.font = `700 ${f1}px Segoe UI, system-ui, sans-serif`;
+    c.fillText(l1, bx + bw * 0.5, by + bh * 0.32);
     c.fillStyle = '#f2e8d5';
-    c.font = '600 10px Segoe UI, system-ui, sans-serif';
-    c.fillText(l2, bx + bw * 0.5, by + 21.5);
+    c.font = `600 ${f2}px Segoe UI, system-ui, sans-serif`;
+    c.fillText(l2, bx + bw * 0.5, by + bh * 0.72);
   }
   c.restore();
 }
@@ -2367,15 +2404,17 @@ function drawPlanOverlay() {
     c.moveTo(px, py + 10); c.lineTo(px, py + 28);
     c.strokeStyle = '#fff3d4'; c.lineWidth = 1.6; c.stroke();
     if (spotlightPoint.label) {
-      c.font = '600 11px Segoe UI, sans-serif';
-      const tw = c.measureText(spotlightPoint.label).width + 14;
+      const uSc = uiScaleFactor();
+      const bh = Math.round(20 * uSc);
+      c.font = `600 ${Math.round(11 * uSc * 10) / 10}px Segoe UI, sans-serif`;
+      const tw = c.measureText(spotlightPoint.label).width + Math.round(14 * uSc);
       const lx = Math.max(8, Math.min(w - tw - 8, px - tw / 2));
-      const ly = py > 44 ? py - 38 : py + 28;
+      const ly = py > bh + 24 ? py - bh - 18 : py + 28;
       c.fillStyle = 'rgba(15, 11, 7, 0.92)';
       c.strokeStyle = col; c.lineWidth = 1.2;
-      c.beginPath(); c.roundRect(lx, ly, tw, 20, 6); c.fill(); c.stroke();
+      c.beginPath(); c.roundRect(lx, ly, tw, bh, Math.round(6 * uSc)); c.fill(); c.stroke();
       c.fillStyle = '#fff5dc'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(spotlightPoint.label, lx + tw / 2, ly + 10);
+      c.fillText(spotlightPoint.label, lx + tw / 2, ly + bh / 2);
     }
     c.restore();
   }
@@ -3171,6 +3210,11 @@ document.addEventListener('keydown', (e) => {
     }
   }
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') { e.preventDefault(); stepUiScale(1); return; }
+    if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { e.preventDefault(); stepUiScale(-1); return; }
+    if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); stepUiScale(0); return; }
+  }
   if (typing) return;
   if (activeRoom === 'result' && window.StudioEditor?.handleKeyDown(e)) return;
   if (e.key === 'Escape') {
@@ -3254,11 +3298,12 @@ function markerAt(img, event) {
   const u = (event.clientX - r.left - ox) / Math.max(1, w);
   const v = (event.clientY - r.top - oy) / Math.max(1, h);
   if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  const hitMul = uiScaleFactor();
   let best = null;
   markers.forEach((m) => {
     if (m.kind === 'water') return;
     const d = Math.hypot((m.at[0] - u) * w, (m.at[1] - v) * h);
-    if (d > (HIT_PX[m.kind] || 9)) return;
+    if (d > (HIT_PX[m.kind] || 9) * hitMul) return;
     const rank = PRIORITY[m.kind] * 1000 + d;
     if (!best || rank < best.rank) best = { m, rank };
   });
@@ -4516,8 +4561,10 @@ function applySettings(s) {
     $('max-lairs').value = String(s.max_lairs ?? 16);
     $('geography').value = s.geography ?? 50; refreshGeography();
     $('nests').value = String(s.nests ?? 'auto');
+    if ($('towers')) $('towers').value = String(s.towers ?? 'auto');
     $('max-nests').value = String(s.max_nests ?? 4);
     $('ai-expansion').value = s.ai_expansion === false ? 'off' : 'on';
+    if ($('cave-rules')) $('cave-rules').value = s.cave_rules === false ? 'off' : 'on';
     $('underdog').value = s.underdog || 'auto';
     if ($('base-layout')) $('base-layout').value = s.base_layout || 'auto';
     syncTeams();
@@ -4708,7 +4755,68 @@ lmModal.addEventListener('drop', (e) => {
   loadFileIntoStudio(f);
 });
 
-// =============================================================== 11. SETTINGS, SETUP, UPDATES, TIPS, INIT
+// =============================================================== 11. SETTINGS, UI SCALE, SETUP, UPDATES, TIPS, INIT
+const UI_SCALE_STEPS = ['90', '100', '115', '130', '150', '175', '200'];
+let savedUiScale = 'auto';
+
+function uiScaleFactor() {
+  const px = parseFloat(getComputedStyle(document.documentElement).fontSize) || 14;
+  return Math.max(1, px / 14);
+}
+window.uiScaleFactor = uiScaleFactor;
+
+function updateUiScaleReadout() {
+  const info = $('set-ui-scale-info');
+  if (!info) return;
+  const px = Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 14) * 10) / 10;
+  const pct = Math.round((px / 14) * 100);
+  const mode = document.documentElement.dataset.uiScale || 'auto';
+  info.textContent = `Window: ${window.innerWidth}×${window.innerHeight} (DPR ${(window.devicePixelRatio || 1).toFixed(2).replace(/\.00$/, '')}×) · Active text scale: ${px}px (${pct}%${mode === 'auto' ? ', Auto' : ''}). Shortcut: Ctrl + / Ctrl − / Ctrl 0.`;
+}
+
+function applyUiScale(val, remember = false) {
+  const clean = UI_SCALE_STEPS.includes(String(val)) ? String(val) : 'auto';
+  if (clean === 'auto') delete document.documentElement.dataset.uiScale;
+  else document.documentElement.dataset.uiScale = clean;
+  if ($('set-ui-scale')) $('set-ui-scale').value = clean;
+  if (remember) {
+    savedUiScale = clean;
+    try { localStorage.setItem('bfme2_ui_scale', clean); } catch (_) {}
+  }
+  updateUiScaleReadout();
+  requestAnimationFrame(() => {
+    drawPlanOverlay();
+    if (window.StudioEditor?.isEditing()) window.StudioEditor.renderCanvas();
+  });
+}
+
+async function stepUiScale(dir) {
+  let next = 'auto';
+  if (dir !== 0) {
+    const curMode = document.documentElement.dataset.uiScale || 'auto';
+    let idx = UI_SCALE_STEPS.indexOf(curMode);
+    if (idx < 0) {
+      const curPct = Math.round(uiScaleFactor() * 100);
+      idx = UI_SCALE_STEPS.reduce((best, s, i) => (Math.abs(parseInt(s, 10) - curPct) < Math.abs(parseInt(UI_SCALE_STEPS[best], 10) - curPct) ? i : best), 1);
+    }
+    idx = Math.max(0, Math.min(UI_SCALE_STEPS.length - 1, idx + (dir > 0 ? 1 : -1)));
+    next = UI_SCALE_STEPS[idx];
+  }
+  applyUiScale(next, true);
+  toast(next === 'auto' ? 'Interface scale: Auto (fits screen)' : `Interface scale: ${next}%`);
+  try {
+    await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ui_scale: next }) });
+  } catch (_) {}
+}
+
+window.addEventListener('resize', () => {
+  if (!$('settings').classList.contains('hidden')) updateUiScaleReadout();
+});
+
+$('set-ui-scale')?.addEventListener('change', (e) => {
+  applyUiScale(e.target.value, false);
+});
+
 $('settings-btn').onclick = async () => {
   const s = await (await fetch('/api/settings')).json();
   const st = await (await fetch('/api/status')).json();
@@ -4720,9 +4828,14 @@ $('settings-btn').onclick = async () => {
   $('set-camera').value = s.camera_height || '';
   $('set-auto-update').checked = s.auto_install === true;
   if ($('set-studio-editor')) $('set-studio-editor').checked = s.studio_editor_enabled !== false;
+  applyUiScale(s.ui_scale || 'auto', true);
   openOverlay('settings');
+  updateUiScaleReadout();
 };
-$('settings-close').onclick = () => closeOverlay('settings');
+$('settings-close').onclick = () => {
+  applyUiScale(savedUiScale, false);
+  closeOverlay('settings');
+};
 $('guide-btn').onclick = () => { if (!$('guide-frame').src) $('guide-frame').src = '/guide'; openOverlay('guide'); };
 $('guide-close').onclick = () => closeOverlay('guide');
 $('settings-save').onclick = async () => {
@@ -4732,10 +4845,12 @@ $('settings-save').onclick = async () => {
     camera_height: parseFloat($('set-camera').value) || null,
     auto_install: $('set-auto-update').checked,
     studio_editor_enabled: $('set-studio-editor') ? $('set-studio-editor').checked : true,
+    ui_scale: $('set-ui-scale') ? $('set-ui-scale').value : 'auto',
   };
   const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('settings-status').textContent = res.ok ? 'Saved.' : 'Could not save: ' + await res.text();
   if (res.ok) {
+    applyUiScale(body.ui_scale, true);
     $('camera-height').value = body.camera_height || '';
     window.StudioEditor?.setEnabled(body.studio_editor_enabled);
     syncOverrides();
@@ -4773,8 +4888,86 @@ async function refreshStatus() {
   $('setup-pane').classList.toggle('hidden', !!status.ready);
   if (status.game_dir) $('setup-path').value = status.game_dir;
   window.StudioEditor?.setEnabled(status.studio_editor_enabled !== false);
+  if (status.ui_scale) applyUiScale(status.ui_scale, true);
   return status;
 }
+
+let changelogPending = false;
+
+function renderChangelogMarkdown(md) {
+  const raw = String(md || '').trim();
+  if (!raw) {
+    return '<p>Map Forge has been updated! See the GitHub release page below for full notes.</p>';
+  }
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let inList = false;
+  const fmtInline = (s) => escapeHtml(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) { closeList(); continue; }
+    if (/^SHA-?256\b/i.test(trimmed)) continue;
+    const h = trimmed.match(/^(#{1,4})\s+(.*)$/);
+    if (h) {
+      closeList();
+      const tag = h[1].length <= 2 ? 'h3' : 'h4';
+      out.push(`<${tag}>${fmtInline(h[2])}</${tag}>`);
+      continue;
+    }
+    const li = trimmed.match(/^[-*•]\s+(.*)$/);
+    if (li) {
+      if (!inList) { out.push('<ul>'); inList = true; }
+      out.push(`<li>${fmtInline(li[1])}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p>${fmtInline(trimmed)}</p>`);
+  }
+  closeList();
+  return out.join('\n') || '<p>Updated successfully.</p>';
+}
+
+function openChangelogModal(info) {
+  if (!info) return;
+  changelogPending = !!info.pending;
+  const ver = String(info.version || info.current || '').replace(/^v/, '');
+  if ($('cl-title')) $('cl-title').textContent = info.title || `What's New in Map Forge v${ver}`;
+  if ($('cl-badge')) {
+    $('cl-badge').textContent = info.pending ? `Installed v${ver}` : `v${ver}`;
+    $('cl-badge').classList.remove('hidden');
+  }
+  if ($('cl-body')) $('cl-body').innerHTML = renderChangelogMarkdown(info.body);
+  if ($('cl-link')) {
+    $('cl-link').href = info.notes_url || 'https://github.com/tylerb96/bfme2-map-forge/releases';
+  }
+  openOverlay('changelog-modal');
+}
+
+async function checkPendingChangelog() {
+  try {
+    const res = await fetch('/api/changelog');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.pending) openChangelogModal(data);
+  } catch (_) {}
+}
+
+$('cl-close')?.addEventListener('click', () => closeOverlay('changelog-modal'));
+$('cl-ok')?.addEventListener('click', () => closeOverlay('changelog-modal'));
+$('app-version')?.addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/changelog?show_current=1');
+    if (res.ok) openChangelogModal(await res.json());
+  } catch (_) {}
+});
+$('app-version')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('app-version').click(); }
+});
 
 const UPDATE_COUNTDOWN = 10;
 let updateTimer = null;
@@ -4784,8 +4977,12 @@ async function checkForUpdate() {
   if (!u || !u.available) return;
   $('update-notes').href = u.notes_url || u.releases_url;
   $('update-text').textContent = `Version ${u.version} is available (you have ${u.current}).`;
-  if (u.can_install) { $('update-now').classList.remove('hidden'); $('update-now').onclick = installUpdate; }
-  else $('update-notes').textContent = "What's new - download";
+  if (u.can_install) {
+    $('update-now').classList.remove('hidden');
+    $('update-now').onclick = installUpdate;
+  } else {
+    $('update-notes').textContent = "What's new - download";
+  }
   $('update-dismiss').onclick = () => { cancelUpdateCountdown(); $('update-bar').classList.add('hidden'); };
   $('update-cancel').onclick = () => { cancelUpdateCountdown(); $('update-text').textContent = `Version ${u.version} is available. Automatic update cancelled for now.`; };
   $('update-bar').classList.remove('hidden');
@@ -4808,7 +5005,7 @@ async function installUpdate() {
   cancelUpdateCountdown();
   const bar = $('update-bar');
   $('update-now').disabled = true; bar.classList.remove('err');
-  $('update-text').textContent = 'Downloading the update… Map Forge will close and restart when it is installed.';
+  $('update-text').textContent = 'Downloading & installing update… Map Forge will restart and show the changelog.';
   try {
     const res = await fetch('/api/update/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const text = await errorText(res);
@@ -4859,6 +5056,10 @@ async function installUpdate() {
 }());
 
 async function init() {
+  try {
+    const cachedScale = localStorage.getItem('bfme2_ui_scale');
+    if (cachedScale) applyUiScale(cachedScale, true);
+  } catch (_) {}
   buildSegs();
   syncTeams();
   syncSymVisuals();
@@ -4943,6 +5144,7 @@ async function init() {
 
   // Preload Map Library count quietly for the top bar badge
   loadMaps(null, true);
+  checkPendingChangelog();
   checkForUpdate();
 }
 

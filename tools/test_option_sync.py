@@ -171,11 +171,15 @@ def main() -> int:
         'Check pipeline.py: GREAT_LAKE_CLASH, cave variant, ai_expansion, rows rule, or min-size formula changed!',
     )
 
-    # 10. Verify index.html includes explicit scope metadata hooks on the War Table.
+    # 10. Verify index.html includes explicit scope metadata hooks & 0.9.9.4 controls on the War Table.
     check(
         'index.html renders binding banner and scope badges',
         'id="binding-banner"' in html and 'class="scope-badge surface"' in html
         and 'class="scope-badge underground"' in html and 'class="scope-badge both"' in html,
+    )
+    check(
+        'index.html includes Garrison towers (#towers) and Cave rules (#cave-rules) controls',
+        'id="towers"' in html and 'id="cave-rules"' in html,
     )
 
     total = passed + failed

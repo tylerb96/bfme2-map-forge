@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -71,6 +71,7 @@ class Settings(BaseModel):
     camera_height: float | None = None
     auto_install: bool = False
     studio_editor_enabled: bool = True
+    ui_scale: str = 'auto'
 
 
 GUIDE_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Map Forge guide</title><style>
@@ -114,6 +115,10 @@ def put_settings(settings: Settings) -> Settings:
         data.pop('auto_install')     # a save that doesn't mention it keeps the player's choice
     if 'studio_editor_enabled' not in settings.model_fields_set:
         data.pop('studio_editor_enabled')
+    if 'ui_scale' not in settings.model_fields_set:
+        data.pop('ui_scale')
+    elif data.get('ui_scale') not in ('auto', '90', '100', '115', '130', '150', '175', '200'):
+        data['ui_scale'] = 'auto'
     config.save(data)
     return Settings(**config.load())
 
@@ -139,7 +144,45 @@ def status():
         'user_maps_dir': str(config.user_maps_dir()),
         'camera_height': config.load().get('camera_height'),
         'studio_editor_enabled': bool(config.load().get('studio_editor_enabled', True)),
+        'ui_scale': str(config.load().get('ui_scale') or 'auto'),
     }
+
+
+_CHANGELOG_CACHE: dict[str, dict] = {}
+
+
+def _fetch_release_notes(version: str | None = None) -> dict:
+    """Fetch GitHub release title & markdown body (cached, read-only, fails quietly offline)."""
+    import json
+    import urllib.request
+    from companion import updates
+    key = str(version or 'latest').lstrip('v')
+    if key in _CHANGELOG_CACHE:
+        return dict(_CHANGELOG_CACHE[key])
+    urls = (
+        [f'https://api.github.com/repos/{updates.REPO}/releases/tags/v{key}', updates.LATEST_URL]
+        if version else [updates.LATEST_URL]
+    )
+    for url in urls:
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={'User-Agent': updates.USER_AGENT, 'Accept': 'application/vnd.github+json'},
+            )
+            with urllib.request.urlopen(req, timeout=updates.TIMEOUT) as resp:
+                rel = json.loads(resp.read().decode('utf-8'))
+            if isinstance(rel, dict) and (rel.get('body') or rel.get('tag_name')):
+                out = {
+                    'version': str(rel.get('tag_name') or key).lstrip('v'),
+                    'title': str(rel.get('name') or rel.get('tag_name') or f'v{key}'),
+                    'body': str(rel.get('body') or '').strip(),
+                    'notes_url': str(rel.get('html_url') or updates.RELEASES_PAGE),
+                }
+                _CHANGELOG_CACHE[key] = out
+                return dict(out)
+        except Exception:
+            continue
+    return {'version': key, 'title': f'Map Forge v{key}', 'body': '', 'notes_url': updates.RELEASES_PAGE}
 
 
 @app.get('/api/update')
@@ -154,9 +197,8 @@ def update_check():
 
 @app.post('/api/update/install', response_class=PlainTextResponse)
 def update_install(request: Request):
-    """Download the new installer, check it, and start it silently; it
-    closes this app and starts the new version. Takes a JSON body only, so a
-    web page elsewhere can't trigger it with a plain form post."""
+    """Download the new installer, check it, persist the changelog for post-install popup,
+    and start it silently; it closes this app and starts the new version."""
     from companion import updates
     if not request.headers.get('content-type', '').startswith('application/json'):
         raise HTTPException(415, 'Expected JSON')
@@ -171,11 +213,65 @@ def update_install(request: Request):
         raise HTTPException(502, f'Update refused: {error}')
     except Exception as error:
         raise HTTPException(502, f'Could not download the update ({error})')
+    # Record changelog so the updated app shows an in-app What's New popup right after installing
+    try:
+        notes = _fetch_release_notes(info.get('version'))
+        config.save({'pending_changelog': {
+            'version': info['version'],
+            'title': notes.get('title') or f"Map Forge v{info['version']}",
+            'body': notes.get('body') or '',
+            'notes_url': info.get('notes_url') or notes.get('notes_url') or updates.RELEASES_PAGE,
+        }})
+    except Exception:
+        pass
     try:
         updates.launch_installer(path)
     except Exception as error:
         raise HTTPException(500, f'Could not start the installer ({error})')
-    return f'Installing version {info["version"]} - Map Forge will close and start again in a moment.'
+    return f'Installing version {info["version"]} - Map Forge will close and show the changelog after restart.'
+
+
+@app.get('/api/changelog')
+def get_changelog(show_current: bool = False):
+    """Return any pending post-update changelog to show in-app, or the current version's changelog on demand."""
+    from companion import __version__, updates
+    pending = config.load().get('pending_changelog')
+    if isinstance(pending, dict) and pending.get('version'):
+        ver = str(pending.get('version')).lstrip('v')
+        body = str(pending.get('body') or '').strip()
+        notes_url = str(pending.get('notes_url') or updates.RELEASES_PAGE)
+        title = str(pending.get('title') or f'Map Forge v{ver}')
+        if not body:
+            fetched = _fetch_release_notes(ver)
+            body = fetched.get('body') or ''
+            title = fetched.get('title') or title
+            notes_url = fetched.get('notes_url') or notes_url
+        return {
+            'pending': True,
+            'version': ver,
+            'current': __version__,
+            'title': title,
+            'body': body,
+            'notes_url': notes_url,
+        }
+    if show_current:
+        fetched = _fetch_release_notes(__version__)
+        return {
+            'pending': False,
+            'version': __version__,
+            'current': __version__,
+            'title': fetched.get('title') or f'Map Forge v{__version__}',
+            'body': fetched.get('body') or '',
+            'notes_url': fetched.get('notes_url') or updates.RELEASES_PAGE,
+        }
+    return {'pending': False, 'version': __version__, 'current': __version__}
+
+
+@app.post('/api/changelog/dismiss')
+def dismiss_changelog():
+    """Clear the post-install pending changelog flag once the user closes the popup."""
+    config.save({'pending_changelog': None})
+    return {'ok': True}
 
 
 class SetupRequest(BaseModel):
@@ -898,6 +994,7 @@ SITE_NAMES = {
     'SignalFire': ('Signal fire', 'A capturable signal fire: send a unit to take it.'),
     'ShipWright': ('Port (ShipWright)', 'A capturable port on the lake shore: take it to build ships.'),
     'RuinedTower': ('Ruined Watchtower', 'A garrisonable neutral watchtower: garrison it with infantry and it fires at nearby enemies.'),
+    'RuinedTowerSnow': ('Ruined Watchtower (Snow)', 'A garrisonable neutral watchtower: garrison it with infantry and it fires at nearby enemies.'),
 }
 PLACE_NAMES = {
     'settlement': ('Hamlet', 'Houses and fields - scenery.'),
@@ -1269,6 +1366,40 @@ def editor_catalog():
     _require_editor_enabled()
     from companion import studio_editor
     return studio_editor.catalog_payload()
+
+
+@app.get('/api/editor/scenes')
+def editor_scenes_search(cultures: str = '', kinds: str = '', q: str = '', limit: int = 120):
+    _require_editor_enabled()
+    from companion import studio_editor
+    c_list = [x.strip() for x in cultures.split(',') if x.strip()] if cultures else []
+    k_list = [x.strip() for x in kinds.split(',') if x.strip()] if kinds else []
+    return studio_editor.search_scenes(cultures=c_list, kinds=k_list, q=q, limit=limit)
+
+
+@app.get('/api/editor/asset3d/{template}')
+def editor_asset3d(template: str):
+    _require_editor_enabled()
+    from companion import asset3d
+    return asset3d.model_payload(template)
+
+
+@app.get('/api/editor/asset3d-tex/{name}')
+def editor_asset3d_tex(name: str):
+    _require_editor_enabled()
+    from companion import asset3d
+    data = asset3d.texture_png(name)
+    if not data:
+        raise HTTPException(404, 'Texture not found')
+    return Response(content=data, media_type='image/png', headers={'Cache-Control': 'public, max-age=86400'})
+
+
+@app.get('/api/editor/scene3d-preview')
+def editor_scene3d_preview(scene_id: str = '', project_id: str = '', group_id: str = ''):
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id) if project_id else None
+    return studio_editor.scene_preview_data(scene_id=scene_id, project_id=project_id, project=project, group_id=group_id)
 
 
 @app.get('/api/projects/{project_id}/editor/state')

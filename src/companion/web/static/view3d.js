@@ -617,7 +617,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
   canvas.className = 'view3d-canvas';

@@ -18,7 +18,7 @@
       <div class="brand-text">
         <div class="brand-row">
           <h1>Map Forge</h1>
-          <span id="app-version" class="version" title="The installed version">v{{ version }}</span>
+          <span id="app-version" class="version version-btn" role="button" tabindex="0" title="Click to view What's New changelog">v{{ version }}</span>
         </div>
         <p>Middle-earth Skirmish Cartography</p>
       </div>
@@ -70,8 +70,8 @@
   <div id="update-bar" class="update-bar hidden" role="status">
     <span class="update-gem" aria-hidden="true">&#9670;</span>
     <span id="update-text"></span>
-    <a id="update-notes" href="#" target="_blank" rel="noopener">What's new</a>
     <button id="update-now" class="primary small-btn hidden">Update now</button>
+    <a id="update-notes" href="#" target="_blank" rel="noopener">What's new</a>
     <button id="update-cancel" class="ghost small-btn hidden">Cancel</button>
     <button id="update-dismiss" class="ghost small-btn" title="Hide until next start" aria-label="Hide">&times;</button>
   </div>
@@ -290,7 +290,7 @@
 
             <div class="group-card">
               <div class="field">
-                <div class="field-label"><span>Map size <span class="scope-badge both" title="Applies to both Surface and Underground maps">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Both realms: Auto suits the player count (and adds cavern wall room underground). Small 400, Medium 500, Large 600, Huge 720 cells. Expanded automatically if players need more room.">?</button></span></div>
+                <div class="field-label"><span>Map size <span class="scope-badge both" title="Applies to both Surface and Underground maps">Both</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Both realms: Auto sizes the map by playable dry land per player (matching official map density and adding room for sea, lakes, or cavern walls). Small 400, Medium 500, Large 600, Huge 720 cells. Expanded automatically if players need more room.">?</button></span></div>
                 <div class="seg" data-name="map_size" data-scope="both" data-options="auto:Auto,small:Small (400),medium:Medium (500),large:Large (600),huge:Huge (720)"></div>
                 <p class="help binding-inline-note hidden" id="map-size-note"></p>
               </div>
@@ -317,6 +317,15 @@
                   <div class="field-label"><span>Caverns <span class="scope-badge underground" title="Underground only — picking a cavern variant switches Realm to Underground halls">Underground</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: Chasms crossed by rock bridges, an Underground lake, or plain Halls. Selecting one switches Realm to Underground halls.">?</button></span></div>
                   <div class="seg" data-name="cave" data-scope="underground" data-options="auto:Auto,abyss:Chasms,lake:Underground lake,halls:Halls only"></div>
                   <p class="help" id="cave-help">Underground only: pick any variant to switch Realm to Underground halls.</p>
+                </div>
+              </div>
+              <div class="compact-controls-row nested-row">
+                <div class="field underground-only" id="cave-rules-row">
+                  <div class="field-label"><span>Cave rules <span class="scope-badge underground" title="Underground only — sight &amp; siege rules written into map.ini">Underground</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Underground only: tunnel walls feel solid. Catapults and trebuchets need a clear shot (no shelling a hall through rock), and units see less far where rock crowds round them — about half in a narrow tunnel, normal in an open hall. Written into this map's own map.ini only.">?</button></span></div>
+                  <select id="cave-rules">
+                    <option value="on" selected>On</option>
+                    <option value="off">Off</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -482,6 +491,16 @@
                 <span class="muted small">Max 10 total</span>
               </div>
               <div id="site-inputs" class="counter-grid"></div>
+              <div class="compact-controls-row nested-row">
+                <div class="field surface-only" id="towers-field">
+                  <div class="field-label"><span>Garrison towers <span class="scope-badge surface" title="Surface only — ruined watchtowers stand by crossings, passes, and rises">Surface</span> <button type="button" class="tip" aria-label="What is this?" data-tip="Surface only: ruined towers any player can fill with their own units. They stand only where one means something: by a bridge or ford, at the mouth of a pass, or on a rise over a route — never in open ground or in a base. Auto: some maps get them by chance; a number asks for that many as far as places allow.">?</button></span></div>
+                  <select id="towers">
+                    <option value="auto" selected>Auto</option>
+                    <option value="0">None</option><option value="1">1</option><option value="2">2</option>
+                    <option value="3">3</option><option value="4">4</option><option value="6">6</option><option value="8">8</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div class="group-card">
@@ -889,6 +908,28 @@
             <!-- Interactive Studio Map Editor Workbench (replaces Dossier tabs while Edit Map is active) -->
             <div id="editor-workbench" class="editor-workbench hidden" aria-label="Studio Map Editor Workbench">
               <div id="ed-compare-box" class="ed-compare-box hidden"></div>
+
+              <!-- Live 3D W3D Model / Scene Diorama Previewer -->
+              <div id="ed-asset-3d-card" class="ed-asset-3d-card hidden">
+                <div class="ed-3d-head">
+                  <div class="ed-3d-title-wrap">
+                    <span class="mini-tag">3D Model</span>
+                    <strong id="ed-3d-title">Selected Asset</strong>
+                  </div>
+                  <div class="ed-3d-ctrls">
+                    <button type="button" id="ed-3d-spin-btn" class="ghost small-btn on" title="Toggle turntable rotation">Spin</button>
+                    <button type="button" id="ed-3d-collapse-btn" class="ghost small-btn" title="Collapse or expand 3D model preview">Hide</button>
+                  </div>
+                </div>
+                <div id="ed-3d-body" class="ed-3d-body">
+                  <div id="ed-3d-stage" class="ed-3d-stage" aria-label="Interactive 3D asset preview"></div>
+                  <div class="ed-3d-foot">
+                    <span id="ed-3d-meta" class="muted small"></span>
+                    <span id="ed-3d-status" class="muted small">Drag to orbit · Wheel to zoom</span>
+                  </div>
+                </div>
+              </div>
+
               <nav class="tabs ed-tabs" role="tablist">
                 <button type="button" class="edtab active" data-edtab="objects">Objects &amp; AI</button>
                 <button type="button" class="edtab" data-edtab="sculpt">Sculpt &amp; Stamps</button>
@@ -1095,15 +1136,24 @@
                       <span class="label">Curated Scene Stamper</span>
                       <span id="ed-scene-count" class="mini-tag">0 scenes</span>
                     </div>
-                    <div class="ed-inline-row">
-                      <label class="ed-inline-ctrl"><span>Culture</span><select id="ed-scene-culture"></select></label>
-                      <label class="ed-inline-ctrl"><span>Type</span><select id="ed-scene-kind"></select></label>
+                    <input type="search" id="ed-scene-search" placeholder="Search hamlets, camps, ruins, mills, towers, rohan, orc…" class="ed-search">
+                    <div class="ed-ms-row">
+                      <div class="ed-ms" id="ed-ms-culture">
+                        <button type="button" class="ed-ms-btn" id="ed-ms-culture-btn">Cultures: All</button>
+                        <div class="ed-ms-pop hidden" id="ed-ms-culture-pop"></div>
+                      </div>
+                      <div class="ed-ms" id="ed-ms-kind">
+                        <button type="button" class="ed-ms-btn" id="ed-ms-kind-btn">Types: All</button>
+                        <div class="ed-ms-pop hidden" id="ed-ms-kind-pop"></div>
+                      </div>
                     </div>
-                    <div class="ed-inline-row" style="margin-top:.4rem">
+                    <div class="ed-inline-row" style="margin-top:.38rem">
                       <button type="button" class="ed-tool-btn" data-tool="stamp_scene">&#127960; Stamp Scene</button>
-                      <button type="button" id="ed-scene-roll" class="ghost small-btn" title="Roll another variation from this culture/type">&#127922; Roll variant</button>
+                      <button type="button" id="ed-scene-roll" class="ghost small-btn" title="Roll another matching scene variation">&#127922; Roll variant</button>
+                      <button type="button" id="ed-scene-view-all" class="ghost small-btn" title="Show every matching curated scene in the list">View all</button>
                       <span id="ed-scene-var-lbl" class="muted small">Auto</span>
                     </div>
+                    <div id="ed-scene-list" class="ed-asset-list ed-scene-list"></div>
                     <div class="ed-sliders">
                       <label><span>Rotation (Q/E) <b id="ed-ang-out">0&deg;</b></span><input type="range" id="ed-angle" min="0" max="355" step="5" value="0"></label>
                     </div>
@@ -1112,9 +1162,16 @@
                   <div class="ed-card">
                     <div class="ed-card-head">
                       <span class="label">Landmarks &amp; Single Assets</span>
-                      <span class="muted small">Click asset, then Plan</span>
+                      <span id="ed-asset-count" class="mini-tag">0 assets</span>
                     </div>
-                    <input type="search" id="ed-asset-search" placeholder="Filter watermill, lighthouse, tower, tree, rock…" class="ed-search">
+                    <input type="search" id="ed-asset-search" placeholder="Search watchtower, mill, lighthouse, house, statue, tree, rock…" class="ed-search">
+                    <div class="ed-ms-row" style="margin-bottom:.38rem">
+                      <div class="ed-ms" id="ed-ms-asset-cat" style="flex:1">
+                        <button type="button" class="ed-ms-btn" id="ed-ms-asset-cat-btn">Categories: All</button>
+                        <div class="ed-ms-pop hidden" id="ed-ms-asset-cat-pop"></div>
+                      </div>
+                      <button type="button" id="ed-asset-view-all" class="ghost small-btn" title="Clear filters and view every single asset">View all</button>
+                    </div>
                     <div id="ed-asset-list" class="ed-asset-list"></div>
                   </div>
                 </div>
@@ -1153,9 +1210,9 @@
                     </div>
                     <div class="ed-inline-row ed-subrow">
                       <button type="button" id="ed-biome-global-btn" class="primary small-btn" title="Re-texture the entire map to this Middle-earth biome">Change Whole Map</button>
-                      <label class="ed-check" title="Also remap existing trees, shrubs, and rocks to this biome's species">
+                      <label class="ed-check" title="Also remap trees, shrubs, rocks, regional houses, ruins, monuments, camps, roads, bridges, and snow variants to this biome">
                         <input type="checkbox" id="ed-biome-restyle" checked>
-                        <span>Restyle trees &amp; rocks</span>
+                        <span>Restyle scenery &amp; assets</span>
                       </label>
                     </div>
                     <div class="ed-sliders">
@@ -1638,6 +1695,22 @@
     </div>
     <div class="group-card">
       <div class="field">
+        <div class="field-label">Interface scale (4K / HiDPI)</div>
+        <select id="set-ui-scale">
+          <option value="auto" selected>Auto (adapts to screen &amp; 4K)</option>
+          <option value="90">90% &mdash; Compact</option>
+          <option value="100">100% &mdash; Standard</option>
+          <option value="115">115% &mdash; Comfortable</option>
+          <option value="130">130% &mdash; Large</option>
+          <option value="150">150% &mdash; 4K Large</option>
+          <option value="175">175% &mdash; 4K Extra Large</option>
+          <option value="200">200% &mdash; Huge</option>
+        </select>
+        <p class="help" id="set-ui-scale-info">Auto scales text, buttons, and panels smoothly for 1080p, 1440p, and 4K monitors. Shortcut: Ctrl + / Ctrl &minus; / Ctrl 0.</p>
+      </div>
+    </div>
+    <div class="group-card">
+      <div class="field">
         <div class="field-label">Default camera height</div>
         <input type="number" id="set-camera" min="200" max="2000" step="20" placeholder="650">
         <p class="help">Community maps use 650; stock maps use 300.</p>
@@ -1720,8 +1793,25 @@
         <li><kbd>M</kbd><span>Toggle tactical distance ruler</span></li>
         <li><kbd>1 &ndash; 6</kbd><span>Switch Plan &amp; Clash heatmap layers</span></li>
         <li><kbd>F11</kbd><span>Toggle fullscreen window</span></li>
+        <li><kbd>Ctrl + / &minus; / 0</kbd><span>Step interface scale up, down, or back to Auto</span></li>
       </ul>
     </div>
+  </div>
+</div>
+
+<!-- Post-Update In-App Changelog Modal -->
+<div id="changelog-modal" class="changelog-modal hidden" role="dialog" aria-label="What's New Changelog">
+  <div class="guide-bar">
+    <div class="cl-head-left">
+      <strong id="cl-title">What&rsquo;s New</strong>
+      <span id="cl-badge" class="mini-tag hidden">Updated</span>
+    </div>
+    <button type="button" id="cl-close" class="ghost small-btn">Close</button>
+  </div>
+  <div id="cl-body" class="cl-body"></div>
+  <div class="cl-foot">
+    <a id="cl-link" href="#" target="_blank" rel="noopener" class="muted small">View full release on GitHub &nearr;</a>
+    <button type="button" id="cl-ok" class="primary">Got it</button>
   </div>
 </div>
 

@@ -92,7 +92,7 @@ def render(t, palette, labels, objects, size=900, routes=(), route_kind=None, br
             draw.rectangle((u - s, v - s, u + s, v + s), fill=(235, 200, 70, 230), outline=(60, 40, 0, 255))
         elif template.endswith('Lair') or template.endswith('LairSnow'):
             draw.polygon([(u, v - 8), (u - 7, v + 6), (u + 7, v + 6)], fill=(200, 40, 40, 240), outline=(40, 0, 0, 255))
-        elif template in ('Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower'):
+        elif template in ('Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower', 'RuinedTowerSnow'):
             draw.ellipse((u - 6, v - 6, u + 6, v + 6), fill=(250, 250, 250, 240), outline=(30, 60, 160, 255), width=2)
         elif k == 'tree' or layer in ('FeatureTrees',):
             r = (32 if layer != 'FeatureTrees' else 55) * scale / 10   # crowns ~60-110 units across
@@ -178,7 +178,7 @@ def render_map(m, size=900):
         return x / 10.0 * scale, h_px - y / 10.0 * scale
 
     from companion.studio_terrain import BRIDGE_KITS
-    site_names = {'Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower',
+    site_names = {'Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower', 'RuinedTowerSnow',
                   'NeutralOutpost', 'OutpostNeutral', 'InnNeutral', 'SignalFireNeutral', 'ShipWrightNeutral'}
     all_objs = list(m.objects())
     # Draw road segment pairs (flags 2=START -> 4=END) cleanly underneath bridges and objectives.

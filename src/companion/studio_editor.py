@@ -49,7 +49,7 @@ def _next_uid(prefix: str = 'Ed') -> str:
 
 
 SITE_TEMPLATES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright')
-GARRISON_TEMPLATES = ('RuinedTower',)
+GARRISON_TEMPLATES = ('RuinedTower', 'RuinedTowerSnow')
 LAIR_TEMPLATES = (
     'WargLair', 'CaveTrollLair', 'CaveTrollLairSnow', 'BarrowWightLair',
     'SpiderLair', 'FireDrakeLair', 'MoriarGoblinLair', 'MoriarGoblinLairSnow',
@@ -104,7 +104,219 @@ ROAD_TEMPLATES = {
 }
 
 _SCENE_CACHE: dict | None = None
+_SCENE_INDEX_CACHE: list[dict] | None = None
+_ASSET_CATALOG_CACHE: list[dict] | None = None
 _SCENE_LOCK = threading.Lock()
+
+
+def _humanize_tpl(tpl: str) -> str:
+    s = re.sub(r'^(Opt|PT|PB|PM|CB|LB_|MMBMM|MBMM)', '', str(tpl or ''))
+    s = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', s)
+    s = re.sub(r'(?<=[A-Za-z])(?=\d)', ' ', s).replace('_', ' ').strip()
+    return s or str(tpl)
+
+
+def _expanded_asset_catalog() -> list[dict]:
+    """Curated SINGLE_ASSET_LIBRARY plus regional houses, ruins, statues, camps, trees, shrubs, and rocks."""
+    global _ASSET_CATALOG_CACHE
+    with _SCENE_LOCK:
+        if _ASSET_CATALOG_CACHE is not None:
+            return _ASSET_CATALOG_CACHE
+        seen = {a['template'].lower() for a in SINGLE_ASSET_LIBRARY}
+        out = [dict(a) for a in SINGLE_ASSET_LIBRARY]
+        # Add snowy watchtower explicitly alongside RuinedTower
+        if 'ruinedtowersnow' not in seen:
+            out.insert(1, {'template': 'RuinedTowerSnow', 'label': 'Ruined Watchtower (Snow)', 'category': 'Ruins & Forts'})
+            seen.add('ruinedtowersnow')
+
+        def _add(tpl: str, cat: str, prefix: str = ''):
+            if not tpl:
+                return
+            low = str(tpl).lower()
+            if low in seen:
+                return
+            seen.add(low)
+            lbl = _humanize_tpl(tpl)
+            if prefix and prefix.lower() not in lbl.lower():
+                lbl = f'{prefix} {lbl}'
+            out.append({'template': str(tpl), 'label': lbl, 'category': cat})
+
+        try:
+            from companion.generation import features as feat_mod
+            for rid, kit in feat_mod.KITS.items():
+                rtag = '' if rid == 'neutral' else rid.title()
+                s = kit.get('settlement') or {}
+                for t in (s.get('houses') or ())[:4]:
+                    _add(t, 'Houses & Towns', rtag)
+                for t in (s.get('fences') or ())[:2]:
+                    _add(t, 'Props & Camps', rtag)
+                c = kit.get('camp') or {}
+                for t in (c.get('tents') or ())[:2]:
+                    _add(t, 'Props & Camps', rtag)
+                for t in (c.get('fences') or ())[:2]:
+                    _add(t, 'Props & Camps', rtag)
+                r = kit.get('ruin') or {}
+                for t in (r.get('main') or ())[:3]:
+                    _add(t, 'Ruins & Forts', rtag)
+                for t in (r.get('rubble') or ())[:2]:
+                    _add(t, 'Ruins & Forts', rtag)
+                for t in (kit.get('monument') or ())[:3]:
+                    _add(t, 'Statues & Monuments', rtag)
+                for t in (kit.get('battle') or ())[:2]:
+                    _add(t, 'Battlefield', rtag)
+        except Exception:
+            pass
+
+        try:
+            from companion.biomes.ecology import ECOLOGIES
+            for rid, eco in ECOLOGIES.items():
+                rtag = rid.title()
+                for stand in (eco.canopy or ())[:1]:
+                    for t in stand[:2]:
+                        _add(t, 'Trees', rtag)
+                for t in (eco.feature_trees or ())[:2]:
+                    _add(t, 'Trees', rtag)
+                for t in (eco.edge_shrubs or ())[:2]:
+                    _add(t, 'Shrubs', rtag)
+                for t in (eco.rocks_large or ())[:2]:
+                    _add(t, 'Rocks', rtag)
+                for t in (eco.deadwood or ())[:1]:
+                    _add(t, 'Props & Camps', '')
+        except Exception:
+            pass
+
+        _ASSET_CATALOG_CACHE = out
+        return out
+
+
+def _get_scene_index() -> list[dict]:
+    """Flat searchable index of every validated curated scene in _get_scene_library()."""
+    global _SCENE_INDEX_CACHE
+    if _SCENE_INDEX_CACHE is not None:
+        return _SCENE_INDEX_CACHE
+    lib = _get_scene_library()
+    with _SCENE_LOCK:
+        if _SCENE_INDEX_CACHE is not None:
+            return _SCENE_INDEX_CACHE
+        rows = []
+        for (kind, culture), entries in sorted(lib.items()):
+            for idx, entry in enumerate(entries):
+                _weight, radius, items = entry
+                counts: dict[str, int] = {}
+                for it in items:
+                    tpl = str(it[0])
+                    counts[tpl] = counts.get(tpl, 0) + 1
+                # Highlight the most prominent non-grass templates in the summary label
+                def _prom(pair):
+                    tl = pair[0].lower()
+                    w = 0 if any(x in tl for x in ('grass', 'fern', 'flower', 'bush', 'shrub', 'ripple')) else 2
+                    if any(x in tl for x in ('house', 'building', 'tower', 'mill', 'tent', 'ruin', 'statue', 'dock', 'pier', 'farm')):
+                        w = 4
+                    return (-w, -pair[1], pair[0])
+
+                top_tpls = [t for t, _ in sorted(counts.items(), key=_prom)[:3]]
+                summary = ', '.join(_humanize_tpl(t) for t in top_tpls)
+                label = f'{culture.title()} {kind.title()} #{idx + 1}'
+                search_blob = f'{culture} {kind} {label} {summary} ' + ' '.join(counts.keys())
+                rows.append({
+                    'id': f'{kind}|{culture}|{idx}',
+                    'kind': kind,
+                    'culture': culture,
+                    'variant': idx,
+                    'label': label,
+                    'summary': summary,
+                    'pieces': len(items),
+                    'radius': round(float(radius), 0),
+                    'search': search_blob.lower(),
+                })
+        _SCENE_INDEX_CACHE = rows
+        return rows
+
+
+def search_scenes(cultures: list[str] | None = None, kinds: list[str] | None = None,
+                  q: str = '', limit: int = 120) -> dict:
+    """Search and filter the curated scene library with multi-select cultures/kinds and keyword search."""
+    rows = _get_scene_index()
+    c_set = {str(c).strip().lower() for c in (cultures or ()) if str(c).strip()}
+    k_set = {str(k).strip().lower() for k in (kinds or ()) if str(k).strip()}
+    tokens = [tok for tok in str(q or '').strip().lower().split() if tok]
+
+    matched = []
+    for r in rows:
+        if c_set and r['culture'].lower() not in c_set:
+            continue
+        if k_set and r['kind'].lower() not in k_set:
+            continue
+        if tokens and not all(tok in r['search'] for tok in tokens):
+            continue
+        matched.append(r)
+
+    lim = max(1, min(3500, int(limit or 120)))
+    items = [
+        {k: v for k, v in r.items() if k != 'search'}
+        for r in matched[:lim]
+    ]
+    return {
+        'total_matches': len(matched),
+        'total_scenes': len(rows),
+        'showing': len(items),
+        'items': items,
+    }
+
+
+def scene_preview_data(scene_id: str | None = None, project_id: str | None = None,
+                       project: dict | None = None, group_id: str | None = None) -> dict:
+    """Return a 3D multi-piece diorama payload for a curated scene ID or a placed map scene group."""
+    from companion import asset3d
+
+    if group_id and project is not None and project_id:
+        sess = _ensure_session(project_id, project)
+        with sess.lock:
+            grp = sess.scene_groups.get(group_id)
+            cx = float(grp['cx']) if grp else 0.0
+            cy = float(grp['cy']) if grp else 0.0
+            rad = float(grp.get('radius', 120.0)) if grp else 120.0
+            lbl = grp.get('label', 'Scene Group') if grp else 'Scene Group'
+            pieces = []
+            for o in sess.objects:
+                if _object_group(o) == group_id:
+                    sc = float(_prop_dict(o).get('objectPrototypeScale', 1.0) or 1.0)
+                    pieces.append({
+                        'template': o['template'],
+                        'x': float(o['x']) - cx,
+                        'y': float(o['y']) - cy,
+                        'z': float(o.get('z', 0.0)),
+                        'angle': float(o.get('angle', 0.0)),
+                        'scale': sc,
+                    })
+            return asset3d.scene_diorama_payload(lbl, pieces, radius=rad)
+
+    sid = str(scene_id or '').strip()
+    parts = sid.split('|')
+    if len(parts) != 3:
+        return {'ok': False, 'reason': 'Invalid scene_id (expected kind|culture|variant)'}
+    kind, culture, idx_str = parts
+    try:
+        idx = int(idx_str)
+    except ValueError:
+        return {'ok': False, 'reason': 'Invalid scene variant index'}
+    lib = _get_scene_library()
+    entries = lib.get((kind, culture))
+    if not entries:
+        return {'ok': False, 'reason': f'No scene found for {culture} / {kind}'}
+    _weight, radius, raw_items = entries[idx % len(entries)]
+    pieces = [
+        {
+            'template': str(it[0]),
+            'x': float(it[1]),
+            'y': float(it[2]),
+            'z': 0.0,
+            'angle': float(it[3]),
+            'scale': float(it[4]) if len(it) > 4 and it[4] else 1.0,
+        }
+        for it in raw_items
+    ]
+    return asset3d.scene_diorama_payload(f'{culture.title()} {kind.title()} #{(idx % len(entries)) + 1}', pieces, radius=float(radius))
 
 
 def _get_scene_library() -> dict:
@@ -1219,6 +1431,7 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
             lbl = {
                 'Outpost': 'Outpost', 'Inn': 'Inn', 'SignalFire': 'Signal Fire',
                 'ShipWright': 'Port', 'RuinedTower': 'Ruined Watchtower',
+                'RuinedTowerSnow': 'Ruined Watchtower (Snow)',
             }.get(tpl, tpl)
             out.append({
                 'id': uid, 'kind': 'site', 'template': tpl, 'label': lbl,
@@ -1278,6 +1491,9 @@ def catalog_payload() -> dict:
     cultures = sorted({c for _, c in lib})
     counts = {f'{k}|{c}': len(v) for (k, c), v in lib.items()}
 
+    assets = _expanded_asset_catalog()
+    asset_categories = list(dict.fromkeys(a['category'] for a in assets))
+
     return {
         'sites': [
             {'template': 'Outpost', 'label': 'Outpost'},
@@ -1313,7 +1529,8 @@ def catalog_payload() -> dict:
             {'id': 'pocket', 'label': 'Fortified Pocket', 'drag': 'pocket', 'hint': 'Drag center toward opening direction (or dial angle/wall thickness) for a mountain citadel'},
         ],
         'regions': regions,
-        'assets': SINGLE_ASSET_LIBRARY,
+        'assets': assets,
+        'asset_categories': asset_categories,
         'scene_kinds': kinds,
         'scene_cultures': cultures,
         'scene_counts': counts,
@@ -2338,15 +2555,73 @@ def _do_set_scenery_frequency(sess: EditorSession, category: str, scale: float,
     return True, f'Global {cat} set to {pct}% ({cur_n} → {len(keep)}).'
 
 
+def _global_biome_role_tables():
+    """Build reverse template -> semantic role lookup across all regional kits in features.KITS & ecology.ECOLOGIES."""
+    from companion.biomes.ecology import ECOLOGIES
+    from companion.generation import features as feat_mod
+
+    role_of: dict[str, str] = {}
+
+    def _add(names, role: str):
+        for n in (names or ()):
+            if n:
+                role_of.setdefault(str(n).lower(), role)
+
+    for kit in feat_mod.KITS.values():
+        s = kit.get('settlement') or {}
+        _add(s.get('houses'), 'house')
+        _add(s.get('fences'), 'fence')
+        _add(s.get('animals'), 'critter')
+        _add([x for x in (s.get('clutter') or ()) if x not in feat_mod._COMMON_CLUTTER], 'clutter')
+        c = kit.get('camp') or {}
+        _add(c.get('tents'), 'tent')
+        _add(c.get('fences'), 'fence')
+        r = kit.get('ruin') or {}
+        _add(r.get('main'), 'ruin_main')
+        _add(r.get('rubble'), 'ruin_rubble')
+        _add(kit.get('monument'), 'monument')
+        _add(kit.get('battle'), 'battle')
+
+    for eco in ECOLOGIES.values():
+        _add(eco.deadwood, 'deadwood')
+        _add(eco.critters, 'critter')
+        _add(eco.remains, 'remains')
+        _add(eco.riparian, 'riparian')
+
+    return role_of
+
+
+_REGION_BRIDGE_PREF = {
+    'shire': ('ShireBridge', 'GenericTreeBridge', 'IronHillsBridge01'),
+    'lothlorien': ('ElvenBridge', 'RivBridge', 'GondorIthilienBridge'),
+    'mirkwood': ('GenericTreeBridge', 'ElvenBridge', 'RivBridge'),
+    'fangorn': ('GenericTreeBridge', 'ShireBridge', 'IronHillsBridge01'),
+    'gondor': ('GondorIthilienBridge', 'RivBridge', 'ShireBridge'),
+    'fornost': ('GondorIthilienBridge', 'RivBridge', 'ShireBridge'),
+    'dale': ('GondorIthilienBridge', 'ShireBridge', 'IronHillsBridge01'),
+    'rohan': ('GenericTreeBridge', 'ShireBridge', 'IronHillsBridge01'),
+    'mordor': ('LavaBridge', 'IronHillsBridge01'),
+    'isengard': ('LavaBridge', 'IronHillsBridge01'),
+    'moria': ('IronHillsBridge01', 'LavaBridge'),
+    'erebor': ('IronHillsBridge01', 'ShireBridge'),
+    'ettenmoors': ('IronHillsBridge01', 'LavaBridge'),
+    'harad': ('GondorIthilienBridge', 'GenericTreeBridge', 'IronHillsBridge01'),
+    'rhun': ('IronHillsBridge01', 'GenericTreeBridge'),
+}
+
+
 def _do_set_global_biome(project: dict, sess: EditorSession, region_id: str,
                          restyle_scenery: bool = True, seed: int = 101) -> tuple[bool, str]:
-    """Reskin the entire map's ground biome palette (and optionally remap trees, shrubs, and rocks)."""
-    from companion.biomes.ecology import ECOLOGIES
+    """Reskin the entire map's ground biome palette and optionally remap trees, shrubs, rocks,
+    snow variants, regional buildings/ruins/monuments/camps/fences, roads, and bridges to fit."""
+    from companion.biomes.ecology import ECOLOGIES, _installed
+    from companion.generation import features as feat_mod
 
     rid = str(region_id or 'rohan')
     if rid not in ECOLOGIES:
         raise ValueError(f'Unknown biome region: {rid}')
     eco = ECOLOGIES[rid]
+    kit = feat_mod.KITS.get(rid, feat_mod.KITS['neutral'])
 
     site_xy = [
         (float(o['x']), float(o['y']))
@@ -2360,25 +2635,167 @@ def _do_set_global_biome(project: dict, sess: EditorSession, region_id: str,
     )
     sess.primary_region_override = rid
 
-    swapped = 0
+    swapped_nat = 0
+    swapped_arch = 0
+    swapped_roads = 0
+    swapped_bridges = 0
+
+    def _pick_installed(candidates, fallback=()):
+        pool = list(candidates or ())
+        try:
+            valid = _installed(pool)
+            if valid:
+                return valid
+        except Exception:
+            pass
+        return pool or list(fallback)
+
     if restyle_scenery:
-        tree_pool = ([t for stand in eco.canopy for t in stand] + list(eco.margin_trees or ())) or ['TreeShire01']
-        shrub_pool = (eco.edge_shrubs + eco.under_shrubs + eco.ground_cover + eco.meadow) or ['OptBushLG06']
-        rock_pool = (eco.rocks_large + eco.rocks_small) or ['DarkRockGrey05']
+        is_snowy = (eco.snowline is not None) or (rid in ('moria', 'erebor', 'ettenmoors'))
+        tree_pool = _pick_installed([t for stand in eco.canopy for t in stand] + list(eco.margin_trees or ()), ['TreeShire01'])
+        shrub_pool = _pick_installed(list(eco.edge_shrubs) + list(eco.under_shrubs) + list(eco.ground_cover) + list(eco.meadow), ['OptBushLG06'])
+        rock_pool = _pick_installed(list(eco.rocks_large) + list(eco.rocks_small), ['DarkRockGrey05'])
+        deadwood_pool = _pick_installed(eco.deadwood)
+        critter_pool = _pick_installed(eco.critters)
+        remains_pool = _pick_installed(eco.remains)
+        riparian_pool = _pick_installed(eco.riparian)
+
+        # Target region architectural/cultural asset pools
+        t_sett = kit.get('settlement') or {}
+        t_camp = kit.get('camp') or {}
+        t_ruin = kit.get('ruin') or {}
+        house_pool = _pick_installed(
+            t_sett.get('houses') or t_ruin.get('main') or t_camp.get('tents')
+        )
+        fence_pool = _pick_installed(
+            (t_sett.get('fences') or []) + (t_camp.get('fences') or [])
+        )
+        tent_pool = _pick_installed(t_camp.get('tents') or ['Tent01'])
+        ruin_main_pool = _pick_installed(t_ruin.get('main'))
+        ruin_rubble_pool = _pick_installed(t_ruin.get('rubble'))
+        monument_pool = _pick_installed(kit.get('monument'))
+        clutter_pool = _pick_installed(t_sett.get('clutter') or t_camp.get('clutter'))
+        battle_pool = _pick_installed(kit.get('battle') or t_ruin.get('rubble'))
+
+        target_road = kit.get('road') or kit.get('trail') or 'DirtRoadTracks3'
+        target_trail = kit.get('trail') or kit.get('road') or 'Footprints'
+        role_of = _global_biome_role_tables()
+
+        snow_pairs = {
+            'CaveTrollLair': 'CaveTrollLairSnow',
+            'MoriarGoblinLair': 'MoriarGoblinLairSnow',
+            'RuinedTower': 'RuinedTowerSnow',
+        }
+        unsnow_pairs = {v: k for k, v in snow_pairs.items()}
+
         rng = random.Random(int(seed) + 77)
+        bridge_ids_to_swap: list[tuple[str, str]] = []
+
         for o in sess.objects:
+            tpl = o['template']
             if _is_road_obj(o):
+                tl = tpl.lower()
+                new_rt = target_trail if ('foot' in tl or 'ftprint' in tl or 'trail' in tl) else target_road
+                if new_rt and new_rt != tpl:
+                    o['template'] = new_rt
+                    swapped_roads += 1
                 continue
-            k = _classify_template(o['template'])
+
+            # 1. Snow <-> Non-snow gameplay lairs & garrison towers
+            if is_snowy and tpl in snow_pairs:
+                o['template'] = snow_pairs[tpl]
+                swapped_arch += 1
+                continue
+            if (not is_snowy) and tpl in unsnow_pairs:
+                o['template'] = unsnow_pairs[tpl]
+                swapped_arch += 1
+                continue
+
+            # 2. Bridges -> collect for span-safe swap after scan
+            if tpl in BRIDGE_TEMPLATES:
+                prefs = _REGION_BRIDGE_PREF.get(rid, ())
+                sc = float(_prop_dict(o).get('objectPrototypeScale', 1.0) or 1.0)
+                cur_len = st.BRIDGE_KITS[tpl]['length'] * sc
+                best_b = None
+                for cand in prefs:
+                    if cand == tpl or cand not in st.BRIDGE_KITS:
+                        continue
+                    ratio = cur_len / max(1.0, st.BRIDGE_KITS[cand]['length'])
+                    if 0.72 <= ratio <= 1.38:
+                        best_b = cand
+                        break
+                if best_b:
+                    oid = _obj_id(o)
+                    if oid:
+                        bridge_ids_to_swap.append((oid, best_b))
+                continue
+
+            # Skip player starts, farm markers, and core neutral capturable sites
+            if tpl in SITE_TEMPLATES or tpl in LAIR_TEMPLATES or tpl == 'FarmTemplate':
+                continue
+            if str(_prop_dict(o).get('waypointName') or '').startswith('Player_'):
+                continue
+
+            # 3. Natural ecology: trees, shrubs, rocks
+            k = _classify_template(tpl)
             if k == 'tree' and tree_pool:
                 o['template'] = rng.choice(tree_pool)
-                swapped += 1
-            elif k == 'shrub' and shrub_pool:
+                swapped_nat += 1
+                continue
+            if k == 'shrub' and shrub_pool:
                 o['template'] = rng.choice(shrub_pool)
-                swapped += 1
-            elif k == 'rock' and rock_pool:
+                swapped_nat += 1
+                continue
+            if k == 'rock' and rock_pool:
                 o['template'] = rng.choice(rock_pool)
-                swapped += 1
+                swapped_nat += 1
+                continue
+
+            # 4. Regional structures, ruins, monuments, camps, fences, deadwood, critters, remains
+            tl = tpl.lower()
+            role = role_of.get(tl)
+            if role is None:
+                if any(p in tl for p in ('house', 'hobbitbldg', 'buildinggeneric', 'buildingfarm', 'civilianfarm', 'dalebuilding', 'dwarvenbuilding', 'lbhouses')):
+                    role = 'house'
+                elif 'ruin' in tl and 'rubble' not in tl and 'tower' not in tl:
+                    role = 'ruin_main'
+                elif 'rubble' in tl:
+                    role = 'ruin_rubble'
+                elif 'statue' in tl or 'fountain' in tl:
+                    role = 'monument'
+                elif 'fence' in tl or 'barricade' in tl:
+                    role = 'fence'
+                elif 'tent' in tl or 'camponly' in tl:
+                    role = 'tent'
+
+            pool = {
+                'house': house_pool,
+                'fence': fence_pool,
+                'tent': tent_pool,
+                'ruin_main': ruin_main_pool,
+                'ruin_rubble': ruin_rubble_pool,
+                'monument': monument_pool,
+                'clutter': clutter_pool,
+                'battle': battle_pool,
+                'deadwood': deadwood_pool,
+                'critter': critter_pool,
+                'remains': remains_pool,
+                'riparian': riparian_pool,
+            }.get(role)
+            if pool:
+                o['template'] = rng.choice(pool)
+                if role in ('deadwood', 'critter', 'remains', 'riparian'):
+                    swapped_nat += 1
+                else:
+                    swapped_arch += 1
+
+        for bid, new_b in bridge_ids_to_swap:
+            try:
+                ok_b, _ = _do_swap_bridge(sess, bid, new_b)
+                if ok_b:
+                    swapped_bridges += 1
+            except Exception:
+                pass
 
     # Sync profile region weights so summary tags / future grove defaults reflect the new global biome
     sess.profile_weights = {rid: 1.0}
@@ -2389,7 +2806,16 @@ def _do_set_global_biome(project: dict, sess: EditorSession, region_id: str,
         except Exception:
             pass
 
-    note = f' and restyled {swapped} trees/shrubs/rocks' if restyle_scenery and swapped else ''
+    bits = []
+    if swapped_nat:
+        bits.append(f'{swapped_nat} foliage/rocks')
+    if swapped_arch:
+        bits.append(f'{swapped_arch} regional assets')
+    if swapped_bridges:
+        bits.append(f'{swapped_bridges} bridge{"s" if swapped_bridges != 1 else ""}')
+    if swapped_roads:
+        bits.append(f'{swapped_roads} road segments')
+    note = f' and restyled {", ".join(bits)}' if (restyle_scenery and bits) else ''
     return True, f'Changed whole-map biome to {rid.title()}{note}.'
 
 
@@ -2801,9 +3227,17 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
         elif action == 'stamp_scene':
             u, v = float(params.get('u', 0.5)), float(params.get('v', 0.5))
             ang = float(params.get('angle', 0.0))
-            kind = str(params.get('kind') or 'village')
-            culture = str(params.get('culture') or 'rohan')
-            var_i = params.get('variant')
+            sid = str(params.get('scene_id') or '').strip()
+            if sid and len(sid.split('|')) == 3:
+                kind, culture, v_str = sid.split('|')
+                try:
+                    var_i = int(v_str)
+                except ValueError:
+                    var_i = params.get('variant')
+            else:
+                kind = str(params.get('kind') or 'village')
+                culture = str(params.get('culture') or 'rohan')
+                var_i = params.get('variant')
             wx, wy = _uv_to_world_strict(sess, u, v)
             pts = mirror_points(wx, wy, ang, mirror, sess.ex, sess.ey, n_players)
             label = f'Stamp {culture.title()} {kind.title()}'

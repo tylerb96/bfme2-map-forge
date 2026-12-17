@@ -64,7 +64,7 @@ OPTION_SCOPES = {
     'map_size': {
         'scope': 'both',
         'label': 'Map size',
-        'reason': 'Applies to both Surface and Underground maps (Auto adds extra room underground for cavern walls).',
+        'reason': 'Applies to both Surface and Underground maps (Auto sizes by playable dry land per player and adds room for water or cavern walls).',
     },
     # World & Sky tab
     'realm': {
@@ -76,6 +76,11 @@ OPTION_SCOPES = {
         'scope': 'underground',
         'label': 'Caverns',
         'reason': 'Chasms, Underground lake, and Halls only apply to Underground halls.',
+    },
+    'cave_rules': {
+        'scope': 'underground',
+        'label': 'Cave rules',
+        'reason': 'Underground only: siege needs a clear shot and unit sight shrinks in narrow tunnels (written into map.ini).',
     },
     'atmosphere': {
         'scope': 'surface',
@@ -138,6 +143,11 @@ OPTION_SCOPES = {
         'scope': 'both',
         'label': 'Max nests',
         'reason': 'Applies in both Surface and Underground maps.',
+    },
+    'towers': {
+        'scope': 'surface',
+        'label': 'Garrison towers',
+        'reason': 'Surface only: neutral ruined watchtowers placed by bridges, fords, passes, and rises.',
     },
     'camera_height': {
         'scope': 'both',

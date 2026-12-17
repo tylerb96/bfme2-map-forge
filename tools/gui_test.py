@@ -360,7 +360,7 @@ def main():
             snapshot = '''() => {
                 const out = {};
                 document.querySelectorAll('.seg').forEach((s) => { if (s.dataset.name !== 'pick') out[s.dataset.name] = state[s.dataset.name]; });
-                ['player-count', 'team-sizes', 'base-layout', 'sym-terrain', 'sym-bases', 'sym-lairs', 'sym-sites', 'forest', 'settlements',
+                ['player-count', 'team-sizes', 'base-layout', 'cave-rules', 'towers', 'sym-terrain', 'sym-bases', 'sym-lairs', 'sym-sites', 'forest', 'settlements',
                  'ruins', 'farm-min', 'camera-height', 'seed-input'].forEach((id) => { out[id] = document.getElementById(id).value; });
                 document.querySelectorAll('.counter input').forEach((i) => { out['count ' + i.dataset.type] = i.value; });
                 out.place = JSON.stringify([spot, points, closed, randomMode]);
@@ -372,7 +372,7 @@ def main():
             compact_ok = page.evaluate('''() => {
                 const spans = [...document.querySelectorAll('#lair-inputs .counter span, #site-inputs .counter span')];
                 const inputs = [...document.querySelectorAll('#lair-inputs .counter input, #site-inputs .counter input')];
-                const boxes = ['#farm-min', '#ai-expansion', '#max-lairs', '#nests', '#max-nests'].map((s) => document.querySelector(s).getBoundingClientRect().width);
+                const boxes = ['#farm-min', '#ai-expansion', '#max-lairs', '#nests', '#max-nests', '#towers'].map((s) => document.querySelector(s).getBoundingClientRect().width);
                 return {
                     count: spans.length,
                     minLabelW: Math.min(...spans.map((e) => e.getBoundingClientRect().width)),
@@ -561,9 +561,23 @@ def main():
             page.fill('#site-inputs input >> nth=0', '')
             page.fill('#seed-input', '4242')
             page.fill('#camera-height', '900')
+            page.select_option('#towers', '4')
             body = forge_body()
-            if body.get('seed') != 4242 or body.get('camera_height') != 900:
-                wrong.append(f'seed/camera sent {body.get("seed")} {body.get("camera_height")}')
+            if body.get('seed') != 4242 or body.get('camera_height') != 900 or body.get('towers') != 4:
+                wrong.append(f'seed/camera/towers sent {body.get("seed")} {body.get("camera_height")} {body.get("towers")}')
+            page.click('.tab[data-tab="world"]')
+            page.select_option('#cave-rules', 'off')
+            cr_realm = page.get_attribute('.seg[data-name="realm"] button.on', 'data-value')
+            body = forge_body()
+            if body.get('cave_rules') is not False or cr_realm != 'underground':
+                wrong.append(f'cave_rules sent {body.get("cave_rules")} realm={cr_realm}')
+            page.select_option('#cave-rules', 'on')
+            page.click('.tab[data-tab="objectives"]')
+            page.select_option('#towers', '2')
+            tw_realm = page.get_attribute('.seg[data-name="realm"] button.on', 'data-value')
+            if tw_realm != 'surface':
+                wrong.append(f'towers from underground did not switch realm ({tw_realm})')
+            page.select_option('#towers', 'auto')
             page.fill('#seed-input', '')
             page.fill('#camera-height', '')
             page.click('.tab[data-tab="balance"]')
@@ -1006,26 +1020,47 @@ def main():
                   'erased' in page.inner_text('#ed-status-msg').lower() or 'nothing' in page.inner_text('#ed-status-msg').lower(),
                   page.inner_text('#ed-status-msg'))
 
-            # TAB 4: Scenes & Assets — Library count, Roll variant, Angle slider, Asset search + stamp
+            # TAB 4: Scenes & Assets — Scene search, multi-select Cultures/Types, View all, Roll variant, 3D preview & Asset search
             page.click('.edtab[data-edtab="scenes"]')
+            page.wait_for_function("() => document.querySelector('#ed-scene-list .ed-scene-item') !== null", timeout=15000)
             sc_txt = page.inner_text('#ed-scene-count')
+            page.fill('#ed-scene-search', 'camp')
+            page.wait_for_timeout(320)
+            sc_camp_hits = len(page.query_selector_all('#ed-scene-list .ed-scene-item'))
+            page.fill('#ed-scene-search', '')
+            page.wait_for_timeout(260)
+            page.click('#ed-ms-culture-btn')
+            page.wait_for_selector('#ed-ms-culture-pop:not(.hidden)', timeout=5000)
+            ms_cbs = page.query_selector_all('#ed-ms-culture-pop input[type="checkbox"]')
+            if len(ms_cbs) >= 2:
+                ms_cbs[0].check()
+                ms_cbs[1].check()
+            ms_btn_txt = page.inner_text('#ed-ms-culture-btn').strip()
+            page.click('#ed-scene-view-all')
+            page.wait_for_timeout(250)
             page.click('#ed-scene-roll')
             roll_lbl = page.inner_text('#ed-scene-var-lbl').strip()
+            page.wait_for_selector('#ed-asset-3d-card:not(.hidden)', timeout=10000)
+            pv_scene_title = page.inner_text('#ed-3d-title').strip()
             set_range('#ed-angle', 45)
             page.fill('#ed-asset-search', 'mill')
             asset_hits = len(page.query_selector_all('#ed-asset-list .ed-asset-item'))
             page.fill('#ed-asset-search', '')
-            # Place a Ruined Watchtower on valid ground so we can verify its Inspect hover tooltip after Done
+            # Place a Ruined Watchtower on valid ground so we can verify its 3D preview + Inspect hover tooltip after Done
             wt_spots = find_valid_uvs(1)
             page.click('#ed-asset-list .ed-asset-item[data-tpl="RuinedTower"]')
+            page.wait_for_timeout(250)
+            pv_wt_title = page.inner_text('#ed-3d-title').strip()
             page.select_option('#ed-mirror', 'off')
             u_wt, v_wt = wt_spots[0]
             ix_wt, iy_wt = img_click_xy(u_wt, v_wt)
             page.mouse.click(ix_wt, iy_wt)
             wait_ed_idle()
-            check('Curated Scene Stamper, Roll variant, Rotation, and Asset Search all work cleanly',
-                  'total' in sc_txt and not sc_txt.startswith('0 matches (0') and roll_lbl.startswith('#') and asset_hits >= 1,
-                  f'sc={sc_txt}, roll={roll_lbl}, hits={asset_hits}')
+            check('Curated Scene Search, Multi-select Filters, View All, Roll variant, Asset Search & live 3D Asset Preview work cleanly',
+                  'total' in sc_txt and not sc_txt.startswith('0 matches (0') and sc_camp_hits >= 1
+                  and '2 selected' in ms_btn_txt and roll_lbl.startswith('#') and asset_hits >= 1
+                  and page.is_visible('#ed-asset-3d-card') and bool(pv_scene_title) and 'watchtower' in pv_wt_title.lower(),
+                  f'sc={sc_txt}, camps={sc_camp_hits}, ms={ms_btn_txt}, roll={roll_lbl}, hits={asset_hits}, pv={pv_scene_title}/{pv_wt_title}')
 
             # TAB 5: World & Relocate — Cavern buttons disabled on Surface, Biome brush + size slider, Atmosphere, Water Apply
             page.click('.edtab[data-edtab="world"]')
@@ -1128,11 +1163,26 @@ def main():
             check('Disabling Studio Map Editor in Settings hides Edit Map cleanly',
                   not page.is_visible('#edit-map-btn'))
             page.check('#set-studio-editor')
+            page.select_option('#set-ui-scale', '150')
+            scale_150_px = page.evaluate('() => parseFloat(getComputedStyle(document.documentElement).fontSize)')
+            page.select_option('#set-ui-scale', 'auto')
             page.click('#settings-save')
             page.wait_for_function("() => !document.querySelector('#edit-map-btn').classList.contains('hidden')", timeout=10000)
             page.click('#settings-close')
             check('Re-enabling Studio Map Editor in Settings restores Edit Map immediately',
                   page.is_visible('#edit-map-btn'))
+            page.set_viewport_size({'width': 3840, 'height': 2160})
+            page.wait_for_timeout(120)
+            scale_4k = page.evaluate('''() => ({
+                rootPx: parseFloat(getComputedStyle(document.documentElement).fontSize),
+                overflowX: document.documentElement.scrollWidth - window.innerWidth,
+                topbarH: document.querySelector('.topbar').getBoundingClientRect().height,
+            })''')
+            page.set_viewport_size({'width': 1280, 'height': 1000})
+            page.wait_for_timeout(100)
+            check('4K monitor Auto scaling raises root typography cleanly without horizontal overflow',
+                  scale_150_px >= 20.5 and scale_4k['rootPx'] >= 22.0 and scale_4k['overflowX'] <= 2 and scale_4k['topbarH'] >= 72,
+                  f'150%={scale_150_px}px, 4k={scale_4k}')
 
             # Export (in a browser it downloads; the app window's Save As is checked below) --
             with page.expect_download(timeout=60000) as dl:
@@ -1580,6 +1630,27 @@ def main():
             check('Update now starts the install', installs == ['POST', 'POST'], str(installs))
             check('the update bar raises no script errors', not uerrors, '; '.join(uerrors[:3]))
             upage.close()
+
+            # Post-update in-app changelog popup (shown automatically on first boot after installing an update)
+            cpage = browser.new_page(viewport={'width': 1440, 'height': 960})
+            cerrors = []
+            cpage.on('pageerror', lambda e: cerrors.append(str(e)))
+            dismissed = []
+            cpage.route('**/api/changelog', lambda route: route.fulfill(content_type='application/json', body=json.dumps({
+                'pending': True, 'version': '9.9.9', 'current': '9.9.9', 'title': 'Map Forge v9.9.9',
+                'body': '## Highlights\n- Natural organic bridges\n- Live **3D model** previews',
+                'notes_url': notes,
+            })))
+            cpage.route('**/api/changelog/dismiss', lambda route: (dismissed.append(True), route.fulfill(content_type='application/json', body='{"ok":true}')))
+            cpage.goto(url)
+            cpage.wait_for_selector('#changelog-modal:not(.hidden)', timeout=15000)
+            cl_html = cpage.inner_html('#cl-body')
+            cpage.click('#cl-ok')
+            cpage.wait_for_selector('#changelog-modal', state='hidden', timeout=5000)
+            check('Post-update in-app changelog popup renders formatted release notes and dismisses cleanly',
+                  '<h3>Highlights</h3>' in cl_html and '<strong>3D model</strong>' in cl_html and bool(dismissed) and not cerrors,
+                  f'dismissed={dismissed}, errs={cerrors}')
+            cpage.close()
             check('no script errors along the way', not errors, '; '.join(errors[:3]))
             browser.close()
     finally:

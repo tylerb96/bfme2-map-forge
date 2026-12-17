@@ -800,6 +800,41 @@ def main() -> int:
               br_nat is not None and 'jetties' in msg_nat and dry_abut.any() and p95_nat < st.CLIFF_SLOPE,
               f'msg={msg_nat}, p95_slope={p95_nat:.3f}')
 
+        # Global Biome Reskin also restyles regional houses, statues, fences, roads, and snow variants
+        m_reskin, res_reskin = _make_test_map(below=False)
+        blank.add_object(m_reskin, 'RohanHouse01', 900.0, 900.0, 0.0, layer='Settlements')
+        blank.add_object(m_reskin, 'OsgiliathStatue01', 960.0, 900.0, 0.0, layer='Monuments')
+        blank.add_object(m_reskin, 'ShireFence01', 930.0, 940.0, 0.0, layer='Settlements')
+        blank.add_object(m_reskin, 'RuinedTowerSnow', 1020.0, 900.0, 0.0, layer='Sites')
+        blank.add_object(m_reskin, 'CaveTrollLair', 1100.0, 900.0, 0.0, layer='Lairs')
+        proj_reskin = {'result': res_reskin, 'dir': tmp / 'reskin_test'}
+        proj_reskin['dir'].mkdir(exist_ok=True)
+        studio_editor.apply_action('reskin_test', proj_reskin, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': True})
+        tpls_mordor = [o['template'] for o in proj_reskin['result'].map.objects()]
+        mordor_ok = (
+            'RohanHouse01' not in tpls_mordor
+            and 'OsgiliathStatue01' not in tpls_mordor
+            and 'ShireFence01' not in tpls_mordor
+            and 'RuinedTower' in tpls_mordor and 'RuinedTowerSnow' not in tpls_mordor
+        )
+        studio_editor.apply_action('reskin_test', proj_reskin, 'set_global_biome', {'region': 'erebor', 'restyle_scenery': True})
+        tpls_erebor = [o['template'] for o in proj_reskin['result'].map.objects()]
+        erebor_ok = ('RuinedTowerSnow' in tpls_erebor and 'CaveTrollLairSnow' in tpls_erebor)
+        check('Global Biome Reskin restyles regional buildings, statues, fences, and snow variants to fit target biome',
+              mordor_ok and erebor_ok, f'mordor_ok={mordor_ok}, erebor_ok={erebor_ok}')
+
+        # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
+        sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
+        sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)
+        cat_exp = studio_editor.catalog_payload()
+        from companion import asset3d
+        mdl_br = asset3d.model_payload('RivBridge')
+        check('Scene multi-select search, expanded asset catalog, and W3D 3D preview payloads work cleanly',
+              sc_multi['total_matches'] > 0 and sc_q['total_matches'] > 0
+              and len(cat_exp['assets']) >= 60 and len(cat_exp.get('asset_categories', [])) >= 5
+              and isinstance(mdl_br, dict) and 'ok' in mdl_br,
+              f'multi={sc_multi["total_matches"]}, q={sc_q["total_matches"]}, assets={len(cat_exp["assets"])}, mdl={mdl_br.get("ok")}')
+
     total = passed + failed
     print(f'\n{passed}/{total} studio editor tests passed')
     return 1 if failed else 0

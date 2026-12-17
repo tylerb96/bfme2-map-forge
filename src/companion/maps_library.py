@@ -620,7 +620,7 @@ _SITE_ALIASES = {
     'Inn': 'Inn', 'InnNeutral': 'Inn', 'NeutralInn': 'Inn',
     'SignalFire': 'SignalFire', 'SignalFireNeutral': 'SignalFire', 'NeutralSignalFire': 'SignalFire',
     'ShipWright': 'ShipWright', 'ShipWrightNeutral': 'ShipWright', 'NeutralShipWright': 'ShipWright',
-    'RuinedTower': 'RuinedTower',
+    'RuinedTower': 'RuinedTower', 'RuinedTowerSnow': 'RuinedTowerSnow',
 }
 _PLACE_LAYERS = {
     'Hamlet': 'settlement', 'Camp': 'camp', 'Ruins': 'ruin',
