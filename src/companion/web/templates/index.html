@@ -1249,6 +1249,27 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Paint Ground Texture</span>
+                      <button type="button" class="ed-tool-btn" data-tool="paint_texture">&#128396; Paint Texture</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Painting <b id="ed-tex-cur">&mdash;</b>. Choose any of the game's ground textures, then click or drag on the map. Steep cliffs keep their cliff texture.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <input id="ed-tex-q" type="search" placeholder="Search textures (grass, snow, mordor…)" spellcheck="false" style="flex:1">
+                      <select id="ed-tex-edge" title="Edge of the brush"><option value="soft">Natural edge</option><option value="hard">Hard edge</option></select>
+                    </div>
+                    <div id="ed-tex-grid" class="ed-tex-grid"></div>
+                    <div class="ed-inline-row ed-subrow" style="flex-wrap:wrap">
+                      <button type="button" id="ed-tex-pick" class="ghost small-btn" title="Then click the map">Pick from map</button>
+                      <label class="ed-check" title="Paint only where the ground has this texture now"><input type="checkbox" id="ed-tex-only"><span>Only over <b id="ed-tex-only-name">a texture picked from the map</b></span></label>
+                      <button type="button" id="ed-tex-pick-only" class="ghost small-btn" title="Then click the map">Pick</button>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Brush size <b id="ed-trad-out">160</b></span><input type="range" id="ed-tex-radius" min="20" max="600" step="10" value="160"></label>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Biome Paint &amp; Global Reskin</span>
                       <button type="button" class="ed-tool-btn" data-tool="biome_brush">&#127912; Paint Biome</button>
                     </div>

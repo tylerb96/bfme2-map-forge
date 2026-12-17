@@ -1718,6 +1718,56 @@ def _do_inspect_paste(sess: EditorSession, params: dict) -> str:
     return f'Pasted {len(placed)} object' + ('s' if len(placed) != 1 else '') + '.' + (f' {skipped} left out.' if skipped else '')
 
 
+# ====================================================================== GROUND TEXTURES
+_TEXTURE_LIST = None
+
+
+def terrain_texture_list() -> list[dict]:
+    """Every ground texture the game has (terrain.ini), [{name, group}], group from the name's first word (Grass,
+    Dirt, Rock, Cliff, Snow, ...). Empty without the game's files."""
+    global _TEXTURE_LIST
+    if _TEXTURE_LIST is not None:
+        return _TEXTURE_LIST
+    try:
+        from companion import asset3d
+        assets, _ = asset3d._ensure_assets()
+        text = assets.ini_text('terrain.ini') if assets is not None else ''
+    except Exception:
+        text = ''
+    seen, out = set(), []
+    for name in re.findall(r'(?m)^Terrain\s+(\w+)', text or ''):
+        if name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        m = re.match(r'[A-Z]?[a-z]+', name)
+        out.append({'name': name, 'group': (m.group(0).title() if m else 'Other')})
+    out.sort(key=lambda t: (t['group'], t['name'].lower()))
+    if out:
+        _TEXTURE_LIST = out
+    return out
+
+
+def textures_payload(project_id: str, project: dict) -> dict:
+    """The map's own textures (its palette, the cliff one last, with how much ground each covers) and the game's."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        counts = np.bincount(sess.labels.ravel().astype(np.int64), minlength=len(sess.palette))
+        total = max(1, int(sess.labels.size))
+        mine = [{'name': n, 'share': round(float(counts[i]) / total, 4), 'cliff': i == len(sess.palette) - 1}
+                for i, n in enumerate(sess.palette)]
+    return {'map': mine, 'game': terrain_texture_list(), 'max': st.PALETTE_MAX}
+
+
+def texture_at(project_id: str, project: dict, x: float, y: float) -> str | None:
+    """The ground texture at world (x, y)."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        col = int(np.argmin(np.abs(sess.x[0] - x)))
+        row = int(np.argmin(np.abs(sess.y[:, 0] - y)))
+        i = int(sess.labels[row, col])
+        return sess.palette[i] if 0 <= i < len(sess.palette) else None
+
+
 # ====================================================================== CATALOG PAYLOAD
 def catalog_payload() -> dict:
     """Return Studio Editor palettes (regions, landforms, lairs, sites, scenes, assets, atmospheres)."""
@@ -3906,6 +3956,38 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'paint_texture':
+            raw_pts = params.get('points') or [{'u': params.get('u', 0.5), 'v': params.get('v', 0.5)}]
+            radius = float(params.get('radius', 160.0))
+            name = str(params.get('texture') or '')
+            if name not in sess.palette and name.lower() not in {t['name'].lower() for t in terrain_texture_list()}:
+                raise ValueError(f'The game has no ground texture called {name}.')
+            if name not in sess.palette:      # the game's own spelling
+                name = next(t['name'] for t in terrain_texture_list() if t['name'].lower() == name.lower())
+            only = str(params.get('only') or '') or None
+            edge = 'hard' if params.get('edge') == 'hard' else 'soft'
+            world_pts = [_uv_to_world(sess, p['u'], p['v']) for p in raw_pts]
+            paths = []
+            if world_pts:
+                first_m = mirror_points(world_pts[0][0], world_pts[0][1], 0.0, mirror, sess.ex, sess.ey, n_players)
+                paths = [[] for _ in range(len(first_m))]
+                for wx_p, wy_p in world_pts:
+                    mp = mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players)
+                    for mi in range(min(len(paths), len(mp))):
+                        paths[mi].append((mp[mi][0], mp[mi][1]))
+            label = f'Paint {name}'
+            painted = 0
+            for path_pts in paths:
+                sess.labels, sess.palette, n_cells = st.paint_texture(
+                    sess.labels, sess.palette, sess.z, sess.x, sess.y, path_pts, radius, name, edge=edge, only=only,
+                    seed=edit_seed % 9973)
+                painted += n_cells
+            if not painted:
+                raise ValueError('Nothing to paint there (only steep cliffs, which keep their cliff texture'
+                                 + (f', or no {only} under the brush' if only else '') + ').')
+            terrain_changed = True
+            msg = f'Painted {name} on {painted} ground cells.'
 
         elif action == 'set_global_biome':
             region_id = str(params.get('region') or 'rohan')

@@ -74,7 +74,7 @@
   const POLYLINE_BASE_TOOLS = new Set([
     'draw_road', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
   ]);
-  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road']);
+  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture']);
 
   function isPolylineTool() {
     if (POLYLINE_BASE_TOOLS.has(tool)) return true;
@@ -195,6 +195,7 @@
     if (tool === 'grove' || tool === 'erase_scenery') return { id: 'ed-fol-radius', label: 'Brush radius' };
     if (tool === 'stamp_landform' && !isPocketTool()) return { id: 'ed-stamp-radius', label: 'Stamp size' };
     if (tool === 'biome_brush' || tool === 'cavern') return { id: 'ed-world-radius', label: tool === 'cavern' ? 'Cavern size' : 'Biome radius' };
+    if (tool === 'paint_texture') return { id: 'ed-tex-radius', label: 'Texture brush' };
     if (tool === 'brush') return { id: 'ed-radius', label: 'Brush radius' };
     if (tool === 'pinch_choke') return { id: 'ed-radius', label: 'Pass width', isCorridor: true };
     if (tool === 'carve_pass' || tool === 'carve_ford' || tool === 'deepen_channel' || tool === 'ramp_tool') {
@@ -214,6 +215,7 @@
     if (tool === 'stamp_landform') return parseFloat($('ed-stamp-radius')?.value || '340');
     if (tool === 'grove' || tool === 'erase_scenery') return parseFloat($('ed-fol-radius')?.value || '200');
     if (tool === 'biome_brush' || tool === 'cavern') return parseFloat($('ed-world-radius')?.value || '220');
+    if (tool === 'paint_texture') return parseFloat($('ed-tex-radius')?.value || '160');
     return parseFloat($('ed-radius')?.value || '180');
   }
 
@@ -642,6 +644,8 @@
       renderSelectedBox();
     }
     renderInspectBox();
+    if (nextTool === 'paint_texture') texLoad(false);
+    else if (tex.picking) tex.picking = '';
     if ($('ed-pocket-opts')) $('ed-pocket-opts').classList.toggle('hidden', !isPocketTool());
     syncAsset3DPreview();
     const toolHints = {
@@ -653,6 +657,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      paint_texture: 'Paint the chosen texture: click or drag · [ / ] or Shift+wheel resize · steep cliffs keep their cliff texture.',
       inspect: 'Click any object · Shift+click adds · drag a box for many · Ctrl+C / Ctrl+V copy & paste at the cursor · Del removes · Q/E turn.',
     };
     const lfHints = {
@@ -731,6 +736,7 @@
       move_island: ['Relocating island…', 'Blending coastline & moving objects'],
       cavern_sculpt: ['Sculpting cavern…', 'Carving Moria halls & rock walls'],
       biome_brush: ['Painting biome…', 'Blending terrain textures'],
+      paint_texture: ['Painting texture…', 'Blending the ground textures'],
       set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
       set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
       set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
@@ -818,6 +824,7 @@
 
   function syncStateUi() {
     if (!edState) return;
+    texLoad(false);
     $('ed-undo').disabled = !edState.can_undo;
     $('ed-redo').disabled = !edState.can_redo;
     $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
@@ -2394,6 +2401,11 @@
       return;
     }
 
+    if (tool === 'paint_texture' && tex.picking) {
+      await texPick(endUv);
+      renderCanvas();
+      return;
+    }
     if (tool === 'inspect') {
       await inspPointerUp(startUv, rawEnd, movePx, !!e.shiftKey);
       renderCanvas();
@@ -2452,6 +2464,8 @@
         radius: parseFloat($('ed-fol-radius')?.value || '200'),
         categories: cats,
       });
+    } else if (tool === 'paint_texture') {
+      await texPaint(strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }]);
     } else if (tool === 'biome_brush') {
       await runAction('biome_brush', {
         points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
@@ -2989,6 +3003,108 @@
     return false;
   }
 
+
+  // ------------------------------------------------------------------ Ground texture painting
+  // Worldbuilder's texture brush: any of the game's ground textures painted along a stroke, a natural or hard edge,
+  // optionally only over one texture; "Pick from map" reads the texture under the next click.
+  const tex = { list: null, name: '', only: '', picking: '', loading: null, pid: null };
+
+  async function texLoad(force) {
+    if (!projectId) return null;
+    if (tex.pid !== projectId) { tex.pid = projectId; tex.list = null; tex.name = ''; tex.only = ''; }
+    if (tex.list && !force) return tex.list;
+    if (tex.loading) return tex.loading;
+    tex.loading = fetch(`/api/projects/${projectId}/editor/textures`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const data = await tex.loading;
+    tex.loading = null;
+    if (data) {
+      tex.list = data;
+      if (!tex.name) tex.name = (data.map.find((t) => !t.cliff) || data.map[0] || {}).name || '';
+      texRender();
+    }
+    return data;
+  }
+
+  function texSwatch(name, sub, cls) {
+    const enc = encodeURIComponent(name);
+    return `<button type="button" class="ed-tex-sw ${cls}" data-tex="${escapeHtml(name)}" title="${escapeHtml(name)}">` +
+      `<img loading="lazy" src="/api/terrain-textures/${enc}.jpg" alt="">` +
+      `<span class="ed-tex-name">${escapeHtml(name)}</span>${sub ? `<span class="ed-tex-sub">${sub}</span>` : ''}</button>`;
+  }
+
+  function texRender() {
+    const grid = $('ed-tex-grid');
+    if (!grid || !tex.list) return;
+    const q = ($('ed-tex-q')?.value || '').trim().toLowerCase();
+    const match = (n) => !q || q.split(/\s+/).every((w) => n.toLowerCase().includes(w));
+    const onMap = tex.list.map.filter((t) => match(t.name));
+    const mapNames = new Set(tex.list.map.map((t) => t.name.toLowerCase()));
+    const game = tex.list.game.filter((t) => !mapNames.has(t.name.toLowerCase()) && match(t.name));
+    const sel = (n) => (n === tex.name ? 'on' : '');
+    let html = `<div class="ed-tex-head">On this map · ${tex.list.map.length}/${tex.list.max}</div><div class="ed-tex-row">` +
+      onMap.map((t) => texSwatch(t.name, t.cliff ? 'cliffs' : `${(t.share * 100).toFixed(t.share < 0.01 ? 1 : 0)}%`, sel(t.name))).join('') + '</div>';
+    if (game.length) {
+      let group = '';
+      html += '<div class="ed-tex-head">The game\'s textures</div>';
+      for (const t of game.slice(0, q ? 200 : 400)) {
+        if (t.group !== group) { group = t.group; html += `<div class="ed-tex-group">${escapeHtml(group)}</div>`; }
+        html += texSwatch(t.name, '', sel(t.name));
+      }
+    } else if (!tex.list.game.length) {
+      html += '<p class="muted small">The game\'s texture list needs the game\'s files; the map\'s own textures can still be painted.</p>';
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll('[data-tex]').forEach((b) => {
+      b.onclick = () => {
+        tex.name = b.dataset.tex;
+        if (tool !== 'paint_texture') setActiveTool('paint_texture');
+        texRender();
+      };
+    });
+    if ($('ed-tex-cur')) $('ed-tex-cur').textContent = tex.name || '—';
+    if ($('ed-tex-only-name')) $('ed-tex-only-name').textContent = tex.only || 'a texture picked from the map';
+  }
+
+  async function texPick(uv) {
+    const [x, y] = uvToW(uv[0], uv[1]);
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/textures?x=${x.toFixed(1)}&y=${y.toFixed(1)}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.texture) {
+        if (tex.picking === 'only') { tex.only = d.texture; if ($('ed-tex-only')) $('ed-tex-only').checked = true; }
+        else tex.name = d.texture;
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = `Picked ${d.texture}.`;
+      }
+    } catch (_) {}
+    tex.picking = '';
+    document.querySelectorAll('#ed-tex-pick, #ed-tex-pick-only').forEach((b) => b.classList.remove('active'));
+    texRender();
+  }
+
+  async function texPaint(points) {
+    if (!tex.name) { host?.toast?.('Pick a texture to paint first.', true); return; }
+    const data = await runAction('paint_texture', {
+      points, radius: parseFloat($('ed-tex-radius')?.value || '160'), texture: tex.name,
+      edge: $('ed-tex-edge')?.value || 'soft', only: $('ed-tex-only')?.checked && tex.only ? tex.only : '',
+    });
+    if (data) texLoad(true);
+  }
+
+  function texWire() {
+    $('ed-tex-q')?.addEventListener('input', () => texRender());
+    const pick = (mode) => () => {
+      tex.picking = tex.picking === mode ? '' : mode;
+      if (tex.picking && tool !== 'paint_texture') setActiveTool('paint_texture');
+      $('ed-tex-pick')?.classList.toggle('active', tex.picking === 'name');
+      $('ed-tex-pick-only')?.classList.toggle('active', tex.picking === 'only');
+      if (tex.picking && $('ed-status-msg')) $('ed-status-msg').textContent = 'Click the map to pick the texture there.';
+    };
+    $('ed-tex-pick')?.addEventListener('click', pick('name'));
+    $('ed-tex-pick-only')?.addEventListener('click', pick('only'));
+    const rad = $('ed-tex-radius');
+    rad?.addEventListener('input', () => { if ($('ed-trad-out')) $('ed-trad-out').textContent = rad.value; renderCanvas(); });
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -3024,7 +3140,7 @@
       spec.rings.push({ x: tx, y: ty, r: 70, color: ok ? 0x74f584 : 0xff5b54 });
     }
 
-    const radiusTool = ['brush', 'grove', 'erase_scenery', 'biome_brush', 'cavern'].includes(tool)
+    const radiusTool = ['brush', 'grove', 'erase_scenery', 'biome_brush', 'cavern', 'paint_texture'].includes(tool)
       || (tool === 'stamp_landform' && !isLineTool());
     const brushCol = tool === 'brush' && brushMode === 'impassable' ? 0xff5555
       : (tool === 'brush' && brushMode === 'carve_water' ? 0x58c0ff : 0xffd666);
@@ -3401,7 +3517,7 @@
       e.preventDefault();
       const id = (tool === 'grove' || tool === 'erase_scenery') ? 'ed-fol-radius'
         : (tool === 'stamp_landform' ? 'ed-stamp-radius'
-          : ((tool === 'biome_brush' || tool === 'cavern') ? 'ed-world-radius' : 'ed-radius'));
+          : ((tool === 'biome_brush' || tool === 'cavern') ? 'ed-world-radius' : (tool === 'paint_texture' ? 'ed-tex-radius' : 'ed-radius')));
       const el = $(id);
       if (el) {
         const step = parseInt(el.step || '10', 10);
@@ -3469,6 +3585,7 @@
     $('ed-exit-btn')?.addEventListener('click', exit);
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
     $('ed-insp-find')?.addEventListener('click', () => inspFind());
+    texWire();
     $('ed-insp-q')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inspFind(); } });
     $('ed-redo')?.addEventListener('click', () => runAction('redo'));
     $('ed-reset-btn')?.addEventListener('click', () => runAction('reset_all'));

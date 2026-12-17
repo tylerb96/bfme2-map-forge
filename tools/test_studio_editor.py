@@ -867,6 +867,35 @@ def main() -> int:
               and all(o['id'] not in (tree['id'], bush['id']) for o in pasted) and n2 == n0 and n3 == n1,
               f'refused={refused}, n0={n0}, n1={n1}, n2={n2}, n3={n3}, pasted={[o["template"] for o in pasted]}')
 
+        # Texture painting: a game texture joins the palette before the cliff one, paints under the brush (not on
+        # cliffs), "only" limits it, unknown names are refused, the eyedropper reads it back
+        proj_tx = _make_project(tmp / 'tex', below=False)
+        tx0 = studio_editor.textures_payload('tex', proj_tx)
+        new_tex = next((t['name'] for t in tx0['game'] if t['name'] not in [m['name'] for m in tx0['map']]
+                        and t['group'] == 'Snow'), None) or next((t['name'] for t in tx0['game'] if t['name'] not in [m['name'] for m in tx0['map']]), None)
+        if new_tex:
+            studio_editor.apply_action('tex', proj_tx, 'paint_texture', {
+                'points': [{'u': 0.30, 'v': 0.40}, {'u': 0.36, 'v': 0.40}], 'radius': 80, 'texture': new_tex, 'edge': 'hard'})
+            tx1 = studio_editor.textures_payload('tex', proj_tx)
+            ex_t = proj_tx['editor'].ex
+            at = studio_editor.texture_at('tex', proj_tx, 0.33 * ex_t, 0.60 * proj_tx['editor'].ey)
+            names1 = [m['name'] for m in tx1['map']]
+            studio_editor.apply_action('tex', proj_tx, 'paint_texture', {
+                'points': [{'u': 0.33, 'v': 0.40}], 'radius': 400, 'texture': 'RocksMud05', 'only': new_tex, 'edge': 'hard'})
+            tx2 = studio_editor.textures_payload('tex', proj_tx)
+            share_new = next((m['share'] for m in tx2['map'] if m['name'] == new_tex), 0.0)
+            refused_tx = False
+            try:
+                studio_editor.apply_action('tex', proj_tx, 'paint_texture', {'u': 0.5, 'v': 0.5, 'radius': 80, 'texture': 'NotATexture_zz'})
+            except ValueError:
+                refused_tx = True
+            check('texture painting adds a game texture before the cliff one, paints it, limits to "only", refuses unknown names',
+                  new_tex in names1 and names1[-1] == tx0['map'][-1]['name'] and at == new_tex
+                  and share_new == 0.0 and refused_tx,
+                  f'new={new_tex}, names={names1}, at={at}, share_after_only={share_new}, refused={refused_tx}')
+        else:
+            print('--   no game files: texture painting not checked')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

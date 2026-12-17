@@ -3781,3 +3781,17 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .ed-insp-found { margin-top: .35rem; max-height: 12rem; overflow: auto; display: flex; flex-direction: column; gap: .15rem; }
 .ed-insp-tpl { display: flex; justify-content: space-between; gap: .5rem; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: .15rem .35rem; color: inherit; cursor: pointer; font-size: .8rem; }
 .ed-insp-tpl:hover { border-color: rgba(127,211,255,.6); background: rgba(127,211,255,.08); }
+
+/* Ground texture painting (editor) */
+.ed-tex-grid { max-height: 17rem; overflow: auto; margin-top: .35rem; }
+.ed-tex-head { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #9aa); margin: .35rem 0 .2rem; }
+.ed-tex-group { font-size: .72rem; color: var(--muted, #9aa); margin: .3rem 0 .1rem; width: 100%; }
+.ed-tex-row, .ed-tex-grid { display: flex; flex-wrap: wrap; gap: .25rem; align-content: flex-start; }
+.ed-tex-row { width: 100%; }
+.ed-tex-head { width: 100%; }
+.ed-tex-sw { width: 66px; padding: 0; border: 2px solid transparent; border-radius: 5px; background: rgba(0,0,0,.25); cursor: pointer; display: flex; flex-direction: column; overflow: hidden; color: inherit; }
+.ed-tex-sw img { width: 100%; height: 46px; object-fit: cover; display: block; background: #333; }
+.ed-tex-sw .ed-tex-name { font-size: .6rem; line-height: 1.1; padding: .1rem .15rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ed-tex-sw .ed-tex-sub { font-size: .58rem; color: var(--muted, #9aa); padding: 0 .15rem .1rem; text-align: left; }
+.ed-tex-sw:hover { border-color: rgba(255,214,102,.55); }
+.ed-tex-sw.on { border-color: #ffd666; box-shadow: 0 0 0 1px #ffd666; }

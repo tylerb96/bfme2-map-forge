@@ -1618,6 +1618,18 @@ class EngineLiveCamera(BaseModel):
     height: int | None = None
 
 
+@app.get('/api/projects/{project_id}/editor/textures')
+def editor_textures(project_id: str, x: float | None = None, y: float | None = None):
+    """The map's ground textures and the game's (texture painting); with x, y: the texture there (the eyedropper)."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    if x is not None and y is not None:
+        return {'texture': studio_editor.texture_at(project_id, project, x, y)}
+    return studio_editor.textures_payload(project_id, project)
+
+
 @app.get('/api/projects/{project_id}/editor/objects')
 def editor_objects(project_id: str, x: float | None = None, y: float | None = None, r: float | None = None,
                    box: str | None = None, q: str | None = None, ids: str | None = None, limit: int = 400):
