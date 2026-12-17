@@ -141,6 +141,16 @@ accepted), **[CLAUDE.md](CLAUDE.md)** (the same as working practice for coding a
   the four symmetry dials, ...). `tools\knobs.py water forest` runs just those checks.
 - Never commit game files, generated maps or anything under `local\` or `dist\`.
 
+## Credits
+
+Map Forge is built on [bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio) by NotNBR, the map
+toolkit that reads and writes the game's maps and data. Its game engine view is
+[OpenBFME](https://github.com/Open-BFME/openbfme-godot), the Open-BFME project's rebuild of The Rise of the
+Witch-king in Godot, from whose work ([Open-BFME-2](https://github.com/Open-BFME/Open-BFME-2), now
+[BFME2-Rebuild](https://github.com/Open-BFME/BFME2-Rebuild)) the toolkit was also built. It runs on
+[Godot](https://godotengine.org). [CREDITS.md](CREDITS.md) lists everything Map Forge uses, how, under
+which licence, and where the exact source of what it ships is kept.
+
 ## License
 
 GPL-3.0-only (see [LICENSE](LICENSE)), the same as the bfme2-map-studio toolkit it is

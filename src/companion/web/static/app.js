@@ -5226,6 +5226,12 @@ async function checkPendingChangelog() {
 }
 
 $('cl-close')?.addEventListener('click', () => closeOverlay('changelog-modal'));
+$('cl-credits')?.addEventListener('click', (e) => {     // the guide's Credits and licences section
+  e.preventDefault();
+  closeOverlay('changelog-modal');
+  $('guide-frame').src = '/guide#credits-and-licences';
+  openOverlay('guide');
+});
 $('cl-ok')?.addEventListener('click', () => closeOverlay('changelog-modal'));
 $('app-version')?.addEventListener('click', async () => {
   try {

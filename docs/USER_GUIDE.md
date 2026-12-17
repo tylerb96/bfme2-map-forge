@@ -878,3 +878,32 @@ version number beside the title at any time to see the notes of the latest relea
 | "Placed 4 of 6 creep lairs" or "2 of 3" on features | The map ran out of suitable ground - try a larger map size, fewer players, or less water. |
 | "Map size raised" | The chosen size was too small for that many bases and their farms. |
 | Anything else | `%LOCALAPPDATA%\BFME2MapCompanion\companion.log` has the details. |
+
+---
+
+## Credits and licences
+
+Map Forge is built on other people's open-source work:
+
+- **[bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio)** by NotNBR (GPL-3.0): the map toolkit
+  underneath Map Forge. It writes the maps, reads the game's data, draws the War of the Ring board and the
+  renders, and its Godot viewer draws the game engine view.
+- **[OpenBFME](https://github.com/Open-BFME/openbfme-godot)** by the Open-BFME project (GPL-3.0 with
+  Electronic Arts' additional terms): The Rise of the Witch-king rebuilt in Godot. This is the engine of the
+  **Game engine view**: the installer's optional download, built from
+  [NotNBR's fork](https://github.com/NotNBR/openbfme-godot). The toolkit was also built with help from
+  Open-BFME's [Open-BFME-2](https://github.com/Open-BFME/Open-BFME-2) (now
+  [BFME2-Rebuild](https://github.com/Open-BFME/BFME2-Rebuild)).
+- **[Godot Engine](https://godotengine.org)** (MIT): runs OpenBFME.
+- **[three.js](https://threejs.org)** (MIT): the 3D view.
+- Python libraries: FastAPI, Uvicorn, Pydantic, Jinja2, pywebview, NumPy, Pillow, Shapely, PyYAML and
+  Python-Markdown, packed by PyInstaller.
+
+Map Forge itself is GPL-3.0; its source is at <https://github.com/tylerb96/bfme2-map-forge>. Its install
+folder holds `LICENSE` and `CREDITS.md`. The engine's folder (`engine` in the install folder) holds the
+licences and notices of OpenBFME, Godot and the code built into them, and a `CREDITS.txt` with where the
+exact source of that build is kept.
+
+Neither Map Forge nor OpenBFME is made by, affiliated with or endorsed by Electronic Arts. The Battle for
+Middle-earth II, The Rise of the Witch-king and The Lord of the Rings are trademarks of their respective
+owners.

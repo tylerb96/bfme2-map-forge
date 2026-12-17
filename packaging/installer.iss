@@ -74,6 +74,9 @@ Type: files; Name: "{app}\icon-*.ico"
 
 [Files]
 Source: "..\dist\BFME2MapForge\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; Map Forge's licence and who made what it is built on (bfme2-map-studio, OpenBFME, Godot, three.js...)
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\CREDITS.md"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef EngineId
 Source: "{#EngineUrl}"; DestName: "{#EngineZip}"; DestDir: "{app}\engine"; ExternalSize: {#EngineZipSize}; \
   Hash: "{#EngineZipHash}"; Components: engine; Check: EngineNeeded; \
