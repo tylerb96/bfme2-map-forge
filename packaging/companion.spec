@@ -23,7 +23,9 @@ datas = [
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'geography.yaml'), 'companion/biomes'),
     (str(ROOT / 'docs' / 'USER_GUIDE.md'), 'docs'),
 ]
-datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**', '**/viewer/**'])
+# The toolkit's data, with its Godot viewer project (viewer/godot: the game engine view draws with it); not its
+# tests, nor native/ (the OpenBFME engine's source: the installed app gets the prebuilt engine, see installer.iss).
+datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**'])
 
 hiddenimports = [
     'uvicorn.loops.auto', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl',

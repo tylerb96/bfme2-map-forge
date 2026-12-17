@@ -269,4 +269,12 @@ if __name__ == '__main__':
     # call turns it into the worker instead of a second app.
     import multiprocessing
     multiprocessing.freeze_support()
+    if len(sys.argv) > 1 and sys.argv[1] == '--engine-view':
+        # The game engine view's picture job (companion.engine_view): in the installed app it is this program
+        # started again with --engine-view, not a second app.
+        _quiet_streams()
+        _prepare_paths()
+        from companion import engine_view
+        engine_view.main(sys.argv[2:])
+        sys.exit(0)
     main()

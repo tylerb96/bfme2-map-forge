@@ -14,6 +14,13 @@ project's `engine/` folder as it goes, so the page shows a spinner, then the
 pictures, and a map reopened later shows them at once.
 
     python -m companion.engine_view <map file> <out folder>     (the job itself)
+
+The installed app carries the engine as an optional part (the installer's "Game engine view" choice): a
+prebuilt OpenBFME runtime in <app>/engine (the toolkit's runtime bundle: Godot, the OpenBFME library and its
+Godot project, no game files). The toolkit is pointed at it (its openbfme_bundle setting), and on the first
+picture it gathers the game files it reads from the player's own installs (hard links where they share a
+drive, else copies; never downloaded) and prepares the Godot projects once. There the job is the app's own
+exe started again (run.py --engine-view ...).
 """
 import json
 import os
@@ -29,6 +36,53 @@ _job = {'proc': None, 'dir': None}
 _lock = threading.Lock()
 
 
+def bundled_engine():
+    """The installed app's engine folder (<app>/engine with its runtime.json), or None: not installed (the
+    installer's "Game engine view" left unticked), or not the installed app (a checkout uses the toolkit's own)."""
+    if not getattr(sys, 'frozen', False):
+        return None
+    root = Path(sys.executable).resolve().parent / 'engine'
+    return root if (root / 'runtime.json').is_file() else None
+
+
+_checked = {}
+
+
+def _use_bundled(root):
+    """Point the toolkit at the installed engine and at the player's RotWK install (its settings, in the app's
+    own workshop folder), and check the engine's files once per run (each file against its recorded hash).
+    Returns an error text, or ''."""
+    from mapworkshop.config import save_setting, setting
+    from mapworkshop.native import engine_bundle
+    if setting('openbfme_bundle') != str(root):
+        save_setting('openbfme_bundle', str(root))
+    rotwk = rotwk_install()
+    if rotwk is not None and not setting('rotwk'):
+        save_setting('rotwk', str(rotwk))
+    key = (str(root), (root / 'runtime.json').stat().st_mtime_ns)
+    if key not in _checked:
+        try:
+            engine_bundle.load(root)
+            _checked[key] = ''
+        except Exception as error:
+            _checked[key] = str(error)[:300]
+    return _checked[key]
+
+
+def _launch(args):
+    """The job's command line: this module run by Python, or in the installed app its own exe started again."""
+    if getattr(sys, 'frozen', False):
+        return [sys.executable, '--engine-view', *args]
+    return [sys.executable, '-m', 'companion.engine_view', *args]
+
+
+NOT_INSTALLED_GUIDE = [
+    'The game engine view is an optional part of Map Forge that was not installed. To add it, run the Map Forge '
+    'installer again (from the releases page) and tick "Game engine view".',
+    'Maps, the plan, the minimap and the 3D tab all work without it.',
+]
+
+
 def status():
     """Whether the game view can be made here: {'state': 'ready' | 'setup' | 'unavailable', 'reason', 'guide'}.
     'setup': the engine isn't built, or the RotWK 2.01 files it reads aren't found; the guide says what to do."""
@@ -39,15 +93,27 @@ def status():
     if rotwk_install() is None:
         return dict(state='setup', reason='The game view needs The Rise of the Witch-king (patch 2.01) installed.',
                     guide=ROTWK_GUIDE)
-    if getattr(sys, 'frozen', False):
-        return dict(state='unavailable', reason='The game view is coming as an optional add-on in a later version.',
-                    guide=["It will show the map with the game engine's own models and water. Meanwhile the 3D tab "
-                           'shows the map in 3D, and the Plan shows everything on it.'])
+    frozen = getattr(sys, 'frozen', False)
+    bundled = bundled_engine()
+    if frozen and bundled is None:
+        return dict(state='unavailable', reason='The game engine view was not installed with Map Forge.',
+                    guide=NOT_INSTALLED_GUIDE)
     try:
         from mapworkshop.native import openbfme
     except Exception as error:          # a release build without the toolkit's engine
         return dict(state='unavailable', reason=f'The game view is not part of this build ({error.__class__.__name__}).',
                     guide=[])
+    if bundled is not None:
+        problem = _use_bundled(bundled)
+        if problem:
+            return dict(state='unavailable', reason='The installed game engine is damaged.',
+                        guide=[problem, 'Run the Map Forge installer again with "Game engine view" ticked to repair it.'])
+        # Prepared on the first picture (the game files gathered, the Godot projects imported): the RotWK
+        # install found above is what it needs, with its gi.dat (the profile folder's name).
+        if not (rotwk_install() / 'gi.dat').is_file():
+            return dict(state='setup', reason='The Rise of the Witch-king (patch 2.01) files were not found.',
+                        guide=ROTWK_GUIDE)
+        return dict(state='ready', reason='', guide=[])
     try:
         built = openbfme.is_built()
     except Exception:
@@ -135,9 +201,7 @@ def start(project_dir, map_path):
     flags = 0
     if os.name == 'nt':
         flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-    args = [sys.executable, '-m', 'companion.engine_view', str(map_path), str(out)]
-    if getattr(sys, 'frozen', False):
-        return False                    # a packaged build has no engine (the optional add-on, 1.0)
+    args = _launch([str(map_path), str(out)])
     with _lock:
         _job['proc'] = subprocess.Popen(args, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                         cwd=str(Path(__file__).resolve().parents[2]))
@@ -288,8 +352,6 @@ def start_snapshot(project_dir, map_path, camera_spec, snap_id):
     st = status()
     if st['state'] != 'ready':
         return dict(snap_id=snap_id, state=st['state'], reason=st['reason'], guide=st['guide'])
-    if getattr(sys, 'frozen', False):
-        return dict(snap_id=snap_id, state='unavailable', reason='Game view engine is not part of this packaged build.', guide=[])
     # Avoid OpenBFME user-map copy collision with any running background batch or previous snapshot
     stop()
     stop_snapshot()
@@ -306,7 +368,7 @@ def start_snapshot(project_dir, map_path, camera_spec, snap_id):
     flags = 0
     if os.name == 'nt':
         flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-    args = [sys.executable, '-m', 'companion.engine_view', '--snapshot', str(map_path), str(sdir), snap_id, str(spec_path)]
+    args = _launch(['--snapshot', str(map_path), str(sdir), snap_id, str(spec_path)])
     with _lock:
         _snap_job['proc'] = subprocess.Popen(
             args, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -351,9 +413,16 @@ def run_snapshot(map_path, out_dir, snap_id, spec_path):
     _write_json(meta_path, data)
 
 
+def main(argv):
+    """The job's entry: `--snapshot <map> <out> <id> <spec>` or `<map> <out>` (python -m, or run.py --engine-view)."""
+    if bundled_engine() is not None:
+        _use_bundled(bundled_engine())
+    if len(argv) >= 5 and argv[0] == '--snapshot':
+        run_snapshot(argv[1], argv[2], argv[3], argv[4])
+    else:
+        run(argv[0], argv[1])
+
+
 if __name__ == '__main__':
     import companion  # noqa: F401  (the toolkit's import paths)
-    if len(sys.argv) >= 6 and sys.argv[1] == '--snapshot':
-        run_snapshot(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
-    else:
-        run(sys.argv[1], sys.argv[2])
+    main(sys.argv[1:])
