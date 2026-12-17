@@ -27,6 +27,7 @@
   "writes-files"
  ],
  "src/companion/engine_view.py": [
+  "native",
   "processes",
   "writes-files"
  ],
