@@ -10,14 +10,6 @@ const sceneCache = new Map();
 const texCache = new Map();
 const texLoader = new THREE.TextureLoader();
 
-function b64ToBytes(b64) {
-  const bin = atob(b64);
-  const len = bin.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
 function getTexture(name) {
   if (!name) return null;
   if (texCache.has(name)) return texCache.get(name);
@@ -37,15 +29,10 @@ function buildModelGroup(payload, extraScale = 1.0) {
   const parts = payload.parts || [];
 
   for (const part of parts) {
-    const posBytes = b64ToBytes(part.positions);
-    const nrmBytes = b64ToBytes(part.normals);
-    const uvBytes = b64ToBytes(part.uv);
-    const idxBytes = b64ToBytes(part.indices);
-
-    const srcPos = new Float32Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 4);
-    const srcNrm = new Float32Array(nrmBytes.buffer, nrmBytes.byteOffset, nrmBytes.byteLength / 4);
-    const srcUv = new Float32Array(uvBytes.buffer, uvBytes.byteOffset, uvBytes.byteLength / 4);
-    const srcIdx = new Uint32Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 4);
+    const srcPos = new Float32Array(part.positions || []);
+    const srcNrm = new Float32Array(part.normals || []);
+    const srcUv = new Float32Array(part.uv || []);
+    const srcIdx = new Uint32Array(part.indices || []);
 
     // Convert BFME2 Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
     const vcount = srcPos.length / 3;

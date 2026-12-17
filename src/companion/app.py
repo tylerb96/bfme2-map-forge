@@ -152,36 +152,25 @@ _CHANGELOG_CACHE: dict[str, dict] = {}
 
 
 def _fetch_release_notes(version: str | None = None) -> dict:
-    """Fetch GitHub release title & markdown body (cached, read-only, fails quietly offline)."""
-    import json
-    import urllib.request
+    """Fetch GitHub's latest release title & markdown body via updates.fetch_latest() (cached, fails quietly offline)."""
     from companion import updates
     key = str(version or 'latest').lstrip('v')
     if key in _CHANGELOG_CACHE:
         return dict(_CHANGELOG_CACHE[key])
-    urls = (
-        [f'https://api.github.com/repos/{updates.REPO}/releases/tags/v{key}', updates.LATEST_URL]
-        if version else [updates.LATEST_URL]
-    )
-    for url in urls:
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={'User-Agent': updates.USER_AGENT, 'Accept': 'application/vnd.github+json'},
-            )
-            with urllib.request.urlopen(req, timeout=updates.TIMEOUT) as resp:
-                rel = json.loads(resp.read().decode('utf-8'))
-            if isinstance(rel, dict) and (rel.get('body') or rel.get('tag_name')):
-                out = {
-                    'version': str(rel.get('tag_name') or key).lstrip('v'),
-                    'title': str(rel.get('name') or rel.get('tag_name') or f'v{key}'),
-                    'body': str(rel.get('body') or '').strip(),
-                    'notes_url': str(rel.get('html_url') or updates.RELEASES_PAGE),
-                }
-                _CHANGELOG_CACHE[key] = out
-                return dict(out)
-        except Exception:
-            continue
+    try:
+        rel = updates.fetch_latest()
+        if isinstance(rel, dict) and (rel.get('body') or rel.get('tag_name')):
+            rel_ver = str(rel.get('tag_name') or key).lstrip('v')
+            out = {
+                'version': rel_ver,
+                'title': str(rel.get('name') or rel.get('tag_name') or f'v{rel_ver}'),
+                'body': str(rel.get('body') or '').strip(),
+                'notes_url': str(rel.get('html_url') or updates.RELEASES_PAGE),
+            }
+            _CHANGELOG_CACHE[key] = out
+            return dict(out)
+    except Exception:
+        pass
     return {'version': key, 'title': f'Map Forge v{key}', 'body': '', 'notes_url': updates.RELEASES_PAGE}
 
 

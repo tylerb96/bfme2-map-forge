@@ -1,14 +1,13 @@
 """Authentic BFME2 3D W3D asset & multi-piece scene diorama previewer for Studio Editor.
 
 Reads the player's own installed BFME2 .BIG archives read-only via mapworkshop's
-GameAssets + ModelCache, returning compact base64 binary vertex/index buffers and
+GameAssets + ModelCache, returning compact numeric vertex/index arrays and
 cached PNG textures so Three.js can render any selected bridge, port, lair, tower,
 prop, tree, rock, or multi-piece curated scene in real 3D before placement or while
 inspecting/moving an object on the map.
 """
 from __future__ import annotations
 
-import base64
 import io
 import math
 import re
@@ -61,17 +60,9 @@ def _resolve_proxy_template(template: str) -> str:
     return _MARKER_PROXY.get(low, tpl)
 
 
-def _b64_f32(arr: np.ndarray) -> str:
-    return base64.b64encode(np.ascontiguousarray(arr, dtype='<f4').tobytes()).decode('ascii')
-
-
-def _b64_u32(arr: np.ndarray) -> str:
-    return base64.b64encode(np.ascontiguousarray(arr, dtype='<u4').tobytes()).decode('ascii')
-
-
 @lru_cache(maxsize=384)
 def model_payload(template: str) -> dict:
-    """Extract a BFME2 template's real W3D mesh parts as compact base64 geometry + texture refs."""
+    """Extract a BFME2 template's real W3D mesh parts as compact numeric geometry + texture refs."""
     raw_tpl = str(template or '').strip()
     if not raw_tpl:
         return {'ok': False, 'template': '', 'reason': 'No template specified'}
@@ -156,10 +147,10 @@ def model_payload(template: str) -> dict:
             'name': pname,
             'vcount': int(len(pos)),
             'tcount': int(tris),
-            'positions': _b64_f32(pos),
-            'normals': _b64_f32(nrm),
-            'uv': _b64_f32(uv),
-            'indices': _b64_u32(idx),
+            'positions': np.round(pos.astype(np.float64), 2).ravel().tolist(),
+            'normals': np.round(nrm.astype(np.float64), 3).ravel().tolist(),
+            'uv': np.round(uv.astype(np.float64), 4).ravel().tolist(),
+            'indices': idx.astype(np.int64).ravel().tolist(),
             'texture': tex_clean,
             'mode': str(p.get('mode') or 'opaque'),
             'two_sided': bool(p.get('two_sided')) or is_tree or (str(p.get('mode')) == 'alphatest'),

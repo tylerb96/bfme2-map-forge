@@ -801,14 +801,13 @@ def main() -> int:
               f'msg={msg_nat}, p95_slope={p95_nat:.3f}')
 
         # Global Biome Reskin also restyles regional houses, statues, fences, roads, and snow variants
-        m_reskin, res_reskin = _make_test_map(below=False)
-        blank.add_object(m_reskin, 'RohanHouse01', 900.0, 900.0, 0.0, layer='Settlements')
-        blank.add_object(m_reskin, 'OsgiliathStatue01', 960.0, 900.0, 0.0, layer='Monuments')
-        blank.add_object(m_reskin, 'ShireFence01', 930.0, 940.0, 0.0, layer='Settlements')
-        blank.add_object(m_reskin, 'RuinedTowerSnow', 1020.0, 900.0, 0.0, layer='Sites')
-        blank.add_object(m_reskin, 'CaveTrollLair', 1100.0, 900.0, 0.0, layer='Lairs')
-        proj_reskin = {'result': res_reskin, 'dir': tmp / 'reskin_test'}
-        proj_reskin['dir'].mkdir(exist_ok=True)
+        proj_reskin = _make_project(tmp, below=False)
+        m_reskin = proj_reskin['result'].map
+        blank.add_object(m_reskin, 'RohanHouse01', 750.0, 750.0, 0.0, layer='Settlements')
+        blank.add_object(m_reskin, 'OsgiliathStatue01', 790.0, 750.0, 0.0, layer='Monuments')
+        blank.add_object(m_reskin, 'ShireFence01', 770.0, 790.0, 0.0, layer='Settlements')
+        blank.add_object(m_reskin, 'RuinedTowerSnow', 820.0, 750.0, 0.0, layer='Sites')
+        blank.add_object(m_reskin, 'CaveTrollLair', 860.0, 750.0, 0.0, layer='Lairs')
         studio_editor.apply_action('reskin_test', proj_reskin, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': True})
         tpls_mordor = [o['template'] for o in proj_reskin['result'].map.objects()]
         mordor_ok = (
