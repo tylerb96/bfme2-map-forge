@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import pickle
 import math
 import random
 import re
@@ -613,6 +614,12 @@ def _restore_chunk_bytes(m, chunk_name: str, data: bytes | None, default_version
         pass
 
 
+def _copy(value):
+    """A deep copy of plain data (dicts, lists, tuples, numbers, strings, arrays) through pickle: the same result
+    as copy.deepcopy, several times faster on a map's thousands of objects (undo snapshots are taken every edit)."""
+    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
+
+
 @dataclass
 class _Snapshot:
     label: str
@@ -687,9 +694,9 @@ class EditorSession:
             has_water=self.has_water,
             atmosphere=self.atmosphere,
             ini=self.ini,
-            objects=copy.deepcopy(self.objects),
-            scene_groups=copy.deepcopy(self.scene_groups),
-            scenery_stash=copy.deepcopy(self.scenery_stash),
+            objects=_copy(self.objects),
+            scene_groups=_copy(self.scene_groups),
+            scenery_stash=_copy(self.scenery_stash),
             primary_region_override=self.primary_region_override,
             fords=list(self.fords),
             lighting_bytes=self.lighting_bytes,
@@ -706,9 +713,9 @@ class EditorSession:
         self.has_water = snap.has_water
         self.atmosphere = snap.atmosphere
         self.ini = snap.ini
-        self.objects = copy.deepcopy(snap.objects)
-        self.scene_groups = copy.deepcopy(snap.scene_groups)
-        self.scenery_stash = copy.deepcopy(snap.scenery_stash)
+        self.objects = _copy(snap.objects)
+        self.scene_groups = _copy(snap.scene_groups)
+        self.scenery_stash = _copy(snap.scenery_stash)
         self.primary_region_override = snap.primary_region_override
         self.fords = list(snap.fords)
         self.lighting_bytes = snap.lighting_bytes
@@ -1231,11 +1238,9 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.vegetation['shrub_buffer'] = sess.budgets['shrubs']
     result.vegetation['BoulderGroups'] = sess.budgets['rocks']
 
-    # Re-render fast Plan preview (900px) and minimap PNG
+    # The Plan preview (900px) is drawn after the edit returns (_preview_later): not on screen while working in
+    # 3D, and the next request for it waits for it (wait_preview). The lobby minimap is drawn now.
     from companion import maps_library
-
-    prev_img = preview.render_map(m, size=900)
-    result.preview_image = prev_img
 
     # Render authentic sepia-ink RGBA lobby minimap from current z/slope/starts/water/roads/trees
     mini_t, mini_forest = _make_minimap_terrain(sess)
@@ -1243,11 +1248,57 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.minimap_image = mini_img
 
     # Persist preview, minimap, uncompressed working .map (~4 ms), and invalidate cached overlays/3D
-    maps_library.write_studio_working_files(Path(project['dir']), result, write_map=True, clear_caches=True)
+    maps_library.write_studio_working_files(Path(project['dir']), result, write_map=True, clear_caches=True,
+                                            write_preview=False)
+    project['objects_signature'] = objects_signature(m)
+    _preview_later(project, sess)
 
     sess.rev += 1
     sess.dirty = True
     project['editor_dirty'] = True
+
+
+OBJECT_CHUNKS = ('ObjectsList', 'GlobalLighting', 'WorldInfo', 'SidesList')
+
+
+def objects_signature(m) -> str:
+    """A fingerprint of everything in map `m` but its ground: objects, light, world settings and players. The live
+    engine picture builds only the terrain again when it is unchanged (app: live/open)."""
+    return hashlib.sha256(b''.join((_chunk_bytes(m, name) or b'-') for name in OBJECT_CHUNKS)).hexdigest()
+
+
+def _preview_later(project: dict, sess: EditorSession):
+    """Draw the Plan preview of the edited map on a thread of its own and save it as preview.png. It takes the
+    session's lock, so it starts once the edit that asked for it has finished and the next edit waits for it."""
+    result = project['result']
+    folder = Path(project['dir'])
+
+    def work():
+        with sess.lock:
+            try:
+                image = preview.render_map(result.map, size=900)
+            except Exception:
+                return
+            result.preview_image = image
+            from companion import maps_library
+            part = folder / 'preview.png.part'
+            try:
+                image.convert('RGB').save(part, format='PNG')
+                maps_library._replace(folder / 'preview.png', part.read_bytes())
+                part.unlink(missing_ok=True)
+            except OSError:            # the project was closed (its folder removed) meanwhile
+                pass
+
+    job = threading.Thread(target=work, name='plan-preview', daemon=True)
+    project['_preview_job'] = job
+    job.start()
+
+
+def wait_preview(project: dict, timeout: float = 30.0):
+    """Until the Plan preview of the last edit is drawn (_preview_later). Call without holding the session's lock."""
+    job = project.get('_preview_job')
+    if job is not None and job.is_alive() and job is not threading.current_thread():
+        job.join(timeout)
 
 
 def _extract_minimap_roads(objects: list[dict]) -> list[list[tuple[float, float]]]:
@@ -1349,6 +1400,7 @@ def flush_to_disk(project: dict, pack=None):
     """
     if not project.get('editor_dirty'):
         return
+    wait_preview(project)
     import contextlib
     from companion.bridge import build
     from companion import maps_library
@@ -1472,6 +1524,198 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
             })
 
     return out
+
+
+# ====================================================================== OBJECT INSPECTOR
+# Every object on the map, not only the gameplay ones the Plan's Select tool moves: find them by place or name, edit
+# their template, position, height, angle and scale by typing, copy and paste them, delete them (Worldbuilder's
+# object properties, in the Forge). Gameplay objects (fortresses, sites, lairs, farms, flags, bridges), road nodes
+# and the AI's waypoints are shown but not edited here: their own tools keep their rules (pads, pairing, renumbering).
+
+INSPECT_LIMIT = 400
+_LOCKED_KINDS = {
+    'base': 'a fortress: use Select to move it',
+    'site': 'a capturable site: use Select to move it',
+    'lair': 'a creep lair: use Select to move it',
+    'farm': 'an AI farm site: use Select or Refit AI Farms',
+    'flag': "a site's capture flag: it moves with its site",
+    'bridge': 'a bridge: use Select to move it or swap its style',
+    'waypoint': "one of the AI's waypoints",
+    'road': 'part of a road: draw roads with the Road tool',
+    'sky': "the map's sky",
+}
+
+
+def _inspect_kind(o: dict) -> str:
+    if _is_road_obj(o):
+        return 'road'
+    props = _prop_dict(o)
+    if re.fullmatch(r'Player_\d+_Start', str(props.get('waypointName') or '')):
+        return 'base'
+    tpl = o['template']
+    if tpl in GARRISON_TEMPLATES:
+        return 'site'
+    return _classify_template(tpl)
+
+
+def _inspect_row(o: dict) -> dict:
+    props = _prop_dict(o)
+    kind = _inspect_kind(o)
+    row = {
+        'id': _object_uid(o), 'template': o['template'], 'kind': kind,
+        'x': round(float(o['x']), 1), 'y': round(float(o['y']), 1), 'z': round(float(o.get('z', 0.0)), 1),
+        'angle': round(float(o.get('angle', 0.0)), 4),
+        'scale': round(float(props.get('objectPrototypeScale', 1.0) or 1.0), 3),
+        'owner': str(props.get('originalOwner') or '').split('/')[0],
+        'layer': str(props.get('objectLayer') or ''),
+    }
+    if kind in _LOCKED_KINDS:
+        row['locked'] = _LOCKED_KINDS[kind]
+    return row
+
+
+def inspect_objects(project_id: str, project: dict, *, x: float | None = None, y: float | None = None,
+                    r: float | None = None, box: tuple | None = None, q: str | None = None,
+                    ids: list | None = None, limit: int = INSPECT_LIMIT) -> dict:
+    """Objects on the map: near (x, y) within r (nearest first), inside box (x0, y0, x1, y1), whose template contains
+    q, or with the given ids. Returns {'objects': rows, 'total': matches, 'templates': [{template, kind, count}]}."""
+    sess = _ensure_session(project_id, project)
+    limit = max(1, min(int(limit or INSPECT_LIMIT), 5000))
+    with sess.lock:
+        found = []
+        if ids is not None:
+            want = {str(i) for i in ids}
+            found = [(0.0, o) for o in sess.objects if _object_uid(o) in want]
+        elif x is not None and y is not None:
+            r = float(r or 60.0)
+            for o in sess.objects:
+                d = math.hypot(float(o['x']) - x, float(o['y']) - y)
+                if d <= r:
+                    found.append((d, o))
+            found.sort(key=lambda t: t[0])
+        elif box is not None:
+            x0, y0, x1, y1 = (float(b) for b in box)
+            x0, x1 = min(x0, x1), max(x0, x1)
+            y0, y1 = min(y0, y1), max(y0, y1)
+            found = [(0.0, o) for o in sess.objects if x0 <= float(o['x']) <= x1 and y0 <= float(o['y']) <= y1]
+        elif q is not None:
+            words = [w for w in str(q).lower().split() if w]
+            found = [(0.0, o) for o in sess.objects if all(w in o['template'].lower() for w in words)]
+        counts: dict[str, list] = {}
+        for _, o in found:
+            c = counts.setdefault(o['template'], [0, None])
+            c[0] += 1
+        rows = [_inspect_row(o) for _, o in found[:limit]]
+        kinds = {r_['template']: r_['kind'] for r_ in rows}
+        templates = sorted(({'template': t, 'count': c[0], 'kind': kinds.get(t) or _classify_template(t)}
+                            for t, c in counts.items()), key=lambda t: (-t['count'], t['template']))
+        return {'objects': rows, 'total': len(found), 'templates': templates[:200]}
+
+
+def _known_template(tpl: str, sess: EditorSession) -> bool:
+    """A template the game has (its object list), not one the asset audit found broken; without the game's files,
+    one already on this map or in the editor's catalog."""
+    from companion.biomes import asset_rules
+    if not tpl or tpl in getattr(asset_rules, 'BROKEN', ()):
+        return False
+    try:
+        from companion import asset3d
+        assets, _ = asset3d._ensure_assets()
+    except Exception:
+        assets = None
+    if assets is not None:
+        try:
+            entry = assets.templates.get(tpl.lower())
+            return entry is not None and entry.get('kind') in ('Object', 'ObjectReskin')
+        except Exception:
+            pass
+    low = tpl.lower()
+    return any(o['template'].lower() == low for o in sess.objects) or any(
+        a['template'].lower() == low for a in _expanded_asset_catalog())
+
+
+def _inspect_targets(sess: EditorSession, ids) -> tuple[list[dict], int]:
+    want = {str(i) for i in (ids or [])}
+    if not want:
+        raise ValueError('Select one or more objects first.')
+    hits = [o for o in sess.objects if _object_uid(o) in want]
+    if not hits:
+        raise ValueError('The selected objects are no longer on the map.')
+    free = [o for o in hits if _inspect_kind(o) not in _LOCKED_KINDS]
+    return free, len(hits) - len(free)
+
+
+def _do_inspect_edit(sess: EditorSession, params: dict) -> str:
+    """Set (`set`) or shift (`delta`) the selected objects' template, x, y, z, angle and scale."""
+    free, locked = _inspect_targets(sess, params.get('ids'))
+    if not free:
+        raise ValueError('The selection holds only gameplay objects; move those with their own tools.')
+    put = dict(params.get('set') or {})
+    shift = dict(params.get('delta') or {})
+    tpl = str(put.pop('template', '') or '').strip()
+    if tpl and not _known_template(tpl, sess):
+        raise ValueError(f'The game has no usable object called {tpl}.')
+    if tpl and _classify_template(tpl) in ('site', 'lair', 'farm', 'bridge', 'flag', 'waypoint', 'sky'):
+        raise ValueError(f'{tpl} is a gameplay object: place it with its own tool.')
+    for o in free:
+        nx = float(put['x']) if 'x' in put else float(o['x']) + float(shift.get('x', 0.0))
+        ny = float(put['y']) if 'y' in put else float(o['y']) + float(shift.get('y', 0.0))
+        if not (0.0 <= nx <= sess.ex and 0.0 <= ny <= sess.ey):
+            raise ValueError('That would move an object off the map.')
+        o['x'], o['y'] = nx, ny
+        if 'z' in put or 'z' in shift:
+            o['z'] = float(put['z']) if 'z' in put else float(o.get('z', 0.0)) + float(shift.get('z', 0.0))
+        if 'angle' in put or 'angle' in shift:
+            a = float(put['angle']) if 'angle' in put else float(o.get('angle', 0.0)) + float(shift.get('angle', 0.0))
+            o['angle'] = math.atan2(math.sin(a), math.cos(a))
+        if 'scale' in put or 'scale' in shift:
+            sc = float(put['scale']) if 'scale' in put else float(_prop_dict(o).get('objectPrototypeScale', 1.0) or 1.0) * float(shift.get('scale', 1.0))
+            sc = max(0.1, min(10.0, sc))
+            if abs(sc - 1.0) < 1e-3:
+                o['properties'] = [p_ for p_ in o.get('properties', ()) if p_[0] != 'objectPrototypeScale']
+            else:
+                _set_prop(o, 'objectPrototypeScale', 2, sc)
+        if tpl:
+            o['template'] = tpl
+    what = f'{len(free)} object' + ('s' if len(free) != 1 else '')
+    return f'Changed {what}.' + (f' {locked} gameplay object{"s" if locked != 1 else ""} left as they were.' if locked else '')
+
+
+def _do_inspect_delete(sess: EditorSession, params: dict) -> str:
+    free, locked = _inspect_targets(sess, params.get('ids'))
+    if not free:
+        raise ValueError('The selection holds only gameplay objects; delete those with Select.')
+    gone = {id(o) for o in free}
+    sess.objects = [o for o in sess.objects if id(o) not in gone]
+    return f'Deleted {len(free)} object' + ('s' if len(free) != 1 else '') + '.' + (
+        f' {locked} gameplay object{"s" if locked != 1 else ""} kept.' if locked else '')
+
+
+def _do_inspect_paste(sess: EditorSession, params: dict) -> str:
+    """New copies of `items` ({template, dx, dy, z, angle, scale}: places relative to the copied group's centre)
+    around (x, y); each gets a new id. Gameplay objects are not pasted."""
+    items = list(params.get('items') or [])[:2000]
+    if not items:
+        raise ValueError('Nothing copied yet: select objects and press Ctrl+C.')
+    cx, cy = float(params['x']), float(params['y'])
+    placed, skipped = [], 0
+    for it in items:
+        tpl = str(it.get('template') or '')
+        if _classify_template(tpl) in ('site', 'lair', 'farm', 'bridge', 'flag', 'waypoint', 'sky') or not _known_template(tpl, sess):
+            skipped += 1
+            continue
+        px, py = cx + float(it.get('dx', 0.0)), cy + float(it.get('dy', 0.0))
+        if not (0.0 <= px <= sess.ex and 0.0 <= py <= sess.ey):
+            skipped += 1
+            continue
+        sc = float(it.get('scale', 1.0) or 1.0)
+        placed.append(_new_obj(tpl, px, py, z=float(it.get('z', 0.0)), angle=float(it.get('angle', 0.0)),
+                               layer='EditorAsset', scale=sc))
+    if not placed:
+        raise ValueError('Nothing could be pasted there (off the map, or only gameplay objects were copied).')
+    sess.objects.extend(placed)
+    sess.last_pasted = [_object_uid(o) for o in placed]
+    return f'Pasted {len(placed)} object' + ('s' if len(placed) != 1 else '') + '.' + (f' {skipped} left out.' if skipped else '')
 
 
 # ====================================================================== CATALOG PAYLOAD
@@ -3145,6 +3389,18 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                         _set_prop(bo, 'uniqueID', 3, wp_n)
                 msg = f'Deleted {("fortress and renumbered players" if is_base else tpl)}.'
 
+        elif action == 'inspect_edit':
+            label = 'Edit Objects'
+            msg = _do_inspect_edit(sess, params)
+
+        elif action == 'inspect_delete':
+            label = 'Delete Objects'
+            msg = _do_inspect_delete(sess, params)
+
+        elif action == 'inspect_paste':
+            label = 'Paste Objects'
+            msg = _do_inspect_paste(sess, params)
+
         elif action == 'add_object':
             tpl = str(params.get('template') or 'Outpost')
             u, v = float(params.get('u', 0.5)), float(params.get('v', 0.5))
@@ -3871,6 +4127,7 @@ def clone_variant_result(project_id: str, project: dict, new_title: str | None =
     from mapworkshop.mapkit import blank
 
     sess = _ensure_session(project_id, project)
+    wait_preview(project)
     with sess.lock:
         src = project['result']
         raw_bytes = src.map.encode()

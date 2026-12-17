@@ -2492,7 +2492,12 @@ input[type=range]:focus { box-shadow: none; border-color: var(--gold); }
 .view3d { position: relative; background: #0c0a08; }
 .view3d.active { display: block; }
 .view3d-stage { position: absolute; inset: 0; }
-.view3d-canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
+.view3d-canvas { position: relative; z-index: 1; display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
+.view3d-live { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.view3d-live.hidden { display: none; }
+.live-btn.on { border-color: #c9a24a; color: #f1d58a; }
+.live-btn.busy { opacity: 0.8; font-style: italic; }
+.live-btn.bad { border-color: #b4553f; color: #e59a87; }
 .view3d-canvas:active { cursor: grabbing; }
 .view3d-status { position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; color: var(--muted); font-size: .88rem; }
 .view3d-status.err { color: var(--bad); }

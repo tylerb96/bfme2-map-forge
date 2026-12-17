@@ -1464,12 +1464,12 @@ def export_group(root: Path, group_id: str) -> tuple[str, bytes]:
 
 
 def write_studio_working_files(folder: Path, result, *, write_map: bool = True,
-                               write_origin: bool = False, clear_caches: bool = True):
+                               write_origin: bool = False, clear_caches: bool = True, write_preview: bool = True):
     """Persist a Studio scratch project's preview, minimap, uncompressed working .map,
     and map.ini, invalidating cached overlays and 3D meshes."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if getattr(result, 'preview_image', None) is not None:
+    if write_preview and getattr(result, 'preview_image', None) is not None:
         result.preview_image.convert('RGB').save(folder / 'preview.png')
     if getattr(result, 'minimap_image', None) is not None:
         result.minimap_image.save(folder / 'minimap.png')

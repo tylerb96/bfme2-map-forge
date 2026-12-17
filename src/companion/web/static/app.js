@@ -3001,7 +3001,7 @@ function activateViewerTab(viewName, { fromEditor = false } = {}) {
     else window.StudioEditor.exit();
   }
   $('enlarge-btn').classList.toggle('hidden', viewName === '3d' || viewName === 'game');
-  if (viewName === '3d') open3d(); else view3d?.handle?.hide();
+  if (viewName === '3d') open3d(); else { engineLiveStop(); view3d?.handle?.hide(); }
   if (viewName === 'game') openGame();
   if (viewName === 'preview') drawPlanOverlay();
   place3dTools();
@@ -3046,6 +3046,12 @@ async function openGame() {
     const list = document.createElement('ul');
     for (const line of engine.guide || []) { const li = document.createElement('li'); li.textContent = line; list.appendChild(li); }
     box.appendChild(list);
+    if (engine.can_get) {
+      const get = document.createElement('button'); get.type = 'button'; get.className = 'primary engine-get-btn';
+      get.textContent = `${engine.outdated ? 'Update' : 'Get'} the game engine view (${engine.size_mb} MB)`;
+      get.onclick = () => engineGet(() => openGame());
+      box.append(get, ' ');
+    }
     const again = document.createElement('button'); again.type = 'button'; again.className = 'ghost'; again.textContent = 'Check again';
     again.onclick = () => openGame();
     const quick = document.createElement('button'); quick.type = 'button'; quick.className = 'ghost'; quick.textContent = 'Open the 3D tab';
@@ -3119,6 +3125,7 @@ async function open3d() {
   refreshEngineSnapshots(id);
   if (view3d?.id === id && view3d.handle) {
     view3d.handle.show();
+    if (engineLive.want) engineLiveStart();
     if (view3d.stale) {
       view3d.stale = false;
       const bust = `?v=${Date.now()}`;
@@ -3154,6 +3161,7 @@ async function open3d() {
       $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
         + handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
       if (!$('view-3d').classList.contains('active')) handle.hide();
+      else if (engineLive.want) engineLiveStart();
       return handle;
     } catch (error) {
       if (view3d?.id !== id) return null;
@@ -3379,6 +3387,106 @@ async function renderGameEngineSnapshot() {
 }
 
 $('view3d-engine-snap')?.addEventListener('click', renderGameEngineSnapshot);
+
+// ---------------------------------------------------------------- the live game-engine picture in the 3D view
+// One 3D view: with the game engine set up, the 3D view shows the engine's own picture live and the editor's tools
+// over it (view3d.js liveOpen); without it, the 3D view draws the map itself, as before. On unless switched off.
+const engineLive = { want: localStorage.getItem('engineLive') !== 'off', state: 'off', status: null, retried: false };
+const LIVE_TEXT = {
+  off: ['Engine view', 'Show the map as the game engine draws it, live, with the editor\'s tools over it'],
+  starting: ['Engine starting…', 'Starting the game engine and building the map (the first time, up to a minute)'],
+  'catching-up': ['Engine catching up…', 'The game engine is building the map again with your edit (about 10 seconds); the 3D view shows it meanwhile'],
+  live: ['● Engine view', 'The game engine\'s own picture, live. Click to go back to the plain 3D view'],
+  failed: ['Engine view failed', ''],
+  unavailable: ['Engine view', ''],
+};
+function engineLiveUi(state, detail = '') {
+  engineLive.state = state;
+  const b = $('view3d-live');
+  if (!b) return;
+  const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;
+  b.textContent = text;
+  b.title = detail || title || LIVE_TEXT.off[1];
+  b.classList.toggle('on', state === 'live' || state === 'starting' || state === 'catching-up');
+  b.classList.toggle('busy', state === 'starting' || state === 'catching-up');
+  b.classList.toggle('bad', state === 'failed');
+  if (state === 'live') engineLive.retried = false;
+  if (state === 'lost' && !engineLive.retried && engineLive.want) {   // the engine closed (idle): open it again
+    engineLive.retried = true;
+    engineLiveStart(true);
+  }
+}
+async function engineLiveStart(force = false) {
+  const h = view3d?.handle;
+  if (!h || !current || (!force && h.isLive?.())) return;
+  if (!engineLive.status || engineLive.status.state !== 'ready') {
+    try { engineLive.status = await (await fetch('/api/engine/status')).json(); }
+    catch { engineLive.status = { state: 'unavailable', reason: 'The app could not be reached.' }; }
+  }
+  if (engineLive.status.state !== 'ready') {
+    engineLiveUi('unavailable', engineLive.status.reason || '');
+    const b = $('view3d-live');
+    if (b && engineLive.status.can_get && !engineGetting.running) {
+      b.textContent = `${engineLive.status.outdated ? 'Update' : 'Get'} the game engine view (${engineLive.status.size_mb} MB)`;
+      b.title = (engineLive.status.guide || [])[0] || '';
+    }
+    return;
+  }
+  h.liveOpen(current.project_id, engineLiveUi);
+}
+function engineLiveStop() { view3d?.handle?.liveClose?.(); }
+
+// Getting the engine from inside the app (engine_install.py): one download at a time, its progress on every
+// "Get the game engine view" button; when it is in, the 3D view goes live and `after` runs (the Game view tab).
+const engineGetting = { running: false, after: [] };
+const GET_WORDS = { downloading: 'Downloading', checking: 'Checking', unpacking: 'Installing' };
+async function engineGet(after) {
+  if (after) engineGetting.after.push(after);
+  if (engineGetting.running) return;
+  engineGetting.running = true;
+  const show = (text, title = '') => {
+    document.querySelectorAll('.engine-get-btn').forEach((b) => { b.textContent = text; b.disabled = true; if (title) b.title = title; });
+    const live = $('view3d-live');
+    if (live && engineLive.state === 'unavailable') { live.textContent = text; live.classList.add('busy'); }
+  };
+  let p;
+  try {
+    p = await (await fetch('/api/engine/get', { method: 'POST' })).json();
+    while (p.state === 'downloading' || p.state === 'checking' || p.state === 'unpacking') {
+      const pct = p.total ? Math.floor((100 * p.done) / p.total) : 0;
+      show(p.state === 'downloading' ? `Downloading the engine… ${pct}%` : `${GET_WORDS[p.state]} the engine…`,
+           'Click Cancel in the 3D bar to stop');
+      await new Promise((r) => setTimeout(r, 600));
+      p = await (await fetch('/api/engine/get')).json();
+    }
+  } catch (e) { p = { state: 'failed', error: String(e) }; }
+  engineGetting.running = false;
+  document.querySelectorAll('.engine-get-btn').forEach((b) => { b.disabled = false; });
+  $('view3d-live')?.classList.remove('busy');
+  engineLive.status = null;
+  if (p.state === 'done') {
+    toast('The game engine view is installed.');
+    const runs = engineGetting.after.splice(0);
+    engineLive.want = true; localStorage.setItem('engineLive', 'on');
+    engineLiveStart(true);
+    runs.forEach((fn) => { try { fn(); } catch (_) {} });
+  } else {
+    engineGetting.after.length = 0;
+    if (p.state !== 'cancelled') toast(`The game engine view could not be installed: ${p.error || p.state}`, true);
+    engineLiveStart(true);           // shows "Get the game engine view" again
+  }
+}
+function engineGetCancel() { fetch('/api/engine/get/cancel', { method: 'POST' }).catch(() => {}); }
+
+$('view3d-live')?.addEventListener('click', () => {
+  if (engineGetting.running) { engineGetCancel(); return; }
+  if (engineLive.state === 'unavailable' && engineLive.status?.can_get) { engineGet(); return; }
+  const on = !(view3d?.handle?.isLive?.());
+  engineLive.want = on;
+  localStorage.setItem('engineLive', on ? 'on' : 'off');
+  if (on) engineLiveStart(); else engineLiveStop();
+});
+window.addEventListener('pagehide', engineLiveStop);
 $('view3d-snaps-btn')?.addEventListener('click', () => {
   if (engineSnaps.items.length) showEngineSnapModal(engineSnaps.items[0]);
 });
@@ -5413,6 +5521,7 @@ async function init() {
           if (view3d.handle && $('view-3d').classList.contains('active')) {
             const id = current.project_id;
             view3d.stale = false;
+            if (view3d.handle.isLive?.()) view3d.handle.liveOpen(id);   // the engine reads the edited map meanwhile
             view3d.handle.reload(`/api/projects/${id}/scene3d${bust}`, `/api/projects/${id}/scene3d.bin${bust}`)
               .then(() => {
                 if (view3d?.handle && view3d.id === id) {

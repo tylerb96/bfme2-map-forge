@@ -90,6 +90,12 @@ Source: "icon.ico"; DestDir: "{app}"; DestName: "icon-{#AppVersion}.ico"; Flags:
 ; links to the game's own files where they share a drive - removing a link leaves the game's file as it is -
 ; else copies). Maps, saved maps and settings stay, as before.
 Type: filesandordirs; Name: "{localappdata}\BFME2MapCompanion\workshop\local\openbfme"
+; The engine Map Forge itself downloaded ("Get the game engine view" in the app: src/companion/engine_install.py),
+; and what an interrupted download left. Only Map Forge uses it; the game never reads it.
+Type: filesandordirs; Name: "{localappdata}\BFME2MapCompanion\engine"
+Type: filesandordirs; Name: "{localappdata}\BFME2MapCompanion\engine.new"
+Type: filesandordirs; Name: "{localappdata}\BFME2MapCompanion\engine.old"
+Type: filesandordirs; Name: "{localappdata}\BFME2MapCompanion\engine-download"
 
 [Icons]
 ; Windows caches a shortcut's icon by the file it comes from. Taking it from a file

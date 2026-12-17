@@ -822,6 +822,51 @@ def main() -> int:
         check('Global Biome Reskin restyles regional buildings, statues, fences, and snow variants to fit target biome',
               mordor_ok and erebor_ok, f'mordor_ok={mordor_ok}, erebor_ok={erebor_ok}')
 
+        # Object inspector: find any object by place, box or name; edit, delete, copy/paste; gameplay objects kept
+        proj_in = _make_project(tmp / 'insp', below=False)
+        near = studio_editor.inspect_objects('insp', proj_in, x=420.0, y=720.0, r=40.0)
+        tree = next((o for o in near['objects'] if o['template'] == 'TreeShire01'), None)
+        boxed = studio_editor.inspect_objects('insp', proj_in, box=(300, 300, 900, 800))
+        named = studio_editor.inspect_objects('insp', proj_in, q='bush lg')
+        lair_row = next((o for o in boxed['objects'] if o['template'] == 'WargLair'), None)
+        check('inspector finds any object near a point, in a box and by name, gameplay ones marked locked',
+              tree is not None and near['objects'][0]['template'] == 'TreeShire01'
+              and boxed['total'] >= 4 and named['total'] == 1 and named['templates'][0]['template'] == 'OptBushLG06'
+              and lair_row is not None and lair_row.get('locked'),
+              f"near={[o['template'] for o in near['objects']]}, box={boxed['total']}, named={named['templates']}")
+        bush = named['objects'][0]
+        studio_editor.apply_action('insp', proj_in, 'inspect_edit', {
+            'ids': [tree['id'], lair_row['id']], 'set': {'angle': 1.0, 'scale': 1.4}, 'delta': {'x': 25.0}})
+        after = {o['id']: o for o in studio_editor.inspect_objects('insp', proj_in, ids=[tree['id'], lair_row['id']])['objects']}
+        saved = {o['template']: o for o in proj_in['result'].map.objects()}
+        check('inspector edits move/turn/scale scenery, leave gameplay objects alone and reach the saved map',
+              abs(after[tree['id']]['x'] - 445.0) < 0.2 and abs(after[tree['id']]['angle'] - 1.0) < 1e-3
+              and abs(after[tree['id']]['scale'] - 1.4) < 1e-3 and after[lair_row['id']]['x'] == lair_row['x']
+              and abs(saved['TreeShire01']['x'] - 445.0) < 0.2,
+              f"tree={after.get(tree['id'])}, lair={after.get(lair_row['id'])}")
+        refused = False
+        try:
+            studio_editor.apply_action('insp', proj_in, 'inspect_edit', {'ids': [bush['id']], 'set': {'template': 'NoSuchThing_xyz'}})
+        except ValueError:
+            refused = True
+        st_in = studio_editor.state_payload('insp', proj_in)
+        refused = refused or any('no usable object' in str(v) for v in (st_in.get('last_error'), st_in.get('message')))
+        n0 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'inspect_paste', {
+            'x': 700.0, 'y': 900.0, 'items': [{'template': 'TreeShire01', 'dx': -10, 'dy': 0, 'angle': 0.5, 'scale': 1.2},
+                                              {'template': 'OptBushLG06', 'dx': 10, 'dy': 0},
+                                              {'template': 'WargLair', 'dx': 0, 'dy': 30}]})
+        pasted = studio_editor.inspect_objects('insp', proj_in, box=(650, 850, 750, 950))['objects']
+        n1 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'inspect_delete', {'ids': [o['id'] for o in pasted] + [lair_row['id']]})
+        n2 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'undo', {})
+        n3 = len(proj_in['result'].map.objects())
+        check('inspector refuses unknown templates, pastes copies (not gameplay ones) with new ids, deletes, undoes',
+              refused and n1 == n0 + 2 and sorted(o['template'] for o in pasted) == ['OptBushLG06', 'TreeShire01']
+              and all(o['id'] not in (tree['id'], bush['id']) for o in pasted) and n2 == n0 and n3 == n1,
+              f'refused={refused}, n0={n0}, n1={n1}, n2={n2}, n3={n3}, pasted={[o["template"] for o in pasted]}')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

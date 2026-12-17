@@ -9,6 +9,7 @@ import io
 import re
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -809,6 +810,33 @@ def _stop_engine_view():
 atexit.register(_stop_engine_view)      # the game view's job closes with the app
 
 
+@app.post('/api/engine/get')
+def engine_get():
+    """Download and install the game engine view's engine (engine_install: the installer's engine, from this
+    project's GitHub release, checked by its SHA-256); poll GET for progress."""
+    import sys
+    from companion import engine_install, engine_view
+    if not getattr(sys, 'frozen', False):
+        raise HTTPException(400, 'A development checkout uses the toolkit\'s own engine.')
+    if engine_view.bundled_engine() is not None:
+        return {'state': 'done', 'done': 0, 'total': 0, 'error': ''}
+    engine_install.start(before_swap=engine_view.shutdown)
+    return engine_install.progress()
+
+
+@app.get('/api/engine/get')
+def engine_get_progress():
+    from companion import engine_install
+    return engine_install.progress()
+
+
+@app.post('/api/engine/get/cancel')
+def engine_get_cancel():
+    from companion import engine_install
+    engine_install.cancel()
+    return engine_install.progress()
+
+
 @app.get('/api/engine/status')
 def engine_status():
     """Whether the game view can be made on this computer, and what to do if not."""
@@ -901,7 +929,9 @@ def terrain_texture(name: str):
 
 @app.get('/api/projects/{project_id}/preview.png')
 def project_preview(project_id: str):
+    from companion import studio_editor
     project = _get_project(project_id)
+    studio_editor.wait_preview(project)
     path = project['dir'] / 'preview.png'
     if not path.exists():
         raise HTTPException(404, 'No preview for this project')
@@ -919,6 +949,8 @@ def project_overlay(project_id: str, kind: str):
     project = _get_project(project_id)
     path = project['dir'] / f'overlay_{kind}.png'
     if not path.exists():
+        from companion import studio_editor
+        studio_editor.wait_preview(project)
         preview = project['dir'] / 'preview.png'
         if not preview.exists():
             raise HTTPException(404, 'No preview for this project')
@@ -1531,6 +1563,99 @@ def project_editor_engine_snapshot(project_id: str, req: EngineSnapshotRequest):
     res = engine_view.start_snapshot(project['dir'], maps[0], req.model_dump(), snap_id)
     res['image_url'] = f'/api/projects/{project_id}/editor/engine-snapshot/{snap_id}.png'
     return res
+
+
+class EngineLiveOpen(BaseModel):
+    width: int = 1280
+    height: int = 800
+
+
+def _live_terrain_only(project):
+    """Whether nothing but the ground changed since the map the live engine picture last read (the editor's
+    objects_signature, kept with each edit), so the engine builds only the terrain again. The editor writes the
+    edited map to the project's .map after every edit (uncompressed), so the engine reads that file."""
+    signature = project.get('objects_signature')
+    if signature is None and project.get('result') is not None and getattr(project['result'], 'map', None) is not None:
+        from companion import studio_editor
+        signature = project['objects_signature'] = studio_editor.objects_signature(project['result'].map)
+    terrain_only = signature is not None and project.get('_live_signature') == signature
+    project['_live_signature'] = signature
+    return terrain_only
+
+
+@app.post('/api/projects/{project_id}/editor/live/open')
+def project_editor_live_open(project_id: str, req: EngineLiveOpen):
+    """The 3D Builder's live engine picture on this map, as edited: the engine started (the first time, under a
+    minute) or the map read again when it changed (about ten seconds after an edit), then streaming."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    _map_ready(project)
+    if not engine_view.live_running():                 # a running engine is ready; the check reads every file
+        st_eng = engine_view.status()
+        if st_eng['state'] != 'ready':
+            return {'live': False, **st_eng}
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    size = (max(320, min(2560, req.width)), max(200, min(1600, req.height)))
+    started = time.monotonic()
+    try:
+        path, terrain_only = maps[0], _live_terrain_only(project)
+        engine_view.live_show(path, size, terrain_only)
+    except Exception as error:
+        return {'live': False, 'state': 'failed', 'reason': str(error)[:320]}
+    return {'live': True, 'seconds': round(time.monotonic() - started, 1), 'terrain_only': terrain_only}
+
+
+class EngineLiveCamera(BaseModel):
+    n: int
+    eye: list[float]
+    target: list[float]
+    fov: float
+    near: float = 10.0
+    far: float = 50000.0
+    width: int | None = None
+    height: int | None = None
+
+
+@app.get('/api/projects/{project_id}/editor/objects')
+def editor_objects(project_id: str, x: float | None = None, y: float | None = None, r: float | None = None,
+                   box: str | None = None, q: str | None = None, ids: str | None = None, limit: int = 400):
+    """The object inspector's finds: near (x, y) within r, inside box=x0,y0,x1,y1, by template words q, or ids."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    try:
+        return studio_editor.inspect_objects(
+            project_id, project, x=x, y=y, r=r,
+            box=tuple(float(b) for b in box.split(',')) if box else None, q=q,
+            ids=[i for i in ids.split(',') if i] if ids is not None else None, limit=limit)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+
+@app.post('/api/editor/live/camera')
+def editor_live_camera(req: EngineLiveCamera):
+    """The page's 3D camera for the live engine picture (fov across, degrees); live False: open it again."""
+    from companion import engine_view
+    size = (max(320, min(2560, req.width)), max(200, min(1600, req.height))) if req.width and req.height else None
+    return {'live': engine_view.live_camera(req.n, req.eye[:3], req.target[:3], req.fov, req.near, req.far, size)}
+
+
+@app.get('/api/editor/live/frames')
+def editor_live_frames():
+    """The live engine picture's frames, newest only (engine_view.live_frames)."""
+    from companion import engine_view
+    return StreamingResponse(engine_view.live_frames(), media_type='application/octet-stream',
+                             headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/api/editor/live/stop')
+def editor_live_stop():
+    from companion import engine_view
+    engine_view.live_stop()
+    return {'live': False}
 
 
 @app.get('/api/projects/{project_id}/editor/engine-snapshots')

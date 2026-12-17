@@ -86,13 +86,123 @@ def shutdown():
             _server['srv'].close()
 
 
+# ---------------------------------------------------------------- the live view (the 3D Builder's engine picture)
+# The editor's 3D view shows the engine's picture live: the open viewer streams its frames (PictureServer.stream)
+# at the camera the page sends, and the page draws its tools over them with the camera each frame was drawn from.
+# Only the newest frame is kept: a page that falls behind skips frames rather than lagging. While the map is read
+# again after an edit (live_show) no frames come; the page shows its own 3D view meanwhile.
+LIVE_FPS = 60
+LIVE_QUALITY = 0.72
+_live = {'cond': threading.Condition(), 'frame': None, 'n': 0, 'map': None, 'size': (1280, 800), 'camera': None,
+         'on': False, 'readers': 0}
+
+
+def _open_server():
+    """The open viewer's PictureServer, started (not yet on a map) when it isn't running. Call holding _serve."""
+    from mapworkshop.render import godot
+    srv = _server['srv']
+    if srv is None or not srv.alive():
+        if bundled_engine() is not None:
+            problem = _use_bundled(bundled_engine())
+            if problem:
+                raise RuntimeError(problem)
+        _game_files()
+        srv = _server['srv'] = srv or godot.PictureServer(progress=lambda line: None)
+    return srv
+
+
+def _on_frame(message, data):
+    with _live['cond']:
+        _live['frame'] = (message, data)
+        _live['n'] += 1
+        _live['cond'].notify_all()
+
+
+def live_show(map_path, size=None, terrain_only=False):
+    """The live view on `map_path` (started, or the map read again when its file changed: about 10 s after an
+    edit, a second when nothing changed), streaming. Holds the viewer while it works (_serve)."""
+    size = tuple(int(v) for v in (size or _live['size']))
+    with _serve:
+        srv = _open_server()
+        try:
+            srv.show(Path(map_path), size=size, terrain_only=terrain_only)
+            srv.stream(True, size, LIVE_FPS, LIVE_QUALITY, _on_frame)
+            _live.update(map=str(map_path), size=size, on=True)
+            if _live['camera'] is not None:            # a new map resets the viewer's camera: the page's again
+                srv.camera(**_live['camera'])
+        finally:
+            _server['used'] = time.monotonic()
+            _idle_close_later()
+
+
+def live_running():
+    """The engine is open (so set up and ready): a live picture can go on without checking it again."""
+    srv = _server['srv']
+    return srv is not None and srv.alive()
+
+
+def live_camera(number, eye, target, fov, near=10.0, far=50000.0, size=None):
+    """The page's camera for the live view; False when the viewer isn't streaming."""
+    camera = dict(number=int(number), eye=list(eye), target=list(target), fov=float(fov), near=float(near),
+                  far=float(far), size=list(size) if size else None)
+    _live['camera'] = dict(camera, size=None)
+    if size:
+        _live['size'] = tuple(int(v) for v in size)
+    srv = _server['srv']
+    if srv is None or not _live['on'] or not srv.alive():
+        return False
+    _server['used'] = time.monotonic()
+    try:
+        srv.camera(**camera)
+    except RuntimeError:
+        return False
+    return True
+
+
+def live_stop():
+    """The live frames off (the 3D Builder closed or hidden); the viewer stays open for pictures until idle."""
+    _live['on'] = False
+    srv = _server['srv']
+    if srv is not None and srv.alive():
+        try:
+            srv.stream(False)
+        except RuntimeError:
+            pass
+
+
+def live_frames(stop_after=30.0):
+    """The newest frames as they come, each as bytes: its header's length (4 bytes, big-endian), the header JSON
+    {camera, w, h, n}, then the JPEG. Ends after `stop_after` seconds without a frame (the page asks again)."""
+    import struct
+    seen = -1
+    with _live['cond']:
+        _live['readers'] += 1
+    try:
+        while True:
+            with _live['cond']:
+                if not _live['cond'].wait_for(lambda: _live['n'] != seen and _live['frame'] is not None,
+                                             timeout=stop_after):
+                    return
+                seen = _live['n']
+                message, data = _live['frame']
+            header = json.dumps({k: message.get(k) for k in ('camera', 'w', 'h', 'n', 'bytes')}).encode()
+            yield struct.pack('>I', len(header)) + header + data
+    finally:
+        with _live['cond']:
+            _live['readers'] -= 1
+
+
 def bundled_engine():
-    """The installed app's engine folder (<app>/engine with its runtime.json), or None: not installed (the
-    installer's "Game engine view" left unticked), or not the installed app (a checkout uses the toolkit's own)."""
+    """The installed app's engine folder, or None: the installer's (<app>/engine, with its runtime.json), else one
+    Map Forge got itself (engine_install: in the app's data folder, this version's); None when neither is there, or
+    in a checkout (which uses the toolkit's own)."""
     if not getattr(sys, 'frozen', False):
         return None
     root = Path(sys.executable).resolve().parent / 'engine'
-    return root if (root / 'runtime.json').is_file() else None
+    if (root / 'runtime.json').is_file():
+        return root
+    from companion import engine_install
+    return engine_install.installed()
 
 
 _checked = {}
@@ -120,8 +230,9 @@ def _use_bundled(root):
 
 
 NOT_INSTALLED_GUIDE = [
-    'The game engine view is an optional part of Map Forge that was not installed. To add it, run the Map Forge '
-    'installer again (from the releases page) and tick "Game engine view".',
+    'The game engine view is an optional part of Map Forge that is not installed yet. Click "Get the game engine '
+    'view" to download and install it (about 102 MB, from this project\'s own releases), or run the Map Forge '
+    'installer again and tick "Game engine view".',
     'Maps, the plan, the minimap and the 3D tab all work without it.',
 ]
 
@@ -139,7 +250,12 @@ def status():
     frozen = getattr(sys, 'frozen', False)
     bundled = bundled_engine()
     if frozen and bundled is None:
-        return dict(state='unavailable', reason='The game engine view was not installed with Map Forge.',
+        from companion import engine_install
+        outdated = engine_install.outdated()
+        return dict(state='unavailable', can_get=True, outdated=outdated,
+                    size_mb=round(engine_install.ZIP_SIZE / 1_000_000),
+                    reason=('The game engine view needs updating for this version of Map Forge.' if outdated else
+                            'The game engine view is not installed.'),
                     guide=NOT_INSTALLED_GUIDE)
     try:
         from mapworkshop.native import openbfme

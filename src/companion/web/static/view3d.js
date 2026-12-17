@@ -741,7 +741,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
   const emptyOverlay = makeEmptyTexture();
   let overlayTexture = null;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const canvas = renderer.domElement;
@@ -833,6 +833,187 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
   world.add(w3dGhostGroup);
   let w3dGhostKey = '';
   let w3dGhostReq = 0;
+
+  // ---------------------------------------------------------------- the live engine picture
+  // With the game engine installed, the engine draws the map (its frames streamed by the app, engine_view.live_*)
+  // and this view draws only the tools over it: the land and objects go into the depth buffer unseen, so the brush,
+  // ghosts and handles still hide behind hills, then the tool groups are drawn on top. Each frame comes back with the
+  // number of the camera it was drawn from, and the tools are drawn with that same camera, so they sit on the picture
+  // exactly even while the camera moves (the picture is about 75 ms behind the mouse).
+  // While the engine reads the map again after an edit, this view's own drawing shows instead (live.showing false).
+  const liveCanvas = document.createElement('canvas');
+  liveCanvas.className = 'view3d-live hidden';
+  container.appendChild(liveCanvas);                 // after the 3D canvas; CSS keeps it underneath
+  const liveCtx = liveCanvas.getContext('2d');
+  const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+  const overlayCam = camera.clone();
+  const live = {
+    on: false, showing: false, cams: new Map(), n: 0, sentKey: '', sending: false, again: false,
+    frameCam: null, decoding: false, waiting: null, lastFrame: 0, received: 0, minFrame: 0, blocked: false,
+    controller: null, onState: null,
+  };
+  function liveState(state, detail = '') { live.onState?.(state, detail); }
+  function liveSize() {
+    const w = Math.max(320, Math.min(2560, Math.round(container.clientWidth || 1280)));
+    const h = Math.max(200, Math.min(1600, Math.round(container.clientHeight || 800)));
+    return [w, h];
+  }
+  function liveShow(on) {
+    if (live.showing === on) return;
+    live.showing = on;
+    liveCanvas.classList.toggle('hidden', !on);
+    renderer.setClearColor(0x000000, on ? 0 : 1);
+    dirty = true;
+    liveState(on ? 'live' : (live.on ? 'catching-up' : 'off'));
+  }
+  // The camera as the engine takes it: eye and target in map coordinates, the field of view across.
+  function liveCamera() {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const p = camera.position;
+    const t = p.clone().addScaledVector(dir, Math.max(100, rts.distance || 1000));
+    const hfov = 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180 / Math.PI;
+    return { eye: [p.x, -p.z, p.y], target: [t.x, -t.z, t.y], fov: hfov, near: camera.near, far: camera.far };
+  }
+  function liveSendCamera() {
+    if (!live.on) return;
+    const c = liveCamera();
+    const [w, h] = liveSize();
+    const key = JSON.stringify([c, w, h]);
+    if (key === live.sentKey) return;
+    if (live.sending) { live.again = true; return; }
+    live.sentKey = key;
+    live.n += 1;
+    live.cams.set(live.n, { pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov,
+                            aspect: camera.aspect, near: camera.near, far: camera.far });
+    if (live.cams.size > 240) live.cams.delete(live.cams.keys().next().value);
+    live.sending = true;
+    fetch('/api/editor/live/camera', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ n: live.n, ...c, width: w, height: h }),
+    }).then((r) => r.json()).then((j) => { if (!j.live && live.on && !live.blocked) { liveShow(false); liveState('lost'); } })
+      .catch(() => {})
+      .finally(() => { live.sending = false; if (live.again) { live.again = false; liveSendCamera(); } });
+  }
+  async function liveRead() {
+    while (live.on) {
+      const controller = live.controller = new AbortController();
+      try {
+        const res = await fetch('/api/editor/live/frames', { cache: 'no-store', signal: controller.signal });
+        if (!res.ok || !res.body) throw new Error(String(res.status));
+        const reader = res.body.getReader();
+        let buf = new Uint8Array(0);
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done || !live.on) break;
+          const joined = new Uint8Array(buf.length + value.length);
+          joined.set(buf); joined.set(value, buf.length);
+          buf = joined;
+          for (;;) {
+            if (buf.length < 4) break;
+            const hl = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0);
+            if (buf.length < 4 + hl) break;
+            const header = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl)));
+            const end = 4 + hl + header.bytes;
+            if (buf.length < end) break;
+            liveFrame(header, buf.slice(4 + hl, end));
+            buf = buf.slice(end);
+          }
+        }
+      } catch (_) {
+        if (!live.on) return;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  }
+  function liveFrame(header, jpeg) {
+    live.received = Math.max(live.received, header.n);
+    if (live.blocked || header.n <= live.minFrame) return;     // drawn before the map was read again
+    live.waiting = { header, jpeg };
+    if (live.decoding) return;
+    const next = () => {
+      const job = live.waiting;
+      live.waiting = null;
+      if (!job || !live.on) { live.decoding = false; return; }
+      live.decoding = true;
+      createImageBitmap(new Blob([job.jpeg], { type: 'image/jpeg' })).then((bitmap) => {
+        if (live.blocked || job.header.n <= live.minFrame || !live.on) { bitmap.close(); return; }   // an edit since
+        if (liveCanvas.width !== bitmap.width || liveCanvas.height !== bitmap.height) {
+          liveCanvas.width = bitmap.width; liveCanvas.height = bitmap.height;
+        }
+        liveCtx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        live.lastFrame = job.header.n;
+        live.frameCam = live.cams.get(job.header.camera) || live.frameCam;
+        liveShow(true);
+        dirty = true;
+      }).catch(() => {}).finally(next);
+    };
+    next();
+  }
+  // The tools over the engine's picture, with the camera its frame was drawn from.
+  function liveRender() {
+    const c = live.frameCam;
+    if (c) {
+      overlayCam.position.copy(c.pos); overlayCam.quaternion.copy(c.quat);
+      overlayCam.fov = c.fov; overlayCam.aspect = c.aspect; overlayCam.near = c.near; overlayCam.far = c.far;
+      overlayCam.updateProjectionMatrix(); overlayCam.updateMatrixWorld();
+    }
+    const cam = c ? overlayCam : camera;
+    const background = world.background;
+    world.background = null;
+    renderer.autoClear = false;
+    renderer.clear();
+    const tools = [editorGroup, w3dGhostGroup];
+    const toolsShown = tools.map((g) => g.visible);
+    tools.forEach((g) => { g.visible = false; });
+    world.overrideMaterial = depthOnly;
+    renderer.render(world, cam);
+    world.overrideMaterial = null;
+    const others = world.children.filter((o) => !tools.includes(o));
+    const othersShown = others.map((o) => o.visible);
+    others.forEach((o) => { if (!o.isLight) o.visible = false; });
+    tools.forEach((g, i) => { g.visible = toolsShown[i]; });
+    renderer.render(world, cam);
+    others.forEach((o, i) => { o.visible = othersShown[i]; });
+    renderer.autoClear = true;
+    world.background = background;
+  }
+  // Open the live picture on this map (projectId): the engine started or the map read again (an edit). Resolves
+  // {live, reason, ...} from the app; the picture shows from its first frame.
+  async function liveOpen(projectId, onState) {
+    if (onState) live.onState = onState;
+    const [w, h] = liveSize();
+    const wasOn = live.on;
+    live.on = true;
+    live.blocked = true;                              // the old map's frames, until the engine has read the new one
+    if (live.showing) liveShow(false);
+    liveState(wasOn ? 'catching-up' : 'starting');
+    live.sentKey = '';
+    liveSendCamera();
+    let res;
+    try {
+      res = await fetch(`/api/projects/${projectId}/editor/live/open`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ width: w, height: h }),
+      }).then((r) => r.json());
+    } catch (e) { res = { live: false, reason: String(e) }; }
+    live.minFrame = live.received + 6;                // frames still on their way were drawn before it
+    live.blocked = false;
+    if (!res.live) { liveClose(); liveState('failed', res.reason || ''); return res; }
+    live.sentKey = '';
+    liveSendCamera();
+    if (!wasOn) liveRead();
+    return res;
+  }
+  function liveClose() {
+    const wasOn = live.on;
+    live.on = false;
+    live.controller?.abort();
+    liveShow(false);
+    liveCanvas.classList.add('hidden');
+    if (wasOn) fetch('/api/editor/live/stop', { method: 'POST' }).catch(() => {});
+    liveState('off');
+  }
 
   // Hover labels for bases, lairs and sites
   const tip = document.createElement('div');
@@ -1359,6 +1540,8 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     const dt = Math.min((t - last) / 1000 || 0, 0.1);
     last = t;
     rts.tick(dt);
+    if (live.on) liveSendCamera();
+    if (live.showing) { if (dirty) { liveRender(); dirty = false; } return; }
     if (water) { waterUniforms.time.value = t / 1000; dirty = true; }
     if (dirty) { renderer.render(world, camera); dirty = false; }
   };
@@ -1411,7 +1594,11 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     setOverlay,
     setGrid,
     captureDataUrl,
+    liveOpen,
+    liveClose,
+    isLive() { return live.on; },
     dispose() {
+      liveClose();
       handle.hide();
       observer.disconnect();
       disposeChildren(editorGroup);
