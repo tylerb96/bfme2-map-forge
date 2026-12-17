@@ -476,8 +476,8 @@ def _primary_water_index(areas: list[dict]) -> int | None:
                 return i
     best_i, best_span = None, -1.0
     for i, a in enumerate(areas):
-        if 'water_height' not in a:
-            continue
+        if 'water_height' not in a or str(a.get('name', '')).startswith('EditorPond'):
+            continue                                  # the editor's ponds are never the map's own water
         pts = a.get('points') or ()
         if len(pts) >= 3:
             xs = [float(p[0]) for p in pts]
@@ -532,7 +532,15 @@ def _write_water_level(m, water_level: float | None):
             pass
     else:
         blank.add_chunk(m, 'StandingWaterAreas', version=2, data=standing_water([]))
+    others = [dict(a) for a in records(m, 'StandingWaterAreas')]
     blank.water_plane(m, 'Water', new_h, uv_speed=0.035, shader='wtr_Riv_pond.W3D')
+    if others:                                        # ponds drawn on a dry map stay when water is added
+        plane = [dict(a) for a in records(m, 'StandingWaterAreas')]
+        taken = {int(a.get('id', 0)) for a in others}
+        for a in plane:
+            if int(a.get('id', 0)) in taken:
+                a['id'] = max(taken) + 1
+        m.chunk('StandingWaterAreas').data = standing_water(plane + others)
 
 
 def _raw_mirror_points(x: float, y: float, angle: float, mode: str,
@@ -1158,6 +1166,9 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
             _restore_chunk_bytes(m, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
         elif water_changed:
             _write_water_level(m, sess.water_level if sess.has_water else None)
+        elif not sess.has_water and 'StandingWaterAreas' in {m.names[c.name_id] for c in m.chunks}:
+            from mapworkshop.formats.water import standing_water
+            m.chunk('StandingWaterAreas').data = standing_water([])     # back before a first pond on a dry map
     elif water_changed:
         _write_water_level(m, sess.water_level if sess.has_water else None)
         sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
@@ -1716,6 +1727,135 @@ def _do_inspect_paste(sess: EditorSession, params: dict) -> str:
     sess.objects.extend(placed)
     sess.last_pasted = [_object_uid(o) for o in placed]
     return f'Pasted {len(placed)} object' + ('s' if len(placed) != 1 else '') + '.' + (f' {skipped} left out.' if skipped else '')
+
+
+# ====================================================================== LAKES AND PONDS
+POND_SHADER = 'wtr_Riv_pond.W3D'      # the nearly still pond water (as the generator's lakes)
+
+
+def _polygon_mask(x: np.ndarray, y: np.ndarray, pts: list[tuple[float, float]]) -> np.ndarray:
+    """Grid cells whose centre lies inside the polygon (even-odd rule)."""
+    inside = np.zeros(x.shape, dtype=bool)
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if y1 == y2:
+            continue
+        crosses = ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
+        inside ^= crosses
+    return inside
+
+
+def _point_in(pts: list[tuple[float, float]], x: float, y: float) -> bool:
+    on = False
+    for i in range(len(pts)):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            on = not on
+    return on
+
+
+def _edge_distance(mask: np.ndarray, cell: float, reach: int) -> np.ndarray:
+    """Distance (world units, up to reach cells) of each cell inside `mask` from the nearest cell outside it, and of
+    each outside cell from the nearest inside one (negative): a cheap chamfer pass, no scipy."""
+    inf = float(reach + 1)
+    din = np.where(mask, inf, 0.0)
+    dout = np.where(mask, 0.0, inf)
+    for d in (din, dout):
+        for _ in range(reach):
+            p = np.pad(d, 1, mode='edge')
+            nb = np.minimum.reduce([p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]]) + 1.0
+            diag = np.minimum.reduce([p[:-2, :-2], p[:-2, 2:], p[2:, :-2], p[2:, 2:]]) + 1.4142
+            np.minimum(d, np.minimum(nb, diag), out=d)
+    return np.where(mask, din, -dout) * cell
+
+
+def _do_add_pond(project: dict, sess: EditorSession, polys: list[list[tuple[float, float]]], depth: float,
+                 level: float | None) -> str:
+    """A lake or pond inside each outline: its own water area at `level` (or a level its banks hold: a quarter of
+    the rim lower), the ground inside carved into a basin with a shallow shore, a dry lip round it so the water's
+    edge never shows, and its deep middle impassable, as in the game."""
+    from mapworkshop.formats.water import standing_water
+    from mapworkshop.mapkit import blank
+    from mapworkshop.mapkit.graphics import records
+    if sess.below:
+        raise ValueError('Lakes and ponds are for surface maps; underground maps keep their own water.')
+    m = project['result'].map
+    names = {m.names[c.name_id] for c in m.chunks}
+    areas = [dict(a) for a in records(m, 'StandingWaterAreas')] if 'StandingWaterAreas' in names else []
+    cell = float(abs(sess.x[0, 1] - sess.x[0, 0])) or 10.0
+    depth = max(6.0, min(80.0, float(depth)))
+    made = []
+    for pts in polys:
+        inside = _polygon_mask(sess.x, sess.y, pts)
+        if inside.sum() < 12:
+            continue
+        for o in sess.objects:                       # gameplay objects (and their pads) stay dry
+            kind = _inspect_kind(o)
+            if kind in ('base', 'site', 'lair', 'farm', 'bridge', 'flag'):
+                pad = 230.0 if kind == 'base' else 90.0
+                ring_pts = [(float(o['x']) + pad * math.cos(a), float(o['y']) + pad * math.sin(a))
+                            for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)] + [(float(o['x']), float(o['y']))]
+                if any(_point_in(pts, px, py) for px, py in ring_pts):
+                    what = {'base': 'a fortress', 'site': o['template'], 'lair': o['template'], 'farm': 'an AI farm site',
+                            'bridge': 'a bridge', 'flag': "a site's flag"}[kind]
+                    raise ValueError(f'The outline takes in {what} (or the ground it needs); draw the pond round it.')
+        dist = _edge_distance(inside, cell, reach=12)
+        rim = (dist < 0) & (dist >= -2.5 * cell)
+        lvl = float(level) if level is not None else float(np.percentile(sess.z[rim], 25)) - 2.0 if rim.any() else float(sess.z[inside].mean())
+        if sess.has_water and sess.water_level is not None and lvl <= float(sess.water_level) + 2.0:
+            raise ValueError('That pond would sit at or below the map\'s own water: carve water with the Sculpt '
+                             'brush\'s Carve Water instead, or draw it on higher ground.')
+        # the basin: a shallow shore 0-60 units in from the edge, then the full depth
+        t = np.clip((dist - 15.0) / 60.0, 0.0, 1.0)
+        floor = lvl - 2.0 - (depth - 2.0) * (t * t * (3 - 2 * t))
+        z = sess.z.copy()
+        z = np.where(inside & (dist >= 15.0), np.minimum(z, floor), z)
+        # the lip: ground just inside and round the edge stands above the water so the area's edge stays hidden
+        lip = (inside & (dist < 15.0)) | ((dist < 0) & (dist >= -3.0 * cell))
+        rise = np.clip(1.0 - np.abs(dist) / (3.0 * cell), 0.0, 1.0)
+        z = np.where(lip, np.maximum(z, lvl + 1.5 * rise + 0.5 * (dist >= 0)), z)
+        sess.z = z.astype(sess.z.dtype)
+        deep = inside & ((lvl - sess.z) > st.DEEP_WATER)
+        sess.imp_ov[deep] = 1
+        # trees, rocks and props now under the water go (gameplay objects were kept out above)
+        wet = inside & (sess.z < lvl - 2.0)
+        def _under(o):
+            if _inspect_kind(o) in _LOCKED_KINDS or not _point_in(pts, float(o['x']), float(o['y'])):
+                return False
+            c = int(np.argmin(np.abs(sess.x[0] - float(o['x']))))
+            r = int(np.argmin(np.abs(sess.y[:, 0] - float(o['y']))))
+            return bool(wet[r, c])
+        sess.objects = [o for o in sess.objects if not _under(o)]
+        made.append((pts, lvl))
+    if not made:
+        raise ValueError('Draw a bigger outline: a pond needs room for its water.')
+    template = next((a for a in areas if 'water_height' in a), None)
+    next_id = max([int(a.get('id', 0)) for a in areas] + [1]) + 1
+    taken = {str(a.get('name')) for a in areas}
+    for pts, lvl in made:
+        k = 1
+        while f'EditorPond{k}' in taken:
+            k += 1
+        taken.add(f'EditorPond{k}')
+        row = dict(id=next_id, name=f'EditorPond{k}', layer='Water', uv_speed=0.001, additive=0,
+                   bump_texture='WaterRippleBump.tga', sky_texture='SkyEnv.tga', points=[(float(px), float(py)) for px, py in pts],
+                   water_height=int(round(lvl)), shader=POND_SHADER, depth_colors='LUTDepthTint.tga')
+        if template is not None:
+            for key in template:
+                row.setdefault(key, template[key])
+        areas.append(row)
+        next_id += 1
+    data = standing_water(areas)
+    if 'StandingWaterAreas' in names:
+        m.chunk('StandingWaterAreas').data = data
+    else:
+        blank.add_chunk(m, 'StandingWaterAreas', version=2, data=data)
+    sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
+    levels = ', '.join(str(int(round(l))) for _, l in made)
+    return f'Made {len(made)} pond{"s" if len(made) != 1 else ""} (water at {levels}).'
 
 
 # ====================================================================== GROUND TEXTURES
@@ -3956,6 +4096,20 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'add_pond':
+            raw = params.get('points') or []
+            if len(raw) < 3:
+                raise ValueError('Draw the pond\'s outline: at least three points.')
+            world = [_uv_to_world(sess, p['u'], p['v']) for p in raw]
+            per_point = [mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players) for wx_p, wy_p in world]
+            n_copies = min(len(mp) for mp in per_point)
+            polys = [[(mp[k][0], mp[k][1]) for mp in per_point] for k in range(n_copies)]
+            lvl = params.get('level')
+            label = 'Lake / Pond'
+            msg = _do_add_pond(project, sess, polys, float(params.get('depth', 28.0)),
+                               float(lvl) if lvl not in (None, '', 'auto') else None)
+            terrain_changed = True
 
         elif action == 'paint_texture':
             raw_pts = params.get('points') or [{'u': params.get('u', 0.5), 'v': params.get('v', 0.5)}]

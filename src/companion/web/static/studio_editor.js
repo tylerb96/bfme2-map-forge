@@ -74,7 +74,7 @@
   const POLYLINE_BASE_TOOLS = new Set([
     'draw_road', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
   ]);
-  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture']);
+  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture', 'add_pond']);
 
   function isPolylineTool() {
     if (POLYLINE_BASE_TOOLS.has(tool)) return true;
@@ -657,6 +657,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      add_pond: 'Drag a loop round the ground that should hold the water (on higher ground than the map\'s own water).',
       paint_texture: 'Paint the chosen texture: click or drag · [ / ] or Shift+wheel resize · steep cliffs keep their cliff texture.',
       inspect: 'Click any object · Shift+click adds · drag a box for many · Ctrl+C / Ctrl+V copy & paste at the cursor · Del removes · Q/E turn.',
     };
@@ -737,6 +738,7 @@
       cavern_sculpt: ['Sculpting cavern…', 'Carving Moria halls & rock walls'],
       biome_brush: ['Painting biome…', 'Blending terrain textures'],
       paint_texture: ['Painting texture…', 'Blending the ground textures'],
+      add_pond: ['Making the pond…', 'Carving its basin and filling it'],
       set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
       set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
       set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
@@ -1998,7 +2000,7 @@
     }
     if (pointerDown && dragStartUv && dragCurUv) {
       if (STROKE_TOOLS.has(tool) && strokePts.length >= 1) {
-        const strokeCol = tool === 'draw_road' ? '#f2c777'
+        const strokeCol = tool === 'draw_road' ? '#f2c777' : tool === 'add_pond' ? '#58c0ff'
           : (tool === 'erase_scenery' ? '#ff7066'
             : (tool === 'grove' ? '#70e075'
               : (tool === 'biome_brush' ? '#b88cff'
@@ -2010,12 +2012,19 @@
           const mp = mirrorUvs(p.u, p.v);
           for (let mi = 0; mi < Math.min(mirPaths.length, mp.length); mi++) mirPaths[mi].push(mp[mi]);
         });
-        const rPx = tool === 'draw_road' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
+        const rPx = tool === 'draw_road' || tool === 'add_pond' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
         mirPaths.forEach((path, idx) => {
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
-          if (tool === 'draw_road') {
+          if (tool === 'add_pond' && path.length >= 3) {          // the pond's outline, closed and filled
+            ctx.beginPath();
+            path.forEach(([pu, pv], k) => { const [px, py] = toPx(pu, pv); if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+            ctx.closePath();
+            ctx.fillStyle = idx === 0 ? 'rgba(88,192,255,.28)' : 'rgba(88,192,255,.14)';
+            ctx.fill();
+          }
+          if (tool === 'draw_road' || tool === 'add_pond') {
             ctx.strokeStyle = idx === 0 ? strokeCol : 'rgba(242, 199, 119, 0.55)';
             ctx.lineWidth = idx === 0 ? 4.5 : 3;
             ctx.beginPath();
@@ -2163,7 +2172,7 @@
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
       const pCheck = pKind ? checkSpotLocal(pKind, pTpl, hoverUv[0], hoverUv[1]) : null;
       const mPts = mirrorUvAngles(hoverUv[0], hoverUv[1], angleRad());
-      const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || tool === 'cavern';
+      const isBrush = (STROKE_TOOLS.has(tool) && tool !== 'add_pond') || tool === 'stamp_landform' || tool === 'cavern';
       const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit)
         : (pKind === 'base' ? Math.max(14, 220 * pxPerUnit)
           : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : Math.max(10, 110 * pxPerUnit)));
@@ -2464,6 +2473,16 @@
         radius: parseFloat($('ed-fol-radius')?.value || '200'),
         categories: cats,
       });
+    } else if (tool === 'add_pond') {
+      if (strokePts.length < 6) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Drag a loop round the ground that should become the pond.';
+      } else {
+        const lv = $('ed-pond-level-on')?.checked ? parseFloat($('ed-pond-level')?.value || '') : NaN;
+        await runAction('add_pond', {
+          points: strokePts, depth: parseFloat($('ed-pond-depth')?.value || '28'),
+          level: Number.isFinite(lv) ? lv : null,
+        });
+      }
     } else if (tool === 'paint_texture') {
       await texPaint(strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }]);
     } else if (tool === 'biome_brush') {
@@ -3149,7 +3168,9 @@
       mirrorUvs(hu, hv).forEach(([mu, mv], k) => ring(mu, mv, currentRadiusUnits(), brushCol, k > 0));
     }
     if (STROKE_TOOLS.has(tool) && pointerDown && strokePts.length >= 2) {
-      spec.lines.push({ pts: ptsW(strokePts), color: brushCol });
+      const pts = ptsW(strokePts);
+      if (tool === 'add_pond') pts.push(pts[0]);
+      spec.lines.push({ pts, color: tool === 'add_pond' ? 0x58c0ff : brushCol });
     }
 
     // Placement tools: a live 3D model ghost (mirrored copies fainter), green where it may go.
@@ -3586,6 +3607,7 @@
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
     $('ed-insp-find')?.addEventListener('click', () => inspFind());
     texWire();
+    { const d = $('ed-pond-depth'); d?.addEventListener('input', () => { if ($('ed-pond-depth-out')) $('ed-pond-depth-out').textContent = d.value; }); }
     $('ed-insp-q')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inspFind(); } });
     $('ed-redo')?.addEventListener('click', () => runAction('redo'));
     $('ed-reset-btn')?.addEventListener('click', () => runAction('reset_all'));

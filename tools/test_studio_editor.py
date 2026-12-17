@@ -896,6 +896,40 @@ def main() -> int:
         else:
             print('--   no game files: texture painting not checked')
 
+        # Lakes and ponds: a water area of its own above the map's water, a carved basin, a deep middle blocked; the
+        # map's water level unchanged; undo takes it away; one below the map's water is refused; the 3D scene shows it
+        proj_pd = _make_project(tmp / 'pond', below=False)
+        from mapworkshop.mapkit.graphics import records as _recs
+        from companion import scene3d as _sc
+        ring_uv = [{'u': 0.62 + 0.07 * np.cos(a), 'v': 0.25 + 0.07 * np.sin(a)} for a in np.linspace(0, 2 * np.pi, 9)[:-1]]
+        sp = studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': ring_uv, 'depth': 30})
+        areas = [a for a in _recs(proj_pd['result'].map, 'StandingWaterAreas')]
+        pond = next((a for a in areas if str(a.get('name', '')).startswith('EditorPond')), None)
+        sess_pd = proj_pd['editor']
+        cx_w, cy_w = 0.62 * sess_pd.ex, 0.75 * sess_pd.ey
+        ci = int(np.argmin(np.abs(sess_pd.x[0] - cx_w))); ri = int(np.argmin(np.abs(sess_pd.y[:, 0] - cy_w)))
+        scene_pd, _ = _sc.build(proj_pd['result'].map)
+        lvl_ok = pond is not None and 50 <= pond['water_height'] <= 58
+        check('a pond gets its own water area above the map\'s water, a basin, a blocked deep middle, and shows in 3D',
+              lvl_ok and sess_pd.z[ri, ci] < pond['water_height'] - 20 and sess_pd.imp_ov[ri, ci] == 1
+              and sp['water_level'] == 40.0 and any(abs(p_['level'] - pond['water_height']) < 0.5 for p_ in scene_pd.get('pools', [])),
+              f"pond={pond and pond['water_height']}, z_mid={sess_pd.z[ri, ci]}, imp={sess_pd.imp_ov[ri, ci]}, wl={sp['water_level']}, pools={scene_pd.get('pools')}")
+        studio_editor.apply_action('pond', proj_pd, 'undo', {})
+        gone = not any(str(a.get('name', '')).startswith('EditorPond') for a in _recs(proj_pd['result'].map, 'StandingWaterAreas'))
+        low_refused = False
+        try:
+            studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': ring_uv, 'level': 30})
+        except ValueError:
+            low_refused = True
+        site_refused = False
+        try:          # round the Outpost at (360, 360) of 1200 x 1200 (near fortress 1's yard too)
+            studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': [
+                {'u': 0.30 + 0.05 * np.cos(a), 'v': 0.70 + 0.05 * np.sin(a)} for a in np.linspace(0, 2 * np.pi, 9)[:-1]]})
+        except ValueError as err:
+            site_refused = 'takes in' in str(err)
+        check('undo removes the pond; one at or below the map\'s water, or over a site, is refused',
+              gone and low_refused and site_refused, f'gone={gone}, refused={low_refused}, site={site_refused}')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

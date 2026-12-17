@@ -242,6 +242,49 @@ function waterGeometry(scene, heights, level) {
   return geo;
 }
 
+// A water area of its own (a falls' tarn, the editor's lake or pond): the cells inside its outline at its level.
+function poolGeometry(scene, heights, level, points) {
+  const { step, columns, rows } = scene.mesh;
+  const toC = (x) => x / 10 / step + scene.border / step;          // world x/y -> mesh column/row
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const c0 = Math.max(0, Math.floor(toC(x0)) - 1), c1 = Math.min(columns - 1, Math.ceil(toC(x1)) + 1);
+  const r0 = Math.max(0, Math.floor(toC(y0)) - 1), r1 = Math.min(rows - 1, Math.ceil(toC(y1)) + 1);
+  if (c1 <= c0 || r1 <= r0) return null;
+  const inside = (x, y) => {
+    let on = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const [xi, yi] = points[i], [xj, yj] = points[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on;
+    }
+    return on;
+  };
+  const cols = c1 - c0 + 1;
+  const pos = new Float32Array(cols * (r1 - r0 + 1) * 3);
+  const depth = new Float32Array(cols * (r1 - r0 + 1));
+  for (let r = r0, k = 0, j = 0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++, k += 3, j++) {
+      pos[k] = (c * step - scene.border) * 10; pos[k + 1] = level; pos[k + 2] = -(r * step - scene.border) * 10;
+      depth[j] = level - heights[r * columns + c];
+    }
+  }
+  const index = [];
+  for (let r = r0; r < r1; r++) {
+    for (let c = c0; c < c1; c++) {
+      const wx = ((c + 0.5) * step - scene.border) * 10, wy = ((r + 0.5) * step - scene.border) * 10;
+      if (!inside(wx, wy)) continue;
+      const a = (r - r0) * cols + (c - c0), b = a + 1, d = a + cols, e = d + 1;
+      if (depth[a] > -3 || depth[b] > -3 || depth[d] > -3 || depth[e] > -3) index.push(a, b, d, b, e, d);
+    }
+  }
+  if (!index.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
+  geo.setIndex(index);
+  return geo;
+}
+
 function instanced(geometry, material, items, heightAt, lift = 0) {
   if (!items.length) return null;
   const mesh = new THREE.InstancedMesh(geometry, material, items.length);
@@ -789,8 +832,11 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     glslVersion: THREE.GLSL3, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
     uniforms: waterUniforms, transparent: true, depthWrite: false,
   });
+  let pools = [];
   function rebuildWater() {
     if (water) { world.remove(water); water.geometry.dispose(); water = null; }
+    for (const p of pools) { world.remove(p); p.geometry.dispose(); }
+    pools = [];
     if (scene.water !== null && scene.water !== undefined) {
       const geo = waterGeometry(scene, heights, scene.water);
       if (geo) {
@@ -798,6 +844,14 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
         water.renderOrder = 2;
         world.add(water);
       }
+    }
+    for (const pool of scene.pools || []) {
+      const geo = poolGeometry(scene, heights, pool.level, pool.points);
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, waterMat);
+      mesh.renderOrder = 2;
+      world.add(mesh);
+      pools.push(mesh);
     }
   }
   rebuildWater();
@@ -1542,7 +1596,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     rts.tick(dt);
     if (live.on) liveSendCamera();
     if (live.showing) { if (dirty) { liveRender(); dirty = false; } return; }
-    if (water) { waterUniforms.time.value = t / 1000; dirty = true; }
+    if (water || pools.length) { waterUniforms.time.value = t / 1000; dirty = true; }
     if (dirty) { renderer.render(world, camera); dirty = false; }
   };
 

@@ -34,7 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
-SCENE_VERSION = 4
+SCENE_VERSION = 5                 # 5: pools (water areas above the main water: tarns, the editor's ponds)
 MAX_MESH = 512                      # vertices along the longer side of the ground mesh
 PLAYER_COLORS = ['#e35548', '#438fe5', '#55bd56', '#e3cb51', '#b56bea', '#42c6c3', '#f08a3c', '#e8e8e8']
 SITES = ('Outpost', 'Inn', 'SignalFire', 'ShipWright', 'RuinedTower', 'RuinedTowerSnow')
@@ -137,7 +137,7 @@ def _water_level(m):
                 return float(a['water_height'])
         if areas:
             best = max(
-                (a for a in areas if 'water_height' in a),
+                (a for a in areas if 'water_height' in a and not str(a.get('name', '')).startswith('EditorPond')),
                 key=lambda a: (
                     (max(p[0] for p in a['points']) - min(p[0] for p in a['points']))
                     * (max(p[1] for p in a['points']) - min(p[1] for p in a['points']))
@@ -151,6 +151,26 @@ def _water_level(m):
         return min(rivers) if rivers else None
     except Exception:
         return None
+
+
+def _pools(m, main):
+    """Water areas other than the main plane (falls' tarns and streams, the editor's lakes and ponds), each
+    {'level', 'points'}: the 3D view draws them at their own heights."""
+    try:
+        from mapworkshop.mapkit.checks.analyze import records
+        out = []
+        for a in records(m, 'StandingWaterAreas'):
+            pts = a.get('points') or ()
+            if 'water_height' not in a or len(pts) < 3:
+                continue
+            if a.get('id') == 1 or str(a.get('name', '')).lower() in ('water', 'editorwater'):
+                continue
+            if main is not None and abs(float(a['water_height']) - main) < 0.5 and len(pts) == 4:
+                continue                                   # the main plane under another name
+            out.append(dict(level=float(a['water_height']), points=[[round(float(p[0]), 1), round(float(p[1]), 1)] for p in pts]))
+        return out[:200]
+    except Exception:
+        return []
 
 
 def build(map_source, atmosphere=None):
@@ -255,7 +275,7 @@ def build(map_source, atmosphere=None):
     scene = dict(version=SCENE_VERSION, border=border, cell=10.0, grid=[cols, rows], playable=[width, height],
                  mesh=dict(step=step, columns=mesh.shape[1], rows=mesh.shape[0], offset=0, bytes=len(heights)),
                  classes=dict(columns=cols, rows=rows, offset=len(heights), bytes=classes.size),
-                 textures=names, texture_repeat=80.0, water=_water_level(m),
+                 textures=names, texture_repeat=80.0, water=_water_level(m), pools=_pools(m, _water_level(m)),
                  height_range=[float(z.min()), float(z.max())], sun=_lighting(m), fog=_weather(atmosphere), **out)
     return scene, heights + classes.tobytes()
 

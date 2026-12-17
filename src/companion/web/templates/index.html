@@ -1249,6 +1249,21 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Lake / Pond</span>
+                      <button type="button" class="ed-tool-btn" data-tool="add_pond">&#128167; Draw Pond</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Drag a loop on higher ground: inside it becomes a lake with its own water, a shallow shore and a deep middle that armies go round, as in the game.</p>
+                    <div class="ed-sliders">
+                      <label><span>Depth <b id="ed-pond-depth-out">28</b></span><input type="range" id="ed-pond-depth" min="8" max="70" step="2" value="28"></label>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <label class="ed-check" title="Otherwise the water sits where its banks hold it"><input type="checkbox" id="ed-pond-level-on"><span>Water height</span></label>
+                      <input type="number" id="ed-pond-level" step="1" placeholder="auto" style="width:6rem">
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Paint Ground Texture</span>
                       <button type="button" class="ed-tool-btn" data-tool="paint_texture">&#128396; Paint Texture</button>
                     </div>
