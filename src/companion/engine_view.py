@@ -8,23 +8,30 @@ toolkit's local/openbfme) and removed again: never into the game's folders,
 and Map Forge never installs, patches or downloads game files.
 
 Never in the way: the app starts a job only after a map is forged and shown
-(start()), in a separate process at below-normal priority; a newer map stops
-the running job. The job writes its pictures and a status.json into the
-project's `engine/` folder as it goes, so the page shows a spinner, then the
-pictures, and a map reopened later shows them at once.
+(start()), in a thread of its own; a newer map stops the job (at its next group
+of pictures). The job writes its pictures and a status.json into the project's
+`engine/` folder as it goes, so the page shows a spinner, then the pictures,
+and a map reopened later shows them at once.
 
-    python -m companion.engine_view <map file> <out folder>     (the job itself)
+The viewer stays open between pictures (the toolkit's PictureServer, on a
+hidden desktop): the first picture starts the engine and builds the map; after
+that a new angle comes in about a second, and an edited or another map is
+built again in place first (about ten seconds). One picture at a time (_serve);
+the 3D tab's snapshot gets in between the job's groups. Left idle for IDLE
+seconds the viewer closes, giving back the graphics card's memory; it quits
+by itself when Map Forge closes.
+
+    python -m companion.engine_view <map file> <out folder>     (the job in a process of its own)
 
 The installed app carries the engine as an optional part (the installer's "Game engine view" choice): a
 prebuilt OpenBFME runtime in <app>/engine (the toolkit's runtime bundle: Godot, the OpenBFME library and its
 Godot project, no game files). The toolkit is pointed at it (its openbfme_bundle setting), and on the first
 picture it gathers the game files it reads from the player's own installs (hard links where they share a
-drive, else copies; never downloaded) and prepares the Godot projects once. There the job is the app's own
-exe started again (run.py --engine-view ...).
+drive, else copies; never downloaded) and prepares the Godot projects once. The job in a process of its own
+is there the app's exe started again (run.py --engine-view ...).
 """
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -32,8 +39,51 @@ from pathlib import Path
 
 SIZE = (1280, 800)
 FOLDER = 'engine'
-_job = {'proc': None, 'dir': None}
+IDLE = 600                 # seconds without a picture before the open viewer is closed
+_job = {'thread': None, 'dir': None, 'gen': 0}
 _lock = threading.Lock()
+_serve = threading.Lock()  # one picture at a time through the open viewer
+_server = {'srv': None, 'used': 0.0, 'timer': None}
+
+
+def _pictures(map_path, views, out, size):
+    """views [(name, view)] of the map as out/<name>.png, through the viewer kept open between pictures."""
+    from mapworkshop.render import godot
+    with _serve:
+        srv = _server['srv']
+        if srv is None or not srv.alive():
+            if bundled_engine() is not None:
+                problem = _use_bundled(bundled_engine())
+                if problem:
+                    raise RuntimeError(problem)
+            _game_files()
+            srv = _server['srv'] = srv or godot.PictureServer(progress=lambda line: None)
+        try:
+            return srv.picture(Path(map_path), views, Path(out), size=size)
+        finally:
+            _server['used'] = time.monotonic()
+            _idle_close_later()
+
+
+def _idle_close_later():
+    """Close the open viewer once it has had no picture for IDLE seconds."""
+    if _server['timer'] is not None:
+        _server['timer'].cancel()
+
+    def close():
+        with _serve:
+            if _server['srv'] is not None and time.monotonic() - _server['used'] >= IDLE - 1:
+                _server['srv'].close()
+    _server['timer'] = threading.Timer(IDLE, close)
+    _server['timer'].daemon = True
+    _server['timer'].start()
+
+
+def shutdown():
+    """The open viewer closed (Map Forge closing; it would also quit by itself when the link drops)."""
+    with _serve:
+        if _server['srv'] is not None:
+            _server['srv'].close()
 
 
 def bundled_engine():
@@ -67,13 +117,6 @@ def _use_bundled(root):
         except Exception as error:
             _checked[key] = str(error)[:300]
     return _checked[key]
-
-
-def _launch(args):
-    """The job's command line: this module run by Python, or in the installed app its own exe started again."""
-    if getattr(sys, 'frozen', False):
-        return [sys.executable, '--engine-view', *args]
-    return [sys.executable, '-m', 'companion.engine_view', *args]
 
 
 NOT_INSTALLED_GUIDE = [
@@ -183,8 +226,8 @@ def read(project_dir):
 
 def _running(project_dir):
     with _lock:
-        p = _job['proc']
-        return p is not None and p.poll() is None and _job['dir'] == str(project_dir)
+        t = _job['thread']
+        return t is not None and t.is_alive() and _job['dir'] == str(project_dir)
 
 
 def start(project_dir, map_path):
@@ -198,32 +241,26 @@ def start(project_dir, map_path):
     out = folder(project_dir)
     out.mkdir(parents=True, exist_ok=True)
     _write(out, dict(state='working', done=0, total=0, shots=[], started=time.time()))
-    flags = 0
-    if os.name == 'nt':
-        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-    args = _launch([str(map_path), str(out)])
     with _lock:
-        _job['proc'] = subprocess.Popen(args, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                        cwd=str(Path(__file__).resolve().parents[2]))
+        gen = _job['gen']
+        _job['thread'] = threading.Thread(target=run, args=(str(map_path), str(out), lambda: _job['gen'] != gen),
+                                          name='engine-view', daemon=True)
         _job['dir'] = str(project_dir)
+        _job['thread'].start()
     return True
 
 
 def stop():
-    """Stop the running job and the viewer it started."""
+    """Stop the running job: it ends before its next group of pictures (the open viewer stays for the next map)."""
     with _lock:
-        p, _job['proc'], _job['dir'] = _job['proc'], None, None
-    if p is not None and p.poll() is None:
-        if os.name == 'nt':
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
-        else:
-            p.kill()
+        _job['gen'] += 1
+        _job['thread'], _job['dir'] = None, None
 
 
 def _write(out, data):
     tmp = out / 'status.tmp'
     tmp.write_text(json.dumps(data), encoding='utf-8')
-    tmp.replace(out / 'status.json')
+    _replace(tmp, out / 'status.json')
 
 
 def shots_for(map_path):
@@ -261,9 +298,9 @@ def shots_for(map_path):
     return [first, ring] + ([bases] if bases else [])
 
 
-def run(map_path, out):
-    """The job: take the shots group by group, updating status.json after each group."""
-    from mapworkshop.render import godot
+def run(map_path, out, stopped=lambda: False):
+    """The job: take the shots group by group, updating status.json after each group; `stopped()` true ends it
+    before the next group (a newer map)."""
     out = Path(out)
     started = time.time()
     groups = shots_for(map_path)
@@ -272,15 +309,18 @@ def run(map_path, out):
     data = dict(state='working', done=0, total=total, shots=shots, started=started)
     _write(out, data)
     try:
-        _game_files()
         for group in groups:
-            godot.render(Path(map_path), [(n, v) for n, _, v in group], out, size=SIZE, progress=lambda line: None)
+            if stopped():
+                data.update(state='failed' if not shots else 'done', error='stopped for a newer map')
+                break
+            _pictures(map_path, [(n, v) for n, _, v in group], out, SIZE)
             for n, caption, _ in group:
                 if (out / f'{n}.png').is_file():
                     shots.append(dict(name=n, caption=caption))
             data.update(done=len(shots), seconds=round(time.time() - started, 1))
             _write(out, data)
-        data.update(state='done', seconds=round(time.time() - started, 1))
+        else:
+            data.update(state='done', seconds=round(time.time() - started, 1))
     except Exception as error:
         data.update(state='failed' if not shots else 'done', error=str(error)[:300])
     _write(out, data)
@@ -290,29 +330,37 @@ def snapshots_folder(project_dir):
     return folder(project_dir) / 'snapshots'
 
 
-_snap_job = {'proc': None, 'dir': None, 'id': None}
+_snap_job = {'thread': None, 'dir': None, 'id': None}
 
 
 def _snap_running(project_dir, snap_id):
     with _lock:
-        p = _snap_job['proc']
-        return p is not None and p.poll() is None and _snap_job['dir'] == str(project_dir) and _snap_job['id'] == snap_id
+        t = _snap_job['thread']
+        return t is not None and t.is_alive() and _snap_job['dir'] == str(project_dir) and _snap_job['id'] == snap_id
 
 
 def stop_snapshot():
+    """Forget the running snapshot (it finishes in the open viewer; its picture is simply not waited for)."""
     with _lock:
-        p, _snap_job['proc'], _snap_job['dir'], _snap_job['id'] = _snap_job['proc'], None, None, None
-    if p is not None and p.poll() is None:
-        if os.name == 'nt':
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
-        else:
-            p.kill()
+        _snap_job['thread'], _snap_job['dir'], _snap_job['id'] = None, None, None
 
 
 def _write_json(path, data):
     tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps(data), encoding='utf-8')
-    tmp.replace(path)
+    _replace(tmp, path)
+
+
+def _replace(tmp, path):
+    """tmp moved over path; Windows refuses while the page is reading path, so a few tries."""
+    for attempt in range(20):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def list_snapshots(project_dir):
@@ -353,9 +401,6 @@ def start_snapshot(project_dir, map_path, camera_spec, snap_id):
     st = status()
     if st['state'] != 'ready':
         return dict(snap_id=snap_id, state=st['state'], reason=st['reason'], guide=st['guide'])
-    # Avoid OpenBFME user-map copy collision with any running background batch or previous snapshot
-    stop()
-    stop_snapshot()
     sdir = snapshots_folder(project_dir)
     sdir.mkdir(parents=True, exist_ok=True)
     spec_path = sdir / f'{snap_id}_spec.json'
@@ -366,23 +411,18 @@ def start_snapshot(project_dir, map_path, camera_spec, snap_id):
         camera=camera_spec, caption=camera_spec.get('caption') or '3D Builder View',
     )
     _write_json(meta_path, init)
-    flags = 0
-    if os.name == 'nt':
-        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
-    args = _launch(['--snapshot', str(map_path), str(sdir), snap_id, str(spec_path)])
-    with _lock:
-        _snap_job['proc'] = subprocess.Popen(
-            args, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            cwd=str(Path(__file__).resolve().parents[2]),
-        )
+    with _lock:                                    # one picture at a time: it waits for a batch group to finish
+        _snap_job['thread'] = threading.Thread(target=run_snapshot, args=(str(map_path), str(sdir), snap_id,
+                                                                           str(spec_path)), name='engine-snapshot',
+                                               daemon=True)
         _snap_job['dir'] = str(project_dir)
         _snap_job['id'] = snap_id
+        _snap_job['thread'].start()
     return init
 
 
 def run_snapshot(map_path, out_dir, snap_id, spec_path):
-    """Subprocess entrypoint: render one exact OrbitView snapshot via OpenBFME Godot viewer."""
-    from mapworkshop.render import godot
+    """One exact OrbitView snapshot through the open viewer (_pictures)."""
     from mapworkshop.render.camera import OrbitView
     out = Path(out_dir)
     meta_path = out / f'{snap_id}.json'
@@ -394,7 +434,6 @@ def run_snapshot(map_path, out_dir, snap_id, spec_path):
     )
     _write_json(meta_path, data)
     try:
-        _game_files()
         tx, ty = float(spec['target'][0]), float(spec['target'][1])
         target = (tx, ty, float(spec['target'][2])) if len(spec['target']) >= 3 else (tx, ty)
         eye = tuple(float(v) for v in spec['eye'][:3]) if spec.get('eye') and len(spec['eye']) >= 3 else None
@@ -405,7 +444,7 @@ def run_snapshot(map_path, out_dir, snap_id, spec_path):
         w = max(640, min(1920, int(spec.get('width', 1280))))
         h = max(400, min(1200, int(spec.get('height', 800))))
         view = OrbitView(target=target, distance=dist, elevation=elev, heading=heading, fov=fov, eye=eye)
-        godot.render(Path(map_path), [(snap_id, view)], out, size=(w, h), progress=lambda line: None)
+        _pictures(map_path, [(snap_id, view)], out, (w, h))
         if (out / f'{snap_id}.png').is_file():
             data.update(state='done', file=f'{snap_id}.png', size=[w, h], seconds=round(time.time() - started, 1))
         else:

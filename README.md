@@ -48,7 +48,8 @@ Or by hand:
 ```powershell
 git clone https://github.com/tylerb96/bfme2-map-forge.git
 cd bfme2-map-forge
-# Fetch the toolkit, but not its own (very large) nested submodules - we don't use them.
+# Fetch the toolkit (our fork of NotNBR's bfme2-map-studio, see CREDITS.md), but not its own (very
+# large) nested submodules - we don't use them.
 git submodule update --init vendor/bfme2-map-studio
 ```
 

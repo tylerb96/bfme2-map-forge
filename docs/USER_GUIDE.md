@@ -740,8 +740,11 @@ editor off if you'd rather not have it.
 On the 3D tab, **Game engine view** (in the bar above the picture, beside Whole map, Go to base and Full
 window) takes a picture of the map as the game engine itself draws
 it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.
-It takes a little while; the picture then opens beside the 3D view to compare, and **Snapshots** keeps
-every one you've taken of this map. When the engine isn't set up on your PC, the button says what's
+The first picture since Map Forge started takes a while (the engine starts and builds the map, under a
+minute). After that the engine stays open in the background: another angle comes in about a second, and
+after an edit or on another map the map is built again first (about 10-20 seconds). The picture opens
+beside the 3D view to compare, and **Snapshots** keeps every one you've taken of this map. Left unused for
+ten minutes, the engine closes to free your graphics card's memory, and it closes with Map Forge. When the engine isn't set up on your PC, the button says what's
 needed instead.
 
 ---
