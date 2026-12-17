@@ -1618,6 +1618,14 @@ class EngineLiveCamera(BaseModel):
     height: int | None = None
 
 
+@app.get('/api/editor/walls')
+def editor_walls():
+    """The wall kits and the game's fences, barricades and hedges (the Wall / Fence tool)."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    return studio_editor.walls_payload()
+
+
 @app.get('/api/projects/{project_id}/editor/textures')
 def editor_textures(project_id: str, x: float | None = None, y: float | None = None):
     """The map's ground textures and the game's (texture painting); with x, y: the texture there (the eyedropper)."""

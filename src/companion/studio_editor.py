@@ -1858,6 +1858,165 @@ def _do_add_pond(project: dict, sess: EditorSession, polys: list[list[tuple[floa
     return f'Made {len(made)} pond{"s" if len(made) != 1 else ""} (water at {levels}).'
 
 
+# ====================================================================== WALLS AND FENCES
+# Worldbuilder's wall and fence lines: a chain wall (the game's own wall kits, mapkit.walls: segments end to end, a
+# hub at every corner, a gate where asked) or a fence (any of the game's fences, barricades and hedges, end to end).
+WALL_KITS = {'men': 'Men of the West wall', 'dwarves': 'Dwarven wall', 'elves': 'Elven wall',
+             'dol_guldur': 'Dol Guldur wall'}
+_FENCES = None
+_FENCE_SPANS: dict[str, tuple[float, bool]] = {}
+
+
+def fence_list() -> list[dict]:
+    """The game's drawable fences, barricades and hedges (faction build pieces left out)."""
+    global _FENCES
+    if _FENCES is not None:
+        return _FENCES
+    out = []
+    try:
+        from companion import asset3d
+        from companion.biomes import asset_rules
+        assets, _ = asset3d._ensure_assets()
+        broken = set(getattr(asset_rules, 'BROKEN', ()))
+        for key, entry in (assets.templates.items() if assets is not None else ()):
+            name = entry['name']
+            if (entry.get('kind') not in ('Object', 'ObjectReskin') or name in broken
+                    or not re.search(r'fence|barricade|palisade|hedge', key)
+                    or re.search(r'structure|foundation|expansion', key)):
+                continue
+            info = assets.template_model(name)
+            if info and not info.get('editor') and not info.get('unit'):
+                out.append({'template': name, 'label': _humanize_tpl(name)})
+    except Exception:
+        out = []
+    out.sort(key=lambda f: f['label'].lower())
+    if out:
+        _FENCES = out
+    return out
+
+
+def _fence_span(template: str) -> tuple[float, bool]:
+    """(length along the fence, whether its model runs along its x axis), from the model's bounds."""
+    if template not in _FENCE_SPANS:
+        from companion import asset3d
+        b = (asset3d.model_payload(template) or {}).get('bounds')
+        if b:
+            dx, dy = float(b[1][0] - b[0][0]), float(b[1][1] - b[0][1])
+            _FENCE_SPANS[template] = (max(12.0, max(dx, dy) * 0.97), dx >= dy)
+        else:
+            _FENCE_SPANS[template] = (30.0, True)
+    return _FENCE_SPANS[template]
+
+
+def _fence_line(points: list[tuple[float, float]], template: str) -> list[tuple[float, float, float]]:
+    """(x, y, angle) of fence pieces end to end along the polyline."""
+    span, along_x = _fence_span(template)
+    face = 0.0 if along_x else math.pi / 2
+    out = []
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        length = math.hypot(bx - ax, by - ay)
+        if length < span * 0.5:
+            continue
+        n = max(1, round(length / span))
+        step = length / n
+        dx, dy = (bx - ax) / length, (by - ay) / length
+        heading = math.atan2(dy, dx)
+        for i in range(n):
+            t = step * (i + 0.5)
+            out.append((ax + dx * t, ay + dy * t, heading + face))
+    return out
+
+
+def _bases_still_connected(sess: EditorSession, blocked: np.ndarray) -> bool:
+    """Whether every fortress still reaches the first with `blocked` cells closed (a wall's line)."""
+    walk = _walkable_grid(sess) & ~blocked
+    starts = sess.starts()
+    if len(starts) < 2:
+        return True
+    b = sess.border
+    inner = walk[b:walk.shape[0] - b, b:walk.shape[1] - b] if b else walk
+    ih, iw = inner.shape
+
+    def cell(wx, wy):
+        r = max(0, min(ih - 1, int(round(wy / st.CELL))))
+        c = max(0, min(iw - 1, int(round(wx / st.CELL))))
+        for rad in range(0, 14):
+            r0, r1, c0, c1 = max(0, r - rad), min(ih, r + rad + 1), max(0, c - rad), min(iw, c + rad + 1)
+            ys, xs = np.nonzero(inner[r0:r1, c0:c1])
+            if ys.size:
+                return int(r0 + ys[0]), int(c0 + xs[0])
+        return None
+    first = cell(*starts[0])
+    if first is None:
+        return False
+    reached = fastflood.flood(inner, [first])
+    return all((pt := cell(sx, sy)) is not None and reached[pt] for sx, sy in starts[1:])
+
+
+def _do_draw_wall(sess: EditorSession, lines: list[list[tuple[float, float]]], kind: str, gate: bool) -> str:
+    """A chain wall or a fence along each line; pieces on water or cliffs are left out; never in a fortress's yard or
+    on a site, and never closing a fortress off from the others."""
+    from mapworkshop.mapkit import walls
+    is_wall = kind.startswith('wall:')
+    name = kind.split(':', 1)[1] if ':' in kind else kind
+    if is_wall and name not in WALL_KITS:
+        raise ValueError(f'No wall kit called {name}.')
+    if not is_wall and name not in {f['template'] for f in fence_list()} and not _known_template(name, sess):
+        raise ValueError(f'The game has no fence called {name}.')
+    for line in lines:
+        for o in sess.objects:
+            k = _inspect_kind(o)
+            if k in ('base', 'site', 'lair', 'farm', 'flag'):
+                pad = 240.0 if k == 'base' else 70.0
+                d = float(st._polyline_distance(np.array([[float(o['x'])]]), np.array([[float(o['y'])]]), line)[0, 0])
+                if d < pad:
+                    what = {'base': 'a fortress\'s yard', 'farm': 'an AI farm site', 'flag': 'a site'}.get(k, o['template'])
+                    raise ValueError(f'The line runs through {what}; draw it further off.')
+    band = np.zeros(sess.z.shape, dtype=bool)
+    for line in lines:
+        band |= st._polyline_distance(sess.x, sess.y, line) <= 14.0
+    if _bases_still_connected(sess, np.zeros_like(band)) and not _bases_still_connected(sess, band):
+        raise ValueError('That line would close a fortress off from the others; leave a gap.')
+    sl = st.slope_of(sess.z)
+    wl = sess.water_level if (sess.has_water and not sess.below) else None
+    placed, skipped = [], 0
+    for line in lines:
+        if is_wall:
+            pts = [line[0]] + [p for a, p in zip(line, line[1:]) if math.dist(a, p) >= 60.0]
+            if len(pts) < 2:
+                continue
+            at = None
+            if gate and 'gate' in walls.KITS[name].pieces:
+                runs = list(zip(pts, pts[1:]))
+                ra, rb = max(runs, key=lambda r: math.dist(*r))
+                at = {'gate': [((ra[0] + rb[0]) / 2, (ra[1] + rb[1]) / 2)]}
+            try:
+                pieces = [(p.template, p.x, p.y, p.angle) for p in walls.wall_line(pts, kit=name, at=at)]
+            except ValueError:
+                pieces = [(p.template, p.x, p.y, p.angle) for p in walls.wall_line(pts, kit=name)]
+        else:
+            pieces = [(name, x_, y_, a_) for x_, y_, a_ in _fence_line(line, name)]
+        for tpl, px, py, pa in pieces:
+            c = int(np.argmin(np.abs(sess.x[0] - px)))
+            r = int(np.argmin(np.abs(sess.y[:, 0] - py)))
+            if not (0 <= px <= sess.ex and 0 <= py <= sess.ey) or sl[r, c] > st.IMPASSABLE_SLOPE or (
+                    wl is not None and sess.z[r, c] < float(wl) - 3.0):
+                skipped += 1
+                continue
+            placed.append(_new_obj(tpl, px, py, angle=pa, layer='EditorWalls',
+                                   owner='PlyrCivilian/teamPlyrCivilian'))
+    if not placed:
+        raise ValueError('Nothing could stand there (water or cliffs all along, or the line is too short).')
+    sess.objects.extend(placed)
+    label = WALL_KITS[name] if is_wall else _humanize_tpl(name)
+    return f'Built {len(placed)} pieces of {label}.' + (f' {skipped} left out on water or cliffs.' if skipped else '')
+
+
+def walls_payload() -> dict:
+    return {'walls': [{'id': f'wall:{k}', 'label': v} for k, v in WALL_KITS.items()],
+            'fences': [{'id': f'fence:{f["template"]}', 'label': f['label'], 'template': f['template']} for f in fence_list()]}
+
+
 # ====================================================================== GROUND TEXTURES
 _TEXTURE_LIST = None
 
@@ -4096,6 +4255,18 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                 )
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
+
+        elif action == 'draw_wall':
+            raw = params.get('points') or []
+            if len(raw) < 2:
+                raise ValueError('Draw the wall\'s line: at least two points.')
+            world = [_uv_to_world(sess, p['u'], p['v']) for p in raw]
+            per_point = [mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players) for wx_p, wy_p in world]
+            n_copies = min(len(mp) for mp in per_point)
+            lines = [[(mp[k][0], mp[k][1]) for mp in per_point] for k in range(n_copies)]
+            kind = str(params.get('kind') or 'wall:men')
+            label = 'Wall' if kind.startswith('wall:') else 'Fence'
+            msg = _do_draw_wall(sess, lines, kind, bool(params.get('gate', True)))
 
         elif action == 'add_pond':
             raw = params.get('points') or []

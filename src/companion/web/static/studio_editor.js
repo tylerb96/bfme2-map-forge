@@ -68,11 +68,11 @@
   let panStartOff = null;
 
   const LINE_TOOLS = new Set([
-    'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke',
+    'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke', 'draw_wall',
     'carve_ford', 'deepen_channel', 'move_island',
   ]);
   const POLYLINE_BASE_TOOLS = new Set([
-    'draw_road', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
+    'draw_road', 'draw_wall', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
   ]);
   const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture', 'add_pond']);
 
@@ -159,6 +159,8 @@
     resetPolyline();
     if (tool === 'draw_road') {
       await runAction('draw_road', { points: pts, smoothing: sm, style: $('ed-road-style')?.value || 'paved' });
+    } else if (tool === 'draw_wall') {
+      await runAction('draw_wall', { points: pts, kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
     } else if (tool === 'stamp_landform') {
       await runAction('stamp_landform', {
         kind: landformKind,
@@ -657,6 +659,7 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      draw_wall: 'Drag a straight line, or click corner after corner and right-click to finish (Enter builds it).',
       add_pond: 'Drag a loop round the ground that should hold the water (on higher ground than the map\'s own water).',
       paint_texture: 'Paint the chosen texture: click or drag · [ / ] or Shift+wheel resize · steep cliffs keep their cliff texture.',
       inspect: 'Click any object · Shift+click adds · drag a box for many · Ctrl+C / Ctrl+V copy & paste at the cursor · Del removes · Q/E turn.',
@@ -739,6 +742,7 @@
       biome_brush: ['Painting biome…', 'Blending terrain textures'],
       paint_texture: ['Painting texture…', 'Blending the ground textures'],
       add_pond: ['Making the pond…', 'Carving its basin and filling it'],
+      draw_wall: ['Building the wall…', 'Laying its pieces end to end'],
       set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
       set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
       set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
@@ -2473,6 +2477,11 @@
         radius: parseFloat($('ed-fol-radius')?.value || '200'),
         categories: cats,
       });
+    } else if (tool === 'draw_wall') {
+      if (Math.hypot(endUv[0] - startUv[0], endUv[1] - startUv[1]) > 0.01) {
+        await runAction('draw_wall', { points: [{ u: startUv[0], v: startUv[1] }, { u: endUv[0], v: endUv[1] }],
+          kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
+      }
     } else if (tool === 'add_pond') {
       if (strokePts.length < 6) {
         if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Drag a loop round the ground that should become the pond.';
@@ -3607,6 +3616,12 @@
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
     $('ed-insp-find')?.addEventListener('click', () => inspFind());
     texWire();
+    fetch('/api/editor/walls').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const sel = $('ed-wall-kind');
+      if (!d || !sel) return;
+      sel.innerHTML = '<optgroup label="Walls">' + d.walls.map((w) => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.label)}</option>`).join('') + '</optgroup>'
+        + (d.fences.length ? '<optgroup label="Fences, barricades and hedges">' + d.fences.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.label)}</option>`).join('') + '</optgroup>' : '');
+    }).catch(() => {});
     { const d = $('ed-pond-depth'); d?.addEventListener('input', () => { if ($('ed-pond-depth-out')) $('ed-pond-depth-out').textContent = d.value; }); }
     $('ed-insp-q')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inspFind(); } });
     $('ed-redo')?.addEventListener('click', () => runAction('redo'));

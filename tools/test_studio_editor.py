@@ -930,6 +930,29 @@ def main() -> int:
         check('undo removes the pond; one at or below the map\'s water, or over a site, is refused',
               gone and low_refused and site_refused, f'gone={gone}, refused={low_refused}, site={site_refused}')
 
+        # Walls and fences: a chain wall (segments, hubs, a gate) and a fence end to end; never through a fortress yard
+        proj_wl = _make_project(tmp / 'wall', below=False)
+        n_w0 = len(proj_wl['result'].map.objects())
+        studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+            'points': [{'u': 0.62, 'v': 0.20}, {'u': 0.95, 'v': 0.20}], 'kind': 'wall:men', 'gate': True})
+        w_tpls = [o['template'] for o in proj_wl['result'].map.objects()][n_w0:]
+        n_w1 = len(proj_wl['result'].map.objects())
+        studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+            'points': [{'u': 0.62, 'v': 0.25}, {'u': 0.95, 'v': 0.25}], 'kind': 'fence:ShireFence01'})
+        f_objs = [o for o in proj_wl['result'].map.objects()][n_w1:]
+        f_gap = (max(o['x'] for o in f_objs) - min(o['x'] for o in f_objs)) / max(1, len(f_objs) - 1) if f_objs else 0
+        yard_refused = False
+        try:
+            studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+                'points': [{'u': 0.20, 'v': 0.52}, {'u': 0.35, 'v': 0.52}], 'kind': 'wall:dwarves'})
+        except ValueError as err:
+            yard_refused = 'fortress' in str(err)
+        check('walls lay segments with hubs and a gate, fences run end to end, never through a fortress yard',
+              w_tpls.count('MenWallSegmentSmall') >= 5 and w_tpls.count('MenWallHubSmall') == 2
+              and w_tpls.count('MenWallGateSmall') == 1 and len(f_objs) >= 8
+              and all(o['template'] == 'ShireFence01' for o in f_objs) and 20 < f_gap < 45 and yard_refused,
+              f'wall={sorted(set(w_tpls))} x{len(w_tpls)}, fences={len(f_objs)} gap={f_gap:.1f}, yard_refused={yard_refused}')
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

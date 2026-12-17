@@ -255,16 +255,17 @@ def build(map_source, atmosphere=None):
                 out['shrubs'].append([round(x), round(y), round(min(_size(template, catalog, 14.0), 30))])
         elif any(s in layer for s in ROCK_LAYERS) or 'rock' in template.lower() or 'boulder' in template.lower():
             out['rocks'].append([round(x), round(y), round(_size(template, catalog, 18.0)), angle])
-        elif layer.startswith('SceneGrp:') or layer == 'EditorAsset':
+        elif layer.startswith('SceneGrp:') or layer in ('EditorAsset', 'EditorWalls'):
             if template != 'CaptureFlag' and (int(o.get('flags', 0)) & 6) == 0 and 'sky' not in template.lower():
                 r = _size(template, catalog, 24.0)
-                if r >= 10:
+                if r >= 10 or layer == 'EditorWalls':           # the editor's walls and fences, every piece
                     tl = template.lower()
                     if any(w in tl for w in ('tent', 'camp', 'pavilion', 'awning')):
                         bkind = 1
                     elif any(w in tl for w in ('tower', 'statue', 'monument', 'obelisk', 'pillar', 'spire', 'banner', 'torch', 'brazier')):
                         bkind = 4
-                    elif any(w in tl for w in ('ruin', 'wall', 'arch', 'gate', 'stone', 'fort', 'keep', 'rubble', 'tomb', 'barrow')):
+                    elif any(w in tl for w in ('ruin', 'wall', 'arch', 'gate', 'stone', 'fort', 'keep', 'rubble', 'tomb', 'barrow',
+                                               'fence', 'barricade', 'hedge')):
                         bkind = 2
                     else:
                         bkind = 0

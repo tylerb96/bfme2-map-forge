@@ -1180,6 +1180,17 @@
                 <div class="edpanel" data-edpanel="scenes">
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Walls &amp; Fences</span>
+                      <button type="button" class="ed-tool-btn" data-tool="draw_wall">&#129521; Draw Wall</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Drag a straight line, or click corner after corner and right-click to finish. A wall gets a hub at every corner; fences run end to end. Never across a fortress's yard, and never closing a fortress off.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <select id="ed-wall-kind" style="flex:1"></select>
+                      <label class="ed-check" title="A gate in the longest stretch of a wall"><input type="checkbox" id="ed-wall-gate" checked><span>Gate</span></label>
+                    </div>
+                  </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Curated Scene Stamper</span>
                       <span id="ed-scene-count" class="mini-tag">0 scenes</span>
                     </div>
