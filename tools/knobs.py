@@ -4,7 +4,7 @@ Generates small sets of maps that differ in one setting only (same spot, same
 seed) and checks the setting had the effect it should - not just that the map
 was made. Run it after changing the generator, alongside tools/smoke.py:
 
-    local\\winvenv\\Scripts\\python tools\\knobs.py            # every check (~4 min on 8 cores)
+    local\\winvenv\\Scripts\\python tools\\knobs.py            # every check (280 maps, ~20 min on 16 cores)
     local\\winvenv\\Scripts\\python tools\\knobs.py water forest # only checks whose name contains these
 
 Exits non-zero if any check fails. Needs the game data read once (start the
@@ -1022,8 +1022,10 @@ def main():
     jobs = {j[0]: j for _, js, _ in checks for j in js}
     t0 = time.time()
     results = {}
+    # The biggest maps first (players), so the slowest don't start last and keep everyone waiting at the end.
+    order = sorted(jobs.values(), key=lambda j: (-(j[2] or 0), j[0]))
     with ProcessPoolExecutor(max_workers=_processes()) as pool:
-        for key, data in pool.map(_make, jobs.values()):
+        for key, data in pool.map(_make, order):
             results[key] = data
     failed = 0
     for name, js, test in checks:

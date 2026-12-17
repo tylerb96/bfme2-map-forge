@@ -3,7 +3,12 @@ the GUI test (mostly waiting on the browser) runs while smoke and then the
 setting checks forge their maps. Prints each tool's summary and exits
 non-zero if any failed. Logs go to local/wip/suite/.
 
-    local\winvenv\Scripts\python tools\suite.py
+    local\winvenv\Scripts\python tools\suite.py            # everything (~25 min on 16 cores)
+    local\winvenv\Scripts\python tools\suite.py --quick    # all but knobs (~10 min)
+
+--quick leaves out knobs, the settings check (280 maps): for a change that doesn't touch how maps are made
+(the app, the page, the game view, docs). A change to the generator, and every release, runs it all. Run one
+suite at a time: knobs forges half the cores' worth of maps side by side.
 """
 import os
 import subprocess
@@ -41,10 +46,15 @@ def main():
     # The GUI test's own server gets a few noise threads: it shares the cores.
     gui = start('gui_test', env={'BFME2_FBM_WORKERS': '3'})
     quick = [start('test_updates'), start('test_fastnoise'), start('test_playability'), start('test_odds'), start('test_geography'), start('test_maps'), start('test_roads'), start('test_sites'), start('test_fastflood'), start('test_assets'), start('test_studio_editor'), start('test_option_sync')]
+    quick_only = '--quick' in sys.argv
     codes = [finish(start('smoke'))]
-    codes.append(finish(start('knobs', *sys.argv[1:])))
+    if quick_only:
+        print('--    knobs: left out (--quick)')
+    else:
+        codes.append(finish(start('knobs', *[a for a in sys.argv[1:] if a != '--quick'])))
     codes += [finish(j) for j in quick] + [finish(gui)]
-    print(f'\nsuite: {sum(c == 0 for c in codes)}/{len(codes)} tools passed ({time.time() - t0:.0f}s)')
+    print(f'\nsuite{" (quick)" if quick_only else ""}: {sum(c == 0 for c in codes)}/{len(codes)} tools passed '
+          f'({time.time() - t0:.0f}s)')
     return 1 if any(codes) else 0
 
 
