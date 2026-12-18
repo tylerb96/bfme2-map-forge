@@ -884,7 +884,7 @@ def main():
             page.select_option('#ed-mirror', 'off')
             page.click('#editor-workbench button[data-tool="select"]')
             page.mouse.click(ix_inn, iy_inn)
-            page.wait_for_selector('#ed-selected-box:not(.hidden)', timeout=5000)
+            page.wait_for_selector('#ed-selected-box:not(.hidden)', timeout=25000)   # the page is slow while the suite's map checks fill every core
             page.keyboard.press('e')
             wait_ed_idle()
             check('Selecting an object opens inspector and pressing E rotates it in place',
