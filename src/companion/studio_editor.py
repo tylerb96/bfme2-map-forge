@@ -831,11 +831,7 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
     )
     sess.guardrail = _run_guardrail(sess)
     sess.budgets = _compute_budgets(sess)
-    sess.scenery_base = {
-        'trees': int(sess.budgets.get('trees', 0)),
-        'shrubs': int(sess.budgets.get('shrubs', 0)),
-        'rocks': int(sess.budgets.get('rocks', 0)),
-    }
+    sess.scenery_base = _scenery_counts(sess)
     sess.baseline = sess.snapshot('Original')
     sess.history_base = sess.snapshot('Original')
     sess.baseline_metrics = _quick_metrics(sess)
@@ -2590,8 +2586,22 @@ def catalog_payload() -> dict:
     }
 
 
+def _scenery_counts(sess: EditorSession) -> dict:
+    """Every tree, shrub and rock on the map as the editor's tools see them (ferns, grass and flowers are
+    shrubs, whether or not the game draws them from its shrub buffer): what the frequency sliders scale."""
+    out = {'trees': 0, 'shrubs': 0, 'rocks': 0}
+    names = {'tree': 'trees', 'shrub': 'shrubs', 'rock': 'rocks'}
+    for o in sess.objects:
+        if not _is_road_obj(o):
+            k = names.get(_classify_template(o['template']))
+            if k:
+                out[k] += 1
+    return out
+
+
 def _scenery_freq_payload(sess: EditorSession) -> dict:
-    bud = sess.budgets or _compute_budgets(sess)
+    bud = _scenery_counts(sess)
+    buf = sess.budgets or _compute_budgets(sess)
     caps = {'trees': TREE_CAP, 'shrubs': SHRUB_CAP, 'rocks': ROCK_CAP}
     fallbacks = {'trees': 240, 'shrubs': 360, 'rocks': 120}
     out = {}
@@ -2605,7 +2615,8 @@ def _scenery_freq_payload(sess: EditorSession) -> dict:
             'base': base,
             'ref': ref,
             'pct': max(0, min(200, pct)),
-            'cap': caps[cat],
+            # the most the slider can reach: rocks their own cap; trees and shrubs as far as the game's buffer has room
+            'cap': caps[cat] if cat == 'rocks' else cur + max(0, caps[cat] - int(buf.get(cat, 0))),
         }
     return out
 
@@ -3612,11 +3623,18 @@ def _do_set_scenery_frequency(sess: EditorSession, category: str, scale: float,
 
     base = int(sess.scenery_base.get(cat, 0))
     ref = base if base > 0 else fallback_ref
-    target = max(0, min(cap, int(round(ref * sc))))
+    target = max(0, int(round(ref * sc)))
 
     cur_objs = [o for o in sess.objects if (not _is_road_obj(o)) and _classify_template(o['template']) == cls_key]
     other_objs = [o for o in sess.objects if _is_road_obj(o) or _classify_template(o['template']) != cls_key]
     cur_n = len(cur_objs)
+    if cat == 'rocks':
+        target = min(cap, target)
+    elif target > cur_n:
+        # growing: no further than the game's buffer has room (ferns and the like outside it are counted in, so
+        # this errs on the safe side); thinning is never held back
+        room = cap - int(_compute_budgets(sess)[cat])
+        target = min(target, cur_n + max(0, room))
 
     if target == cur_n:
         return False, f'{cat.title()} already at {cur_n}.'

@@ -3,6 +3,7 @@
 
     python tools/test_studio_editor.py
 """
+import copy
 import math
 import sys
 import tempfile
@@ -613,6 +614,26 @@ def main() -> int:
         check('Global scenery frequency thins rocks evenly, restores originals on slide-back, and scatters trees globally',
               r_start >= 10 and r_thin < r_start and r_rest >= r_start - 1 and s_more['budgets']['trees'] > 0,
               f'start={r_start}, thin={r_thin}, rest={r_rest}, trees={s_more["budgets"]["trees"]}')
+
+        # Ferns, grass and flowers the game draws as full models are shrubs to the tools but not in the shrub
+        # buffer: the budget leaves them out, and the Shrubs slider at 100% leaves every one of them standing
+        sess_f = proj_adv['editor']
+        bush = next(o for o in sess_f.objects if o['template'] == 'OptBushLG06')
+        for i in range(40):
+            f = copy.deepcopy(bush)
+            f['template'] = 'Fern01'
+            f['x'], f['y'] = 380.0 + (i % 8) * 14.0, 300.0 + (i // 8) * 14.0
+            studio_editor._set_prop(f, 'uniqueID', 3, f'Fern_t{i}')
+            sess_f.objects.append(f)
+        sess_f.budgets = studio_editor._compute_budgets(sess_f)
+        sess_f.scenery_base = studio_editor._scenery_counts(sess_f)
+        all_shrubs = sess_f.scenery_base['shrubs']
+        s_same = studio_editor.apply_action('adv1', proj_adv, 'set_scenery_frequency', {'category': 'shrubs', 'scale': 1.0})
+        check('the shrub budget counts the game\'s shrub buffer, and Shrubs at 100% keeps ferns and grass',
+              studio_editor._buffer_kind('Fern01') is None and sess_f.budgets['shrubs'] <= all_shrubs - 40
+              and studio_editor._scenery_counts(sess_f)['shrubs'] == all_shrubs
+              and s_same['scenery_freq']['shrubs']['count'] == all_shrubs,
+              f"buffer={sess_f.budgets['shrubs']}, all={all_shrubs}, after={studio_editor._scenery_counts(sess_f)['shrubs']}")
 
         # Global whole-map biome swap keeps cliff texture strictly LAST & restyles foliage/rocks
         s_gb = studio_editor.apply_action('adv1', proj_adv, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': True})
