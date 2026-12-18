@@ -675,6 +675,7 @@
             </svg>
             <span>Load custom map</span>
           </button>
+          <button type="button" id="studio-blank-btn" class="ghost small-btn" title="Start an empty map of the size, players and region you choose, and build it yourself in the editor">&#10010; New blank map</button>
           <button type="button" id="reroll-btn" class="ghost small-btn" title="Forge another map from the same settings with a fresh seed">New seed</button>
           <button type="button" id="discard-others-btn" class="ghost small-btn danger hidden" title="Discard all unstarred maps (or every map except the current one)">Discard others</button>
         </div>
@@ -691,6 +692,7 @@
           <p class="muted">Inspect top-down terrain plans, <b>Clash Heatmaps</b>, walkable/buildable layers, interactive <b>3D terrain</b>, rush timings, and base fairness — for newly forged maps or any custom BFME2 map on your PC.</p>
           <div class="studio-empty-actions">
             <button type="button" id="empty-load-lib" class="primary">Load from Map Library</button>
+            <button type="button" id="empty-blank" class="ghost" title="An empty map to build yourself in the editor">&#10010; New blank map</button>
             <label class="ghost button-like" title="Inspect a .zip map archive or loose .map file without installing it">
               <span>Open .zip or .map file&hellip;</span>
               <input type="file" id="empty-load-file" accept=".zip,.map" hidden>
@@ -1986,6 +1988,58 @@
       </ul>
     </div>
   </div>
+</div>
+
+<!-- New blank map -->
+<div id="blank-modal" class="blank-modal hidden" role="dialog" aria-label="New blank map">
+  <div class="guide-bar">
+    <strong>New Blank Map</strong>
+    <button type="button" id="blank-close" class="ghost small-btn">Close</button>
+  </div>
+  <form id="blank-form" class="blank-form" autocomplete="off">
+    <p class="muted small blank-lead">An empty canvas: level ground in the region's own textures, the fortresses on a ring with their AI farm sites. It opens in the editor, ready to sculpt, paint and place.</p>
+    <label class="blank-row"><span class="label">Name</span>
+      <input id="blank-title" type="text" maxlength="60" placeholder="My New Map" spellcheck="false">
+    </label>
+    <div class="blank-row"><span class="label">Size</span>
+      <div class="bseg" id="blank-size" role="radiogroup" aria-label="Map size">
+        <button type="button" class="bseg-btn" data-size="small" title="400 x 400 cells">Small</button>
+        <button type="button" class="bseg-btn on" data-size="medium" title="500 x 500 cells">Medium</button>
+        <button type="button" class="bseg-btn" data-size="large" title="600 x 600 cells">Large</button>
+        <button type="button" class="bseg-btn" data-size="huge" title="720 x 720 cells">Huge</button>
+        <button type="button" class="bseg-btn" data-size="custom" title="Your own width and height">Custom</button>
+      </div>
+    </div>
+    <div class="blank-row hidden" id="blank-custom"><span class="label">Cells</span>
+      <span class="blank-wh">
+        <input id="blank-w" type="number" min="200" max="900" step="10" value="500" aria-label="Width in cells"> &times;
+        <input id="blank-h" type="number" min="200" max="900" step="10" value="500" aria-label="Height in cells">
+        <span class="muted small">200 to 900 a side (10 game units a cell)</span>
+      </span>
+    </div>
+    <div class="blank-row"><span class="label">Players</span>
+      <div class="bseg" id="blank-players" role="radiogroup" aria-label="Players">
+        <button type="button" class="bseg-btn on" data-n="2">2</button><button type="button" class="bseg-btn" data-n="3">3</button>
+        <button type="button" class="bseg-btn" data-n="4">4</button><button type="button" class="bseg-btn" data-n="5">5</button>
+        <button type="button" class="bseg-btn" data-n="6">6</button><button type="button" class="bseg-btn" data-n="7">7</button>
+        <button type="button" class="bseg-btn" data-n="8">8</button>
+      </div>
+    </div>
+    <label class="blank-row"><span class="label">Region</span>
+      <select id="blank-region" title="The ground's textures, and what the foliage and scenery brushes paint"></select>
+    </label>
+    <div class="blank-row"><span class="label">Ground</span>
+      <div class="bseg" id="blank-relief" role="radiogroup" aria-label="Ground">
+        <button type="button" class="bseg-btn on" data-relief="flat" title="Dead level">Flat</button>
+        <button type="button" class="bseg-btn" data-relief="gentle" title="Low, broad swells">Gentle swells</button>
+        <button type="button" class="bseg-btn" data-relief="rolling" title="Rolling ground (the yards stay level)">Rolling</button>
+      </div>
+    </div>
+    <div class="blank-foot">
+      <span id="blank-summary" class="muted small"></span>
+      <button type="submit" id="blank-create" class="primary">Create and edit</button>
+    </div>
+  </form>
 </div>
 
 <!-- Game Engine View Snapshot Viewer Modal -->

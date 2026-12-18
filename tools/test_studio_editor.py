@@ -1101,6 +1101,33 @@ def main() -> int:
               f"all={fx_all['message']!r}, again={nothing!r}")
         studio_editor.wait_preview(proj_fx)
 
+        # A blank map: the size, players and region asked for, level yards, every fortress connected, farm sites
+        from companion import blank_map, maps_library
+        bl_dir = tmp / 'blank'
+        bl_name = blank_map.create(bl_dir, title='The Empty Vale!', width=300, height=240, players=3,
+                                   region='gondor', relief='rolling', seed=3)
+        bl_res = maps_library._analyze_folder_for_studio(bl_dir, bl_name, source='blank')
+        bl_proj = {'result': bl_res, 'dir': bl_dir}
+        bl_sess = studio_editor._ensure_session('blank', bl_proj)
+        yard_flat = all(float(np.ptp(bl_sess.z[(np.hypot(bl_sess.x - sx, bl_sess.y - sy) < 250)])) < 0.1
+                        for sx, sy in bl_sess.starts())          # (the farm sites' grading comes after)
+        bl_st = studio_editor.apply_action('blank', bl_proj, 'refit_farms', {'count': 6})
+        bl_sess = studio_editor._ensure_session('blank', bl_proj)
+        bl_farms = [o for o in bl_st['editable_objects'] if o['kind'] == 'farm']
+        bad = []
+        for kw in (dict(width=150, height=300, players=2), dict(width=300, height=300, players=9),
+                   dict(width=300, height=300, players=2, region='narnia')):
+            try:
+                blank_map.create(tmp / 'blank_bad', title='x', **kw)
+            except ValueError:
+                bad.append(True)
+        check('Blank map: size, players, region, level yards, connected, farm sites; bad choices refused',
+              bl_name == 'TheEmptyVale' and len(bl_res.starts) == 3 and bl_res.features['width_cells'] == 300
+              and bl_res.features['height_cells'] == 240 and yard_flat and bl_st['guardrail']['connected']
+              and len(bl_farms) >= 12 and len(bad) == 3 and 'GrassMediumType46' in bl_sess.palette,
+              f"name={bl_name}, starts={len(bl_res.starts)}, flat={yard_flat}, farms={len(bl_farms)}, bad={len(bad)}, palette={bl_sess.palette[:4]}")
+        studio_editor.wait_preview(bl_proj)
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

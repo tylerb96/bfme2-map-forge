@@ -654,6 +654,20 @@ only; nothing goes into the game until you **Install** it (or **Save for later**
 installed map then has your edits. **Settings -> Enable Interactive Studio Map Editor** turns the
 editor off if you'd rather not have it.
 
+**New blank map** (beside Load custom map, or on the empty Forged Maps page) starts from nothing, to
+build a map yourself. Give it a name and choose:
+- **Size** - Small, Medium, Large or Huge (400, 500, 600 or 720 cells a side, as the War Table's sizes),
+  or **Custom**: any width and height from 200 to 900 cells (a cell is 10 game units).
+- **Players** - 2 to 8. The fortresses stand on a ring round the middle, each on a level yard with its AI
+  farm sites already laid out (the edit log's first step; Undo takes them away). Move, add or remove
+  fortresses in the editor.
+- **Region** - the ground's textures, taken from what a forged map of that region gets (Rohan's
+  grass, Mordor's ash, Harad's sand...), and what the foliage and scenery brushes paint there.
+- **Ground** - Flat, Gentle swells or Rolling.
+
+**Create and edit** makes it in a few seconds and opens it in the editor. It's like a loaded custom map
+from then on: **Install** puts it into the game.
+
 ### Working with the editor
 
 - **2D Plan** / **3D Builder** (top left) - edit on the top-down plan, or straight on the 3D terrain.

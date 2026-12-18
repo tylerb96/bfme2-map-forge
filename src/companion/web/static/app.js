@@ -140,7 +140,7 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['engine-snap-modal', 'changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['blank-modal', 'engine-snap-modal', 'changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -5191,6 +5191,85 @@ async function openLoadMapModal() {
 }
 
 $('studio-load-btn').onclick = openLoadMapModal;
+
+// ---- New blank map: an empty canvas opened straight in the editor
+const blankChoice = { size: 'medium', players: 2, relief: 'flat' };
+let blankOptions = null;
+function blankSummary() {
+  const side = { small: 400, medium: 500, large: 600, huge: 720 }[blankChoice.size];
+  const cells = blankChoice.size === 'custom'
+    ? [parseInt($('blank-w').value, 10) || 0, parseInt($('blank-h').value, 10) || 0]
+    : [side, side];
+  const region = $('blank-region').selectedOptions[0]?.textContent || '';
+  $('blank-summary').textContent = `${cells[0]} × ${cells[1]} cells · ${blankChoice.players} players · ${region}`;
+}
+function blankSeg(id, key, attr, parse = (v) => v) {
+  $(id).querySelectorAll('.bseg-btn').forEach((b) => {
+    b.onclick = () => {
+      blankChoice[key] = parse(b.dataset[attr]);
+      $(id).querySelectorAll('.bseg-btn').forEach((x) => x.classList.toggle('on', x === b));
+      if (key === 'size') $('blank-custom').classList.toggle('hidden', blankChoice.size !== 'custom');
+      blankSummary();
+    };
+  });
+}
+async function openBlankModal() {
+  openOverlay('blank-modal');
+  if (!blankOptions) {
+    try {
+      const res = await fetch('/api/studio/blank/options');
+      if (res.ok) blankOptions = await res.json();
+    } catch (_) {}
+    const sel = $('blank-region');
+    sel.innerHTML = '';
+    for (const r of blankOptions?.regions || [{ id: 'rohan', name: 'Rohan' }]) {
+      const o = document.createElement('option');
+      o.value = r.id; o.textContent = r.name;
+      sel.appendChild(o);
+    }
+  }
+  blankSummary();
+  $('blank-title').focus();
+}
+blankSeg('blank-size', 'size', 'size');
+blankSeg('blank-players', 'players', 'n', (v) => parseInt(v, 10));
+blankSeg('blank-relief', 'relief', 'relief');
+['blank-w', 'blank-h', 'blank-region'].forEach((id) => $(id).addEventListener('input', blankSummary));
+$('studio-blank-btn').onclick = openBlankModal;
+$('empty-blank').onclick = openBlankModal;
+$('blank-close').onclick = () => closeOverlay('blank-modal');
+$('blank-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    title: $('blank-title').value.trim(), size: blankChoice.size, players: blankChoice.players,
+    width: parseInt($('blank-w').value, 10) || 500, height: parseInt($('blank-h').value, 10) || 500,
+    region: $('blank-region').value || 'rohan', relief: blankChoice.relief,
+  };
+  if (body.size === 'custom' && [body.width, body.height].some((n) => n < 200 || n > 900)) {
+    toast('Width and height are 200 to 900 cells.', true);
+    return;
+  }
+  closeOverlay('blank-modal');
+  busy(true, 1);
+  $('busy-stage').textContent = 'Laying out a blank map…';
+  $('busy-hint').textContent = 'Level ground, the fortresses on a ring and their AI farm sites';
+  try {
+    const res = await fetch('/api/studio/blank', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!res.ok) { toast(`Could not make the map: ${await errorText(res)}`, true); return; }
+    const result = await res.json();
+    history.unshift(result);
+    setResultMode('inspect');
+    show(result);
+    toast(`"${result.title}" is ready: the editor is open. Install into BFME2 when you like it.`);
+    setTimeout(() => { try { window.StudioEditor?.enter(); } catch (_) {} }, 150);
+  } catch (err) {
+    toast(`Could not make the map: ${err.message || err}`, true);
+  } finally {
+    busy(false);
+  }
+};
 $('empty-load-lib').onclick = openLoadMapModal;
 $('empty-go-forge').onclick = () => setRoom('forge');
 $('load-map-close').onclick = () => closeOverlay('load-map-modal');

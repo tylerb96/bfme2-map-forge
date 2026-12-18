@@ -6,6 +6,7 @@ Save/Run/Discard flow, and the canvas-drawing GUI.
 """
 import atexit
 import io
+import random
 import re
 import shutil
 import threading
@@ -1848,6 +1849,57 @@ def map_inspect(folder: str):
         shutil.rmtree(project_dir, ignore_errors=True)
         raise
     return _register_custom(project_id, result, project_dir)
+
+
+class BlankMapRequest(BaseModel):
+    title: str = ''
+    size: str = 'medium'                 # small / medium / large / huge, or custom (width x height below)
+    width: int = 500
+    height: int = 500
+    players: int = 2
+    region: str = 'rohan'
+    relief: str = 'flat'
+
+
+@app.get('/api/studio/blank/options')
+def blank_options():
+    """What a blank map can be: sizes (cells a side), regions, grounds."""
+    from companion import blank_map
+    return {'sizes': blank_map.SIZES, 'min': blank_map.MIN_CELLS, 'max': blank_map.MAX_CELLS,
+            'regions': [{'id': k, 'name': v} for k, v in blank_map.REGIONS.items()],
+            'reliefs': list(blank_map.RELIEF)}
+
+
+@app.post('/api/studio/blank')
+def studio_blank(req: BlankMapRequest):
+    """A blank map (blank_map.create) opened in the studio as a custom map, its fortresses' AI farm sites laid
+    out by the editor's refit (an Undo step, like any edit)."""
+    from companion import blank_map, maps_library, studio_editor
+    if req.size in blank_map.SIZES:
+        width = height = blank_map.SIZES[req.size]
+    elif req.size == 'custom':
+        width, height = req.width, req.height
+    else:
+        raise HTTPException(400, f'Unknown size: {req.size}')
+    project_id = uuid.uuid4().hex
+    project_dir = config.PROJECTS / project_id
+    try:
+        name = blank_map.create(project_dir, title=req.title, width=width, height=height, players=req.players,
+                                region=req.region, relief=req.relief, seed=random.randrange(1, 1 << 30))
+        result = maps_library._analyze_folder_for_studio(project_dir, name, source='blank')
+    except ValueError as error:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise HTTPException(400, str(error))
+    except Exception:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+    result.profile.weights = {req.region: 1.0}
+    _register_custom(project_id, result, project_dir)
+    try:
+        studio_editor.apply_action(project_id, _PROJECTS[project_id], 'refit_farms', {'count': 6})
+    except Exception:                      # the map opens without them; Regenerate AI farms tries again
+        pass
+    return _project_payload(project_id, _PROJECTS[project_id]['result'])
 
 
 @app.post('/api/studio/load-file')

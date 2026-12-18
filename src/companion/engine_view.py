@@ -205,7 +205,6 @@ def test_copy(map_path, folder):
     map itself is never changed. (the copy's path, the number of players)"""
     import math
     import re
-    import shutil
     from mapworkshop.formats.map import Map
     from mapworkshop.mapkit.blank import add_object
     map_path = Path(map_path)
@@ -227,11 +226,13 @@ def test_copy(map_path, folder):
             add_object(m, template, sx + ax * ahead - ay * side, sy + ay * ahead + ax * side, angle=facing,
                        layer='TestArmies', extra=[('originalOwner', 3, f'Player_{n}/teamPlayer_{n}')])
     out = Path(folder) / map_path.stem
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
+    for f in out.iterdir():                       # the last test's copy
+        if f.is_file():
+            f.unlink(missing_ok=True)
     for f in map_path.parent.iterdir():
         if f.is_file() and f != map_path and (f.suffix.lower() in ('.tga', '.str') or f.name.lower() == 'map.ini'):
-            shutil.copy2(f, out / f.name)
+            (out / f.name).write_bytes(f.read_bytes())
     copy = out / map_path.name
     copy.write_bytes(m.encode())
     return copy, max(2, len(starts))
