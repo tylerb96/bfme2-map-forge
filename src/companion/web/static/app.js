@@ -3450,35 +3450,110 @@ function engineTestEnded() {
   if (!engineTest.on) return;
   engineTest.on = false;
   view3d?.handle?.liveTest?.(false);
+  battleStop();
   engineTestUi();
 }
-async function engineTestToggle() {
+
+// AI battle (engine_view.live_test with a battle): every fortress a computer player, the game at up to 20x; the
+// scoreboard (battle-hud) asks how it stands every two seconds.
+const battle = { on: false, timer: null, speed: 10, paused: false, peak: {} };
+const BATTLE_COLOURS = ['#d9534f', '#4a8fe0', '#4fb36a', '#e8c547', '#a066d0', '#4fc1c9', '#e8894a', '#d97fb0'];
+function battleSpeedUi() {
+  document.querySelectorAll('#battle-hud .bspd').forEach((b) => {
+    const s = b.dataset.speed;
+    b.classList.toggle('on', s === 'pause' ? battle.paused : (!battle.paused && Number(s) === battle.speed));
+  });
+}
+function battleBegin(speed) {
+  battle.on = true;
+  battle.speed = Number(speed) || 10;
+  battle.paused = false;
+  battle.peak = {};
+  $('battle-hud')?.classList.remove('hidden');
+  $('battle-players').innerHTML = '<span class="muted small">The armies are forming…</span>';
+  battleSpeedUi();
+  clearInterval(battle.timer);
+  battle.timer = setInterval(battlePoll, 2000);
+  battlePoll();
+}
+function battleStop() {
+  battle.on = false;
+  clearInterval(battle.timer);
+  battle.timer = null;
+  $('battle-hud')?.classList.add('hidden');
+}
+async function battlePoll() {
+  if (!battle.on) return;
+  let r;
+  try { r = await (await fetch('/api/editor/live/test/report')).json(); } catch (_) { return; }
+  if (!battle.on || !r || r.error || r.seconds === undefined) return;
+  const s = Math.floor(r.seconds);
+  $('battle-clock').textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  $('battle-kills').textContent = `${(r.kills || 0).toLocaleString()} killed`;
+  const seats = r.seats || [];
+  const rows = [];
+  const players = r.players || {};
+  const top = Math.max(1, ...Object.values(players).map((p) => p.objects || 0));
+  seats.forEach((seat, i) => {
+    const key = `Player_${i + 1}`;
+    const p = players[key] || { objects: 0, health: 0 };
+    battle.peak[key] = Math.max(battle.peak[key] || 0, p.objects || 0);
+    const out = (battle.peak[key] || 0) > 10 && (p.objects || 0) <= 6 && (p.health || 0) < 50;
+    const pct = Math.round(100 * (p.objects || 0) / top);
+    rows.push(`<div class="bp${out ? ' out' : ''}"><span class="bp-name"><i style="background:${BATTLE_COLOURS[i % 8]}"></i>P${i + 1} ${escapeHtml(seat.faction)}</span>`
+      + `<span class="bp-bar"><b style="width:${pct}%;background:${BATTLE_COLOURS[i % 8]}"></b></span>`
+      + `<span class="bp-n">${out ? 'defeated' : `${p.objects || 0}`}</span></div>`);
+  });
+  $('battle-players').innerHTML = rows.join('') || '<span class="muted small">No sides yet</span>';
+}
+async function battleSpeed(value) {
+  if (value === 'pause') battle.paused = !battle.paused;
+  else { battle.speed = Number(value); battle.paused = false; }
+  battleSpeedUi();
+  fetch('/api/editor/live/test/speed', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speed: battle.speed, paused: battle.paused }),
+  }).catch(() => {});
+}
+document.querySelectorAll('#battle-hud .bspd').forEach((b) => b.addEventListener('click', () => battleSpeed(b.dataset.speed)));
+$('battle-end')?.addEventListener('click', () => { if (engineTest.on) engineTestToggle(); });
+$('battle-start')?.addEventListener('click', () => {
+  $('view3d-battle').open = false;
+  engineTestToggle({
+    ai: $('battle-ai').value, factions: $('battle-factions').value,
+    cash: Number($('battle-cash').value), speed: Number($('battle-speed').value),
+  });
+});
+async function engineTestToggle(battle = null) {
   const h = view3d?.handle;
   if (!h || !current || engineTest.starting) return;
   const url = `/api/projects/${current.project_id}/editor/live/test`;
-  const post = (on) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
+  const post = (on, b = null) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b ? { on, battle: b } : { on }) });
   if (engineTest.on) {
     engineTestEnded();
     post(false).catch(() => {});
-    return;
+    if (!battle) return;
   }
   engineTest.starting = true;
   engineTestUi();
   h.liveHold?.(true);
   let res;
-  try { res = await (await post(true)).json(); } catch (e) { res = { test: false, reason: String(e) }; }
+  try { res = await (await post(true, battle)).json(); } catch (e) { res = { test: false, reason: String(e) }; }
   h.liveHold?.(false);
   engineTest.starting = false;
   engineTest.on = !!res.test;
   h.liveTest?.(engineTest.on);
   engineTestUi();
-  if (res.test) {
+  if (res.test && battle) {
+    battleBegin(battle.speed);
+    toast(`AI battle: ${res.players} ${battle.ai} computer players at ${battle.speed}x. The scoreboard shows how each side stands.`);
+  } else if (res.test) {
     toast(`Test mode: the game runs (${res.players} players, each on its own side). Left click or drag selects units, right click orders them; X stops, Esc lets go.`);
   } else {
     toast(`Test mode did not start: ${res.reason || res.state || 'unknown error'}`, true);
   }
 }
-$('view3d-test')?.addEventListener('click', engineTestToggle);
+$('view3d-test')?.addEventListener('click', () => engineTestToggle());
 // X (stop) and Esc (let go) reach the game wherever the focus is, but not while typing (the 3D view's own keys
 // already went: it stops them there).
 document.addEventListener('keydown', (e) => {
@@ -3499,6 +3574,11 @@ function engineLiveUi(state, detail = '') {
     if (!shown) disp.open = false;
   }
   $('view3d-test')?.classList.toggle('hidden', !shown);
+  const bt = $('view3d-battle');
+  if (bt) {
+    bt.classList.toggle('hidden', !shown);
+    if (!shown) bt.open = false;
+  }
   if (state !== 'live' && !engineTest.starting) engineTestEnded();   // the engine read the map again: the game ended
   const b = $('view3d-live');
   if (!b) return;

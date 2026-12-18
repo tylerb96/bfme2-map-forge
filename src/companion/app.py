@@ -1701,8 +1701,40 @@ def editor_live_frames():
                              headers={'Cache-Control': 'no-store'})
 
 
+class EngineBattle(BaseModel):
+    ai: Literal['easy', 'medium', 'hard', 'brutal'] = 'brutal'
+    speed: float = 10.0
+    cash: int = 2000
+    factions: Literal['mixed', 'random'] = 'mixed'
+
+
 class EngineLiveTest(BaseModel):
     on: bool = True
+    battle: EngineBattle | None = None
+
+
+class EngineTestSpeed(BaseModel):
+    speed: float = 1.0
+    paused: bool | None = None
+
+
+@app.post('/api/editor/live/test/speed')
+def editor_live_test_speed(req: EngineTestSpeed):
+    """The running test game's speed (0.5 to 20) and pause."""
+    from companion import engine_view
+    if req.speed not in engine_view.BATTLE_SPEEDS:
+        raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
+    return {'ok': engine_view.live_test_speed(req.speed, req.paused)}
+
+
+@app.get('/api/editor/live/test/report')
+def editor_live_test_report():
+    """How the running test game stands: game time, kills, each player's units and buildings, the AI's tasks."""
+    from companion import engine_view
+    try:
+        return engine_view.live_test_report()
+    except Exception as error:
+        return {'error': str(error)[:200]}
 
 
 @app.post('/api/projects/{project_id}/editor/live/test')
@@ -1724,12 +1756,17 @@ def project_editor_live_test(project_id: str, req: EngineLiveTest):
     if not maps:
         raise HTTPException(404, 'Map file is not ready yet.')
     players = len(getattr(project.get('result'), 'starts', None) or []) or 2
+    battle = req.battle.model_dump() if req.battle else None
+    if battle and battle['speed'] not in engine_view.BATTLE_SPEEDS:
+        raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
+    if battle and not 500 <= battle['cash'] <= 100000:
+        raise HTTPException(400, 'Starting cash is 500 to 100,000.')
     try:
-        seconds = engine_view.live_test(maps[0], on=True, players=players)
+        seconds = engine_view.live_test(maps[0], on=True, players=players, battle=battle)
     except Exception as error:
         return {'test': False, 'state': 'failed', 'reason': str(error)[:320]}
     project['_live_signature'] = None            # the engine started again: the next live open reads the map whole
-    return {'test': True, 'seconds': round(seconds or 0, 1), 'players': players}
+    return {'test': True, 'seconds': round(seconds or 0, 1), 'players': players, 'battle': bool(battle)}
 
 
 class EngineLiveInput(BaseModel):

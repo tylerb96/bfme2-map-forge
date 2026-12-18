@@ -829,11 +829,44 @@
                       </div>
                     </details>
                     <button type="button" id="view3d-test" class="ghost small-btn live-btn hidden" title="Run the map as a game in the engine: left click or drag selects units, right click moves them or attacks (Shift: a waypoint), X stops, Esc lets go; the AI's paths are drawn. Middle drag and the wheel move the camera">&#9876; Test</button>
+                    <details id="view3d-battle" class="live-display hidden">
+                      <summary class="ghost small-btn" title="Watch the computer players fight a whole game on this map, up to 20 times as fast">&#9881; AI battle &#9662;</summary>
+                      <div class="live-display-menu battle-menu" role="group" aria-label="AI battle">
+                        <label class="live-display-q">AI
+                          <select id="battle-ai"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="brutal" selected>Brutal</option></select>
+                        </label>
+                        <label class="live-display-q">Factions
+                          <select id="battle-factions"><option value="mixed" selected>One of each in turn</option><option value="random">Random</option></select>
+                        </label>
+                        <label class="live-display-q">Starting cash
+                          <select id="battle-cash"><option value="1000">1,000</option><option value="2000" selected>2,000</option><option value="5000">5,000</option><option value="10000">10,000</option></select>
+                        </label>
+                        <label class="live-display-q">Speed
+                          <select id="battle-speed"><option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option><option value="20">20x</option></select>
+                        </label>
+                        <p class="muted small" style="margin:.2rem 0 0;max-width:16rem">Every fortress gets a computer player, each on its own side; they build, gather and fight as in a skirmish.</p>
+                        <button type="button" id="battle-start" class="primary small-btn">Start the battle</button>
+                      </div>
+                    </details>
                     <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Game engine view</button>
                     <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
                     <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
                     <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
+                  </div>
+                  <div id="battle-hud" class="battle-hud hidden" aria-live="polite">
+                    <div class="battle-hud-head">
+                      <strong>AI battle</strong>
+                      <span id="battle-clock" class="battle-clock">0:00</span>
+                      <span class="battle-speeds" role="group" aria-label="Game speed">
+                        <button type="button" class="bspd" data-speed="pause" title="Pause / resume">&#10073;&#10073;</button>
+                        <button type="button" class="bspd" data-speed="1">1x</button><button type="button" class="bspd" data-speed="4">4x</button>
+                        <button type="button" class="bspd" data-speed="10">10x</button><button type="button" class="bspd" data-speed="20">20x</button>
+                      </span>
+                      <span id="battle-kills" class="muted small"></span>
+                      <button type="button" id="battle-end" class="ghost small-btn">End</button>
+                    </div>
+                    <div id="battle-players" class="battle-players"></div>
                   </div>
                   <div id="ed3d-toolbar" class="ed3d-toolbar hidden" role="toolbar" aria-label="3D Builder viewport tools">
                     <button type="button" id="ed3d-cam-toggle" class="ghost small-btn" title="Switch between Tool Mode (left-click edits) and Orbit Camera Mode (left-drag pans)">&#9874; Tool Mode</button>
@@ -986,11 +1019,11 @@
               </div>
 
               <nav class="tabs ed-tabs" role="tablist">
-                <button type="button" class="edtab active" data-edtab="objects">Objects &amp; AI</button>
-                <button type="button" class="edtab" data-edtab="sculpt">Sculpt &amp; Stamps</button>
-                <button type="button" class="edtab" data-edtab="foliage">Foliage &amp; Erase</button>
-                <button type="button" class="edtab" data-edtab="scenes">Scenes &amp; Assets</button>
-                <button type="button" class="edtab" data-edtab="world">World &amp; Relocate</button>
+                <button type="button" class="edtab active" data-edtab="objects" title="Objects &amp; AI: fortresses, sites, lairs, farms, fix-ups, waypoints">Objects</button>
+                <button type="button" class="edtab" data-edtab="sculpt" title="Sculpt &amp; Stamps: raise, lower, smooth, passes, ramps, rivers, landforms">Sculpt</button>
+                <button type="button" class="edtab" data-edtab="foliage" title="Foliage &amp; Erase: trees, shrubs, rocks, ground cover">Foliage</button>
+                <button type="button" class="edtab" data-edtab="scenes" title="Scenes &amp; Assets: villages, camps, ruins, single objects">Scenes</button>
+                <button type="button" class="edtab" data-edtab="world" title="World &amp; Relocate: water, weather, light, sound, moving land">World</button>
               </nav>
 
               <div class="ed-body">

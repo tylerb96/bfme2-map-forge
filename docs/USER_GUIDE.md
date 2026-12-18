@@ -697,7 +697,7 @@ from then on: **Install** puts it into the game.
 
 ### The tools
 
-**Objects & AI**
+**Objects** tab (gameplay objects and the AI)
 - **Select / Drag** - click a fortress, outpost, inn, port, lair, farm site, bridge or scene to see
   it, drag it somewhere else (it's checked before it moves), Q/E to turn it, Delete to remove it.
 - **Add gameplay object** - an Outpost, Inn, Signal Fire, Port (it snaps to the nearest shore where a
@@ -731,7 +731,7 @@ from then on: **Install** puts it into the game.
   only the players' starts (which stay with their fortresses) and Gollum's spawn points. The card lists
   yours, each with a remove button.
 
-**Sculpt & Stamps**
+**Sculpt** tab (sculpting and landform stamps)
 - **Ground brushes** - *Raise*, *Lower*, *Smooth*, *Flatten*, *Mound*, *Water* (dig down below the
   water), *Block* (make ground impassable) and *Open* (make it passable again).
 - **Bridges, ramps, passes and roads** - *Add Bridge*: drag from one bank to the other (or click one bank,
@@ -755,13 +755,13 @@ from then on: **Install** puts it into the game.
   **Fortified pocket** - a ring of high ground with one way in, its walls as thick and its gateway as wide
   as you set (drag to aim the gateway, or turn it with the wheel).
 
-**Foliage & Erase**
+**Foliage** tab (foliage and the eraser)
 - **Trees**, **Shrubs & grass**, **Rocks** - paint woods, undergrowth and rocks from the region you
   pick; **Global map frequency** thins or thickens them over the whole map.
 - **Erase brush** - takes away only the kinds you tick: trees, shrubs, rocks, props, roads, farm sites or
   bridges.
 
-**Scenes & Assets**
+**Scenes** tab (scenes and single assets)
 - **Scene stamper** - set down a whole scene (a farmstead, a camp, a ruin, a battlefield...) of the
   culture you choose.
 - **Landmarks & single assets** - search the game's buildings, statues, trees and rocks by name or
@@ -778,7 +778,7 @@ from then on: **Install** puts it into the game.
   click, heard as far as the slider says (or the game's own distance). While placing, the plan shows the
   map's point sounds and their ranges; Inspect objects moves or removes them.
 
-**World & Relocate**
+**World** tab (water, weather, light and moving land)
 - **Move island** - pick up an island and set it down elsewhere, its ports with it.
 - **Sun & light** - a preset (dawn, morning, noon, afternoon, dusk, night) or the sun's bearing and
   height and the colours of the sunlight and the shade. The 3D view shows it at once; **Apply** writes it
@@ -828,6 +828,14 @@ corner pauses the game, changes its speed and shows the **Paths** the units' AI 
 it waits for the pathfinder, red when it's blocked). The middle mouse button and the wheel still move the
 camera. The first test of a map, or after an edit, starts the engine again with the map packed for the
 game (20 seconds to a minute). **End test** goes back; an edit also ends it.
+
+**AI battle** (beside Test) lets the computer play the map against itself, to see how it plays. Every
+fortress gets a computer player (Easy, Medium, Hard or **Brutal**), each on its own side, with the
+factions in turn or at random and the starting cash you choose. They build, gather, take outposts
+and attack as in a skirmish. Watch at 1x, 4x, 10x or 20x. 20x is reached with two players; with six or
+more it runs about half that on a typical PC. The scoreboard shows the game time, how many have
+fallen, and each side's strength (its units and buildings), with **defeated** when a side is wiped
+out. **End** goes back to the map. The battle runs on a copy in the engine; your map is not changed.
 
 **Game engine view** (in the same bar, beside Whole map, Go to base and Full
 window) takes a picture of the map as the game engine itself draws

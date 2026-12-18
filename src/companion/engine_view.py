@@ -238,10 +238,26 @@ def test_copy(map_path, folder):
     return copy, max(2, len(starts))
 
 
-def live_test(map_path, on=True, players=2):
+BATTLE_FACTIONS = ('Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Wild')
+BATTLE_SPEEDS = (0.5, 1.0, 2.0, 4.0, 10.0, 20.0)     # test_mode.gd SPEEDS
+
+
+def battle_seats(players, ai='brutal', factions='mixed', seed=0):
+    """An AI battle's seats: every start a computer player of the level asked, each on its own side; the
+    factions in turn (mixed) or drawn (random, from the seed)."""
+    import random
+    rng = random.Random(seed)
+    n = max(2, min(8, int(players or 2)))
+    return [dict(faction=(rng.choice(BATTLE_FACTIONS) if factions == 'random' else BATTLE_FACTIONS[i % len(BATTLE_FACTIONS)]),
+                 ai=ai, team=-1) for i in range(n)]
+
+
+def live_test(map_path, on=True, players=2, battle=None):
     """Test mode under the live picture: the map run as a game (PictureServer.test; the engine starts again with
-    the map packed when it changed since the last test, as long as a first start), or ended. Returns the seconds
-    the game took to load (on), None (off)."""
+    the map packed when it changed since the last test, as long as a first start), or ended. `battle`
+    ({ai, speed, cash, factions}): a skirmish started as the game starts one, every fortress a computer player of
+    that level, the game at that speed (an AI battle to watch); else a small army at each fortress to order about.
+    Returns the seconds the game took to load (on), None (off)."""
     with _serve:
         srv = _open_server()
         try:
@@ -249,8 +265,19 @@ def live_test(map_path, on=True, players=2):
                 if srv.alive():
                     srv.test_off()
                 return None
-            copy, players = test_copy(map_path, Path(map_path).parent / 'test')
-            seconds = srv.test(copy, test_slots(players), size=_live['size'])
+            if battle:
+                import random
+                from mapworkshop.native import openbfme
+                seed = random.randrange(1, 1 << 30)
+                seats = battle_seats(players, battle.get('ai', 'brutal'), battle.get('factions', 'mixed'), seed)
+                message = openbfme.skirmish_message(Path(map_path).stem, seats, seed, battle.get('cash', 2000))
+                seconds = srv.test(Path(map_path), [], size=_live['size'], options={'skirmish': message},
+                                   speed=battle.get('speed', 10.0))
+                _live['battle'] = dict(seats=seats, speed=battle.get('speed', 10.0))
+            else:
+                copy, players = test_copy(map_path, Path(map_path).parent / 'test')
+                seconds = srv.test(copy, test_slots(players), size=_live['size'])
+                _live['battle'] = None
             if _live['views'] or _live['quality']:
                 srv.views(_live['views'], _live['quality'])
             srv.stream(True, _live['size'], LIVE_FPS, LIVE_QUALITY, _on_frame)
@@ -261,6 +288,31 @@ def live_test(map_path, on=True, players=2):
         finally:
             _server['used'] = time.monotonic()
             _idle_close_later()
+
+
+def live_test_speed(speed, paused=None):
+    """The test game's speed (BATTLE_SPEEDS) and pause. False when the engine isn't open."""
+    srv = _server['srv']
+    if srv is None or not srv.alive():
+        return False
+    _server['used'] = time.monotonic()
+    srv.test_speed(speed, paused)
+    if _live.get('battle'):
+        _live['battle']['speed'] = float(speed)
+    return True
+
+
+def live_test_report():
+    """How the test game stands (PictureServer.test_report), with the battle's seats; {} when none runs."""
+    with _serve:
+        srv = _server['srv']
+        if srv is None or not srv.alive():
+            return {}
+        _server['used'] = time.monotonic()
+        report = srv.test_report()
+    if report and _live.get('battle'):
+        report['seats'] = _live['battle']['seats']
+    return report
 
 
 def live_input(events):
