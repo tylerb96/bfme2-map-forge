@@ -922,10 +922,15 @@ def main():
             set_range('#ed-stamp-radius', 300)
             set_range('#ed-stamp-int', 110)
             page.click('#ed-landform-grid button[data-lf="canyon"]')
+            # the edit count before the drag: the tool's own hint already names the canyon, so the wait below waits
+            # for the edit itself (under load the bridge clicks otherwise land while the canyon is still being cut)
+            edits_before = page.evaluate("() => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(s => s.edit_count)")
             page.mouse.move(ed_box['x'] + ed_box['width'] * 0.35, ed_box['y'] + ed_box['height'] * 0.60)
             page.mouse.down()
             page.mouse.move(ed_box['x'] + ed_box['width'] * 0.65, ed_box['y'] + ed_box['height'] * 0.68, steps=6)
             page.mouse.up()
+            page.wait_for_function("(n) => fetch(`/api/projects/${current.project_id}/editor/state`).then(r => r.json()).then(s => s.edit_count > n)",
+                                   arg=edits_before, timeout=60000, polling=500)
             page.wait_for_function("() => document.querySelector('#ed-status-msg').textContent.toLowerCase().includes('canyon') && !document.querySelector('#ed-busy-dot').offsetParent",
                                    timeout=25000)
             check('Add -> Canyon integrates a localized canyon onto the map from a Plan drag',
