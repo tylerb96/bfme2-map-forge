@@ -687,7 +687,9 @@ editor off if you'd rather not have it.
 - **Select / Drag** - click a fortress, outpost, inn, port, lair, farm site, bridge or scene to see
   it, drag it somewhere else (it's checked before it moves), Q/E to turn it, Delete to remove it.
 - **Add gameplay object** - an Outpost, Inn, Signal Fire, Port (it snaps to the nearest shore where a
-  ship can land), AI farm site, Fortress, or a creep lair of the kind you pick.
+  ship can land), AI farm site, Fortress, or a creep lair of the kind you pick. A new **Fortress** (up to
+  8) gets its yard levelled and its own AI farm sites; select a fortress and click **Remove fortress** to
+  take it away (a map keeps at least 2, and the other players are numbered again 1, 2, 3...).
 - **AI economy refit** - gives every base the number of AI farm sites you choose, fitted round its
   fortress (useful on custom maps whose computer players build too few farms).
 - **Inspect objects** - every other object on the map: trees, rocks, buildings, props, sounds. Click one
@@ -789,6 +791,15 @@ downloads cancels. An engine from an older Map Forge says **Update the game engi
 **Roads** and **Starting positions**, and its **Quality** (Very Low to Ultra High). Shadows, grass,
 weather and cloud shadows start on at High, as the game draws the map; lower the Quality or switch
 shadows and grass off if the engine view is slow on your PC. The choices are remembered.
+
+**Test** (beside Display) runs the map as a game in the engine, so you can see how armies move on it
+without starting BFME2. Every player gets their starting army, each on their own side. Left click a
+unit or drag a box to select (Shift adds), right click the ground to move there or an enemy to attack
+it (Shift+right click adds a waypoint), **X** stops them and **Esc** lets go. The engine's panel in the
+corner pauses the game, changes its speed and shows the **Paths** the units' AI follows (orange while
+it waits for the pathfinder, red when it's blocked). The middle mouse button and the wheel still move the
+camera. The first test of a map, or after an edit, starts the engine again with the map packed for the
+game (20 seconds to a minute). **End test** goes back; an edit also ends it.
 
 **Game engine view** (in the same bar, beside Whole map, Go to base and Full
 window) takes a picture of the map as the game engine itself draws
