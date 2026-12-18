@@ -3166,6 +3166,8 @@ label.check input { accent-color: var(--gold); width: 1rem; height: 1rem; }
 .ed-bud b { color: var(--text); }
 .ed-bud.over { border-color: var(--bad); color: #ff9a94; }
 .ed-bud.over b { color: #ff7a70; }
+.ed-bud.near { border-color: rgba(224, 168, 58, .6); }
+.ed-bud.near b { color: #e8b75a; }
 
 /* Editor Workbench (Right Panel) */
 .editor-workbench {

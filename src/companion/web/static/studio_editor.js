@@ -876,21 +876,23 @@
     // Budgets
     const bud = edState.budgets || {};
     const tEl = $('ed-bud-trees'), sEl = $('ed-bud-shrubs');
-    if (tEl) {
-      tEl.textContent = bud.trees ?? 0;
-      tEl.parentElement.classList.toggle('over', (bud.trees || 0) >= 1120);
-    }
-    if (sEl) {
-      sEl.textContent = bud.shrubs ?? 0;
-      sEl.parentElement.classList.toggle('over', (bud.shrubs || 0) >= 1850);
-    }
+    // red once the game drops some (at its limit), amber close to it: a forged map fills to about 95% on purpose
+    const mark = (el, n, cap) => {
+      if (!el) return;
+      el.textContent = n;
+      el.parentElement.classList.toggle('over', n >= cap);
+      el.parentElement.classList.toggle('near', n < cap && n >= cap * 0.9);
+    };
+    mark(tEl, bud.trees || 0, bud.tree_cap || 1200);
+    mark(sEl, bud.shrubs || 0, bud.shrub_cap || 2000);
     const folBud = $('ed-fol-budgets');
     if (folBud) {
       const tPct = Math.min(100, Math.round(((bud.trees || 0) / (bud.tree_cap || 1200)) * 100));
       const sPct = Math.min(100, Math.round(((bud.shrubs || 0) / (bud.shrub_cap || 2000)) * 100));
+      const tint = (pct, ok) => (pct >= 100 ? '#d9534f' : pct >= 90 ? '#e0a83a' : ok);
       folBud.innerHTML = `
-        <div class="ed-meter"><span>Trees (${bud.trees || 0} / ${bud.tree_cap || 1200})</span><div class="ed-bar"><i style="width:${tPct}%;background:${tPct > 90 ? '#d9534f' : '#58a65c'}"></i></div></div>
-        <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${sPct > 90 ? '#d9534f' : '#d49a38'}"></i></div></div>`;
+        <div class="ed-meter"><span>Trees (${bud.trees || 0} / ${bud.tree_cap || 1200})</span><div class="ed-bar"><i style="width:${tPct}%;background:${tint(tPct, '#58a65c')}"></i></div></div>
+        <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${tint(sPct, '#58a65c')}"></i></div></div>`;
     }
 
     // Global Scenery Frequency sliders (Trees, Shrubs, Rocks)
