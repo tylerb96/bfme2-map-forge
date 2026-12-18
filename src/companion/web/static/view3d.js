@@ -242,6 +242,49 @@ function waterGeometry(scene, heights, level) {
   return geo;
 }
 
+// A water area of its own (a falls' tarn, the editor's lake or pond): the cells inside its outline at its level.
+function poolGeometry(scene, heights, level, points) {
+  const { step, columns, rows } = scene.mesh;
+  const toC = (x) => x / 10 / step + scene.border / step;          // world x/y -> mesh column/row
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const c0 = Math.max(0, Math.floor(toC(x0)) - 1), c1 = Math.min(columns - 1, Math.ceil(toC(x1)) + 1);
+  const r0 = Math.max(0, Math.floor(toC(y0)) - 1), r1 = Math.min(rows - 1, Math.ceil(toC(y1)) + 1);
+  if (c1 <= c0 || r1 <= r0) return null;
+  const inside = (x, y) => {
+    let on = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const [xi, yi] = points[i], [xj, yj] = points[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on;
+    }
+    return on;
+  };
+  const cols = c1 - c0 + 1;
+  const pos = new Float32Array(cols * (r1 - r0 + 1) * 3);
+  const depth = new Float32Array(cols * (r1 - r0 + 1));
+  for (let r = r0, k = 0, j = 0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++, k += 3, j++) {
+      pos[k] = (c * step - scene.border) * 10; pos[k + 1] = level; pos[k + 2] = -(r * step - scene.border) * 10;
+      depth[j] = level - heights[r * columns + c];
+    }
+  }
+  const index = [];
+  for (let r = r0; r < r1; r++) {
+    for (let c = c0; c < c1; c++) {
+      const wx = ((c + 0.5) * step - scene.border) * 10, wy = ((r + 0.5) * step - scene.border) * 10;
+      if (!inside(wx, wy)) continue;
+      const a = (r - r0) * cols + (c - c0), b = a + 1, d = a + cols, e = d + 1;
+      if (depth[a] > -3 || depth[b] > -3 || depth[d] > -3 || depth[e] > -3) index.push(a, b, d, b, e, d);
+    }
+  }
+  if (!index.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
+  geo.setIndex(index);
+  return geo;
+}
+
 function instanced(geometry, material, items, heightAt, lift = 0) {
   if (!items.length) return null;
   const mesh = new THREE.InstancedMesh(geometry, material, items.length);
@@ -607,8 +650,15 @@ class RtsCamera {
     let drag = null;
     let toolDown = false;
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    let testDown = null;            // Test mode: the button held down, its events going to the engine's game
     dom.addEventListener('pointerdown', (e) => {
       dom.focus();
+      if (this.testInput && (e.button === 0 || e.button === 2)) {
+        testDown = e.button;
+        dom.setPointerCapture(e.pointerId);
+        this.testInput({ kind: 'button', button: e.button === 0 ? 1 : 2, pressed: true, shift: e.shiftKey }, e);
+        return;
+      }
       const useCamera = !this.editorMode || this.cameraOnly || e.button === 2 || e.button === 1 || this.spaceHeld || e.altKey;
       if (!useCamera && e.button === 0 && this.toolCallbacks?.onPointerDown) {
         toolDown = true;
@@ -619,11 +669,15 @@ class RtsCamera {
       drag = {
         x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: 0,
         button: e.button,
-        turn: e.button === 2 || (e.shiftKey && !this.editorMode) || (e.altKey && e.button === 0),
+        turn: e.button === 2 || (this.testInput && e.button === 1) || (e.shiftKey && !this.editorMode) || (e.altKey && e.button === 0),
       };
       dom.setPointerCapture(e.pointerId);
     });
     dom.addEventListener('pointermove', (e) => {
+      if (testDown !== null) {
+        if (testDown === 0) this.testInput?.({ kind: 'motion' }, e);
+        return;
+      }
       if (toolDown) {
         this.toolCallbacks?.onPointerMove?.(e);
         return;
@@ -645,6 +699,12 @@ class RtsCamera {
       }
     });
     const end = (e) => {
+      if (testDown !== null) {
+        const b = testDown;
+        testDown = null;
+        this.testInput?.({ kind: 'button', button: b === 0 ? 1 : 2, pressed: false, shift: e.shiftKey }, e);
+        return;
+      }
       if (toolDown) {
         toolDown = false;
         this.toolCallbacks?.onPointerUp?.(e);
@@ -656,7 +716,7 @@ class RtsCamera {
       drag = null;
     };
     dom.addEventListener('pointerup', end);
-    dom.addEventListener('pointercancel', () => { toolDown = false; drag = null; });
+    dom.addEventListener('pointercancel', () => { toolDown = false; drag = null; testDown = null; });
     dom.addEventListener('pointerleave', () => { if (this.editorMode && !toolDown) this.toolCallbacks?.onPointerLeave?.(); });
     dom.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -668,6 +728,11 @@ class RtsCamera {
       this.apply();
     }, { passive: false });
     dom.addEventListener('keydown', (e) => {
+      if (this.testInput && (e.key === 'Escape' || e.key.toLowerCase() === 'x') && !e.ctrlKey && !e.metaKey) {
+        this.testInput({ kind: 'key', key: e.key === 'Escape' ? 'Escape' : 'X', pressed: true }, null);
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
       if (e.key === 'Escape') return;
       if (this.editorMode) {
         if (e.code === 'Space') { this.spaceHeld = true; dom.classList.add('pan-cursor'); e.preventDefault(); return; }
@@ -741,7 +806,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
   const emptyOverlay = makeEmptyTexture();
   let overlayTexture = null;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const canvas = renderer.domElement;
@@ -789,8 +854,11 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     glslVersion: THREE.GLSL3, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
     uniforms: waterUniforms, transparent: true, depthWrite: false,
   });
+  let pools = [];
   function rebuildWater() {
     if (water) { world.remove(water); water.geometry.dispose(); water = null; }
+    for (const p of pools) { world.remove(p); p.geometry.dispose(); }
+    pools = [];
     if (scene.water !== null && scene.water !== undefined) {
       const geo = waterGeometry(scene, heights, scene.water);
       if (geo) {
@@ -798,6 +866,14 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
         water.renderOrder = 2;
         world.add(water);
       }
+    }
+    for (const pool of scene.pools || []) {
+      const geo = poolGeometry(scene, heights, pool.level, pool.points);
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, waterMat);
+      mesh.renderOrder = 2;
+      world.add(mesh);
+      pools.push(mesh);
     }
   }
   rebuildWater();
@@ -833,6 +909,230 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
   world.add(w3dGhostGroup);
   let w3dGhostKey = '';
   let w3dGhostReq = 0;
+
+  // ---------------------------------------------------------------- the live engine picture
+  // With the game engine installed, the engine draws the map (its frames streamed by the app, engine_view.live_*)
+  // and this view draws only the tools over it: the land and objects go into the depth buffer unseen, so the brush,
+  // ghosts and handles still hide behind hills, then the tool groups are drawn on top. Each frame comes back with the
+  // number of the camera it was drawn from, and the tools are drawn with that same camera, so they sit on the picture
+  // exactly even while the camera moves (the picture is about 75 ms behind the mouse).
+  // While the engine reads the map again after an edit, this view's own drawing shows instead (live.showing false).
+  const liveCanvas = document.createElement('canvas');
+  liveCanvas.className = 'view3d-live hidden';
+  container.appendChild(liveCanvas);                 // after the 3D canvas; CSS keeps it underneath
+  const liveCtx = liveCanvas.getContext('2d');
+  const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+  const overlayCam = camera.clone();
+  const live = {
+    on: false, showing: false, cams: new Map(), n: 0, sentKey: '', sending: false, again: false,
+    frameCam: null, decoding: false, waiting: null, lastFrame: 0, received: 0, minFrame: 0, blocked: false,
+    controller: null, onState: null,
+  };
+  function liveState(state, detail = '') { live.onState?.(state, detail); }
+  function liveSize() {
+    const w = Math.max(320, Math.min(2560, Math.round(container.clientWidth || 1280)));
+    const h = Math.max(200, Math.min(1600, Math.round(container.clientHeight || 800)));
+    return [w, h];
+  }
+  function liveShow(on) {
+    if (live.showing === on) return;
+    live.showing = on;
+    liveCanvas.classList.toggle('hidden', !on);
+    renderer.setClearColor(0x000000, on ? 0 : 1);
+    dirty = true;
+    liveState(on ? 'live' : (live.on ? 'catching-up' : 'off'));
+  }
+  // The camera as the engine takes it: eye and target in map coordinates, the field of view across.
+  function liveCamera() {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const p = camera.position;
+    const t = p.clone().addScaledVector(dir, Math.max(100, rts.distance || 1000));
+    const hfov = 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * 180 / Math.PI;
+    return { eye: [p.x, -p.z, p.y], target: [t.x, -t.z, t.y], fov: hfov, near: camera.near, far: camera.far };
+  }
+  function liveSendCamera() {
+    if (!live.on) return;
+    const c = liveCamera();
+    const [w, h] = liveSize();
+    const key = JSON.stringify([c, w, h]);
+    if (key === live.sentKey) return;
+    if (live.sending) { live.again = true; return; }
+    live.sentKey = key;
+    live.n += 1;
+    live.cams.set(live.n, { pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov,
+                            aspect: camera.aspect, near: camera.near, far: camera.far });
+    if (live.cams.size > 240) live.cams.delete(live.cams.keys().next().value);
+    live.sending = true;
+    fetch('/api/editor/live/camera', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ n: live.n, ...c, width: w, height: h }),
+    }).then((r) => r.json()).then((j) => { if (!j.live && live.on && !live.blocked) { liveShow(false); liveState('lost'); } })
+      .catch(() => {})
+      .finally(() => { live.sending = false; if (live.again) { live.again = false; liveSendCamera(); } });
+  }
+  async function liveRead() {
+    while (live.on) {
+      const controller = live.controller = new AbortController();
+      try {
+        const res = await fetch('/api/editor/live/frames', { cache: 'no-store', signal: controller.signal });
+        if (!res.ok || !res.body) throw new Error(String(res.status));
+        const reader = res.body.getReader();
+        let buf = new Uint8Array(0);
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done || !live.on) break;
+          const joined = new Uint8Array(buf.length + value.length);
+          joined.set(buf); joined.set(value, buf.length);
+          buf = joined;
+          for (;;) {
+            if (buf.length < 4) break;
+            const hl = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0);
+            if (buf.length < 4 + hl) break;
+            const header = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl)));
+            const end = 4 + hl + header.bytes;
+            if (buf.length < end) break;
+            liveFrame(header, buf.slice(4 + hl, end));
+            buf = buf.slice(end);
+          }
+        }
+      } catch (_) {
+        if (!live.on) return;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+  }
+  function liveFrame(header, jpeg) {
+    live.received = Math.max(live.received, header.n);
+    if (live.blocked || header.n <= live.minFrame) return;     // drawn before the map was read again
+    live.waiting = { header, jpeg };
+    if (live.decoding) return;
+    const next = () => {
+      const job = live.waiting;
+      live.waiting = null;
+      if (!job || !live.on) { live.decoding = false; return; }
+      live.decoding = true;
+      createImageBitmap(new Blob([job.jpeg], { type: 'image/jpeg' })).then((bitmap) => {
+        if (live.blocked || job.header.n <= live.minFrame || !live.on) { bitmap.close(); return; }   // an edit since
+        if (liveCanvas.width !== bitmap.width || liveCanvas.height !== bitmap.height) {
+          liveCanvas.width = bitmap.width; liveCanvas.height = bitmap.height;
+        }
+        liveCtx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        live.lastFrame = job.header.n;
+        live.frameCam = live.cams.get(job.header.camera) || live.frameCam;
+        liveShow(true);
+        dirty = true;
+      }).catch(() => {}).finally(next);
+    };
+    next();
+  }
+  // The tools over the engine's picture, with the camera its frame was drawn from.
+  function liveRender() {
+    const c = live.frameCam;
+    if (c) {
+      overlayCam.position.copy(c.pos); overlayCam.quaternion.copy(c.quat);
+      overlayCam.fov = c.fov; overlayCam.aspect = c.aspect; overlayCam.near = c.near; overlayCam.far = c.far;
+      overlayCam.updateProjectionMatrix(); overlayCam.updateMatrixWorld();
+    }
+    const cam = c ? overlayCam : camera;
+    const background = world.background;
+    world.background = null;
+    renderer.autoClear = false;
+    renderer.clear();
+    const tools = [editorGroup, w3dGhostGroup];
+    const toolsShown = tools.map((g) => g.visible);
+    tools.forEach((g) => { g.visible = false; });
+    world.overrideMaterial = depthOnly;
+    renderer.render(world, cam);
+    world.overrideMaterial = null;
+    const others = world.children.filter((o) => !tools.includes(o));
+    const othersShown = others.map((o) => o.visible);
+    others.forEach((o) => { if (!o.isLight) o.visible = false; });
+    tools.forEach((g, i) => { g.visible = toolsShown[i]; });
+    renderer.render(world, cam);
+    others.forEach((o, i) => { o.visible = othersShown[i]; });
+    renderer.autoClear = true;
+    world.background = background;
+  }
+  // Open the live picture on this map (projectId): the engine started or the map read again (an edit). Resolves
+  // {live, reason, ...} from the app; the picture shows from its first frame.
+  async function liveOpen(projectId, onState) {
+    if (onState) live.onState = onState;
+    const [w, h] = liveSize();
+    const wasOn = live.on;
+    live.on = true;
+    live.blocked = true;                              // the old map's frames, until the engine has read the new one
+    if (live.showing) liveShow(false);
+    liveState(wasOn ? 'catching-up' : 'starting');
+    live.sentKey = '';
+    liveSendCamera();
+    let res;
+    try {
+      res = await fetch(`/api/projects/${projectId}/editor/live/open`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ width: w, height: h }),
+      }).then((r) => r.json());
+    } catch (e) { res = { live: false, reason: String(e) }; }
+    live.minFrame = live.received + 6;                // frames still on their way were drawn before it
+    live.blocked = false;
+    if (!res.live) { liveClose(); liveState('failed', res.reason || ''); return res; }
+    live.sentKey = '';
+    liveSendCamera();
+    if (!wasOn) liveRead();
+    return res;
+  }
+  // Test mode (the map run as a game in the engine): the page's mouse and keys go to the engine in the live
+  // picture's pixels; motion only while the left button is down (a selection box), at most every 40 ms.
+  const test = { on: false, motion: null, timer: 0 };
+  function testPost(events) {
+    fetch('/api/editor/live/input', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }) }).catch(() => {});
+  }
+  function testAt(e) {
+    const r = canvas.getBoundingClientRect();
+    const [w, h] = liveCanvas.width && liveCanvas.height ? [liveCanvas.width, liveCanvas.height] : liveSize();
+    return { x: Math.round(((e.clientX - r.left) * w) / Math.max(1, r.width)),
+             y: Math.round(((e.clientY - r.top) * h) / Math.max(1, r.height)) };
+  }
+  function testInput(ev, e) {
+    if (!test.on) return;
+    const at = e ? testAt(e) : {};
+    if (ev.kind === 'motion') {
+      test.motion = { ...ev, ...at };
+      if (!test.timer) {
+        test.timer = setTimeout(() => { test.timer = 0; if (test.motion) testPost([test.motion]); test.motion = null; }, 40);
+      }
+      return;
+    }
+    const events = [];
+    if (test.motion) { events.push(test.motion); test.motion = null; }
+    events.push({ ...ev, ...at });
+    if (ev.kind === 'key') events.push({ ...ev, pressed: false });
+    testPost(events);
+  }
+  function liveTest(on) {
+    test.on = !!on;
+    if (rts) rts.testInput = test.on ? testInput : null;
+    canvas.classList.toggle('test-cursor', test.on);
+  }
+  // While the engine starts again (Test mode on a map packed anew): its frames and its "not live" answers wait.
+  function liveHold(on) {
+    if (on) { live.blocked = true; return; }
+    live.minFrame = live.received + 6;
+    live.blocked = false;
+    live.sentKey = '';
+    liveSendCamera();
+  }
+  function liveClose() {
+    liveTest(false);
+    const wasOn = live.on;
+    live.on = false;
+    live.controller?.abort();
+    liveShow(false);
+    liveCanvas.classList.add('hidden');
+    if (wasOn) fetch('/api/editor/live/stop', { method: 'POST' }).catch(() => {});
+    liveState('off');
+  }
 
   // Hover labels for bases, lairs and sites
   const tip = document.createElement('div');
@@ -881,6 +1181,21 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     }
   });
   canvas.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+
+  // The sun on the ground, the water and the objects (a reloaded scene's, or the editor's lighting preview).
+  function applySun(sun) {
+    const nextSun = toThree(sun.terrain.direction).multiplyScalar(-1).normalize();
+    terrainMat.uniforms.sunDir.value.copy(nextSun);
+    terrainMat.uniforms.ambient.value.set(...sun.terrain.ambient);
+    terrainMat.uniforms.diffuse.value.set(...sun.terrain.diffuse);
+    waterUniforms.sunDir.value.copy(nextSun);
+    waterUniforms.ambient.value.set(...sun.terrain.ambient);
+    waterUniforms.diffuse.value.set(...sun.terrain.diffuse);
+    objSun.color.set(...sun.objects.diffuse);
+    objSun.position.copy(toThree(sun.objects.direction).multiplyScalar(-1));
+    objAmb.color.set(...sun.objects.ambient);
+    dirty = true;
+  }
 
   // Raycaster for 3D Builder terrain & water picking
   const raycaster = new THREE.Raycaster();
@@ -1255,16 +1570,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     world.background = nextFogCol.clone().lerp(new THREE.Color(0.55, 0.65, 0.78), scene.fog.name === 'underground' ? 0 : 0.35);
     world.fog.color.copy(nextFogCol);
     fogUniforms.fogColor.value.copy(nextFogCol);
-    const nextSun = toThree(scene.sun.terrain.direction).multiplyScalar(-1).normalize();
-    terrainMat.uniforms.sunDir.value.copy(nextSun);
-    terrainMat.uniforms.ambient.value.set(...scene.sun.terrain.ambient);
-    terrainMat.uniforms.diffuse.value.set(...scene.sun.terrain.diffuse);
-    waterUniforms.sunDir.value.copy(nextSun);
-    waterUniforms.ambient.value.set(...scene.sun.terrain.ambient);
-    waterUniforms.diffuse.value.set(...scene.sun.terrain.diffuse);
-    objSun.color.set(...scene.sun.objects.diffuse);
-    objSun.position.copy(toThree(scene.sun.objects.direction).multiplyScalar(-1));
-    objAmb.color.set(...scene.sun.objects.ambient);
+    applySun(scene.sun);
 
     // Rebuild water, objects, roads, bridges, and markers
     rebuildWater();
@@ -1359,7 +1665,9 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     const dt = Math.min((t - last) / 1000 || 0, 0.1);
     last = t;
     rts.tick(dt);
-    if (water) { waterUniforms.time.value = t / 1000; dirty = true; }
+    if (live.on) liveSendCamera();
+    if (live.showing) { if (dirty) { liveRender(); dirty = false; } return; }
+    if (water || pools.length) { waterUniforms.time.value = t / 1000; dirty = true; }
     if (dirty) { renderer.render(world, camera); dirty = false; }
   };
 
@@ -1403,6 +1711,7 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     isCameraOnly() { return rts.cameraOnly; },
     pickGround,
     pickEditableObject,
+    previewSun(sun) { applySun(sun || scene.sun); },
     heightAt(x, y) { return heightAt(x, y); },
     setEditorVisuals,
     previewBrushStroke,
@@ -1411,7 +1720,15 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     setOverlay,
     setGrid,
     captureDataUrl,
+    liveOpen,
+    liveClose,
+    liveTest,
+    liveHold,
+    isTesting() { return test.on; },
+    testKey(key) { testInput({ kind: 'key', key, pressed: true }, null); },
+    isLive() { return live.on; },
     dispose() {
+      liveClose();
       handle.hide();
       observer.disconnect();
       disposeChildren(editorGroup);

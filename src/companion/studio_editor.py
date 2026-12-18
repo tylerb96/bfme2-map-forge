@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import pickle
 import math
 import random
+import functools
 import re
 import threading
 import time
@@ -475,8 +477,8 @@ def _primary_water_index(areas: list[dict]) -> int | None:
                 return i
     best_i, best_span = None, -1.0
     for i, a in enumerate(areas):
-        if 'water_height' not in a:
-            continue
+        if 'water_height' not in a or str(a.get('name', '')).startswith('EditorPond'):
+            continue                                  # the editor's ponds are never the map's own water
         pts = a.get('points') or ()
         if len(pts) >= 3:
             xs = [float(p[0]) for p in pts]
@@ -531,7 +533,15 @@ def _write_water_level(m, water_level: float | None):
             pass
     else:
         blank.add_chunk(m, 'StandingWaterAreas', version=2, data=standing_water([]))
+    others = [dict(a) for a in records(m, 'StandingWaterAreas')]
     blank.water_plane(m, 'Water', new_h, uv_speed=0.035, shader='wtr_Riv_pond.W3D')
+    if others:                                        # ponds drawn on a dry map stay when water is added
+        plane = [dict(a) for a in records(m, 'StandingWaterAreas')]
+        taken = {int(a.get('id', 0)) for a in others}
+        for a in plane:
+            if int(a.get('id', 0)) in taken:
+                a['id'] = max(taken) + 1
+        m.chunk('StandingWaterAreas').data = standing_water(plane + others)
 
 
 def _raw_mirror_points(x: float, y: float, angle: float, mode: str,
@@ -613,6 +623,12 @@ def _restore_chunk_bytes(m, chunk_name: str, data: bytes | None, default_version
         pass
 
 
+def _copy(value):
+    """A deep copy of plain data (dicts, lists, tuples, numbers, strings, arrays) through pickle: the same result
+    as copy.deepcopy, several times faster on a map's thousands of objects (undo snapshots are taken every edit)."""
+    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
+
+
 @dataclass
 class _Snapshot:
     label: str
@@ -632,6 +648,8 @@ class _Snapshot:
     lighting_bytes: bytes | None = None
     water_chunk_bytes: bytes | None = None
     profile_weights: dict | None = None
+    areas: list = field(default_factory=list)
+    wp_links: list = field(default_factory=list)
 
 
 @dataclass
@@ -661,6 +679,8 @@ class EditorSession:
     lighting_bytes: bytes | None = None
     water_chunk_bytes: bytes | None = None
     profile_weights: dict | None = None
+    areas: list = field(default_factory=list)
+    wp_links: list = field(default_factory=list)
     baseline: _Snapshot | None = None
     history_base: _Snapshot | None = None
     history: list[dict] = field(default_factory=list)
@@ -687,14 +707,16 @@ class EditorSession:
             has_water=self.has_water,
             atmosphere=self.atmosphere,
             ini=self.ini,
-            objects=copy.deepcopy(self.objects),
-            scene_groups=copy.deepcopy(self.scene_groups),
-            scenery_stash=copy.deepcopy(self.scenery_stash),
+            objects=_copy(self.objects),
+            scene_groups=_copy(self.scene_groups),
+            scenery_stash=_copy(self.scenery_stash),
             primary_region_override=self.primary_region_override,
             fords=list(self.fords),
             lighting_bytes=self.lighting_bytes,
             water_chunk_bytes=self.water_chunk_bytes,
             profile_weights=dict(self.profile_weights) if self.profile_weights is not None else None,
+            areas=_copy(self.areas),
+            wp_links=list(self.wp_links),
         )
 
     def restore(self, snap: _Snapshot):
@@ -706,14 +728,16 @@ class EditorSession:
         self.has_water = snap.has_water
         self.atmosphere = snap.atmosphere
         self.ini = snap.ini
-        self.objects = copy.deepcopy(snap.objects)
-        self.scene_groups = copy.deepcopy(snap.scene_groups)
-        self.scenery_stash = copy.deepcopy(snap.scenery_stash)
+        self.objects = _copy(snap.objects)
+        self.scene_groups = _copy(snap.scene_groups)
+        self.scenery_stash = _copy(snap.scenery_stash)
         self.primary_region_override = snap.primary_region_override
         self.fords = list(snap.fords)
         self.lighting_bytes = snap.lighting_bytes
         self.water_chunk_bytes = snap.water_chunk_bytes
         self.profile_weights = dict(snap.profile_weights) if snap.profile_weights is not None else None
+        self.areas = _copy(getattr(snap, 'areas', None) or [])
+        self.wp_links = list(getattr(snap, 'wp_links', None) or [])
 
     def push_undo(self, label: str):
         self.undo_stack.append(self.snapshot(label))
@@ -802,19 +826,33 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
         lighting_bytes=_chunk_bytes(m, 'GlobalLighting'),
         water_chunk_bytes=_chunk_bytes(m, 'StandingWaterAreas'),
         profile_weights=dict(getattr(getattr(result, 'profile', None), 'weights', None) or {}),
+        areas=_read_areas(m),
+        wp_links=_read_links(m),
     )
     sess.guardrail = _run_guardrail(sess)
     sess.budgets = _compute_budgets(sess)
-    sess.scenery_base = {
-        'trees': int(sess.budgets.get('trees', 0)),
-        'shrubs': int(sess.budgets.get('shrubs', 0)),
-        'rocks': int(sess.budgets.get('rocks', 0)),
-    }
+    sess.scenery_base = _scenery_counts(sess)
     sess.baseline = sess.snapshot('Original')
     sess.history_base = sess.snapshot('Original')
     sess.baseline_metrics = _quick_metrics(sess)
     project['editor'] = sess
     return sess
+
+
+@functools.lru_cache(maxsize=4096)
+def _buffer_kind(tpl: str) -> str | None:
+    """'tree' / 'shrub' when the game draws the template from its 1,200-tree or 2,000-shrub buffer, else None.
+    Ferns, grass and flowers that the game draws as full models are shrubs to the editor's tools (erase, thin)
+    but take no room in the buffer, so the budget leaves them out, as the generator's cap does. A template the
+    game data does not know keeps the editor's guess."""
+    k = _classify_template(tpl)
+    try:
+        from companion.biomes import ecology
+        if ecology._assets().template_model(tpl):
+            return ecology.kind(tpl)
+    except Exception:
+        pass
+    return k if k in ('tree', 'shrub') else None
 
 
 def _compute_budgets(sess: EditorSession) -> dict:
@@ -823,10 +861,10 @@ def _compute_budgets(sess: EditorSession) -> dict:
         if _is_road_obj(o):
             continue
         k = _classify_template(o['template'])
-        if k == 'tree':
-            trees += 1
-        elif k == 'shrub':
-            shrubs += 1
+        if k in ('tree', 'shrub'):
+            b = _buffer_kind(o['template'])
+            trees += b == 'tree'
+            shrubs += b == 'shrub'
         elif k == 'rock':
             rocks += 1
         elif k == 'site':
@@ -1151,9 +1189,14 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
             _restore_chunk_bytes(m, 'StandingWaterAreas', sess.water_chunk_bytes, default_version=2)
         elif water_changed:
             _write_water_level(m, sess.water_level if sess.has_water else None)
+        elif not sess.has_water and 'StandingWaterAreas' in {m.names[c.name_id] for c in m.chunks}:
+            from mapworkshop.formats.water import standing_water
+            m.chunk('StandingWaterAreas').data = standing_water([])     # back before a first pond on a dry map
     elif water_changed:
         _write_water_level(m, sess.water_level if sess.has_water else None)
         sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
+
+    _write_markers(m, sess)
 
     if terrain_changed:
         blank.set_heights(m, sess.z)
@@ -1231,11 +1274,9 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.vegetation['shrub_buffer'] = sess.budgets['shrubs']
     result.vegetation['BoulderGroups'] = sess.budgets['rocks']
 
-    # Re-render fast Plan preview (900px) and minimap PNG
+    # The Plan preview (900px) is drawn after the edit returns (_preview_later): not on screen while working in
+    # 3D, and the next request for it waits for it (wait_preview). The lobby minimap is drawn now.
     from companion import maps_library
-
-    prev_img = preview.render_map(m, size=900)
-    result.preview_image = prev_img
 
     # Render authentic sepia-ink RGBA lobby minimap from current z/slope/starts/water/roads/trees
     mini_t, mini_forest = _make_minimap_terrain(sess)
@@ -1243,11 +1284,57 @@ def _sync_result_and_commit(project: dict, sess: EditorSession, terrain_changed:
     result.minimap_image = mini_img
 
     # Persist preview, minimap, uncompressed working .map (~4 ms), and invalidate cached overlays/3D
-    maps_library.write_studio_working_files(Path(project['dir']), result, write_map=True, clear_caches=True)
+    maps_library.write_studio_working_files(Path(project['dir']), result, write_map=True, clear_caches=True,
+                                            write_preview=False)
+    project['objects_signature'] = objects_signature(m)
+    _preview_later(project, sess)
 
     sess.rev += 1
     sess.dirty = True
     project['editor_dirty'] = True
+
+
+OBJECT_CHUNKS = ('ObjectsList', 'GlobalLighting', 'WorldInfo', 'SidesList')
+
+
+def objects_signature(m) -> str:
+    """A fingerprint of everything in map `m` but its ground: objects, light, world settings and players. The live
+    engine picture builds only the terrain again when it is unchanged (app: live/open)."""
+    return hashlib.sha256(b''.join((_chunk_bytes(m, name) or b'-') for name in OBJECT_CHUNKS)).hexdigest()
+
+
+def _preview_later(project: dict, sess: EditorSession):
+    """Draw the Plan preview of the edited map on a thread of its own and save it as preview.png. It takes the
+    session's lock, so it starts once the edit that asked for it has finished and the next edit waits for it."""
+    result = project['result']
+    folder = Path(project['dir'])
+
+    def work():
+        with sess.lock:
+            try:
+                image = preview.render_map(result.map, size=900)
+            except Exception:
+                return
+            result.preview_image = image
+            from companion import maps_library
+            part = folder / 'preview.png.part'
+            try:
+                image.convert('RGB').save(part, format='PNG')
+                maps_library._replace(folder / 'preview.png', part.read_bytes())
+                part.unlink(missing_ok=True)
+            except OSError:            # the project was closed (its folder removed) meanwhile
+                pass
+
+    job = threading.Thread(target=work, name='plan-preview', daemon=True)
+    project['_preview_job'] = job
+    job.start()
+
+
+def wait_preview(project: dict, timeout: float = 30.0):
+    """Until the Plan preview of the last edit is drawn (_preview_later). Call without holding the session's lock."""
+    job = project.get('_preview_job')
+    if job is not None and job.is_alive() and job is not threading.current_thread():
+        job.join(timeout)
 
 
 def _extract_minimap_roads(objects: list[dict]) -> list[list[tuple[float, float]]]:
@@ -1349,6 +1436,7 @@ def flush_to_disk(project: dict, pack=None):
     """
     if not project.get('editor_dirty'):
         return
+    wait_preview(project)
     import contextlib
     from companion.bridge import build
     from companion import maps_library
@@ -1474,6 +1562,950 @@ def editable_objects_payload(sess: EditorSession) -> list[dict]:
     return out
 
 
+# ====================================================================== OBJECT INSPECTOR
+# Every object on the map, not only the gameplay ones the Plan's Select tool moves: find them by place or name, edit
+# their template, position, height, angle and scale by typing, copy and paste them, delete them (Worldbuilder's
+# object properties, in the Forge). Gameplay objects (fortresses, sites, lairs, farms, flags, bridges), road nodes
+# and the AI's waypoints are shown but not edited here: their own tools keep their rules (pads, pairing, renumbering).
+
+INSPECT_LIMIT = 400
+_LOCKED_KINDS = {
+    'base': 'a fortress: use Select to move it',
+    'site': 'a capturable site: use Select to move it',
+    'lair': 'a creep lair: use Select to move it',
+    'farm': 'an AI farm site: use Select or Refit AI Farms',
+    'flag': "a site's capture flag: it moves with its site",
+    'bridge': 'a bridge: use Select to move it or swap its style',
+    'waypoint': "one of the AI's waypoints",
+    'road': 'part of a road: draw roads with the Road tool',
+    'sky': "the map's sky",
+}
+
+
+def _inspect_kind(o: dict) -> str:
+    if _is_road_obj(o):
+        return 'road'
+    props = _prop_dict(o)
+    if re.fullmatch(r'Player_\d+_Start', str(props.get('waypointName') or '')):
+        return 'base'
+    tpl = o['template']
+    if tpl in GARRISON_TEMPLATES:
+        return 'site'
+    return _classify_template(tpl)
+
+
+def _inspect_row(o: dict) -> dict:
+    props = _prop_dict(o)
+    kind = _inspect_kind(o)
+    row = {
+        'id': _object_uid(o), 'template': o['template'], 'kind': kind,
+        'x': round(float(o['x']), 1), 'y': round(float(o['y']), 1), 'z': round(float(o.get('z', 0.0)), 1),
+        'angle': round(float(o.get('angle', 0.0)), 4),
+        'scale': round(float(props.get('objectPrototypeScale', 1.0) or 1.0), 3),
+        'owner': str(props.get('originalOwner') or '').split('/')[0],
+        'layer': str(props.get('objectLayer') or ''),
+    }
+    if kind in _LOCKED_KINDS:
+        row['locked'] = _LOCKED_KINDS[kind]
+    return row
+
+
+def inspect_objects(project_id: str, project: dict, *, x: float | None = None, y: float | None = None,
+                    r: float | None = None, box: tuple | None = None, q: str | None = None,
+                    ids: list | None = None, limit: int = INSPECT_LIMIT) -> dict:
+    """Objects on the map: near (x, y) within r (nearest first), inside box (x0, y0, x1, y1), whose template contains
+    q, or with the given ids. Returns {'objects': rows, 'total': matches, 'templates': [{template, kind, count}]}."""
+    sess = _ensure_session(project_id, project)
+    limit = max(1, min(int(limit or INSPECT_LIMIT), 5000))
+    with sess.lock:
+        found = []
+        if ids is not None:
+            want = {str(i) for i in ids}
+            found = [(0.0, o) for o in sess.objects if _object_uid(o) in want]
+        elif x is not None and y is not None:
+            r = float(r or 60.0)
+            for o in sess.objects:
+                d = math.hypot(float(o['x']) - x, float(o['y']) - y)
+                if d <= r:
+                    found.append((d, o))
+            found.sort(key=lambda t: t[0])
+        elif box is not None:
+            x0, y0, x1, y1 = (float(b) for b in box)
+            x0, x1 = min(x0, x1), max(x0, x1)
+            y0, y1 = min(y0, y1), max(y0, y1)
+            found = [(0.0, o) for o in sess.objects if x0 <= float(o['x']) <= x1 and y0 <= float(o['y']) <= y1]
+        elif q is not None:
+            words = [w for w in str(q).lower().split() if w]
+            found = [(0.0, o) for o in sess.objects if all(w in o['template'].lower() for w in words)]
+        counts: dict[str, list] = {}
+        for _, o in found:
+            c = counts.setdefault(o['template'], [0, None])
+            c[0] += 1
+        rows = [_inspect_row(o) for _, o in found[:limit]]
+        kinds = {r_['template']: r_['kind'] for r_ in rows}
+        templates = sorted(({'template': t, 'count': c[0], 'kind': kinds.get(t) or _classify_template(t)}
+                            for t, c in counts.items()), key=lambda t: (-t['count'], t['template']))
+        return {'objects': rows, 'total': len(found), 'templates': templates[:200]}
+
+
+def _known_template(tpl: str, sess: EditorSession) -> bool:
+    """A template the game has (its object list), not one the asset audit found broken; without the game's files,
+    one already on this map or in the editor's catalog."""
+    from companion.biomes import asset_rules
+    if not tpl or tpl in getattr(asset_rules, 'BROKEN', ()):
+        return False
+    try:
+        from companion import asset3d
+        assets, _ = asset3d._ensure_assets()
+    except Exception:
+        assets = None
+    if assets is not None:
+        try:
+            entry = assets.templates.get(tpl.lower())
+            return entry is not None and entry.get('kind') in ('Object', 'ObjectReskin')
+        except Exception:
+            pass
+    low = tpl.lower()
+    return any(o['template'].lower() == low for o in sess.objects) or any(
+        a['template'].lower() == low for a in _expanded_asset_catalog())
+
+
+def _inspect_targets(sess: EditorSession, ids) -> tuple[list[dict], int]:
+    want = {str(i) for i in (ids or [])}
+    if not want:
+        raise ValueError('Select one or more objects first.')
+    hits = [o for o in sess.objects if _object_uid(o) in want]
+    if not hits:
+        raise ValueError('The selected objects are no longer on the map.')
+    free = [o for o in hits if _inspect_kind(o) not in _LOCKED_KINDS]
+    return free, len(hits) - len(free)
+
+
+def _do_inspect_edit(sess: EditorSession, params: dict) -> str:
+    """Set (`set`) or shift (`delta`) the selected objects' template, x, y, z, angle and scale."""
+    free, locked = _inspect_targets(sess, params.get('ids'))
+    if not free:
+        raise ValueError('The selection holds only gameplay objects; move those with their own tools.')
+    put = dict(params.get('set') or {})
+    shift = dict(params.get('delta') or {})
+    tpl = str(put.pop('template', '') or '').strip()
+    if tpl and not _known_template(tpl, sess):
+        raise ValueError(f'The game has no usable object called {tpl}.')
+    if tpl and _classify_template(tpl) in ('site', 'lair', 'farm', 'bridge', 'flag', 'waypoint', 'sky'):
+        raise ValueError(f'{tpl} is a gameplay object: place it with its own tool.')
+    for o in free:
+        nx = float(put['x']) if 'x' in put else float(o['x']) + float(shift.get('x', 0.0))
+        ny = float(put['y']) if 'y' in put else float(o['y']) + float(shift.get('y', 0.0))
+        if not (0.0 <= nx <= sess.ex and 0.0 <= ny <= sess.ey):
+            raise ValueError('That would move an object off the map.')
+        o['x'], o['y'] = nx, ny
+        if 'z' in put or 'z' in shift:
+            o['z'] = float(put['z']) if 'z' in put else float(o.get('z', 0.0)) + float(shift.get('z', 0.0))
+        if 'angle' in put or 'angle' in shift:
+            a = float(put['angle']) if 'angle' in put else float(o.get('angle', 0.0)) + float(shift.get('angle', 0.0))
+            o['angle'] = math.atan2(math.sin(a), math.cos(a))
+        if 'scale' in put or 'scale' in shift:
+            sc = float(put['scale']) if 'scale' in put else float(_prop_dict(o).get('objectPrototypeScale', 1.0) or 1.0) * float(shift.get('scale', 1.0))
+            sc = max(0.1, min(10.0, sc))
+            if abs(sc - 1.0) < 1e-3:
+                o['properties'] = [p_ for p_ in o.get('properties', ()) if p_[0] != 'objectPrototypeScale']
+            else:
+                _set_prop(o, 'objectPrototypeScale', 2, sc)
+        if tpl:
+            o['template'] = tpl
+    what = f'{len(free)} object' + ('s' if len(free) != 1 else '')
+    return f'Changed {what}.' + (f' {locked} gameplay object{"s" if locked != 1 else ""} left as they were.' if locked else '')
+
+
+def _do_inspect_delete(sess: EditorSession, params: dict) -> str:
+    free, locked = _inspect_targets(sess, params.get('ids'))
+    if not free:
+        raise ValueError('The selection holds only gameplay objects; delete those with Select.')
+    gone = {id(o) for o in free}
+    sess.objects = [o for o in sess.objects if id(o) not in gone]
+    return f'Deleted {len(free)} object' + ('s' if len(free) != 1 else '') + '.' + (
+        f' {locked} gameplay object{"s" if locked != 1 else ""} kept.' if locked else '')
+
+
+def _do_inspect_paste(sess: EditorSession, params: dict) -> str:
+    """New copies of `items` ({template, dx, dy, z, angle, scale}: places relative to the copied group's centre)
+    around (x, y); each gets a new id. Gameplay objects are not pasted."""
+    items = list(params.get('items') or [])[:2000]
+    if not items:
+        raise ValueError('Nothing copied yet: select objects and press Ctrl+C.')
+    cx, cy = float(params['x']), float(params['y'])
+    placed, skipped = [], 0
+    for it in items:
+        tpl = str(it.get('template') or '')
+        if _classify_template(tpl) in ('site', 'lair', 'farm', 'bridge', 'flag', 'waypoint', 'sky') or not _known_template(tpl, sess):
+            skipped += 1
+            continue
+        px, py = cx + float(it.get('dx', 0.0)), cy + float(it.get('dy', 0.0))
+        if not (0.0 <= px <= sess.ex and 0.0 <= py <= sess.ey):
+            skipped += 1
+            continue
+        sc = float(it.get('scale', 1.0) or 1.0)
+        placed.append(_new_obj(tpl, px, py, z=float(it.get('z', 0.0)), angle=float(it.get('angle', 0.0)),
+                               layer='EditorAsset', scale=sc))
+    if not placed:
+        raise ValueError('Nothing could be pasted there (off the map, or only gameplay objects were copied).')
+    sess.objects.extend(placed)
+    sess.last_pasted = [_object_uid(o) for o in placed]
+    return f'Pasted {len(placed)} object' + ('s' if len(placed) != 1 else '') + '.' + (f' {skipped} left out.' if skipped else '')
+
+
+# ====================================================================== LAKES AND PONDS
+POND_SHADER = 'wtr_Riv_pond.W3D'      # the nearly still pond water (as the generator's lakes)
+
+
+def _polygon_mask(x: np.ndarray, y: np.ndarray, pts: list[tuple[float, float]]) -> np.ndarray:
+    """Grid cells whose centre lies inside the polygon (even-odd rule)."""
+    inside = np.zeros(x.shape, dtype=bool)
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if y1 == y2:
+            continue
+        crosses = ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
+        inside ^= crosses
+    return inside
+
+
+def _point_in(pts: list[tuple[float, float]], x: float, y: float) -> bool:
+    on = False
+    for i in range(len(pts)):
+        x1, y1 = pts[i]
+        x2, y2 = pts[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            on = not on
+    return on
+
+
+def _edge_distance(mask: np.ndarray, cell: float, reach: int) -> np.ndarray:
+    """Distance (world units, up to reach cells) of each cell inside `mask` from the nearest cell outside it, and of
+    each outside cell from the nearest inside one (negative): a cheap chamfer pass, no scipy."""
+    inf = float(reach + 1)
+    din = np.where(mask, inf, 0.0)
+    dout = np.where(mask, 0.0, inf)
+    for d in (din, dout):
+        for _ in range(reach):
+            p = np.pad(d, 1, mode='edge')
+            nb = np.minimum.reduce([p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]]) + 1.0
+            diag = np.minimum.reduce([p[:-2, :-2], p[:-2, 2:], p[2:, :-2], p[2:, 2:]]) + 1.4142
+            np.minimum(d, np.minimum(nb, diag), out=d)
+    return np.where(mask, din, -dout) * cell
+
+
+def _do_add_pond(project: dict, sess: EditorSession, polys: list[list[tuple[float, float]]], depth: float,
+                 level: float | None) -> str:
+    """A lake or pond inside each outline: its own water area at `level` (or a level its banks hold: a quarter of
+    the rim lower), the ground inside carved into a basin with a shallow shore, a dry lip round it so the water's
+    edge never shows, and its deep middle impassable, as in the game."""
+    from mapworkshop.formats.water import standing_water
+    from mapworkshop.mapkit import blank
+    from mapworkshop.mapkit.graphics import records
+    if sess.below:
+        raise ValueError('Lakes and ponds are for surface maps; underground maps keep their own water.')
+    m = project['result'].map
+    names = {m.names[c.name_id] for c in m.chunks}
+    areas = [dict(a) for a in records(m, 'StandingWaterAreas')] if 'StandingWaterAreas' in names else []
+    cell = float(abs(sess.x[0, 1] - sess.x[0, 0])) or 10.0
+    depth = max(6.0, min(80.0, float(depth)))
+    made = []
+    for pts in polys:
+        inside = _polygon_mask(sess.x, sess.y, pts)
+        if inside.sum() < 12:
+            continue
+        for o in sess.objects:                       # gameplay objects (and their pads) stay dry
+            kind = _inspect_kind(o)
+            if kind in ('base', 'site', 'lair', 'farm', 'bridge', 'flag'):
+                pad = 230.0 if kind == 'base' else 90.0
+                ring_pts = [(float(o['x']) + pad * math.cos(a), float(o['y']) + pad * math.sin(a))
+                            for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)] + [(float(o['x']), float(o['y']))]
+                if any(_point_in(pts, px, py) for px, py in ring_pts):
+                    what = {'base': 'a fortress', 'site': o['template'], 'lair': o['template'], 'farm': 'an AI farm site',
+                            'bridge': 'a bridge', 'flag': "a site's flag"}[kind]
+                    raise ValueError(f'The outline takes in {what} (or the ground it needs); draw the pond round it.')
+        dist = _edge_distance(inside, cell, reach=12)
+        rim = (dist < 0) & (dist >= -2.5 * cell)
+        lvl = float(level) if level is not None else float(np.percentile(sess.z[rim], 25)) - 2.0 if rim.any() else float(sess.z[inside].mean())
+        if sess.has_water and sess.water_level is not None and lvl <= float(sess.water_level) + 2.0:
+            raise ValueError('That pond would sit at or below the map\'s own water: carve water with the Sculpt '
+                             'brush\'s Carve Water instead, or draw it on higher ground.')
+        # the basin: a shallow shore 0-60 units in from the edge, then the full depth
+        t = np.clip((dist - 15.0) / 60.0, 0.0, 1.0)
+        floor = lvl - 2.0 - (depth - 2.0) * (t * t * (3 - 2 * t))
+        z = sess.z.copy()
+        z = np.where(inside & (dist >= 15.0), np.minimum(z, floor), z)
+        # the lip: ground just inside and round the edge stands above the water so the area's edge stays hidden
+        lip = (inside & (dist < 15.0)) | ((dist < 0) & (dist >= -3.0 * cell))
+        rise = np.clip(1.0 - np.abs(dist) / (3.0 * cell), 0.0, 1.0)
+        z = np.where(lip, np.maximum(z, lvl + 1.5 * rise + 0.5 * (dist >= 0)), z)
+        sess.z = z.astype(sess.z.dtype)
+        deep = inside & ((lvl - sess.z) > st.DEEP_WATER)
+        sess.imp_ov[deep] = 1
+        # trees, rocks and props now under the water go (gameplay objects were kept out above)
+        wet = inside & (sess.z < lvl - 2.0)
+        def _under(o):
+            if _inspect_kind(o) in _LOCKED_KINDS or not _point_in(pts, float(o['x']), float(o['y'])):
+                return False
+            c = int(np.argmin(np.abs(sess.x[0] - float(o['x']))))
+            r = int(np.argmin(np.abs(sess.y[:, 0] - float(o['y']))))
+            return bool(wet[r, c])
+        sess.objects = [o for o in sess.objects if not _under(o)]
+        made.append((pts, lvl))
+    if not made:
+        raise ValueError('Draw a bigger outline: a pond needs room for its water.')
+    template = next((a for a in areas if 'water_height' in a), None)
+    next_id = max([int(a.get('id', 0)) for a in areas] + [1]) + 1
+    taken = {str(a.get('name')) for a in areas}
+    for pts, lvl in made:
+        k = 1
+        while f'EditorPond{k}' in taken:
+            k += 1
+        taken.add(f'EditorPond{k}')
+        row = dict(id=next_id, name=f'EditorPond{k}', layer='Water', uv_speed=0.001, additive=0,
+                   bump_texture='WaterRippleBump.tga', sky_texture='SkyEnv.tga', points=[(float(px), float(py)) for px, py in pts],
+                   water_height=int(round(lvl)), shader=POND_SHADER, depth_colors='LUTDepthTint.tga')
+        if template is not None:
+            for key in template:
+                row.setdefault(key, template[key])
+        areas.append(row)
+        next_id += 1
+    data = standing_water(areas)
+    if 'StandingWaterAreas' in names:
+        m.chunk('StandingWaterAreas').data = data
+    else:
+        blank.add_chunk(m, 'StandingWaterAreas', version=2, data=data)
+    sess.water_chunk_bytes = _chunk_bytes(m, 'StandingWaterAreas')
+    levels = ', '.join(str(int(round(l))) for _, l in made)
+    return f'Made {len(made)} pond{"s" if len(made) != 1 else ""} (water at {levels}).'
+
+
+# ====================================================================== WAYPOINTS AND AREAS
+# Named waypoints (one, or a path of linked ones), Gollum's spawn points and named areas, as Worldbuilder writes them
+# (ObjectsList waypoints, WaypointsList links, TriggerAreas). They matter to scripts; skirmish itself reads the
+# players' starts (locked here) and Gollum's spawn points.
+WAYPOINT_TEMPLATE = '*Waypoints/Waypoint'
+_MARKER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_ ]{0,47}$')
+GOLLUM_SPAWN = 'SpawnPoint_SkirmishGollum_'
+
+
+def _read_areas(m) -> list:
+    from mapworkshop.formats import sections
+    try:
+        return [dict(name=str(a['name']), layer=str(a.get('layer') or ''), id=int(a['id']),
+                     points=[(float(x), float(y)) for x, y in a['points']], unknown_u32=int(a.get('unknown_u32') or 0))
+                for a in sections.read(m, 'TriggerAreas')]
+    except Exception:
+        return []
+
+
+def _read_links(m) -> list:
+    from mapworkshop.formats import sections
+    try:
+        return [(int(l['start_id']), int(l['end_id'])) for l in sections.read(m, 'WaypointsList')]
+    except Exception:
+        return []
+
+
+def _write_markers(m, sess: EditorSession):
+    """TriggerAreas and WaypointsList from the session (added when missing and there is something to write)."""
+    from mapworkshop.formats import sections
+    from mapworkshop.mapkit import blank
+    names = {m.names[c.name_id] for c in m.chunks}
+    for chunk, value in (('TriggerAreas', [dict(name=a['name'], layer=a.get('layer') or '', id=int(a['id']),
+                                                points=[tuple(p) for p in a['points']],
+                                                unknown_u32=int(a.get('unknown_u32') or 0)) for a in sess.areas]),
+                         ('WaypointsList', [dict(start_id=int(a), end_id=int(b)) for a, b in sess.wp_links])):
+        if chunk not in names:
+            if not value:
+                continue
+            blank.add_chunk(m, chunk, version=1, data=b'\0\0\0\0')
+        try:
+            if sections.read(m, chunk) != value:
+                sections.write(m, chunk, value)
+        except Exception:
+            sections.write(m, chunk, value)
+
+
+def _waypoints(sess: EditorSession) -> list:
+    return [o for o in sess.objects if o.get('template') == WAYPOINT_TEMPLATE]
+
+
+def markers_payload(sess: EditorSession) -> dict:
+    wps = []
+    for o in _waypoints(sess):
+        p = _prop_dict(o)
+        name = str(p.get('waypointName') or '')
+        wps.append(dict(name=name, id=int(p.get('waypointID') or 0), x=round(float(o['x']), 1), y=round(float(o['y']), 1),
+                        locked=bool(re.fullmatch(r'Player_\d+_Start', name)), gollum=name.startswith(GOLLUM_SPAWN)))
+    return dict(waypoints=wps, links=[list(l) for l in sess.wp_links],
+                areas=[dict(name=a['name'], points=[[round(x, 1), round(y, 1)] for x, y in a['points']]) for a in sess.areas])
+
+
+def _unique_marker(name: str, taken: set) -> str:
+    if name not in taken:
+        return name
+    base = re.sub(r'[_ ]?\d+$', '', name) or name
+    n = 2
+    while f'{base} {n}' in taken:
+        n += 1
+    return f'{base} {n}'
+
+
+def _do_add_waypoints(sess: EditorSession, pts: list, name: str, kind: str, link: bool) -> str:
+    pts = [(float(x), float(y)) for x, y in pts][:64]
+    if not pts:
+        raise ValueError('Click on the map to place a waypoint.')
+    if any(not (0.0 <= x <= sess.ex and 0.0 <= y <= sess.ey) for x, y in pts):
+        raise ValueError('Waypoints go inside the playable map.')
+    taken = {str(_prop_dict(o).get('waypointName') or '') for o in _waypoints(sess)}
+    next_id = max([int(_prop_dict(o).get('waypointID') or 0) for o in _waypoints(sess)], default=0) + 1
+    names = []
+    if kind == 'gollum':
+        k = 1
+        for _ in pts:
+            while f'{GOLLUM_SPAWN}{k}' in taken:
+                k += 1
+            names.append(f'{GOLLUM_SPAWN}{k}')
+            taken.add(names[-1])
+        link = False
+    else:
+        name = re.sub(r'\s+', ' ', str(name or '').strip()) or 'Waypoint'
+        if not _MARKER_NAME.match(name):
+            raise ValueError('A waypoint name is letters, digits, spaces and _ (starting with a letter, 48 at most).')
+        if re.fullmatch(r'Player_\d+_Start', name) or name.startswith(GOLLUM_SPAWN):
+            raise ValueError('That name belongs to the game (player starts, Gollum); choose another.')
+        for i in range(len(pts)):
+            nm = _unique_marker(name if len(pts) == 1 else f'{name} {i + 1}', taken)
+            names.append(nm)
+            taken.add(nm)
+    ids = []
+    for (x, y), nm in zip(pts, names):
+        o = _new_obj(WAYPOINT_TEMPLATE, x, y, layer='EditorWaypoints', owner='/team', uid=nm,
+                     extra=[('waypointID', 1, next_id), ('waypointName', 3, nm), ('waypointTypeOption', 3, '')])
+        sess.objects.append(o)
+        ids.append(next_id)
+        next_id += 1
+    if link and len(ids) > 1:
+        sess.wp_links.extend(zip(ids[:-1], ids[1:]))
+    if kind == 'gollum':
+        return f'Placed {len(ids)} Gollum spawn point' + ('s' if len(ids) != 1 else '') + '.'
+    return (f'Placed a path of {len(ids)} waypoints ({names[0]} to {names[-1]}).' if len(ids) > 1 and link
+            else f'Placed waypoint{"s" if len(ids) != 1 else ""} {", ".join(names[:4])}{" ..." if len(names) > 4 else ""}.')
+
+
+def _do_add_area(sess: EditorSession, pts: list, name: str) -> str:
+    pts = [(max(0.0, min(sess.ex, float(x))), max(0.0, min(sess.ey, float(y)))) for x, y in pts][:256]
+    if len(pts) < 3:
+        raise ValueError('An area needs at least three corners.')
+    area = 0.5 * abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1])))
+    if area < 400.0:
+        raise ValueError('That area is too small.')
+    name = re.sub(r'\s+', ' ', str(name or '').strip()) or 'Area'
+    if not _MARKER_NAME.match(name):
+        raise ValueError('An area name is letters, digits, spaces and _ (starting with a letter, 48 at most).')
+    name = _unique_marker(name, {a['name'] for a in sess.areas})
+    sess.areas.append(dict(name=name, layer='', id=max([int(a['id']) for a in sess.areas], default=0) + 1,
+                           points=pts, unknown_u32=0))
+    return f'Drew area {name} ({len(pts)} corners).'
+
+
+def _do_delete_marker(sess: EditorSession, kind: str, name: str) -> str:
+    if kind == 'area':
+        before = len(sess.areas)
+        sess.areas = [a for a in sess.areas if a['name'] != name]
+        if len(sess.areas) == before:
+            raise ValueError(f'No area named {name}.')
+        return f'Removed area {name}.'
+    hit = [o for o in _waypoints(sess) if str(_prop_dict(o).get('waypointName') or '') == name]
+    if not hit:
+        raise ValueError(f'No waypoint named {name}.')
+    if re.fullmatch(r'Player_\d+_Start', name):
+        raise ValueError("A player's start stays; move the fortress instead.")
+    wid = int(_prop_dict(hit[0]).get('waypointID') or 0)
+    sess.objects = [o for o in sess.objects if o is not hit[0]]
+    sess.wp_links = [(a, b) for a, b in sess.wp_links if wid not in (a, b)]
+    return f'Removed waypoint {name}.'
+
+
+# ====================================================================== SUN AND LIGHT
+# Worldbuilder's global lighting, simply: where the sun stands (compass bearing, height above the horizon), its colour
+# and the shade's (ambient) colour, written to the map's GlobalLighting for its time of day; the fill lights stay.
+LIGHT_PRESETS = {
+    'dawn': dict(azimuth=90, elevation=14, sun=(1.00, 0.72, 0.50), ambient=(0.22, 0.20, 0.25)),
+    'morning': dict(azimuth=120, elevation=35, sun=(0.95, 0.88, 0.75), ambient=(0.22, 0.23, 0.26)),
+    'noon': dict(azimuth=180, elevation=64, sun=(0.86, 0.85, 0.80), ambient=(0.26, 0.27, 0.30)),
+    'afternoon': dict(azimuth=230, elevation=38, sun=(0.78, 0.72, 0.62), ambient=(0.20, 0.21, 0.24)),
+    'dusk': dict(azimuth=272, elevation=11, sun=(1.00, 0.56, 0.36), ambient=(0.20, 0.16, 0.22)),
+    'night': dict(azimuth=300, elevation=48, sun=(0.34, 0.42, 0.62), ambient=(0.10, 0.12, 0.19)),
+}
+
+
+def _sun_vector(azimuth: float, elevation: float) -> tuple[float, float, float]:
+    """The direction sunlight travels (map x east, y north, z up) from a sun at that compass bearing and height."""
+    a, e = math.radians(azimuth), math.radians(max(2.0, min(89.0, elevation)))
+    return (-math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), -math.sin(e))
+
+
+def _lighting_value(m):
+    from mapworkshop.formats import lighting
+    c = m.chunk('GlobalLighting')
+    return lighting.decode(c.data, c.version), c.version
+
+
+def lighting_payload(project_id: str, project: dict) -> dict:
+    """The sun of the map's time of day: bearing, height, sun and shade colours (0-1), and the presets."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        try:
+            value, _ = _lighting_value(project['result'].map)
+            tod = int(value.get('time_of_day') or 2)
+            cfg = value['configurations'][max(0, min(3, tod - 1))]
+            sun = next(l for l in cfg if l['target'] == 'terrain' and l['light_index'] == 0)
+            dx, dy, dz = (float(v) for v in sun['direction'])
+            flat = math.hypot(dx, dy)
+            az = (math.degrees(math.atan2(-dx, -dy)) + 360.0) % 360.0
+            el = math.degrees(math.atan2(-dz, flat)) if flat or dz else 45.0
+            out = dict(azimuth=round(az), elevation=round(el), sun=[round(float(v), 3) for v in sun['diffuse']],
+                       ambient=[round(float(v), 3) for v in sun['ambient']], time_of_day=tod)
+        except Exception:
+            out = dict(azimuth=230, elevation=38, sun=[0.78, 0.72, 0.62], ambient=[0.2, 0.21, 0.24], time_of_day=2)
+    out['presets'] = {k: dict(v, sun=list(v['sun']), ambient=list(v['ambient'])) for k, v in LIGHT_PRESETS.items()}
+    return out
+
+
+def _do_set_lighting(project: dict, sess: EditorSession, params: dict) -> str:
+    from mapworkshop.formats import lighting
+    m = project['result'].map
+    names = {m.names[c.name_id] for c in m.chunks}
+    if 'GlobalLighting' not in names:
+        raise ValueError('This map has no lighting to change.')
+    preset = LIGHT_PRESETS.get(str(params.get('preset') or ''))
+    pick = lambda key, default: params[key] if params.get(key) is not None else (preset or {}).get(key, default)
+    az = float(pick('azimuth', 230)) % 360.0
+    el = max(2.0, min(89.0, float(pick('elevation', 38))))
+    sun = [max(0.0, min(1.0, float(v))) for v in pick('sun', (0.78, 0.72, 0.62))][:3]
+    amb = [max(0.0, min(1.0, float(v))) for v in pick('ambient', (0.2, 0.21, 0.24))][:3]
+    if len(sun) != 3 or len(amb) != 3:
+        raise ValueError('A colour needs red, green and blue.')
+    value, version = _lighting_value(m)
+    direction = _sun_vector(az, el)
+    for cfg in value['configurations']:                 # every time slot: the map looks the same whichever is used
+        for light in cfg:
+            if light['light_index'] != 0:
+                continue
+            light['direction'] = direction
+            light['ambient'] = tuple(amb)
+            light['diffuse'] = tuple(sun) if light['target'] == 'terrain' else tuple(min(1.0, v * 1.1) for v in sun)
+    m.chunk('GlobalLighting').data = lighting.encode(value, version)
+    sess.lighting_bytes = _chunk_bytes(m, 'GlobalLighting')
+    return f'Sun set: bearing {round(az)}°, {round(el)}° up.'
+
+
+# ====================================================================== WALLS AND FENCES
+# Worldbuilder's wall and fence lines: a chain wall (the game's own wall kits, mapkit.walls: segments end to end, a
+# hub at every corner, a gate where asked) or a fence (any of the game's fences, barricades and hedges, end to end).
+WALL_KITS = {'men': 'Men of the West wall', 'dwarves': 'Dwarven wall', 'elves': 'Elven wall',
+             'dol_guldur': 'Dol Guldur wall'}
+_FENCES = None
+_FENCE_SPANS: dict[str, tuple[float, bool]] = {}
+
+
+def fence_list() -> list[dict]:
+    """The game's drawable fences, barricades and hedges (faction build pieces left out)."""
+    global _FENCES
+    if _FENCES is not None:
+        return _FENCES
+    out = []
+    try:
+        from companion import asset3d
+        from companion.biomes import asset_rules
+        assets, _ = asset3d._ensure_assets()
+        broken = set(getattr(asset_rules, 'BROKEN', ()))
+        for key, entry in (assets.templates.items() if assets is not None else ()):
+            name = entry['name']
+            if (entry.get('kind') not in ('Object', 'ObjectReskin') or name in broken
+                    or not re.search(r'fence|barricade|palisade|hedge', key)
+                    or re.search(r'structure|foundation|expansion', key)):
+                continue
+            info = assets.template_model(name)
+            if info and not info.get('editor') and not info.get('unit'):
+                out.append({'template': name, 'label': _humanize_tpl(name)})
+    except Exception:
+        out = []
+    out.sort(key=lambda f: f['label'].lower())
+    if out:
+        _FENCES = out
+    return out
+
+
+def _fence_span(template: str) -> tuple[float, bool]:
+    """(length along the fence, whether its model runs along its x axis), from the model's bounds."""
+    if template not in _FENCE_SPANS:
+        from companion import asset3d
+        b = (asset3d.model_payload(template) or {}).get('bounds')
+        if b:
+            dx, dy = float(b[1][0] - b[0][0]), float(b[1][1] - b[0][1])
+            _FENCE_SPANS[template] = (max(12.0, max(dx, dy) * 0.97), dx >= dy)
+        else:
+            _FENCE_SPANS[template] = (30.0, True)
+    return _FENCE_SPANS[template]
+
+
+def _fence_line(points: list[tuple[float, float]], template: str) -> list[tuple[float, float, float]]:
+    """(x, y, angle) of fence pieces end to end along the polyline."""
+    span, along_x = _fence_span(template)
+    face = 0.0 if along_x else math.pi / 2
+    out = []
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        length = math.hypot(bx - ax, by - ay)
+        if length < span * 0.5:
+            continue
+        n = max(1, round(length / span))
+        step = length / n
+        dx, dy = (bx - ax) / length, (by - ay) / length
+        heading = math.atan2(dy, dx)
+        for i in range(n):
+            t = step * (i + 0.5)
+            out.append((ax + dx * t, ay + dy * t, heading + face))
+    return out
+
+
+def _bases_still_connected(sess: EditorSession, blocked: np.ndarray) -> bool:
+    """Whether every fortress still reaches the first with `blocked` cells closed (a wall's line)."""
+    walk = _walkable_grid(sess) & ~blocked
+    starts = sess.starts()
+    if len(starts) < 2:
+        return True
+    b = sess.border
+    inner = walk[b:walk.shape[0] - b, b:walk.shape[1] - b] if b else walk
+    ih, iw = inner.shape
+
+    def cell(wx, wy):
+        r = max(0, min(ih - 1, int(round(wy / st.CELL))))
+        c = max(0, min(iw - 1, int(round(wx / st.CELL))))
+        for rad in range(0, 14):
+            r0, r1, c0, c1 = max(0, r - rad), min(ih, r + rad + 1), max(0, c - rad), min(iw, c + rad + 1)
+            ys, xs = np.nonzero(inner[r0:r1, c0:c1])
+            if ys.size:
+                return int(r0 + ys[0]), int(c0 + xs[0])
+        return None
+    first = cell(*starts[0])
+    if first is None:
+        return False
+    reached = fastflood.flood(inner, [first])
+    return all((pt := cell(sx, sy)) is not None and reached[pt] for sx, sy in starts[1:])
+
+
+def _do_draw_wall(sess: EditorSession, lines: list[list[tuple[float, float]]], kind: str, gate: bool) -> str:
+    """A chain wall or a fence along each line; pieces on water or cliffs are left out; never in a fortress's yard or
+    on a site, and never closing a fortress off from the others."""
+    from mapworkshop.mapkit import walls
+    is_wall = kind.startswith('wall:')
+    name = kind.split(':', 1)[1] if ':' in kind else kind
+    if is_wall and name not in WALL_KITS:
+        raise ValueError(f'No wall kit called {name}.')
+    if not is_wall and name not in {f['template'] for f in fence_list()} and not _known_template(name, sess):
+        raise ValueError(f'The game has no fence called {name}.')
+    for line in lines:
+        for o in sess.objects:
+            k = _inspect_kind(o)
+            if k in ('base', 'site', 'lair', 'farm', 'flag'):
+                pad = 240.0 if k == 'base' else 70.0
+                d = float(st._polyline_distance(np.array([[float(o['x'])]]), np.array([[float(o['y'])]]), line)[0, 0])
+                if d < pad:
+                    what = {'base': 'a fortress\'s yard', 'farm': 'an AI farm site', 'flag': 'a site'}.get(k, o['template'])
+                    raise ValueError(f'The line runs through {what}; draw it further off.')
+    band = np.zeros(sess.z.shape, dtype=bool)
+    for line in lines:
+        band |= st._polyline_distance(sess.x, sess.y, line) <= 14.0
+    if _bases_still_connected(sess, np.zeros_like(band)) and not _bases_still_connected(sess, band):
+        raise ValueError('That line would close a fortress off from the others; leave a gap.')
+    sl = st.slope_of(sess.z)
+    wl = sess.water_level if (sess.has_water and not sess.below) else None
+    placed, skipped = [], 0
+    for line in lines:
+        if is_wall:
+            pts = [line[0]] + [p for a, p in zip(line, line[1:]) if math.dist(a, p) >= 60.0]
+            if len(pts) < 2:
+                continue
+            at = None
+            if gate and 'gate' in walls.KITS[name].pieces:
+                runs = list(zip(pts, pts[1:]))
+                ra, rb = max(runs, key=lambda r: math.dist(*r))
+                at = {'gate': [((ra[0] + rb[0]) / 2, (ra[1] + rb[1]) / 2)]}
+            try:
+                pieces = [(p.template, p.x, p.y, p.angle) for p in walls.wall_line(pts, kit=name, at=at)]
+            except ValueError:
+                pieces = [(p.template, p.x, p.y, p.angle) for p in walls.wall_line(pts, kit=name)]
+        else:
+            pieces = [(name, x_, y_, a_) for x_, y_, a_ in _fence_line(line, name)]
+        for tpl, px, py, pa in pieces:
+            c = int(np.argmin(np.abs(sess.x[0] - px)))
+            r = int(np.argmin(np.abs(sess.y[:, 0] - py)))
+            if not (0 <= px <= sess.ex and 0 <= py <= sess.ey) or sl[r, c] > st.IMPASSABLE_SLOPE or (
+                    wl is not None and sess.z[r, c] < float(wl) - 3.0):
+                skipped += 1
+                continue
+            placed.append(_new_obj(tpl, px, py, angle=pa, layer='EditorWalls',
+                                   owner='PlyrCivilian/teamPlyrCivilian'))
+    if not placed:
+        raise ValueError('Nothing could stand there (water or cliffs all along, or the line is too short).')
+    sess.objects.extend(placed)
+    label = WALL_KITS[name] if is_wall else _humanize_tpl(name)
+    return f'Built {len(placed)} pieces of {label}.' + (f' {skipped} left out on water or cliffs.' if skipped else '')
+
+
+def walls_payload() -> dict:
+    return {'walls': [{'id': f'wall:{k}', 'label': v} for k, v in WALL_KITS.items()],
+            'fences': [{'id': f'fence:{f["template"]}', 'label': f['label'], 'template': f['template']} for f in fence_list()]}
+
+
+# ====================================================================== GROUND TEXTURES
+_TEXTURE_LIST = None
+
+
+def terrain_texture_list() -> list[dict]:
+    """Every ground texture the game has (terrain.ini), [{name, group}], group from the name's first word (Grass,
+    Dirt, Rock, Cliff, Snow, ...). Empty without the game's files."""
+    global _TEXTURE_LIST
+    if _TEXTURE_LIST is not None:
+        return _TEXTURE_LIST
+    try:
+        from companion import asset3d
+        assets, _ = asset3d._ensure_assets()
+        text = assets.ini_text('terrain.ini') if assets is not None else ''
+    except Exception:
+        text = ''
+    seen, out = set(), []
+    for name in re.findall(r'(?m)^Terrain\s+(\w+)', text or ''):
+        if name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        m = re.match(r'[A-Z]?[a-z]+', name)
+        out.append({'name': name, 'group': (m.group(0).title() if m else 'Other')})
+    out.sort(key=lambda t: (t['group'], t['name'].lower()))
+    if out:
+        _TEXTURE_LIST = out
+    return out
+
+
+def textures_payload(project_id: str, project: dict) -> dict:
+    """The map's own textures (its palette, the cliff one last, with how much ground each covers) and the game's."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        counts = np.bincount(sess.labels.ravel().astype(np.int64), minlength=len(sess.palette))
+        total = max(1, int(sess.labels.size))
+        mine = [{'name': n, 'share': round(float(counts[i]) / total, 4), 'cliff': i == len(sess.palette) - 1}
+                for i, n in enumerate(sess.palette)]
+    return {'map': mine, 'game': terrain_texture_list(), 'max': st.PALETTE_MAX}
+
+
+def texture_at(project_id: str, project: dict, x: float, y: float) -> str | None:
+    """The ground texture at world (x, y)."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        col = int(np.argmin(np.abs(sess.x[0] - x)))
+        row = int(np.argmin(np.abs(sess.y[:, 0] - y)))
+        i = int(sess.labels[row, col])
+        return sess.palette[i] if 0 <= i < len(sess.palette) else None
+
+
+# ====================================================================== AMBIENT SOUND
+# The game's own sound objects, as the official maps use them (generation/ambience.py): one AmbStream_* bed at the
+# centre with its range stretched over the map, and Amb_* point sounds where their source would be.
+SOUND_GROUPS = (
+    ('Water', ('water', 'ocean', 'wave', 'river', 'creek', 'lake', 'splash', 'waterfall', 'surf')),
+    ('Birds', ('bird', 'crow', 'owl', 'falcon', 'buzzard', 'gull', 'eagle')),
+    ('Wind', ('wind', 'storm', 'thunder', 'rain')),
+    ('Creatures', ('creature', 'critter', 'howl', 'wolf', 'insect', 'cricket', 'fly', 'frog', 'swamp', 'ronk', 'bat')),
+    ('Villages and camps', ('village', 'dog', 'chicken', 'stable', 'camp', 'fire', 'smith', 'mill', 'walla', 'cow', 'sheep', 'horse')),
+    ('Stone, wood and metal', ('rock', 'dirt', 'creak', 'shutter', 'metal', 'chain', 'tree')),
+    ('Fire and magic', ('lava', 'steam', 'hiss', 'magic', 'chime', 'torch')),
+)
+
+
+def _sound_group(name: str) -> str:
+    low = name.lower()
+    for group, words in SOUND_GROUPS:
+        if any(w in low for w in words):
+            return group
+    return 'Other'
+
+
+def _is_sound(tpl: str) -> bool:
+    low = str(tpl or '').lower()
+    return low.startswith('amb_') or low.startswith('ambstream_')
+
+
+def sound_list() -> dict:
+    """The game's ambient sounds: the beds (AmbStream_*) and the point sounds (Amb_*) by group."""
+    try:
+        from companion.biomes import ecology        # every game object (the 3D list holds only drawable ones)
+        templates = ecology._assets().templates
+    except Exception:
+        return dict(beds=[], groups=[])
+    names = sorted({t['name'] for t in templates.values() if _is_sound(t.get('name', ''))}, key=str.lower)
+    beds = [n for n in names if n.lower().startswith('ambstream_')]
+    groups: dict[str, list] = {}
+    for n in names:
+        if not n.lower().startswith('ambstream_'):
+            groups.setdefault(_sound_group(n), []).append(n)
+    order = [g for g, _ in SOUND_GROUPS] + ['Other']
+    return dict(beds=beds, groups=[dict(name=g, sounds=groups[g]) for g in order if g in groups])
+
+
+def sounds_payload(sess: EditorSession) -> dict:
+    """The map's sound bed and its point sounds (with their range where it's set)."""
+    bed, points = None, []
+    for o in sess.objects:
+        tpl = str(o.get('template') or '')
+        if not _is_sound(tpl):
+            continue
+        p = _prop_dict(o)
+        rng = float(p.get('objectSoundAmbientMaxRange') or 0.0) if p.get('objectSoundAmbientCustomized') else 0.0
+        if tpl.lower().startswith('ambstream_'):
+            bed = tpl
+        else:
+            points.append(dict(id=_object_uid(o), template=tpl, x=round(float(o['x']), 1), y=round(float(o['y']), 1),
+                               range=round(rng)))
+    return dict(bed=bed, points=points)
+
+
+def _sound_known(tpl: str) -> bool:
+    try:
+        from companion.biomes import ecology
+        return str(tpl).lower() in ecology._assets().templates
+    except Exception:
+        return False
+
+
+def _do_set_sound_bed(sess: EditorSession, tpl: str) -> str:
+    tpl = str(tpl or '').strip()
+    if tpl and (not tpl.lower().startswith('ambstream_') or not _sound_known(tpl)):
+        raise ValueError(f'{tpl} is not one of the game\'s sound beds.')
+    sess.objects = [o for o in sess.objects if not str(o.get('template') or '').lower().startswith('ambstream_')]
+    if not tpl:
+        return 'The map has no sound bed now (only its point sounds).'
+    reach = math.hypot(sess.ex, sess.ey) / 2
+    sess.objects.append(_new_obj(tpl, sess.ex / 2, sess.ey / 2, layer='Ambience', extra=[
+        ('objectSoundAmbientCustomized', 0, 1),
+        ('objectSoundAmbientMinRange', 2, float(round(reach * .95))),
+        ('objectSoundAmbientMaxRange', 2, float(round(reach * 1.05)))]))
+    return f'Sound bed: {tpl}.'
+
+
+def _do_add_sound(sess: EditorSession, pts: list, tpl: str, reach: float) -> str:
+    tpl = str(tpl or '').strip()
+    if not tpl.lower().startswith('amb_') or not _sound_known(tpl):
+        raise ValueError('Choose one of the game\'s point sounds first.')
+    extra = None
+    if reach and reach > 0:
+        reach = max(50.0, min(3000.0, float(reach)))
+        extra = [('objectSoundAmbientCustomized', 0, 1), ('objectSoundAmbientMinRange', 2, float(round(reach * .6))),
+                 ('objectSoundAmbientMaxRange', 2, float(round(reach)))]
+    placed = 0
+    for x, y in pts:
+        if 0.0 <= x <= sess.ex and 0.0 <= y <= sess.ey:
+            sess.objects.append(_new_obj(tpl, x, y, layer='EditorSound', extra=extra))
+            placed += 1
+    if not placed:
+        raise ValueError('Sounds go inside the playable map.')
+    return f'Placed {tpl}' + (f' x{placed}' if placed > 1 else '') + (f', heard to {round(reach)}' if extra else '') + '.'
+
+
+# ====================================================================== MEASURE AND HEIGHT PROBE
+FOOT_SPEED, HORSE_SPEED = 60.0, 100.0          # game units a second, as the plan's Measure (soldiers, cavalry)
+
+
+def _cell_of(sess: EditorSession, x: float, y: float) -> tuple[int, int]:
+    return sess.cell(float(x), float(y))
+
+
+def _ground_at(sess: EditorSession, walk: np.ndarray, sl: np.ndarray, r: int, c: int) -> str:
+    z = float(sess.z[r, c])
+    if sess.water_level is not None and not sess.below and float(sess.water_level) - z > 0:
+        return 'deep water' if not walk[r, c] else 'shallow water'
+    if not walk[r, c]:
+        return 'cliff' if sl[r, c] > st.IMPASSABLE_SLOPE else 'impassable'
+    return 'flat ground' if sl[r, c] < st.CLIFF_SLOPE * 0.5 else 'sloped ground'
+
+
+def _walk_distance(walk: np.ndarray, a: tuple[int, int], b: tuple[int, int], cell: float) -> float | None:
+    """Length of the shortest walk from cell a to b over walkable cells (octagonal steps on a grid at most ~220 a
+    side), or None when b can't be reached."""
+    k = max(1, int(np.ceil(max(walk.shape) / 220)))
+    h, w = walk.shape[0] // k, walk.shape[1] // k
+    g = walk[:h * k, :w * k].reshape(h, k, w, k).mean(axis=(1, 3)) >= 0.5
+    a2 = (min(h - 1, a[0] // k), min(w - 1, a[1] // k))
+    b2 = (min(h - 1, b[0] // k), min(w - 1, b[1] // k))
+    g[a2] = g[b2] = True
+    seen = np.zeros_like(g)
+    seen[a2] = True
+    front = seen.copy()
+    for step in range(1, h * w):
+        grow = front.copy()
+        grow[1:, :] |= front[:-1, :]
+        grow[:-1, :] |= front[1:, :]
+        grow[:, 1:] |= front[:, :-1]
+        grow[:, :-1] |= front[:, 1:]
+        if step % 2:                                     # every other step diagonals too: octagonal distance
+            grow[1:, 1:] |= front[:-1, :-1]
+            grow[1:, :-1] |= front[:-1, 1:]
+            grow[:-1, 1:] |= front[1:, :-1]
+            grow[:-1, :-1] |= front[1:, 1:]
+        front = grow & g & ~seen
+        if not front.any():
+            return None
+        seen |= front
+        if seen[b2]:
+            return step * k * cell * 1.04               # the octagon's small shortfall to a true circle
+    return None
+
+
+def probe_payload(project_id: str, project: dict, x0: float, y0: float, x1: float | None = None,
+                  y1: float | None = None) -> dict:
+    """At a point: height, slope, ground and texture. Along a line: its length, rise, a 48-point height profile, the
+    steepest stretch, the walk round obstacles, and march times."""
+    sess = _ensure_session(project_id, project)
+    with sess.lock:
+        walk = _walkable_grid(sess)
+        sl = st.slope_of(sess.z)
+
+        def point(x, y):
+            r, c = _cell_of(sess, x, y)
+            i = int(sess.labels[r, c])
+            depth = (float(sess.water_level) - float(sess.z[r, c])) if sess.water_level is not None and not sess.below else 0.0
+            return dict(x=round(x, 1), y=round(y, 1), z=round(float(sess.z[r, c]), 1),
+                        slope=round(float(np.degrees(np.arctan(sl[r, c]))), 1), ground=_ground_at(sess, walk, sl, r, c),
+                        water_depth=round(depth, 1) if depth > 0 else 0.0,
+                        texture=sess.palette[i] if 0 <= i < len(sess.palette) else None)
+        out = dict(a=point(float(x0), float(y0)))
+        if x1 is None or y1 is None:
+            return out
+        out['b'] = point(float(x1), float(y1))
+        dist = float(np.hypot(float(x1) - float(x0), float(y1) - float(y0)))
+        n = 48
+        prof, blocked = [], 0
+        for t in np.linspace(0.0, 1.0, n):
+            r, c = _cell_of(sess, float(x0) + (float(x1) - float(x0)) * t, float(y0) + (float(y1) - float(y0)) * t)
+            prof.append(round(float(sess.z[r, c]), 1))
+            blocked += int(not walk[r, c])
+        steep = max((abs(prof[i + 1] - prof[i]) / max(1e-6, dist / (n - 1)) for i in range(n - 1)), default=0.0)
+        walk_d = _walk_distance(walk, _cell_of(sess, x0, y0), _cell_of(sess, x1, y1), float(st.CELL)) if dist > 1 else 0.0
+        if walk_d is not None:
+            walk_d = max(walk_d, dist)
+        out.update(distance=round(dist), rise=round(out['b']['z'] - out['a']['z'], 1), profile=prof,
+                   steepest=round(float(np.degrees(np.arctan(steep))), 1), blocked_share=round(blocked / n, 2),
+                   walk=round(walk_d) if walk_d is not None else None,
+                   foot_s=round((walk_d if walk_d is not None else dist) / FOOT_SPEED),
+                   horse_s=round((walk_d if walk_d is not None else dist) / HORSE_SPEED))
+        return out
+
+
 # ====================================================================== CATALOG PAYLOAD
 def catalog_payload() -> dict:
     """Return Studio Editor palettes (regions, landforms, lairs, sites, scenes, assets, atmospheres)."""
@@ -1554,8 +2586,22 @@ def catalog_payload() -> dict:
     }
 
 
+def _scenery_counts(sess: EditorSession) -> dict:
+    """Every tree, shrub and rock on the map as the editor's tools see them (ferns, grass and flowers are
+    shrubs, whether or not the game draws them from its shrub buffer): what the frequency sliders scale."""
+    out = {'trees': 0, 'shrubs': 0, 'rocks': 0}
+    names = {'tree': 'trees', 'shrub': 'shrubs', 'rock': 'rocks'}
+    for o in sess.objects:
+        if not _is_road_obj(o):
+            k = names.get(_classify_template(o['template']))
+            if k:
+                out[k] += 1
+    return out
+
+
 def _scenery_freq_payload(sess: EditorSession) -> dict:
-    bud = sess.budgets or _compute_budgets(sess)
+    bud = _scenery_counts(sess)
+    buf = sess.budgets or _compute_budgets(sess)
     caps = {'trees': TREE_CAP, 'shrubs': SHRUB_CAP, 'rocks': ROCK_CAP}
     fallbacks = {'trees': 240, 'shrubs': 360, 'rocks': 120}
     out = {}
@@ -1569,7 +2615,8 @@ def _scenery_freq_payload(sess: EditorSession) -> dict:
             'base': base,
             'ref': ref,
             'pct': max(0, min(200, pct)),
-            'cap': caps[cat],
+            # the most the slider can reach: rocks their own cap; trees and shrubs as far as the game's buffer has room
+            'cap': caps[cat] if cat == 'rocks' else cur + max(0, caps[cat] - int(buf.get(cat, 0))),
         }
     return out
 
@@ -1584,6 +2631,9 @@ def state_payload(project_id: str, project: dict) -> dict:
             'dirty': sess.dirty,
             'edit_count': sess.edit_count,
             'can_undo': len(sess.history) > 0,
+            'last_pasted': list(getattr(sess, 'last_pasted', None) or []),
+            'marks': markers_payload(sess),
+            'sounds': sounds_payload(sess),
             'can_redo': len(sess.redo_entries) > 0,
             'undo_label': sess.history[-1]['label'] if sess.history else '',
             'redo_label': sess.redo_entries[-1]['label'] if sess.redo_entries else '',
@@ -1855,6 +2905,157 @@ def _resculpt_object_spot(sess: EditorSession, kind: str, template: str,
     return changed
 
 
+# ---------------------------------------------------------------- Fix up the map: the generator's corrections
+def _edited_mask(sess: EditorSession, grow: int = 3) -> np.ndarray:
+    """The cells changed since the map was opened (height, texture, or the water line moving over them), grown by
+    a few cells: the fix-ups that judge the land work only here, so they never second-guess what the generator (or
+    the map's maker) chose on ground nobody has touched."""
+    base = sess.baseline
+    edited = np.abs(sess.z - base.z) > 0.5
+    if list(sess.palette) == list(base.palette) and sess.labels.shape == base.labels.shape:
+        edited |= sess.labels != base.labels
+    else:
+        edited[:] = True
+    if not sess.below and (sess.water_level != base.water_level or sess.has_water != base.has_water):
+        levels = [float(v) for v in (sess.water_level, base.water_level) if v is not None]
+        if levels:
+            edited |= (sess.z >= min(levels) - 6.0) & (sess.z <= max(levels) + 6.0)
+    for _ in range(max(0, grow)):
+        g = edited.copy()
+        g[1:, :] |= edited[:-1, :]
+        g[:-1, :] |= edited[1:, :]
+        g[:, 1:] |= edited[:, :-1]
+        g[:, :-1] |= edited[:, 1:]
+        edited = g
+    return edited
+
+
+def _scenery_key(o: dict) -> tuple:
+    return (o['template'], round(float(o['x']), 1), round(float(o['y']), 1))
+
+
+def _do_fix_tidy(sess: EditorSession) -> tuple[bool, str]:
+    """The generator's finish hygiene where the map was edited, and on scenery added since it was opened: trees,
+    shrubs and loose rocks in water or on cliffs, or on a fortress's yard or a site's or lair's pad."""
+    edited = _edited_mask(sess)
+    known = {_scenery_key(o) for o in sess.baseline.objects}
+    for o in sess.objects:
+        if _classify_template(o['template']) in ('tree', 'shrub', 'rock') and _scenery_key(o) not in known:
+            rr, cc = sess.cell(float(o['x']), float(o['y']))
+            edited[rr, cc] = True
+    before = len(sess.objects)
+    if edited.any():
+        _cull_invalid_vegetation_and_reseat(sess, edited)
+    span = min(sess.ex, sess.ey)
+    pads = [(sx, sy, min(420.0, min(450.0, span * 0.22) * 0.95)) for sx, sy in sess.starts()]
+    for o in sess.objects:
+        k = _classify_template(o['template'])
+        if k in ('site', 'lair') and o['template'] != 'ShipWright':
+            pads.append((float(o['x']), float(o['y']), 190.0 if k == 'site' else 210.0))
+    kept = []
+    for o in sess.objects:
+        if _classify_template(o['template']) in ('tree', 'shrub', 'rock') and not _is_road_obj(o):
+            ox, oy = float(o['x']), float(o['y'])
+            rr, cc = sess.cell(ox, oy)
+            if edited[rr, cc] and any((ox - px) ** 2 + (oy - py) ** 2 <= r * r for px, py, r in pads):
+                continue
+        kept.append(o)
+    sess.objects = kept
+    removed = before - len(sess.objects)
+    if not removed:
+        return False, 'Nothing to tidy where the map was edited: no trees or rocks in water, on cliffs, or on yards and pads.'
+    return True, f'Tidied {removed} tree(s), shrub(s) and rock(s) from water, cliffs, yards and pads.'
+
+
+_HARD_GROUND = re.compile(r'cliff|rock|stone|snow|ice|lava|ash', re.I)
+
+
+def _do_fix_cliffs(sess: EditorSession) -> tuple[bool, str, np.ndarray]:
+    """Cliff texture where the map was edited on every slope steep enough to be a cliff that still shows soft
+    ground (grass, dirt, crops: what a sculpt leaves when it raises a wall); cliff, rock, stone and snow stay, as
+    the generator mixes them on its faces."""
+    roles = st._palette_roles(sess.palette)
+    soft = np.array([not _HARD_GROUND.search(t or '') for t in sess.palette], dtype=bool)
+    steep = st.slope_of(sess.z) >= st.CLIFF_SLOPE
+    if sess.water_level is not None and not sess.below:
+        steep &= sess.z > float(sess.water_level) + 1.0
+    labels = np.clip(sess.labels.astype(np.int64), 0, max(0, len(sess.palette) - 1))
+    changed = steep & soft[labels] & _edited_mask(sess)
+    n = int(changed.sum())
+    if not n:
+        return False, 'Every cliff where the map was edited already has cliff or rock texture.', changed
+    sess.labels = sess.labels.copy()
+    sess.labels[changed] = roles['cliff']
+    return True, f'Gave {n} steep cell(s) cliff texture.', changed
+
+
+def _do_fix_reconnect(sess: EditorSession) -> tuple[bool, str]:
+    """A way cut from each fortress that can't reach Player 1 on foot to the nearest ground that can: the Carve
+    Pass tool's pass through a ridge, or its Ramp across a gorge. A fortress across water gets none (it needs a
+    bridge or a port)."""
+    gr = _run_guardrail(sess)
+    if gr['connected']:
+        return False, 'Every fortress already reaches the others on foot.'
+    starts = sess.starts()
+    walk = _walkable_grid(sess)
+    H, W = walk.shape
+    b = sess.border
+    inner = walk[b:H - b, b:W - b] if b else walk
+    ih, iw = inner.shape
+    p1r = max(0, min(ih - 1, int(round(starts[0][1] / st.CELL))))
+    p1c = max(0, min(iw - 1, int(round(starts[0][0] / st.CELL))))
+    ys, xs = np.nonzero(inner)
+    if not ys.size:
+        return False, 'No walkable ground to connect to.'
+    seed = min(zip(ys.tolist(), xs.tolist()), key=lambda rc: (rc[0] - p1r) ** 2 + (rc[1] - p1c) ** 2)
+    reached = fastflood.flood(inner, [seed])
+    rys, rxs = np.nonzero(reached)
+    done, skipped, all_changed = [], [], np.zeros(sess.z.shape, dtype=bool)
+    for idx in gr['isolated_bases']:
+        if idx == 1 or idx > len(starts):
+            continue
+        sx, sy = starts[idx - 1]
+        d2 = (rxs * st.CELL - sx) ** 2 + (rys * st.CELL - sy) ** 2
+        k = int(np.argmin(d2))
+        tx, ty = float(rxs[k] * st.CELL), float(rys[k] * st.CELL)
+        dist = math.hypot(tx - sx, ty - sy)
+        steps = max(2, int(dist / 20.0))
+        wet = False
+        if sess.water_level is not None and not sess.below:
+            for i in range(steps + 1):
+                rr, cc = sess.cell(sx + (tx - sx) * i / steps, sy + (ty - sy) * i / steps)
+                if sess.z[rr, cc] < float(sess.water_level) - 2.0:
+                    wet = True
+                    break
+        if wet:
+            skipped.append(f'P{idx} (across water: add a bridge or a port)')
+            continue
+        ux, uy = (tx - sx) / max(1.0, dist), (ty - sy) / max(1.0, dist)
+        a = (sx + ux * min(260.0, dist * 0.4), sy + uy * min(260.0, dist * 0.4))
+        bpt = (tx + ux * 120.0, ty + uy * 120.0)
+        # a pass where a ridge is in the way (it only lowers); where that leaves a gorge or a trench, a graded
+        # ramp across it (it fills as well)
+        z_before = sess.z.copy()
+        sess.z, ch = st.apply_carve_pass(sess.z, sess.x, sess.y, sess.imp_ov, a, bpt, width=220.0,
+                                         starts=starts, protect_bases=True)
+        if idx in _run_guardrail(sess)['isolated_bases']:
+            sess.z = z_before
+            sess.z, ch = st.apply_ramp(sess.z, sess.x, sess.y, sess.imp_ov, a, bpt, width=200.0,
+                                       starts=starts, protect_bases=True)
+        all_changed |= ch
+        done.append(f'P{idx}')
+    if all_changed.any():
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level,
+                                                sess.below, sess.x, sess.y)
+        _cull_invalid_vegetation_and_reseat(sess, all_changed)
+    if not done:
+        return False, 'Could not carve a pass: ' + '; '.join(skipped)
+    after = _run_guardrail(sess)
+    tail = ' All fortresses now connect.' if after['connected'] else \
+        f" Still cut off: {', '.join(f'P{i}' for i in after['isolated_bases'])} (try Carve Pass by hand, a bridge or a port)."
+    return True, f"Carved a pass for {', '.join(done)}." + (f" Skipped {'; '.join(skipped)}." if skipped else '') + tail
+
+
 def _do_auto_fix_objectives(sess: EditorSession) -> tuple[bool, str]:
     """Repair stranded, flooded, or cliff-stuck objectives/lairs by re-leveling or nudging onto nearest valid ground."""
     from mapworkshop.mapkit import sites as mk_sites
@@ -1952,7 +3153,9 @@ def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: floa
             extra=[('waypointID', 1, nxt), ('waypointName', 3, wp_name), ('waypointTypeOption', 3, '')],
         )
         sess.objects.append(obj)
-        return True, f'Added Player {nxt} Fortress and graded start yard.'
+        farms_ok, _ = _do_refit_farms(sess, wp_name)     # its own AI farm sites, as a forged base has
+        return True, (f'Added Player {nxt} Fortress: graded its yard' +
+                      (' and laid out its AI farm sites.' if farms_ok else '; no room for AI farm sites here yet.'))
 
     if template == 'ShipWright':
         sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)
@@ -2420,11 +3623,18 @@ def _do_set_scenery_frequency(sess: EditorSession, category: str, scale: float,
 
     base = int(sess.scenery_base.get(cat, 0))
     ref = base if base > 0 else fallback_ref
-    target = max(0, min(cap, int(round(ref * sc))))
+    target = max(0, int(round(ref * sc)))
 
     cur_objs = [o for o in sess.objects if (not _is_road_obj(o)) and _classify_template(o['template']) == cls_key]
     other_objs = [o for o in sess.objects if _is_road_obj(o) or _classify_template(o['template']) != cls_key]
     cur_n = len(cur_objs)
+    if cat == 'rocks':
+        target = min(cap, target)
+    elif target > cur_n:
+        # growing: no further than the game's buffer has room (ferns and the like outside it are counted in, so
+        # this errs on the safe side); thinning is never held back
+        room = cap - int(_compute_budgets(sess)[cat])
+        target = min(target, cur_n + max(0, room))
 
     if target == cur_n:
         return False, f'{cat.title()} already at {cur_n}.'
@@ -2903,6 +4113,7 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
     protect = bool(params.get('protect_bases', True))
     n_players = max(2, len(sess.starts()))
     edit_seed = int(params.get('_seed') or (101 + sess.rev * 19))
+    sess.last_pasted = []          # the ids a paste made (state_payload), only for the edit that made them
 
     terrain_changed = False
     water_changed = False
@@ -3091,6 +4302,50 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
             if ok:
                 terrain_changed = True
 
+        elif action == 'fix_tidy':
+            label = 'Tidy Scenery'
+            ok, msg = _do_fix_tidy(sess)
+            if not ok:
+                raise ValueError(msg)
+
+        elif action == 'fix_cliffs':
+            label = 'Texture Cliffs'
+            ok, msg, _ = _do_fix_cliffs(sess)
+            if not ok:
+                raise ValueError(msg)
+            terrain_changed = True
+
+        elif action == 'fix_reconnect':
+            label = 'Reconnect Fortresses'
+            ok, msg = _do_fix_reconnect(sess)
+            if not ok:
+                raise ValueError(msg)
+            terrain_changed = True
+
+        elif action == 'fix_all':
+            # every fix-up in turn as one undo step: ways in first (the others then see the land as it will be)
+            label = 'Fix Up the Map'
+            done = []
+            ok, m1 = _do_fix_reconnect(sess)
+            if ok:
+                done.append(m1)
+                terrain_changed = True
+            ok, m2 = _do_auto_fix_objectives(sess)
+            if ok:
+                done.append(m2)
+                terrain_changed = True
+            ok, m3, _ = _do_fix_cliffs(sess)
+            if ok:
+                done.append(m3)
+                terrain_changed = True
+            ok, m4 = _do_fix_tidy(sess)
+            if ok:
+                done.append(m4)
+            if not done:
+                raise ValueError('Nothing to fix: fortresses connect, sites stand on good ground, cliffs are textured '
+                                 'and no scenery is in water, on cliffs or on yards.')
+            ok, msg = True, ' '.join(done)      # (ok was the last fix's own answer)
+
         elif action == 'delete_object':
             oid = str(params.get('id') or '')
             if oid.startswith('grp:'):
@@ -3144,6 +4399,18 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
                         _set_prop(bo, 'waypointName', 3, wp_n)
                         _set_prop(bo, 'uniqueID', 3, wp_n)
                 msg = f'Deleted {("fortress and renumbered players" if is_base else tpl)}.'
+
+        elif action == 'inspect_edit':
+            label = 'Edit Objects'
+            msg = _do_inspect_edit(sess, params)
+
+        elif action == 'inspect_delete':
+            label = 'Delete Objects'
+            msg = _do_inspect_delete(sess, params)
+
+        elif action == 'inspect_paste':
+            label = 'Paste Objects'
+            msg = _do_inspect_paste(sess, params)
 
         elif action == 'add_object':
             tpl = str(params.get('template') or 'Outpost')
@@ -3649,6 +4916,94 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
             terrain_changed = True
             msg = f'Painted {region_id.title()} biome terrain.'
 
+        elif action == 'set_sound_bed':
+            label = 'Sound Bed'
+            msg = _do_set_sound_bed(sess, str(params.get('template') or ''))
+
+        elif action == 'add_sound':
+            label = 'Sound'
+            sx, sy = _uv_to_world(sess, params['u'], params['v'])
+            pts = [(px, py) for px, py, _ in mirror_points(sx, sy, 0.0, str(params.get('mirror') or 'off'),
+                                                           sess.ex, sess.ey, max(2, len(sess.starts())))]
+            msg = _do_add_sound(sess, pts, str(params.get('template') or ''), float(params.get('range') or 0))
+
+        elif action == 'add_waypoints':
+            pts = [_uv_to_world(sess, p['u'], p['v']) for p in (params.get('points') or [])]
+            kind = 'gollum' if params.get('kind') == 'gollum' else 'custom'
+            label = 'Gollum Spawn' if kind == 'gollum' else 'Waypoint'
+            msg = _do_add_waypoints(sess, pts, str(params.get('name') or ''), kind, bool(params.get('link', True)))
+
+        elif action == 'add_area':
+            pts = [_uv_to_world(sess, p['u'], p['v']) for p in (params.get('points') or [])]
+            label = 'Area'
+            msg = _do_add_area(sess, pts, str(params.get('name') or ''))
+
+        elif action == 'delete_marker':
+            label = 'Remove ' + ('Area' if params.get('kind') == 'area' else 'Waypoint')
+            msg = _do_delete_marker(sess, 'area' if params.get('kind') == 'area' else 'waypoint', str(params.get('name') or ''))
+
+        elif action == 'set_lighting':
+            label = 'Sun & Light' + (f" ({str(params.get('preset')).title()})" if params.get('preset') else '')
+            msg = _do_set_lighting(project, sess, params)
+
+        elif action == 'draw_wall':
+            raw = params.get('points') or []
+            if len(raw) < 2:
+                raise ValueError('Draw the wall\'s line: at least two points.')
+            world = [_uv_to_world(sess, p['u'], p['v']) for p in raw]
+            per_point = [mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players) for wx_p, wy_p in world]
+            n_copies = min(len(mp) for mp in per_point)
+            lines = [[(mp[k][0], mp[k][1]) for mp in per_point] for k in range(n_copies)]
+            kind = str(params.get('kind') or 'wall:men')
+            label = 'Wall' if kind.startswith('wall:') else 'Fence'
+            msg = _do_draw_wall(sess, lines, kind, bool(params.get('gate', True)))
+
+        elif action == 'add_pond':
+            raw = params.get('points') or []
+            if len(raw) < 3:
+                raise ValueError('Draw the pond\'s outline: at least three points.')
+            world = [_uv_to_world(sess, p['u'], p['v']) for p in raw]
+            per_point = [mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players) for wx_p, wy_p in world]
+            n_copies = min(len(mp) for mp in per_point)
+            polys = [[(mp[k][0], mp[k][1]) for mp in per_point] for k in range(n_copies)]
+            lvl = params.get('level')
+            label = 'Lake / Pond'
+            msg = _do_add_pond(project, sess, polys, float(params.get('depth', 28.0)),
+                               float(lvl) if lvl not in (None, '', 'auto') else None)
+            terrain_changed = True
+
+        elif action == 'paint_texture':
+            raw_pts = params.get('points') or [{'u': params.get('u', 0.5), 'v': params.get('v', 0.5)}]
+            radius = float(params.get('radius', 160.0))
+            name = str(params.get('texture') or '')
+            if name not in sess.palette and name.lower() not in {t['name'].lower() for t in terrain_texture_list()}:
+                raise ValueError(f'The game has no ground texture called {name}.')
+            if name not in sess.palette:      # the game's own spelling
+                name = next(t['name'] for t in terrain_texture_list() if t['name'].lower() == name.lower())
+            only = str(params.get('only') or '') or None
+            edge = 'hard' if params.get('edge') == 'hard' else 'soft'
+            world_pts = [_uv_to_world(sess, p['u'], p['v']) for p in raw_pts]
+            paths = []
+            if world_pts:
+                first_m = mirror_points(world_pts[0][0], world_pts[0][1], 0.0, mirror, sess.ex, sess.ey, n_players)
+                paths = [[] for _ in range(len(first_m))]
+                for wx_p, wy_p in world_pts:
+                    mp = mirror_points(wx_p, wy_p, 0.0, mirror, sess.ex, sess.ey, n_players)
+                    for mi in range(min(len(paths), len(mp))):
+                        paths[mi].append((mp[mi][0], mp[mi][1]))
+            label = f'Paint {name}'
+            painted = 0
+            for path_pts in paths:
+                sess.labels, sess.palette, n_cells = st.paint_texture(
+                    sess.labels, sess.palette, sess.z, sess.x, sess.y, path_pts, radius, name, edge=edge, only=only,
+                    seed=edit_seed % 9973)
+                painted += n_cells
+            if not painted:
+                raise ValueError('Nothing to paint there (only steep cliffs, which keep their cliff texture'
+                                 + (f', or no {only} under the brush' if only else '') + ').')
+            terrain_changed = True
+            msg = f'Painted {name} on {painted} ground cells.'
+
         elif action == 'set_global_biome':
             region_id = str(params.get('region') or 'rohan')
             restyle = bool(params.get('restyle_scenery', True))
@@ -3871,6 +5226,7 @@ def clone_variant_result(project_id: str, project: dict, new_title: str | None =
     from mapworkshop.mapkit import blank
 
     sess = _ensure_session(project_id, project)
+    wait_preview(project)
     with sess.lock:
         src = project['result']
         raw_bytes = src.map.encode()

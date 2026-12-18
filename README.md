@@ -119,9 +119,11 @@ Table's sketch, `view3d.js` the 3D view, `studio_editor.js` the map editor, `ass
 preview) and the API is `src/companion/app.py`. Behind them: `maps_library.py` (the Map Library: active
 and stored maps, groups, trash, imports), `overlays.py` (the plan's overlays and clash heatmap),
 `scene3d.py` and `asset3d.py` (the 3D view's scene and the game's models, read from the install),
-`engine_view.py` (the Game view and engine snapshots, through OpenBFME), `option_rules.py` (which War
-Table settings go together), and the map editor's `studio_editor.py` (the edit session, undo and checks)
-and `studio_terrain.py` (its ground tools: brushes, stamps, bridges, passes, roads).
+`engine_view.py` (the Game view, the live engine view and engine snapshots, through OpenBFME),
+`engine_install.py` (getting the engine from inside the app: a fixed download checked by size and SHA-256),
+`option_rules.py` (which War Table settings go together), and the map editor's `studio_editor.py` (the
+edit session, undo and checks, and its object, water, wall, light, waypoint, sound and measure tools)
+and `studio_terrain.py` (its ground tools: brushes, stamps, bridges, passes, roads, texture paint).
 
 Things learned about the game (stock-map measurements, AI farm markers, camera height,
 lobby-preview orientation, map transfer) are noted in the docstrings where they're used.

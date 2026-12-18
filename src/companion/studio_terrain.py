@@ -2068,6 +2068,62 @@ def apply_cavern_sculpt(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
 
 
 # ====================================================================== 6. BIOME TEXTURE PAINTING & RE-TEXTURING
+PALETTE_MAX = 34          # textures one map can hold (SAGE BlendTileData budget, as paint_biome_textures)
+
+
+def _compact_palette(labels: np.ndarray, palette: list[str]) -> tuple[np.ndarray, list[str]]:
+    """Drop textures no cell uses any more (the cliff texture, kept last, always stays)."""
+    used = set(np.unique(labels).tolist())
+    keep = [i for i in range(len(palette)) if i in used or i == len(palette) - 1]
+    if len(keep) == len(palette):
+        return labels, list(palette)
+    remap = np.zeros(len(palette), dtype=labels.dtype)
+    for new, old in enumerate(keep):
+        remap[old] = new
+    return remap[labels], [palette[i] for i in keep]
+
+
+def paint_texture(labels: np.ndarray, palette: list[str], z: np.ndarray, x: np.ndarray, y: np.ndarray,
+                  strokes: list[tuple[float, float]], radius: float, name: str, edge: str = 'soft',
+                  only: str | None = None, seed: int = 7):
+    """One ground texture painted along a brush stroke (Worldbuilder's texture brush): `edge` 'hard' (a clean circle)
+    or 'soft' (a broken, natural fringe); `only` limits it to cells that now have that texture. Steep cliff cells keep
+    the cliff texture (the game draws a cliff from one texture). A new texture joins the palette before the cliff one;
+    when the palette is full, textures no cell uses are dropped first. Returns (labels, palette, cells painted)."""
+    if not strokes or not name:
+        return labels, list(palette), 0
+    pal = list(palette)
+    out = labels.copy()
+    if name not in pal:
+        if len(pal) >= PALETTE_MAX:
+            out, pal = _compact_palette(out, pal)
+        if len(pal) >= PALETTE_MAX:
+            raise ValueError(f'This map already uses {PALETTE_MAX} ground textures, the most it can hold; paint with '
+                             'one it already has (its textures are listed first).')
+        if pal:
+            cliff = len(pal) - 1
+            out[out == cliff] = cliff + 1
+            pal.insert(cliff, name)
+        else:
+            pal.append(name)
+    idx = pal.index(name)
+    r = max(20.0, min(1200.0, float(radius)))
+    d = _polyline_distance(x, y, strokes)
+    if edge == 'hard':
+        mask = d <= r
+    else:
+        broad = fastnoise.fbm(x, y, scale=max(90.0, r * 0.9), seed=seed, octaves=3)
+        fine = fastnoise.fbm(x + 1700.0, y - 600.0, scale=45.0, seed=seed + 1, octaves=2)
+        d_eff = d + r * 0.22 * broad
+        mask = (d_eff <= r * 0.78) | ((d_eff <= r * 1.18) & ((r * 1.18 - d_eff) / max(1.0, r * 0.4) + 0.5 * fine > 0.55))
+    mask &= slope_of(z) < CLIFF_SLOPE
+    if only:
+        mask &= (out == pal.index(only)) if only in pal else np.zeros_like(mask)
+    out[mask] = idx
+    out, pal = _compact_palette(out, pal) if len(pal) >= PALETTE_MAX else (out, pal)
+    return out, pal, int(mask.sum())
+
+
 def paint_biome_textures(labels: np.ndarray, palette: list[str], z: np.ndarray,
                          x: np.ndarray, y: np.ndarray, strokes: list[tuple[float, float]],
                          radius: float, region_id: str, water_level: float | None = None,

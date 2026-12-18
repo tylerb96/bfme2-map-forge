@@ -68,16 +68,17 @@
   let panStartOff = null;
 
   const LINE_TOOLS = new Set([
-    'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke',
+    'add_bridge', 'ramp_tool', 'carve_pass', 'pinch_choke', 'draw_wall',
     'carve_ford', 'deepen_channel', 'move_island',
   ]);
   const POLYLINE_BASE_TOOLS = new Set([
-    'draw_road', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
+    'draw_road', 'draw_wall', 'carve_ford', 'deepen_channel', 'carve_pass', 'pinch_choke', 'ramp_tool',
   ]);
-  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road']);
+  const STROKE_TOOLS = new Set(['brush', 'grove', 'erase_scenery', 'biome_brush', 'draw_road', 'paint_texture', 'add_pond', 'add_area']);
 
   function isPolylineTool() {
     if (POLYLINE_BASE_TOOLS.has(tool)) return true;
+    if (tool === 'add_waypoints' && ($('ed-wp-kind')?.value || 'single') === 'path') return true;
     if (tool === 'stamp_landform' && (landformKind === 'ridge' || landformKind === 'canyon')) return true;
     if (tool === 'cavern' && (cavernMode === 'carve_tunnel' || cavernMode === 'carve_chasm')) return true;
     return false;
@@ -159,6 +160,10 @@
     resetPolyline();
     if (tool === 'draw_road') {
       await runAction('draw_road', { points: pts, smoothing: sm, style: $('ed-road-style')?.value || 'paved' });
+    } else if (tool === 'add_waypoints') {
+      await runAction('add_waypoints', { points: pts, name: $('ed-wp-name')?.value || 'Waypoint', link: true });
+    } else if (tool === 'draw_wall') {
+      await runAction('draw_wall', { points: pts, kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
     } else if (tool === 'stamp_landform') {
       await runAction('stamp_landform', {
         kind: landformKind,
@@ -195,6 +200,7 @@
     if (tool === 'grove' || tool === 'erase_scenery') return { id: 'ed-fol-radius', label: 'Brush radius' };
     if (tool === 'stamp_landform' && !isPocketTool()) return { id: 'ed-stamp-radius', label: 'Stamp size' };
     if (tool === 'biome_brush' || tool === 'cavern') return { id: 'ed-world-radius', label: tool === 'cavern' ? 'Cavern size' : 'Biome radius' };
+    if (tool === 'paint_texture') return { id: 'ed-tex-radius', label: 'Texture brush' };
     if (tool === 'brush') return { id: 'ed-radius', label: 'Brush radius' };
     if (tool === 'pinch_choke') return { id: 'ed-radius', label: 'Pass width', isCorridor: true };
     if (tool === 'carve_pass' || tool === 'carve_ford' || tool === 'deepen_channel' || tool === 'ramp_tool') {
@@ -214,6 +220,7 @@
     if (tool === 'stamp_landform') return parseFloat($('ed-stamp-radius')?.value || '340');
     if (tool === 'grove' || tool === 'erase_scenery') return parseFloat($('ed-fol-radius')?.value || '200');
     if (tool === 'biome_brush' || tool === 'cavern') return parseFloat($('ed-world-radius')?.value || '220');
+    if (tool === 'paint_texture') return parseFloat($('ed-tex-radius')?.value || '160');
     return parseFloat($('ed-radius')?.value || '180');
   }
 
@@ -641,6 +648,9 @@
       selectedId = null;
       renderSelectedBox();
     }
+    renderInspectBox();
+    if (nextTool === 'paint_texture') texLoad(false);
+    else if (tex.picking) tex.picking = '';
     if ($('ed-pocket-opts')) $('ed-pocket-opts').classList.toggle('hidden', !isPocketTool());
     syncAsset3DPreview();
     const toolHints = {
@@ -652,6 +662,14 @@
       deepen_channel: 'Drag A → B (or click-chain & right-click smooth) · Scroll wheel adjusts channel width.',
       move_island: 'Click an island above water and drag it to a new ocean spot.',
       draw_road: 'Drag to sketch, or left-click chain points & right-click to edit road smoothing.',
+      add_sound: 'Click to place the chosen point sound (the ring shows how far it is heard).',
+      measure: 'Drag a line (or click one end, then the other) to measure it; hover for the ground\'s height.',
+      add_waypoints: 'Click to place a waypoint (Path: click point after point, right-click, then Apply).',
+      add_area: 'Drag a loop round the ground the area should cover.',
+      draw_wall: 'Drag a straight line, or click corner after corner and right-click to finish (Enter builds it).',
+      add_pond: 'Drag a loop round the ground that should hold the water (on higher ground than the map\'s own water).',
+      paint_texture: 'Paint the chosen texture: click or drag · [ / ] or Shift+wheel resize · steep cliffs keep their cliff texture.',
+      inspect: 'Click any object · Shift+click adds · drag a box for many · Ctrl+C / Ctrl+V copy & paste at the cursor · Del removes · Q/E turn.',
     };
     const lfHints = {
       canyon: 'Drag A → B, or left-click chain points & right-click to smooth a meandering canyon.',
@@ -713,6 +731,10 @@
       swap_bridge: ['Swapping bridge…', 'Re-seating bridge deck & preview'],
       refit_farms: ['Refitting AI farms…', 'Placing buildable farm plots'],
       auto_fix_objectives: ['Fixing stranded objectives…', 'Nudging sites onto dry ground'],
+      fix_all: ['Fixing up the map…', 'Reconnecting, rescuing sites, texturing cliffs, tidying'],
+      fix_reconnect: ['Reconnecting fortresses…', 'Cutting a pass or a ramp'],
+      fix_cliffs: ['Texturing cliffs…', 'Painting steep slopes'],
+      fix_tidy: ['Tidying scenery…', 'Clearing water, cliffs and yards'],
       sculpt_brush: ['Sculpting terrain…', 'Blending slopes, textures & minimap'],
       stamp_landform: [`Stamping ${(params.kind || 'landform').replace('_', ' ')}…`, 'Integrating relief & re-texturing'],
       add_bridge: ['Building bridge…', 'Sculpting organic headlands & deck'],
@@ -729,6 +751,11 @@
       move_island: ['Relocating island…', 'Blending coastline & moving objects'],
       cavern_sculpt: ['Sculpting cavern…', 'Carving Moria halls & rock walls'],
       biome_brush: ['Painting biome…', 'Blending terrain textures'],
+      paint_texture: ['Painting texture…', 'Blending the ground textures'],
+      add_pond: ['Making the pond…', 'Carving its basin and filling it'],
+      draw_wall: ['Building the wall…', 'Laying its pieces end to end'],
+      add_waypoints: ['Placing…', 'Adding the waypoints'],
+      add_area: ['Drawing the area…', 'Saving its outline'],
       set_global_biome: ['Swapping whole-map biome…', 'Re-texturing terrain & restyling flora'],
       set_atmosphere: ['Switching atmosphere…', 'Updating sky, lighting & weather'],
       set_water_level: ['Adjusting water level…', 'Updating shoreline & textures'],
@@ -799,6 +826,7 @@
       host?.onEdited?.(data);
       scheduleTacticsRefresh();
       renderCanvas();
+      if (insp.sel.length && !String(action).startsWith('inspect_')) inspRefresh();
       return data;
     } catch (err) {
       host?.toast?.(`Editor error: ${err}`, true);
@@ -815,6 +843,10 @@
 
   function syncStateUi() {
     if (!edState) return;
+    texLoad(false);
+    lightLoad();
+    markersList();
+    soundLoad();
     $('ed-undo').disabled = !edState.can_undo;
     $('ed-redo').disabled = !edState.can_redo;
     $('ed-undo').title = edState.undo_label ? `Undo: ${edState.undo_label} (Ctrl+Z)` : 'Nothing to undo';
@@ -834,6 +866,7 @@
         pill.textContent = `⚠ ${(gr.warnings && gr.warnings[0]) || 'Connectivity warning'}`;
         fixes?.classList.remove('hidden');
         $('ed-fix-pass')?.classList.toggle('hidden', !!gr.connected);
+        $('ed-fix-connect')?.classList.toggle('hidden', !!gr.connected);
         $('ed-fix-bridge')?.classList.toggle('hidden', !!gr.connected);
         $('ed-fix-stranded')?.classList.toggle('hidden', !(gr.stranded_count > 0));
       }
@@ -843,21 +876,23 @@
     // Budgets
     const bud = edState.budgets || {};
     const tEl = $('ed-bud-trees'), sEl = $('ed-bud-shrubs');
-    if (tEl) {
-      tEl.textContent = bud.trees ?? 0;
-      tEl.parentElement.classList.toggle('over', (bud.trees || 0) >= 1120);
-    }
-    if (sEl) {
-      sEl.textContent = bud.shrubs ?? 0;
-      sEl.parentElement.classList.toggle('over', (bud.shrubs || 0) >= 1850);
-    }
+    // red once the game drops some (at its limit), amber close to it: a forged map fills to about 95% on purpose
+    const mark = (el, n, cap) => {
+      if (!el) return;
+      el.textContent = n;
+      el.parentElement.classList.toggle('over', n >= cap);
+      el.parentElement.classList.toggle('near', n < cap && n >= cap * 0.9);
+    };
+    mark(tEl, bud.trees || 0, bud.tree_cap || 1200);
+    mark(sEl, bud.shrubs || 0, bud.shrub_cap || 2000);
     const folBud = $('ed-fol-budgets');
     if (folBud) {
       const tPct = Math.min(100, Math.round(((bud.trees || 0) / (bud.tree_cap || 1200)) * 100));
       const sPct = Math.min(100, Math.round(((bud.shrubs || 0) / (bud.shrub_cap || 2000)) * 100));
+      const tint = (pct, ok) => (pct >= 100 ? '#d9534f' : pct >= 90 ? '#e0a83a' : ok);
       folBud.innerHTML = `
-        <div class="ed-meter"><span>Trees (${bud.trees || 0} / ${bud.tree_cap || 1200})</span><div class="ed-bar"><i style="width:${tPct}%;background:${tPct > 90 ? '#d9534f' : '#58a65c'}"></i></div></div>
-        <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${sPct > 90 ? '#d9534f' : '#d49a38'}"></i></div></div>`;
+        <div class="ed-meter"><span>Trees (${bud.trees || 0} / ${bud.tree_cap || 1200})</span><div class="ed-bar"><i style="width:${tPct}%;background:${tint(tPct, '#58a65c')}"></i></div></div>
+        <div class="ed-meter"><span>Shrubs (${bud.shrubs || 0} / ${bud.shrub_cap || 2000})</span><div class="ed-bar"><i style="width:${sPct}%;background:${tint(sPct, '#58a65c')}"></i></div></div>`;
     }
 
     // Global Scenery Frequency sliders (Trees, Shrubs, Rocks)
@@ -970,7 +1005,11 @@
       const opts = catalog.bridges.map((b) => `<option value="${escapeHtml(b.template)}" ${b.template === obj.template ? 'selected' : ''}>${escapeHtml(b.label)}</option>`).join('');
       extra = `<div class="ed-inline-row" style="margin-top:.35rem"><select id="ed-sel-swap-bridge">${opts}</select><button type="button" id="ed-sel-swap-bridge-btn" class="ghost small-btn">Swap Style</button></div>`;
     } else if (obj.kind === 'base') {
-      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>`;
+      const nBases = (edState.editable_objects || []).filter((o) => o.kind === 'base').length;
+      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>
+        <div class="muted small" style="margin-top:.3rem">${nBases > 2
+          ? 'Drag to move it (its yard is graded again). Removing it renumbers the other players.'
+          : 'A skirmish map needs at least 2 fortresses: add another (+ Fortress) before removing this one.'}</div>`;
     }
     const canDel = obj.kind !== 'base' || (edState.editable_objects || []).filter((o) => o.kind === 'base').length > 2;
     box.innerHTML = `
@@ -982,7 +1021,7 @@
         <label class="ed-inline-ctrl" style="flex:1"><span>Angle <b id="ed-sel-ang-out">${deg}&deg;</b></span>
           <input type="range" id="ed-sel-ang" min="0" max="355" step="5" value="${deg}">
         </label>
-        ${canDel ? '<button type="button" id="ed-sel-del" class="ghost small-btn danger">Delete</button>' : ''}
+        ${canDel ? `<button type="button" id="ed-sel-del" class="ghost small-btn danger">${obj.kind === 'base' ? 'Remove fortress' : 'Delete'}</button>` : ''}
       </div>
       ${extra}`;
 
@@ -1510,6 +1549,11 @@
     // 0. Subtle symmetry mirror axis guides whenever Mirror Mode is ON
     drawMirrorGuides(ctx, box);
 
+    drawInspectPlan(ctx, toPx);
+    drawMarkersPlan(ctx, toPx);
+    drawMeasurePlan(ctx, toPx);
+    drawSoundsPlan(ctx, toPx);
+
     // 1. Draw all editable objects
     const objs = edState?.editable_objects || [];
     for (const o of objs) {
@@ -1986,7 +2030,7 @@
     }
     if (pointerDown && dragStartUv && dragCurUv) {
       if (STROKE_TOOLS.has(tool) && strokePts.length >= 1) {
-        const strokeCol = tool === 'draw_road' ? '#f2c777'
+        const strokeCol = tool === 'draw_road' ? '#f2c777' : tool === 'add_pond' ? '#58c0ff' : tool === 'add_area' ? '#ff9de2'
           : (tool === 'erase_scenery' ? '#ff7066'
             : (tool === 'grove' ? '#70e075'
               : (tool === 'biome_brush' ? '#b88cff'
@@ -1998,12 +2042,19 @@
           const mp = mirrorUvs(p.u, p.v);
           for (let mi = 0; mi < Math.min(mirPaths.length, mp.length); mi++) mirPaths[mi].push(mp[mi]);
         });
-        const rPx = tool === 'draw_road' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
+        const rPx = tool === 'draw_road' || tool === 'add_pond' || tool === 'add_area' ? 5 : Math.max(6, currentRadiusUnits() * pxPerUnit);
         mirPaths.forEach((path, idx) => {
           ctx.save();
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
-          if (tool === 'draw_road') {
+          if ((tool === 'add_pond' || tool === 'add_area') && path.length >= 3) {   // the outline, closed and filled
+            ctx.beginPath();
+            path.forEach(([pu, pv], k) => { const [px, py] = toPx(pu, pv); if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+            ctx.closePath();
+            ctx.fillStyle = tool === 'add_area' ? 'rgba(255,157,226,.18)' : (idx === 0 ? 'rgba(88,192,255,.28)' : 'rgba(88,192,255,.14)');
+            ctx.fill();
+          }
+          if (tool === 'draw_road' || tool === 'add_pond' || tool === 'add_area') {
             ctx.strokeStyle = idx === 0 ? strokeCol : 'rgba(242, 199, 119, 0.55)';
             ctx.lineWidth = idx === 0 ? 4.5 : 3;
             ctx.beginPath();
@@ -2151,7 +2202,7 @@
       const pTpl = tool === 'add_lair' ? ($('ed-lair-tpl')?.value || 'WargLair') : (tool === 'add_asset' ? selectedAsset : (tool === 'stamp_scene' ? ($('ed-scene-kind')?.value || 'village') : addTpl));
       const pCheck = pKind ? checkSpotLocal(pKind, pTpl, hoverUv[0], hoverUv[1]) : null;
       const mPts = mirrorUvAngles(hoverUv[0], hoverUv[1], angleRad());
-      const isBrush = STROKE_TOOLS.has(tool) || tool === 'stamp_landform' || tool === 'cavern';
+      const isBrush = (STROKE_TOOLS.has(tool) && tool !== 'add_pond' && tool !== 'add_area') || tool === 'stamp_landform' || tool === 'cavern';
       const rPx = isBrush ? Math.max(6, currentRadiusUnits() * pxPerUnit)
         : (pKind === 'base' ? Math.max(14, 220 * pxPerUnit)
           : (tool === 'stamp_scene' ? Math.max(14, 110 * pxPerUnit) : Math.max(10, 110 * pxPerUnit)));
@@ -2306,6 +2357,7 @@
     const uv = clampedPlanUv(e);
     const box = viewBox();
     hoverUv = rawUv;
+    if (tool === 'measure') { measureHover(rawUv); if (meas.pending) renderCanvas(); }
     if (polyPhase === 'review' && polyDragIdx >= 0 && pointerDown) {
       polyPts[polyDragIdx] = { u: uv[0], v: uv[1] };
       polyDragMoved = true;
@@ -2355,6 +2407,7 @@
     downClientPt = null;
     dragStartUv = null;
     dragCurUv = null;
+    if (measurePointerUp(startUv, endUv, movePx)) return;
 
     // Polyline-capable tools: a clean click (<14px movement) begins multi-point Polyline Chaining!
     // (Quick drags >= 14px continue to apply directly for fast 1-stroke workflow.)
@@ -2386,6 +2439,17 @@
       } else {
         renderCanvas();
       }
+      return;
+    }
+
+    if (tool === 'paint_texture' && tex.picking) {
+      await texPick(endUv);
+      renderCanvas();
+      return;
+    }
+    if (tool === 'inspect') {
+      await inspPointerUp(startUv, rawEnd, movePx, !!e.shiftKey);
+      renderCanvas();
       return;
     }
 
@@ -2441,6 +2505,36 @@
         radius: parseFloat($('ed-fol-radius')?.value || '200'),
         categories: cats,
       });
+    } else if (tool === 'draw_wall') {
+      if (Math.hypot(endUv[0] - startUv[0], endUv[1] - startUv[1]) > 0.01) {
+        await runAction('draw_wall', { points: [{ u: startUv[0], v: startUv[1] }, { u: endUv[0], v: endUv[1] }],
+          kind: $('ed-wall-kind')?.value || 'wall:men', gate: !!$('ed-wall-gate')?.checked });
+      }
+    } else if (tool === 'add_sound') {
+      await runAction('add_sound', { u: endUv[0], v: endUv[1], template: $('ed-sd-point')?.value || '',
+        range: parseFloat($('ed-sd-range')?.value || '0') });
+    } else if (tool === 'add_waypoints') {
+      const wk = $('ed-wp-kind')?.value || 'single';
+      await runAction('add_waypoints', { points: [{ u: endUv[0], v: endUv[1] }], kind: wk === 'gollum' ? 'gollum' : 'custom',
+        name: $('ed-wp-name')?.value || 'Waypoint', link: false });
+    } else if (tool === 'add_area') {
+      if (strokePts.length < 6) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Drag a loop round the ground the area should cover.';
+      } else {
+        await runAction('add_area', { points: strokePts, name: $('ed-area-name')?.value || 'Area' });
+      }
+    } else if (tool === 'add_pond') {
+      if (strokePts.length < 6) {
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'Drag a loop round the ground that should become the pond.';
+      } else {
+        const lv = $('ed-pond-level-on')?.checked ? parseFloat($('ed-pond-level')?.value || '') : NaN;
+        await runAction('add_pond', {
+          points: strokePts, depth: parseFloat($('ed-pond-depth')?.value || '28'),
+          level: Number.isFinite(lv) ? lv : null,
+        });
+      }
+    } else if (tool === 'paint_texture') {
+      await texPaint(strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }]);
     } else if (tool === 'biome_brush') {
       await runAction('biome_brush', {
         points: strokePts.length ? strokePts : [{ u: endUv[0], v: endUv[1] }],
@@ -2692,6 +2786,726 @@
     };
   }
 
+
+  // ------------------------------------------------------------------ Object inspector
+  // Any object on the map (trees, rocks, buildings, props), as Worldbuilder's object properties: click one, Shift+click
+  // to add, drag a box for many, or find them by name; type to change them, Ctrl+C / Ctrl+V to copy and paste at the
+  // cursor (also onto another map), Delete to remove, Q/E to turn. Gameplay objects show, locked to their own tools.
+  const insp = { sel: [], copied: null };
+  try { insp.copied = JSON.parse(localStorage.getItem('forgeObjectClipboard') || 'null'); } catch (_) { insp.copied = null; }
+  const INSPECT_MAX_RINGS = 400;
+  const degOf = (rad) => Math.round(((((rad || 0) * 180) / Math.PI) % 360 + 360) % 360);
+
+  async function inspFetch(query) {
+    if (!projectId) return null;
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/objects?${new URLSearchParams(query)}`);
+      if (!r.ok) {
+        let msg = await r.text();
+        try { msg = JSON.parse(msg).detail || msg; } catch (_) {}
+        host?.toast?.(`Inspector: ${msg}`, true);
+        return null;
+      }
+      return await r.json();
+    } catch (err) {
+      host?.toast?.(`Inspector: ${err}`, true);
+      return null;
+    }
+  }
+
+  function inspSet(rows, add) {
+    if (add) {
+      const have = new Map(insp.sel.map((o) => [o.id, o]));
+      for (const o of rows) {
+        if (have.has(o.id) && rows.length === 1) have.delete(o.id);     // Shift+click on a picked one drops it
+        else have.set(o.id, o);
+      }
+      insp.sel = [...have.values()];
+    } else {
+      insp.sel = rows;
+    }
+    renderInspectBox();
+    renderCanvas();
+  }
+
+  async function inspRefresh() {
+    if (!insp.sel.length) return;
+    const data = await inspFetch({ ids: insp.sel.map((o) => o.id).join(','), limit: 5000 });
+    if (data) { insp.sel = data.objects; renderInspectBox(); renderCanvas(); }
+  }
+
+  async function inspPointerUp(startUv, endUv, movePx, add) {
+    const [ex] = ext();
+    if (movePx < 6) {
+      const [x, y] = uvToW(endUv[0], endUv[1]);
+      const box = viewBox();
+      const r = is3d() ? 45 : Math.max(20, (16 * ex) / Math.max(1, box.w));
+      const data = await inspFetch({ x, y, r, limit: 1 });
+      if (!data) return;
+      if (!data.objects.length) {
+        if (!add) inspSet([], false);
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = 'No object there. Drag a box to pick everything inside it.';
+        return;
+      }
+      inspSet(data.objects.slice(0, 1), add);
+      return;
+    }
+    const [x0, y0] = uvToW(startUv[0], startUv[1]);
+    const [x1, y1] = uvToW(endUv[0], endUv[1]);
+    const data = await inspFetch({ box: [x0, y0, x1, y1].map((n) => n.toFixed(1)).join(','), limit: 2000 });
+    if (!data) return;
+    inspSet(data.objects, add);
+    if (data.total > data.objects.length && $('ed-status-msg')) {
+      $('ed-status-msg').textContent = `${data.total} objects in the box; the first ${data.objects.length} are picked.`;
+    }
+  }
+
+  function inspFree() { return insp.sel.filter((o) => !o.locked); }
+
+  async function inspApply(set, delta) {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Only gameplay objects are picked: move those with Select.', true); return; }
+    const data = await runAction('inspect_edit', { ids: free.map((o) => o.id), set, delta });
+    if (data) await inspRefresh();
+  }
+
+  async function inspDelete() {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Only gameplay objects are picked: delete those with Select.', true); return; }
+    const data = await runAction('inspect_delete', { ids: free.map((o) => o.id) });
+    if (data) inspSet(insp.sel.filter((o) => o.locked), false);
+  }
+
+  function inspCopy() {
+    const free = inspFree();
+    if (!free.length) { host?.toast?.('Pick some objects first (gameplay objects are not copied).', true); return; }
+    const cx = free.reduce((a, o) => a + o.x, 0) / free.length;
+    const cy = free.reduce((a, o) => a + o.y, 0) / free.length;
+    insp.copied = free.map((o) => ({ template: o.template, dx: +(o.x - cx).toFixed(1), dy: +(o.y - cy).toFixed(1), z: o.z, angle: o.angle, scale: o.scale }));
+    try { localStorage.setItem('forgeObjectClipboard', JSON.stringify(insp.copied)); } catch (_) {}
+    host?.toast?.(`Copied ${free.length} object${free.length === 1 ? '' : 's'}: Ctrl+V pastes them at the cursor.`);
+    renderInspectBox();
+  }
+
+  async function inspPaste() {
+    if (!insp.copied?.length) { host?.toast?.('Nothing copied yet: pick objects and press Ctrl+C.', true); return; }
+    const uv = hoverUv && hoverUv[0] >= 0 && hoverUv[0] <= 1 && hoverUv[1] >= 0 && hoverUv[1] <= 1 ? hoverUv : [0.5, 0.5];
+    const [x, y] = uvToW(uv[0], uv[1]);
+    const data = await runAction('inspect_paste', { x, y, items: insp.copied });
+    if (data?.last_pasted?.length) {
+      const got = await inspFetch({ ids: data.last_pasted.join(','), limit: 5000 });
+      if (got) inspSet(got.objects, false);
+    }
+  }
+
+  async function inspFind() {
+    const q = ($('ed-insp-q')?.value || '').trim();
+    const out = $('ed-insp-found');
+    if (!out) return;
+    if (!q) { out.classList.add('hidden'); out.innerHTML = ''; return; }
+    const data = await inspFetch({ q, limit: 1 });
+    if (!data) return;
+    out.classList.remove('hidden');
+    if (!data.templates.length) { out.innerHTML = '<p class="muted small">No object on this map matches.</p>'; return; }
+    out.innerHTML = `<p class="muted small">${data.total} match${data.total === 1 ? '' : 'es'} · click a name to pick them all (Shift adds)</p>` +
+      data.templates.slice(0, 40).map((t) => `<button type="button" class="ed-insp-tpl" data-tpl="${escapeHtml(t.template)}">` +
+        `<span>${escapeHtml(t.template)}</span><span class="muted small">${escapeHtml(t.kind)} · ${t.count}</span></button>`).join('');
+    out.querySelectorAll('[data-tpl]').forEach((b) => {
+      b.onclick = async (ev) => {
+        const got = await inspFetch({ q: b.dataset.tpl, limit: 5000 });
+        if (!got) return;
+        if (tool !== 'inspect') setActiveTool('inspect');
+        inspSet(got.objects.filter((o) => o.template === b.dataset.tpl), ev.shiftKey);
+      };
+    });
+  }
+
+  function inspNum(id) {
+    const el = $(id);
+    if (!el || el.value.trim() === '') return null;
+    const n = parseFloat(el.value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function renderInspectBox() {
+    const box = $('ed-insp-box');
+    if (!box) return;
+    const sel = insp.sel;
+    const copied = insp.copied?.length ? `${insp.copied.length} copied · Ctrl+V pastes at the cursor` : '';
+    if (!sel.length) {
+      box.classList.toggle('hidden', !copied);
+      box.innerHTML = copied ? `<p class="muted small" style="margin:0">Nothing picked · ${copied}</p>` : '';
+      return;
+    }
+    box.classList.remove('hidden');
+    const free = inspFree();
+    const locked = sel.length - free.length;
+    const lockNote = locked ? `<p class="muted small ed-insp-lock">${sel.length === 1 ? `This is ${escapeHtml(sel[0].locked)}.` : `${locked} gameplay object${locked === 1 ? '' : 's'} picked: left to their own tools.`}</p>` : '';
+    const copiedNote = copied ? `<p class="muted small" style="margin:.3rem 0 0">${copied}</p>` : '';
+    const buttons = `<div class="ed-inline-row" style="margin-top:.4rem;gap:.3rem;flex-wrap:wrap">
+        <button type="button" id="ed-insp-apply" class="primary small-btn" ${free.length ? '' : 'disabled'} title="Enter">Apply</button>
+        <button type="button" id="ed-insp-copy" class="ghost small-btn" ${free.length ? '' : 'disabled'} title="Ctrl+C">Copy</button>
+        <button type="button" id="ed-insp-paste" class="ghost small-btn" ${insp.copied?.length ? '' : 'disabled'} title="Ctrl+V pastes at the cursor">Paste</button>
+        <button type="button" id="ed-insp-del" class="ghost small-btn danger" ${free.length ? '' : 'disabled'} title="Delete">Delete</button>
+        <button type="button" id="ed-insp-clear" class="ghost small-btn" title="Esc">Clear</button>
+      </div>`;
+    if (sel.length === 1) {
+      const o = sel[0];
+      const dis = o.locked ? 'disabled' : '';
+      box.innerHTML = `
+        <div class="ed-sel-head"><strong>${escapeHtml(o.template)}</strong><span class="muted small">${escapeHtml(o.kind)}${o.owner ? ` · ${escapeHtml(o.owner)}` : ''}</span></div>
+        ${lockNote}
+        <div class="ed-insp-grid">
+          <label class="wide">Object<input id="ed-insp-tpl" type="text" value="${escapeHtml(o.template)}" ${dis} spellcheck="false"></label>
+          <label>X<input id="ed-insp-x" type="number" step="1" value="${o.x}" ${dis}></label>
+          <label>Y<input id="ed-insp-y" type="number" step="1" value="${o.y}" ${dis}></label>
+          <label>Height<input id="ed-insp-z" type="number" step="1" value="${o.z}" ${dis} title="Above the ground"></label>
+          <label>Angle °<input id="ed-insp-ang" type="number" step="5" value="${degOf(o.angle)}" ${dis}></label>
+          <label>Scale<input id="ed-insp-scale" type="number" step="0.05" min="0.1" max="10" value="${o.scale}" ${dis}></label>
+        </div>${copiedNote}${buttons}`;
+    } else {
+      const counts = new Map();
+      for (const o of sel) counts.set(o.template, (counts.get(o.template) || 0) + 1);
+      const list = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+        .map(([t, n]) => `<li><span>${escapeHtml(t)}</span><span class="muted">${n}</span></li>`).join('');
+      box.innerHTML = `
+        <div class="ed-sel-head"><strong>${sel.length} objects</strong><span class="muted small">${counts.size} kind${counts.size === 1 ? '' : 's'}</span></div>
+        <ul class="ed-insp-list">${list}${counts.size > 8 ? `<li class="muted">and ${counts.size - 8} more</li>` : ''}</ul>
+        ${lockNote}
+        <div class="ed-insp-grid">
+          <label>Move X by<input id="ed-insp-dx" type="number" step="10" placeholder="0"></label>
+          <label>Move Y by<input id="ed-insp-dy" type="number" step="10" placeholder="0"></label>
+          <label>Turn by °<input id="ed-insp-dang" type="number" step="15" placeholder="0"></label>
+          <label>Scale ×<input id="ed-insp-dscale" type="number" step="0.1" min="0.1" max="10" placeholder="1"></label>
+          <label class="wide">Replace all with<input id="ed-insp-tpl" type="text" placeholder="another object's name" spellcheck="false"></label>
+        </div>${copiedNote}${buttons}`;
+    }
+    $('ed-insp-apply').onclick = () => {
+      const set = {};
+      const delta = {};
+      const tpl = ($('ed-insp-tpl')?.value || '').trim();
+      if (sel.length === 1) {
+        const o = sel[0];
+        if (tpl && tpl !== o.template) set.template = tpl;
+        const x = inspNum('ed-insp-x'), y = inspNum('ed-insp-y'), z = inspNum('ed-insp-z');
+        const a = inspNum('ed-insp-ang'), sc = inspNum('ed-insp-scale');
+        if (x !== null && Math.abs(x - o.x) > 0.05) set.x = x;
+        if (y !== null && Math.abs(y - o.y) > 0.05) set.y = y;
+        if (z !== null && Math.abs(z - o.z) > 0.05) set.z = z;
+        if (a !== null && a !== degOf(o.angle)) set.angle = (a * Math.PI) / 180;
+        if (sc !== null && Math.abs(sc - o.scale) > 1e-3) set.scale = sc;
+      } else {
+        if (tpl) set.template = tpl;
+        const dx = inspNum('ed-insp-dx'), dy = inspNum('ed-insp-dy'), da = inspNum('ed-insp-dang'), ds = inspNum('ed-insp-dscale');
+        if (dx) delta.x = dx;
+        if (dy) delta.y = dy;
+        if (da) delta.angle = (da * Math.PI) / 180;
+        if (ds && ds !== 1) delta.scale = ds;
+      }
+      if (!Object.keys(set).length && !Object.keys(delta).length) { host?.toast?.('Nothing changed yet: type a new value first.'); return; }
+      inspApply(set, delta);
+    };
+    box.querySelectorAll('.ed-insp-grid input').forEach((el) => {
+      el.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('ed-insp-apply')?.click(); } };
+    });
+    $('ed-insp-copy').onclick = inspCopy;
+    $('ed-insp-paste').onclick = inspPaste;
+    $('ed-insp-del').onclick = inspDelete;
+    $('ed-insp-clear').onclick = () => inspSet([], false);
+  }
+
+  function drawInspectPlan(ctx, toPx) {
+    if (tool !== 'inspect') return;
+    const [ex, ey] = ext();
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    for (const o of insp.sel.slice(0, 3000)) {
+      const [px, py] = toPx(o.x / ex, 1 - o.y / ey);
+      ctx.strokeStyle = o.locked ? 'rgba(255,190,90,.95)' : 'rgba(127,211,255,.95)';
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (pointerDown && dragStartUv && dragCurUv) {
+      const [ax, ay] = toPx(dragStartUv[0], dragStartUv[1]);
+      const [bx, by] = toPx(dragCurUv[0], dragCurUv[1]);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(127,211,255,.95)';
+      ctx.fillStyle = 'rgba(127,211,255,.10)';
+      ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+      ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    }
+    ctx.restore();
+  }
+
+  function inspect3d(spec) {
+    if (tool !== 'inspect') return;
+    for (const o of insp.sel.slice(0, INSPECT_MAX_RINGS)) {
+      spec.rings.push({ x: o.x, y: o.y, r: Math.max(18, 22 * (o.scale || 1)), color: o.locked ? 0xffbe5a : 0x7fd3ff });
+    }
+    if (pointerDown && dragStartUv && dragCurUv) {
+      const [ax, ay] = uvToW(dragStartUv[0], dragStartUv[1]);
+      const [bx, by] = uvToW(dragCurUv[0], dragCurUv[1]);
+      spec.lines.push({ pts: [[ax, ay], [bx, ay], [bx, by], [ax, by], [ax, ay]], color: 0x7fd3ff, dashed: true });
+    }
+  }
+
+  function inspectKeys(e) {
+    if (tool !== 'inspect') return false;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === 'c') { e.preventDefault(); inspCopy(); return true; }
+    if (mod && k === 'v') { e.preventDefault(); inspPaste(); return true; }
+    if (mod && k === 'a') {
+      e.preventDefault();
+      const [ex, ey] = ext();
+      inspFetch({ box: `0,0,${ex},${ey}`, limit: 5000 }).then((d) => d && inspSet(d.objects, false));
+      return true;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && insp.sel.length) { e.preventDefault(); inspDelete(); return true; }
+    if (e.key === 'Escape' && insp.sel.length) { e.preventDefault(); inspSet([], false); return true; }
+    if ((k === 'q' || k === 'e') && !mod && inspFree().length) {
+      e.preventDefault();
+      inspApply({}, { angle: ((k === 'e' ? 15 : -15) * Math.PI) / 180 });
+      return true;
+    }
+    return false;
+  }
+
+
+  // ------------------------------------------------------------------ Ground texture painting
+  // Worldbuilder's texture brush: any of the game's ground textures painted along a stroke, a natural or hard edge,
+  // optionally only over one texture; "Pick from map" reads the texture under the next click.
+  const tex = { list: null, name: '', only: '', picking: '', loading: null, pid: null };
+
+  async function texLoad(force) {
+    if (!projectId) return null;
+    if (tex.pid !== projectId) { tex.pid = projectId; tex.list = null; tex.name = ''; tex.only = ''; }
+    if (tex.list && !force) return tex.list;
+    if (tex.loading) return tex.loading;
+    tex.loading = fetch(`/api/projects/${projectId}/editor/textures`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const data = await tex.loading;
+    tex.loading = null;
+    if (data) {
+      tex.list = data;
+      if (!tex.name) tex.name = (data.map.find((t) => !t.cliff) || data.map[0] || {}).name || '';
+      texRender();
+    }
+    return data;
+  }
+
+  function texSwatch(name, sub, cls) {
+    const enc = encodeURIComponent(name);
+    return `<button type="button" class="ed-tex-sw ${cls}" data-tex="${escapeHtml(name)}" title="${escapeHtml(name)}">` +
+      `<img loading="lazy" src="/api/terrain-textures/${enc}.jpg" alt="">` +
+      `<span class="ed-tex-name">${escapeHtml(name)}</span>${sub ? `<span class="ed-tex-sub">${sub}</span>` : ''}</button>`;
+  }
+
+  function texRender() {
+    const grid = $('ed-tex-grid');
+    if (!grid || !tex.list) return;
+    const q = ($('ed-tex-q')?.value || '').trim().toLowerCase();
+    const match = (n) => !q || q.split(/\s+/).every((w) => n.toLowerCase().includes(w));
+    const onMap = tex.list.map.filter((t) => match(t.name));
+    const mapNames = new Set(tex.list.map.map((t) => t.name.toLowerCase()));
+    const game = tex.list.game.filter((t) => !mapNames.has(t.name.toLowerCase()) && match(t.name));
+    const sel = (n) => (n === tex.name ? 'on' : '');
+    let html = `<div class="ed-tex-head">On this map · ${tex.list.map.length}/${tex.list.max}</div><div class="ed-tex-row">` +
+      onMap.map((t) => texSwatch(t.name, t.cliff ? 'cliffs' : `${(t.share * 100).toFixed(t.share < 0.01 ? 1 : 0)}%`, sel(t.name))).join('') + '</div>';
+    if (game.length) {
+      let group = '';
+      html += '<div class="ed-tex-head">The game\'s textures</div>';
+      for (const t of game.slice(0, q ? 200 : 400)) {
+        if (t.group !== group) { group = t.group; html += `<div class="ed-tex-group">${escapeHtml(group)}</div>`; }
+        html += texSwatch(t.name, '', sel(t.name));
+      }
+    } else if (!tex.list.game.length) {
+      html += '<p class="muted small">The game\'s texture list needs the game\'s files; the map\'s own textures can still be painted.</p>';
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll('[data-tex]').forEach((b) => {
+      b.onclick = () => {
+        tex.name = b.dataset.tex;
+        if (tool !== 'paint_texture') setActiveTool('paint_texture');
+        texRender();
+      };
+    });
+    if ($('ed-tex-cur')) $('ed-tex-cur').textContent = tex.name || '—';
+    if ($('ed-tex-only-name')) $('ed-tex-only-name').textContent = tex.only || 'a texture picked from the map';
+  }
+
+  async function texPick(uv) {
+    const [x, y] = uvToW(uv[0], uv[1]);
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/textures?x=${x.toFixed(1)}&y=${y.toFixed(1)}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.texture) {
+        if (tex.picking === 'only') { tex.only = d.texture; if ($('ed-tex-only')) $('ed-tex-only').checked = true; }
+        else tex.name = d.texture;
+        if ($('ed-status-msg')) $('ed-status-msg').textContent = `Picked ${d.texture}.`;
+      }
+    } catch (_) {}
+    tex.picking = '';
+    document.querySelectorAll('#ed-tex-pick, #ed-tex-pick-only').forEach((b) => b.classList.remove('active'));
+    texRender();
+  }
+
+  async function texPaint(points) {
+    if (!tex.name) { host?.toast?.('Pick a texture to paint first.', true); return; }
+    const data = await runAction('paint_texture', {
+      points, radius: parseFloat($('ed-tex-radius')?.value || '160'), texture: tex.name,
+      edge: $('ed-tex-edge')?.value || 'soft', only: $('ed-tex-only')?.checked && tex.only ? tex.only : '',
+    });
+    if (data) texLoad(true);
+  }
+
+  function texWire() {
+    $('ed-tex-q')?.addEventListener('input', () => texRender());
+    const pick = (mode) => () => {
+      tex.picking = tex.picking === mode ? '' : mode;
+      if (tex.picking && tool !== 'paint_texture') setActiveTool('paint_texture');
+      $('ed-tex-pick')?.classList.toggle('active', tex.picking === 'name');
+      $('ed-tex-pick-only')?.classList.toggle('active', tex.picking === 'only');
+      if (tex.picking && $('ed-status-msg')) $('ed-status-msg').textContent = 'Click the map to pick the texture there.';
+    };
+    $('ed-tex-pick')?.addEventListener('click', pick('name'));
+    $('ed-tex-pick-only')?.addEventListener('click', pick('only'));
+    const rad = $('ed-tex-radius');
+    rad?.addEventListener('input', () => { if ($('ed-trad-out')) $('ed-trad-out').textContent = rad.value; renderCanvas(); });
+  }
+
+
+  // ------------------------------------------------------------------ Sun and light
+  // The map's sun: presets (dawn ... night) and its bearing, height and colours; the 3D view previews before Apply.
+  const light = { data: null, pid: null };
+  const hexOf = (rgb) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+  function lightValues() {
+    return {
+      azimuth: parseFloat($('ed-light-az')?.value || '230'), elevation: parseFloat($('ed-light-el')?.value || '38'),
+      sun: rgbOf($('ed-light-sun')?.value || '#c7b89e'), ambient: rgbOf($('ed-light-amb')?.value || '#33363d'),
+    };
+  }
+
+  function lightShow(v) {
+    if ($('ed-light-az')) $('ed-light-az').value = String(Math.round(v.azimuth));
+    if ($('ed-light-el')) $('ed-light-el').value = String(Math.round(v.elevation));
+    if ($('ed-light-sun')) $('ed-light-sun').value = hexOf(v.sun);
+    if ($('ed-light-amb')) $('ed-light-amb').value = hexOf(v.ambient);
+    lightLabels();
+  }
+
+  function lightLabels() {
+    const az = Math.round(parseFloat($('ed-light-az')?.value || '0'));
+    const compass = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(az / 45) % 8];
+    if ($('ed-light-az-out')) $('ed-light-az-out').textContent = `${az}° (${compass})`;
+    if ($('ed-light-el-out')) $('ed-light-el-out').textContent = `${Math.round(parseFloat($('ed-light-el')?.value || '0'))}°`;
+  }
+
+  function lightPreview() {
+    const v = lightValues();
+    const a = (v.azimuth * Math.PI) / 180, e = (Math.max(2, v.elevation) * Math.PI) / 180;
+    const dir = [-Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), -Math.sin(e)];
+    const sun = { terrain: { ambient: v.ambient, diffuse: v.sun, direction: dir },
+      objects: { ambient: v.ambient, diffuse: v.sun.map((c) => Math.min(1, c * 1.1)), direction: dir } };
+    (h3d || (typeof view3d !== 'undefined' ? view3d?.handle : null))?.previewSun?.(sun);
+  }
+
+  async function lightLoad() {
+    if (!projectId) return;
+    if (light.pid === projectId && light.data) return;
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/lighting`);
+      if (!r.ok) return;
+      light.data = await r.json();
+      light.pid = projectId;
+    } catch (_) { return; }
+    const box = $('ed-light-presets');
+    if (box) {
+      box.innerHTML = Object.keys(light.data.presets).map((k) => `<button type="button" class="ghost small-btn" data-light="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('');
+      box.querySelectorAll('[data-light]').forEach((b) => {
+        b.onclick = () => { lightShow(light.data.presets[b.dataset.light]); lightPreview(); light.preset = b.dataset.light; };
+      });
+    }
+    lightShow(light.data);
+  }
+
+  function lightWire() {
+    ['ed-light-az', 'ed-light-el', 'ed-light-sun', 'ed-light-amb'].forEach((id) => {
+      $(id)?.addEventListener('input', () => { light.preset = ''; lightLabels(); lightPreview(); });
+    });
+    $('ed-light-apply')?.addEventListener('click', async () => {
+      const data = await runAction('set_lighting', { ...lightValues(), preset: light.preset || '' });
+      if (data) { light.data = null; light.pid = null; lightLoad(); }
+    });
+    $('ed-light-reset')?.addEventListener('click', () => { if (light.data) lightShow(light.data); (h3d || (typeof view3d !== 'undefined' ? view3d?.handle : null))?.previewSun?.(null); });
+  }
+
+
+  // ------------------------------------------------------------------ Waypoints and areas
+  // Shown while either tool is in hand: waypoints (players' starts grey, Gollum's purple, the map maker's gold),
+  // the links of paths, and the named areas; the card lists the map maker's own with a remove button each.
+  const MARKER_TOOLS = new Set(['add_waypoints', 'add_area']);
+  const markerLabel = (w) => (w.gollum ? `Gollum ${w.name.split('_').pop()}` : (w.locked ? w.name.replace(/^Player_(\d+)_Start$/, 'Start $1') : w.name));
+  function markerColour(w) { return w.locked ? '#c9c9c9' : (w.gollum ? '#c38cff' : '#ffd666'); }
+
+  function drawMarkersPlan(ctx, toPx) {
+    if (!MARKER_TOOLS.has(tool) || !edState?.marks) return;
+    const [ex, ey] = ext();
+    const mk = edState.marks;
+    const at = (x, y) => toPx(x / ex, 1 - y / ey);
+    const byId = new Map(mk.waypoints.map((w) => [w.id, w]));
+    ctx.save();
+    ctx.font = '11px system-ui, sans-serif';
+    for (const a of mk.areas) {
+      ctx.beginPath();
+      a.points.forEach(([x, y], k) => { const [px, py] = at(x, y); if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,157,226,.12)'; ctx.fill();
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(255,157,226,.95)'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      const cx = a.points.reduce((t, p) => t + p[0], 0) / a.points.length;
+      const cy = a.points.reduce((t, p) => t + p[1], 0) / a.points.length;
+      const [px, py] = at(cx, cy);
+      ctx.fillStyle = '#ffd3f1'; ctx.textAlign = 'center'; ctx.fillText(a.name, px, py);
+    }
+    ctx.strokeStyle = 'rgba(255,214,102,.9)'; ctx.lineWidth = 2;
+    for (const [a, b] of mk.links) {
+      const wa = byId.get(a), wb = byId.get(b);
+      if (!wa || !wb) continue;
+      const [ax, ay] = at(wa.x, wa.y), [bx, by] = at(wb.x, wb.y);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      const ang = Math.atan2(by - ay, bx - ax), mx = (ax + bx) / 2, my = (ay + by) / 2;
+      ctx.beginPath(); ctx.moveTo(mx + 6 * Math.cos(ang), my + 6 * Math.sin(ang));
+      ctx.lineTo(mx + 6 * Math.cos(ang + 2.5), my + 6 * Math.sin(ang + 2.5));
+      ctx.lineTo(mx + 6 * Math.cos(ang - 2.5), my + 6 * Math.sin(ang - 2.5)); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,214,102,.9)'; ctx.fill();
+    }
+    ctx.textAlign = 'left';
+    for (const w of mk.waypoints) {
+      const [px, py] = at(w.x, w.y);
+      ctx.beginPath(); ctx.moveTo(px, py - 6); ctx.lineTo(px + 6, py); ctx.lineTo(px, py + 6); ctx.lineTo(px - 6, py); ctx.closePath();
+      ctx.fillStyle = markerColour(w); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(markerLabel(w), px + 9, py + 5);
+      ctx.fillStyle = markerColour(w); ctx.fillText(markerLabel(w), px + 8, py + 4);
+    }
+    ctx.restore();
+  }
+
+  function markers3d(spec) {
+    if (!MARKER_TOOLS.has(tool) || !edState?.marks) return;
+    const mk = edState.marks;
+    const byId = new Map(mk.waypoints.map((w) => [w.id, w]));
+    for (const w of mk.waypoints) spec.rings.push({ x: w.x, y: w.y, r: 16, color: hexCol(markerColour(w)) });
+    for (const [a, b] of mk.links) {
+      const wa = byId.get(a), wb = byId.get(b);
+      if (wa && wb) spec.lines.push({ pts: [[wa.x, wa.y], [wb.x, wb.y]], color: 0xffd666 });
+    }
+    for (const a of mk.areas) spec.lines.push({ pts: [...a.points, a.points[0]], color: 0xff9de2, dashed: true });
+  }
+
+  function markersList() {
+    const box = $('ed-mk-list');
+    if (!box || !edState?.marks) return;
+    const mk = edState.marks;
+    const rows = [
+      ...mk.waypoints.filter((w) => !w.locked).map((w) => ({ kind: 'waypoint', name: w.name, label: markerLabel(w), tag: w.gollum ? 'spawn point' : 'waypoint' })),
+      ...mk.areas.map((a) => ({ kind: 'area', name: a.name, label: a.name, tag: 'area' })),
+    ];
+    box.innerHTML = rows.length
+      ? rows.map((r) => `<div class="ed-mk-row"><span title="${escapeHtml(r.name)}">${escapeHtml(r.label)}</span><span class="muted small">${r.tag}</span><button type="button" class="ghost small-btn" data-mk-kind="${r.kind}" data-mk-name="${escapeHtml(r.name)}" title="Remove">&#10005;</button></div>`).join('')
+      : '<div class="muted small">None yet. The players\' starts are not listed: they move with their fortresses.</div>';
+    box.querySelectorAll('[data-mk-name]').forEach((b) => {
+      b.onclick = () => runAction('delete_marker', { kind: b.dataset.mkKind, name: b.dataset.mkName });
+    });
+  }
+
+
+  // ------------------------------------------------------------------ Measure and height probe
+  // Hover: the ground's height, slope and kind under the cursor. Drag (or click A then B): the line's length, the walk
+  // round water and cliffs, its rise and steepest stretch, march times, and a height profile in the card.
+  const meas = { line: null, data: null, hoverT: 0, hoverBusy: false, hover: null };
+
+  function measureHover(uv) {
+    if (tool !== 'measure' || !uv || meas.hoverBusy) return;
+    const now = performance.now();
+    if (now - meas.hoverT < 110) return;
+    meas.hoverT = now;
+    meas.hoverBusy = true;
+    const [x, y] = uvToW(Math.max(0, Math.min(1, uv[0])), Math.max(0, Math.min(1, uv[1])));
+    fetch(`/api/projects/${projectId}/editor/probe?x0=${x.toFixed(1)}&y0=${y.toFixed(1)}`)
+      .then((r) => (r.ok ? r.json() : null)).then((d) => {
+        meas.hover = d?.a || null;
+        if (meas.hover && $('ed-ms-hover')) {
+          const h = meas.hover;
+          $('ed-ms-hover').textContent = `Height ${h.z} · ${h.ground}${h.water_depth ? ` (${h.water_depth} deep)` : ''} · slope ${h.slope}° · ${h.texture || ''}`;
+        }
+        renderCanvas();
+      }).catch(() => {}).finally(() => { meas.hoverBusy = false; });
+  }
+
+  async function measureLine(a, b) {
+    const [x0, y0] = uvToW(a[0], a[1]);
+    const [x1, y1] = uvToW(b[0], b[1]);
+    meas.line = [a, b];
+    meas.data = null;
+    renderCanvas();
+    try {
+      const r = await fetch(`/api/projects/${projectId}/editor/probe?x0=${x0.toFixed(1)}&y0=${y0.toFixed(1)}&x1=${x1.toFixed(1)}&y1=${y1.toFixed(1)}`);
+      meas.data = r.ok ? await r.json() : null;
+    } catch (_) { meas.data = null; }
+    measureShow();
+    renderCanvas();
+  }
+
+  const fmtS = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
+
+  function measureShow() {
+    const d = meas.data;
+    const out = $('ed-ms-out');
+    if (!out) return;
+    if (!d) {
+      out.textContent = 'Drag on the map (or click one end, then the other).';
+      $('ed-ms-profile')?.classList.add('hidden');      // the height chart shows once there is a line to draw
+      return;
+    }
+    const walk = d.walk == null ? 'no way round on foot' : (d.walk > d.distance * 1.03 ? `${d.walk} walking round` : 'a straight walk');
+    out.innerHTML = `<b>${d.distance}</b> straight · ${walk}<br>`
+      + `Rise <b>${d.rise > 0 ? '+' : ''}${d.rise}</b> (${d.a.z} → ${d.b.z}) · steepest ${d.steepest}°`
+      + `${d.blocked_share ? ` · ${Math.round(d.blocked_share * 100)}% of the line can't be walked` : ''}<br>`
+      + `March: soldiers ${fmtS(d.foot_s)} · cavalry ${fmtS(d.horse_s)}`;
+    const cv = $('ed-ms-profile');
+    if (!cv) return;
+    cv.classList.remove('hidden');                       // shown before it is sized: a hidden canvas has no width
+    const ctx = cv.getContext('2d');
+    const W = cv.width = cv.clientWidth * (window.devicePixelRatio || 1) || 300;
+    const H = cv.height = cv.clientHeight * (window.devicePixelRatio || 1) || 70;
+    ctx.clearRect(0, 0, W, H);
+    const p = d.profile;
+    const wl = edState?.water_level;
+    let lo = Math.min(...p, wl ?? Infinity), hi = Math.max(...p, wl ?? -Infinity);
+    if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
+    const X = (i) => (i / (p.length - 1)) * W, Y = (z) => H - 4 - ((z - lo) / (hi - lo)) * (H - 8);
+    if (wl != null && !edState?.below) {
+      ctx.fillStyle = 'rgba(88,192,255,.25)';
+      ctx.fillRect(0, Y(wl), W, H - Y(wl));
+    }
+    ctx.beginPath(); ctx.moveTo(0, H);
+    p.forEach((z, i) => ctx.lineTo(X(i), Y(z)));
+    ctx.lineTo(W, H); ctx.closePath();
+    ctx.fillStyle = 'rgba(200,170,110,.35)'; ctx.fill();
+    ctx.beginPath(); p.forEach((z, i) => (i ? ctx.lineTo(X(i), Y(z)) : ctx.moveTo(X(i), Y(z))));
+    ctx.strokeStyle = '#f2c777'; ctx.lineWidth = 2 * (window.devicePixelRatio || 1); ctx.stroke();
+  }
+
+  function drawMeasurePlan(ctx, toPx) {
+    if (tool !== 'measure') return;
+    const line = pointerDown && dragStartUv && dragCurUv ? [dragStartUv, dragCurUv] : (meas.pending ? [meas.pending, hoverUv || meas.pending] : meas.line);
+    if (!line) return;
+    const [ax, ay] = toPx(line[0][0], line[0][1]);
+    const [bx, by] = toPx(line[1][0], line[1][1]);
+    ctx.save();
+    ctx.strokeStyle = '#f8d468'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+    for (const [px, py] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fillStyle = '#f8d468'; ctx.fill(); }
+    const d = line === meas.line ? meas.data : null;
+    const [ex, ey] = ext();
+    const len = Math.round(Math.hypot((line[1][0] - line[0][0]) * ex, (line[1][1] - line[0][1]) * ey));
+    const label = d ? `${d.distance}${d.walk == null ? ' · no way round' : (d.walk > d.distance * 1.03 ? ` · walk ${d.walk}` : '')} · rise ${d.rise > 0 ? '+' : ''}${d.rise}` : `${len}`;
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const tw = ctx.measureText(label).width + 10;
+    const mx = (ax + bx) / 2 - tw / 2, my = (ay + by) / 2 - 22;
+    ctx.fillStyle = 'rgba(18,14,10,.85)'; ctx.fillRect(mx, my, tw, 18);
+    ctx.fillStyle = '#f8d468'; ctx.fillText(label, mx + 5, my + 13);
+    ctx.restore();
+  }
+
+  function measure3d(spec) {
+    if (tool !== 'measure') return;
+    const line = pointerDown && dragStartUv && dragCurUv ? [dragStartUv, dragCurUv] : meas.line;
+    if (!line) return;
+    spec.lines.push({ pts: [uvToW(line[0][0], line[0][1]), uvToW(line[1][0], line[1][1])], color: 0xf8d468, dashed: true });
+    for (const p of line) { const [x, y] = uvToW(p[0], p[1]); spec.rings.push({ x, y, r: 14, color: 0xf8d468 }); }
+  }
+
+  function measurePointerUp(startUv, endUv, movePx) {
+    if (tool !== 'measure') return false;
+    if (movePx >= 10) { meas.pending = null; measureLine(startUv, endUv); return true; }
+    if (meas.pending) { const a = meas.pending; meas.pending = null; measureLine(a, endUv); return true; }
+    meas.pending = endUv;
+    meas.line = null; meas.data = null;
+    if ($('ed-ms-out')) $('ed-ms-out').textContent = 'Now click the other end.';
+    renderCanvas();
+    return true;
+  }
+
+
+  // ------------------------------------------------------------------ Ambient sound
+  // The map's sound bed (one, over the whole map) and its point sounds; shown with their ranges while placing.
+  const snd = { list: null };
+
+  function soundLoad() {
+    if (snd.list) { soundShow(); return; }
+    fetch('/api/editor/sounds').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d) return;
+      snd.list = d;
+      const pt = $('ed-sd-point');
+      if (pt) {
+        pt.innerHTML = d.groups.map((g) => `<optgroup label="${escapeHtml(g.name)}">${g.sounds.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n.replace(/^Amb_/, ''))}</option>`).join('')}</optgroup>`).join('');
+      }
+      soundShow();
+    }).catch(() => {});
+  }
+
+  function soundShow() {
+    const s = edState?.sounds;
+    const bed = $('ed-sd-bed');
+    if (bed && snd.list) {
+      const cur = s?.bed || '';
+      bed.innerHTML = `<option value="">(none)</option>` + snd.list.beds.map((n) => `<option value="${escapeHtml(n)}"${n === cur ? ' selected' : ''}>${escapeHtml(n.replace(/^AmbStream_/, ''))}</option>`).join('');
+    }
+    if ($('ed-sd-info') && s) $('ed-sd-info').textContent = `${s.points.length} point sound${s.points.length === 1 ? '' : 's'} on this map. Inspect Objects moves or removes them.`;
+  }
+
+  function soundWire() {
+    $('ed-sd-bed')?.addEventListener('change', () => runAction('set_sound_bed', { template: $('ed-sd-bed').value }));
+    $('ed-sd-range')?.addEventListener('input', () => {
+      const v = parseFloat($('ed-sd-range').value || '0');
+      if ($('ed-sd-range-out')) $('ed-sd-range-out').textContent = v > 0 ? `${v}` : 'game default';
+      renderCanvas();
+    });
+  }
+
+  function drawSoundsPlan(ctx, toPx) {
+    if (tool !== 'add_sound' || !edState?.sounds) return;
+    const [ex, ey] = ext();
+    const pxPer = Math.abs(toPx(1, 0)[0] - toPx(0, 0)[0]) / ex;
+    ctx.save();
+    for (const p of edState.sounds.points) {
+      const [px, py] = toPx(p.x / ex, 1 - p.y / ey);
+      if (p.range) {
+        ctx.beginPath(); ctx.arc(px, py, p.range * pxPer, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(140,220,200,.35)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(140,220,200,.95)'; ctx.fill();
+    }
+    const r = parseFloat($('ed-sd-range')?.value || '0');
+    if (hoverUv && r > 0) {
+      const [hx, hy] = toPx(hoverUv[0], hoverUv[1]);
+      ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(hx, hy, r * pxPer, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(140,220,200,.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function sounds3d(spec) {
+    if (tool !== 'add_sound' || !edState?.sounds) return;
+    for (const p of edState.sounds.points.slice(0, 400)) spec.rings.push({ x: p.x, y: p.y, r: Math.max(14, p.range || 0), color: 0x8cdcc8, dashed: !!p.range });
+  }
+
   function hexCol(css) {
     return parseInt(String(css || '#ffd666').replace('#', '').slice(0, 6), 16);
   }
@@ -2718,6 +3532,10 @@
       const r = o.kind === 'base' ? 150 : (o.kind === 'bridge' ? 90 : (o.kind === 'scene' ? 120 : 60));
       spec.rings.push({ x: o.x, y: o.y, r, color: id === selectedId ? 0x7fd3ff : 0xffffff, dashed: id !== selectedId });
     }
+    inspect3d(spec);
+    markers3d(spec);
+    measure3d(spec);
+    sounds3d(spec);
     if (tool === 'select' && pointerDown && draggingObj && dragCurUv) {
       const [tx, ty] = uvToW(dragCurUv[0], dragCurUv[1]);
       const dKind = draggingObj.template === 'ShipWright' ? 'port' : draggingObj.kind;
@@ -2726,7 +3544,7 @@
       spec.rings.push({ x: tx, y: ty, r: 70, color: ok ? 0x74f584 : 0xff5b54 });
     }
 
-    const radiusTool = ['brush', 'grove', 'erase_scenery', 'biome_brush', 'cavern'].includes(tool)
+    const radiusTool = ['brush', 'grove', 'erase_scenery', 'biome_brush', 'cavern', 'paint_texture'].includes(tool)
       || (tool === 'stamp_landform' && !isLineTool());
     const brushCol = tool === 'brush' && brushMode === 'impassable' ? 0xff5555
       : (tool === 'brush' && brushMode === 'carve_water' ? 0x58c0ff : 0xffd666);
@@ -2735,7 +3553,9 @@
       mirrorUvs(hu, hv).forEach(([mu, mv], k) => ring(mu, mv, currentRadiusUnits(), brushCol, k > 0));
     }
     if (STROKE_TOOLS.has(tool) && pointerDown && strokePts.length >= 2) {
-      spec.lines.push({ pts: ptsW(strokePts), color: brushCol });
+      const pts = ptsW(strokePts);
+      if (tool === 'add_pond' || tool === 'add_area') pts.push(pts[0]);
+      spec.lines.push({ pts, color: tool === 'add_pond' ? 0x58c0ff : (tool === 'add_area' ? 0xff9de2 : brushCol) });
     }
 
     // Placement tools: a live 3D model ghost (mirrored copies fainter), green where it may go.
@@ -3033,6 +3853,11 @@
     if (!active) return false;
     const activeTag = document.activeElement?.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return false;
+    if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) {     // the measure tool
+      e.preventDefault();
+      setActiveTool(tool === 'measure' ? 'select' : 'measure');
+      return true;
+    }
     if (e.code === 'Space' && zoom > 1.001) {
       e.preventDefault();
       spacePan = true;
@@ -3050,6 +3875,7 @@
       runAction('redo');
       return true;
     }
+    if (inspectKeys(e)) return true;
     if (e.key === 'Enter' && polyPhase !== 'idle') {
       e.preventDefault();
       if (polyPhase === 'chaining' && polyPts.length >= 2) {
@@ -3102,7 +3928,7 @@
       e.preventDefault();
       const id = (tool === 'grove' || tool === 'erase_scenery') ? 'ed-fol-radius'
         : (tool === 'stamp_landform' ? 'ed-stamp-radius'
-          : ((tool === 'biome_brush' || tool === 'cavern') ? 'ed-world-radius' : 'ed-radius'));
+          : ((tool === 'biome_brush' || tool === 'cavern') ? 'ed-world-radius' : (tool === 'paint_texture' ? 'ed-tex-radius' : 'ed-radius')));
       const el = $(id);
       if (el) {
         const step = parseInt(el.step || '10', 10);
@@ -3169,6 +3995,18 @@
     $('edit-map-btn')?.addEventListener('click', () => (active ? exit() : enter()));
     $('ed-exit-btn')?.addEventListener('click', exit);
     $('ed-undo')?.addEventListener('click', () => runAction('undo'));
+    $('ed-insp-find')?.addEventListener('click', () => inspFind());
+    texWire();
+    lightWire();
+    soundWire();
+    fetch('/api/editor/walls').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const sel = $('ed-wall-kind');
+      if (!d || !sel) return;
+      sel.innerHTML = '<optgroup label="Walls">' + d.walls.map((w) => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.label)}</option>`).join('') + '</optgroup>'
+        + (d.fences.length ? '<optgroup label="Fences, barricades and hedges">' + d.fences.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.label)}</option>`).join('') + '</optgroup>' : '');
+    }).catch(() => {});
+    { const d = $('ed-pond-depth'); d?.addEventListener('input', () => { if ($('ed-pond-depth-out')) $('ed-pond-depth-out').textContent = d.value; }); }
+    $('ed-insp-q')?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); inspFind(); } });
     $('ed-redo')?.addEventListener('click', () => runAction('redo'));
     $('ed-reset-btn')?.addEventListener('click', () => runAction('reset_all'));
     $('ed-compare-btn')?.addEventListener('click', toggleCompare);
@@ -3177,6 +4015,9 @@
     $('ed-fix-pass')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('carve_pass'); });
     $('ed-fix-bridge')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('add_bridge'); });
     $('ed-fix-stranded')?.addEventListener('click', () => runAction('auto_fix_objectives'));
+    $('ed-fix-connect')?.addEventListener('click', () => runAction('fix_reconnect'));
+    $('ed-fixall-btn')?.addEventListener('click', () => runAction('fix_all'));
+    document.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => runAction(b.dataset.fix)));
 
     document.querySelectorAll('.edtab').forEach((t) => {
       t.onclick = () => switchEdTab(t.dataset.edtab);

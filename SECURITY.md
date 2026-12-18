@@ -7,9 +7,13 @@ Article II):
   player's own Maps folder.
 - It is a **local app**: its server listens on the player's own machine only. No accounts, no
   telemetry, no cloud.
-- Its **only network use** is the update check: one anonymous request to GitHub's public releases API per
-  session, and - when the player chooses to update - downloading the installer, which is checked against
-  the size and the SHA-256 in the release notes before it runs.
+- Its **only network use** is to this project's own GitHub releases, and nothing else:
+  - the update check: one anonymous request to GitHub's public releases API per session, and - when the
+    player chooses to update - downloading the installer, which is checked against the size and the
+    SHA-256 in the release notes before it runs;
+  - the game engine view's engine (OpenBFME's runtime, no game files), only when the player asks for it
+    in the installer or in the app: one file from a fixed address, checked against the size and the
+    SHA-256 built into that version before anything is unpacked. Nothing in it runs while it installs.
 - What each part of the code may do (files, network, processes) is listed in
   `security/capabilities.json`; new reach is the owner's decision, checked by `tools/pr_gate.py`.
 

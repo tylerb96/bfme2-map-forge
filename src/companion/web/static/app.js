@@ -140,7 +140,7 @@ $('nav-result').onclick = () => setRoom('result');
 $('maps-btn').onclick = () => setRoom('library');
 $('back-to-forge').onclick = () => setRoom('forge');
 
-const OVERLAY_IDS = ['engine-snap-modal', 'changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
+const OVERLAY_IDS = ['blank-modal', 'engine-snap-modal', 'changelog-modal', 'load-map-modal', 'board-modal', 'shortcuts-modal', 'guide', 'map-modal', 'settings'];
 function syncScrim() {
   const anyOpen = OVERLAY_IDS.some((id) => !$(id).classList.contains('hidden'));
   $('scrim').classList.toggle('hidden', !anyOpen);
@@ -2431,7 +2431,10 @@ function drawPlanOverlay() {
 }
 
 function toggleMeasure(force) {
-  if (force !== false && window.StudioEditor?.isEditing()) window.StudioEditor.exit();
+  if (force !== false && window.StudioEditor?.isEditing()) {     // while editing: the editor's own measure tool
+    window.StudioEditor.setActiveTool('measure');
+    return;
+  }
   measureMode = force !== undefined ? force : !measureMode;
   $('measure-btn').classList.toggle('on', measureMode);
   $('viewer-frame').classList.toggle('measuring', measureMode);
@@ -3001,7 +3004,7 @@ function activateViewerTab(viewName, { fromEditor = false } = {}) {
     else window.StudioEditor.exit();
   }
   $('enlarge-btn').classList.toggle('hidden', viewName === '3d' || viewName === 'game');
-  if (viewName === '3d') open3d(); else view3d?.handle?.hide();
+  if (viewName === '3d') open3d(); else { engineLiveStop(); view3d?.handle?.hide(); }
   if (viewName === 'game') openGame();
   if (viewName === 'preview') drawPlanOverlay();
   place3dTools();
@@ -3046,6 +3049,12 @@ async function openGame() {
     const list = document.createElement('ul');
     for (const line of engine.guide || []) { const li = document.createElement('li'); li.textContent = line; list.appendChild(li); }
     box.appendChild(list);
+    if (engine.can_get) {
+      const get = document.createElement('button'); get.type = 'button'; get.className = 'primary engine-get-btn';
+      get.textContent = `${engine.outdated ? 'Update' : 'Get'} the game engine view (${engine.size_mb} MB)`;
+      get.onclick = () => engineGet(() => openGame());
+      box.append(get, ' ');
+    }
     const again = document.createElement('button'); again.type = 'button'; again.className = 'ghost'; again.textContent = 'Check again';
     again.onclick = () => openGame();
     const quick = document.createElement('button'); quick.type = 'button'; quick.className = 'ghost'; quick.textContent = 'Open the 3D tab';
@@ -3119,6 +3128,7 @@ async function open3d() {
   refreshEngineSnapshots(id);
   if (view3d?.id === id && view3d.handle) {
     view3d.handle.show();
+    if (engineLive.want) engineLiveStart();
     if (view3d.stale) {
       view3d.stale = false;
       const bust = `?v=${Date.now()}`;
@@ -3154,6 +3164,7 @@ async function open3d() {
       $('view3d-base').innerHTML = '<option value="">Go to base...</option>'
         + handle.scene.starts.map((b) => `<option value="${b.n}">Base ${b.n}</option>`).join('');
       if (!$('view-3d').classList.contains('active')) handle.hide();
+      else if (engineLive.want) engineLiveStart();
       return handle;
     } catch (error) {
       if (view3d?.id !== id) return null;
@@ -3379,6 +3390,282 @@ async function renderGameEngineSnapshot() {
 }
 
 $('view3d-engine-snap')?.addEventListener('click', renderGameEngineSnapshot);
+
+// ---------------------------------------------------------------- the live game-engine picture in the 3D view
+// One 3D view: with the game engine set up, the 3D view shows the engine's own picture live and the editor's tools
+// over it (view3d.js liveOpen); without it, the 3D view draws the map itself, as before. On unless switched off.
+const engineLive = { want: localStorage.getItem('engineLive') !== 'off', state: 'off', status: null, retried: false };
+const LIVE_TEXT = {
+  off: ['Engine view', 'Show the map as the game engine draws it, live, with the editor\'s tools over it'],
+  starting: ['Engine starting…', 'Starting the game engine and building the map (the first time, up to a minute)'],
+  'catching-up': ['Engine catching up…', 'The game engine is building the map again with your edit (about 10 seconds); the 3D view shows it meanwhile'],
+  live: ['● Engine view', 'The game engine\'s own picture, live. Click to go back to the plain 3D view'],
+  failed: ['Engine view failed', ''],
+  unavailable: ['Engine view', ''],
+};
+// What the engine view shows (engine_view.live_views): kept in this browser, sent before it opens and on change.
+const LIVE_VIEW_DEFAULTS = { shadows: true, grass: true, fog: true, clouds: true, objects: true, water: true, roads: true, starts: false };
+const liveDisplay = (() => {
+  const d = { views: { ...LIVE_VIEW_DEFAULTS }, quality: 'High' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('engineLiveDisplay') || '{}');
+    Object.assign(d.views, saved.views || {});
+    if (saved.quality) d.quality = saved.quality;
+  } catch (_) {}
+  return d;
+})();
+function liveDisplaySend() {
+  localStorage.setItem('engineLiveDisplay', JSON.stringify(liveDisplay));
+  return fetch('/api/editor/live/views', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(liveDisplay) }).catch(() => {});
+}
+(function liveDisplayWire() {
+  const box = $('view3d-live-display');
+  if (!box) return;
+  box.querySelectorAll('[data-live-view]').forEach((c) => {
+    c.checked = !!liveDisplay.views[c.dataset.liveView];
+    c.addEventListener('change', () => { liveDisplay.views[c.dataset.liveView] = c.checked; liveDisplaySend(); });
+  });
+  const q = $('view3d-live-quality');
+  if (q) {
+    q.value = liveDisplay.quality;
+    q.addEventListener('change', () => { liveDisplay.quality = q.value; liveDisplaySend(); });
+  }
+  document.addEventListener('click', (e) => { if (box.open && !box.contains(e.target)) box.open = false; });
+})();
+
+// Test mode (engine_view.live_test): the map run as a game in the live engine picture, its units selected and
+// ordered from the page (view3d.js liveTest). The first test of a map (or after an edit) starts the engine again
+// with the map packed for the game, about a minute; the picture waits meanwhile (liveHold).
+const engineTest = { on: false, starting: false };
+function engineTestUi() {
+  const b = $('view3d-test');
+  if (!b) return;
+  b.textContent = engineTest.starting ? 'Test starting…' : (engineTest.on ? '\u25A0 End test' : '\u2694 Test');
+  b.classList.toggle('on', engineTest.on || engineTest.starting);
+  b.classList.toggle('busy', engineTest.starting);
+  b.disabled = engineTest.starting;
+}
+function engineTestEnded() {
+  if (!engineTest.on) return;
+  engineTest.on = false;
+  view3d?.handle?.liveTest?.(false);
+  battleStop();
+  engineTestUi();
+}
+
+// AI battle (engine_view.live_test with a battle): every fortress a computer player, the game at up to 20x; the
+// scoreboard (battle-hud) asks how it stands every two seconds.
+const battle = { on: false, timer: null, speed: 10, paused: false, peak: {} };
+const BATTLE_COLOURS = ['#d9534f', '#4a8fe0', '#4fb36a', '#e8c547', '#a066d0', '#4fc1c9', '#e8894a', '#d97fb0'];
+function battleSpeedUi() {
+  document.querySelectorAll('#battle-hud .bspd').forEach((b) => {
+    const s = b.dataset.speed;
+    b.classList.toggle('on', s === 'pause' ? battle.paused : (!battle.paused && Number(s) === battle.speed));
+  });
+}
+function battleBegin(speed) {
+  battle.on = true;
+  battle.speed = Number(speed) || 10;
+  battle.paused = false;
+  battle.peak = {};
+  $('battle-hud')?.classList.remove('hidden');
+  $('battle-players').innerHTML = '<span class="muted small">The armies are forming…</span>';
+  battleSpeedUi();
+  clearInterval(battle.timer);
+  battle.timer = setInterval(battlePoll, 2000);
+  battlePoll();
+}
+function battleStop() {
+  battle.on = false;
+  clearInterval(battle.timer);
+  battle.timer = null;
+  $('battle-hud')?.classList.add('hidden');
+}
+async function battlePoll() {
+  if (!battle.on) return;
+  let r;
+  try { r = await (await fetch('/api/editor/live/test/report')).json(); } catch (_) { return; }
+  if (!battle.on || !r || r.error || r.seconds === undefined) return;
+  const s = Math.floor(r.seconds);
+  $('battle-clock').textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  $('battle-kills').textContent = `${(r.kills || 0).toLocaleString()} killed`;
+  const seats = r.seats || [];
+  const rows = [];
+  const players = r.players || {};
+  const top = Math.max(1, ...Object.values(players).map((p) => p.objects || 0));
+  seats.forEach((seat, i) => {
+    const key = `Player_${i + 1}`;
+    const p = players[key] || { objects: 0, health: 0 };
+    battle.peak[key] = Math.max(battle.peak[key] || 0, p.objects || 0);
+    const out = (battle.peak[key] || 0) > 10 && (p.objects || 0) <= 6 && (p.health || 0) < 50;
+    const pct = Math.round(100 * (p.objects || 0) / top);
+    rows.push(`<div class="bp${out ? ' out' : ''}"><span class="bp-name"><i style="background:${BATTLE_COLOURS[i % 8]}"></i>P${i + 1} ${escapeHtml(seat.faction)}</span>`
+      + `<span class="bp-bar"><b style="width:${pct}%;background:${BATTLE_COLOURS[i % 8]}"></b></span>`
+      + `<span class="bp-n">${out ? 'defeated' : `${p.objects || 0}`}</span></div>`);
+  });
+  $('battle-players').innerHTML = rows.join('') || '<span class="muted small">No sides yet</span>';
+}
+async function battleSpeed(value) {
+  if (value === 'pause') battle.paused = !battle.paused;
+  else { battle.speed = Number(value); battle.paused = false; }
+  battleSpeedUi();
+  fetch('/api/editor/live/test/speed', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ speed: battle.speed, paused: battle.paused }),
+  }).catch(() => {});
+}
+document.querySelectorAll('#battle-hud .bspd').forEach((b) => b.addEventListener('click', () => battleSpeed(b.dataset.speed)));
+$('battle-end')?.addEventListener('click', () => { if (engineTest.on) engineTestToggle(); });
+$('battle-start')?.addEventListener('click', () => {
+  $('view3d-battle').open = false;
+  engineTestToggle({
+    ai: $('battle-ai').value, factions: $('battle-factions').value,
+    cash: Number($('battle-cash').value), speed: Number($('battle-speed').value),
+  });
+});
+async function engineTestToggle(battle = null) {
+  const h = view3d?.handle;
+  if (!h || !current || engineTest.starting) return;
+  const url = `/api/projects/${current.project_id}/editor/live/test`;
+  const post = (on, b = null) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b ? { on, battle: b } : { on }) });
+  if (engineTest.on) {
+    engineTestEnded();
+    post(false).catch(() => {});
+    if (!battle) return;
+  }
+  engineTest.starting = true;
+  engineTestUi();
+  h.liveHold?.(true);
+  let res;
+  try { res = await (await post(true, battle)).json(); } catch (e) { res = { test: false, reason: String(e) }; }
+  h.liveHold?.(false);
+  engineTest.starting = false;
+  engineTest.on = !!res.test;
+  h.liveTest?.(engineTest.on);
+  engineTestUi();
+  if (res.test && battle) {
+    battleBegin(battle.speed);
+    toast(`AI battle: ${res.players} ${battle.ai} computer players at ${battle.speed}x. The scoreboard shows how each side stands.`);
+  } else if (res.test) {
+    toast(`Test mode: the game runs (${res.players} players, each on its own side). Left click or drag selects units, right click orders them; X stops, Esc lets go.`);
+  } else {
+    toast(`Test mode did not start: ${res.reason || res.state || 'unknown error'}`, true);
+  }
+}
+$('view3d-test')?.addEventListener('click', () => engineTestToggle());
+// X (stop) and Esc (let go) reach the game wherever the focus is, but not while typing (the 3D view's own keys
+// already went: it stops them there).
+document.addEventListener('keydown', (e) => {
+  if (!engineTest.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key === 'Escape' ? 'Escape' : (e.key.toLowerCase() === 'x' ? 'X' : '');
+  if (!k || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  view3d?.handle?.testKey?.(k);
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
+function engineLiveUi(state, detail = '') {
+  engineLive.state = state;
+  const shown = state === 'live' || state === 'starting' || state === 'catching-up';
+  const disp = $('view3d-live-display');
+  if (disp) {
+    disp.classList.toggle('hidden', !shown);
+    if (!shown) disp.open = false;
+  }
+  $('view3d-test')?.classList.toggle('hidden', !shown);
+  const bt = $('view3d-battle');
+  if (bt) {
+    bt.classList.toggle('hidden', !shown);
+    if (!shown) bt.open = false;
+  }
+  if (state !== 'live' && !engineTest.starting) engineTestEnded();   // the engine read the map again: the game ended
+  const b = $('view3d-live');
+  if (!b) return;
+  const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;
+  b.textContent = text;
+  b.title = detail || title || LIVE_TEXT.off[1];
+  b.classList.toggle('on', state === 'live' || state === 'starting' || state === 'catching-up');
+  b.classList.toggle('busy', state === 'starting' || state === 'catching-up');
+  b.classList.toggle('bad', state === 'failed');
+  if (state === 'live') engineLive.retried = false;
+  if (state === 'lost' && !engineLive.retried && engineLive.want) {   // the engine closed (idle): open it again
+    engineLive.retried = true;
+    engineLiveStart(true);
+  }
+}
+async function engineLiveStart(force = false) {
+  const h = view3d?.handle;
+  if (!h || !current || (!force && h.isLive?.())) return;
+  if (!engineLive.status || engineLive.status.state !== 'ready') {
+    try { engineLive.status = await (await fetch('/api/engine/status')).json(); }
+    catch { engineLive.status = { state: 'unavailable', reason: 'The app could not be reached.' }; }
+  }
+  if (engineLive.status.state !== 'ready') {
+    engineLiveUi('unavailable', engineLive.status.reason || '');
+    const b = $('view3d-live');
+    if (b && engineLive.status.can_get && !engineGetting.running) {
+      b.textContent = `${engineLive.status.outdated ? 'Update' : 'Get'} the game engine view (${engineLive.status.size_mb} MB)`;
+      b.title = (engineLive.status.guide || [])[0] || '';
+    }
+    return;
+  }
+  await liveDisplaySend();          // the engine opens the map with them
+  h.liveOpen(current.project_id, engineLiveUi);
+}
+function engineLiveStop() { view3d?.handle?.liveClose?.(); }
+
+// Getting the engine from inside the app (engine_install.py): one download at a time, its progress on every
+// "Get the game engine view" button; when it is in, the 3D view goes live and `after` runs (the Game view tab).
+const engineGetting = { running: false, after: [] };
+const GET_WORDS = { downloading: 'Downloading', checking: 'Checking', unpacking: 'Installing' };
+async function engineGet(after) {
+  if (after) engineGetting.after.push(after);
+  if (engineGetting.running) return;
+  engineGetting.running = true;
+  const show = (text, title = '') => {
+    document.querySelectorAll('.engine-get-btn').forEach((b) => { b.textContent = text; b.disabled = true; if (title) b.title = title; });
+    const live = $('view3d-live');
+    if (live && engineLive.state === 'unavailable') { live.textContent = text; live.classList.add('busy'); }
+  };
+  let p;
+  try {
+    p = await (await fetch('/api/engine/get', { method: 'POST' })).json();
+    while (p.state === 'downloading' || p.state === 'checking' || p.state === 'unpacking') {
+      const pct = p.total ? Math.floor((100 * p.done) / p.total) : 0;
+      show(p.state === 'downloading' ? `Downloading the engine… ${pct}%` : `${GET_WORDS[p.state]} the engine…`,
+           'Click Cancel in the 3D bar to stop');
+      await new Promise((r) => setTimeout(r, 600));
+      p = await (await fetch('/api/engine/get')).json();
+    }
+  } catch (e) { p = { state: 'failed', error: String(e) }; }
+  engineGetting.running = false;
+  document.querySelectorAll('.engine-get-btn').forEach((b) => { b.disabled = false; });
+  $('view3d-live')?.classList.remove('busy');
+  engineLive.status = null;
+  if (p.state === 'done') {
+    toast('The game engine view is installed.');
+    const runs = engineGetting.after.splice(0);
+    engineLive.want = true; localStorage.setItem('engineLive', 'on');
+    engineLiveStart(true);
+    runs.forEach((fn) => { try { fn(); } catch (_) {} });
+  } else {
+    engineGetting.after.length = 0;
+    if (p.state !== 'cancelled') toast(`The game engine view could not be installed: ${p.error || p.state}`, true);
+    engineLiveStart(true);           // shows "Get the game engine view" again
+  }
+}
+function engineGetCancel() { fetch('/api/engine/get/cancel', { method: 'POST' }).catch(() => {}); }
+
+$('view3d-live')?.addEventListener('click', () => {
+  if (engineGetting.running) { engineGetCancel(); return; }
+  if (engineLive.state === 'unavailable' && engineLive.status?.can_get) { engineGet(); return; }
+  const on = !(view3d?.handle?.isLive?.());
+  engineLive.want = on;
+  localStorage.setItem('engineLive', on ? 'on' : 'off');
+  if (on) engineLiveStart(); else engineLiveStop();
+});
+window.addEventListener('pagehide', engineLiveStop);
 $('view3d-snaps-btn')?.addEventListener('click', () => {
   if (engineSnaps.items.length) showEngineSnapModal(engineSnaps.items[0]);
 });
@@ -4984,6 +5271,85 @@ async function openLoadMapModal() {
 }
 
 $('studio-load-btn').onclick = openLoadMapModal;
+
+// ---- New blank map: an empty canvas opened straight in the editor
+const blankChoice = { size: 'medium', players: 2, relief: 'flat' };
+let blankOptions = null;
+function blankSummary() {
+  const side = { small: 400, medium: 500, large: 600, huge: 720 }[blankChoice.size];
+  const cells = blankChoice.size === 'custom'
+    ? [parseInt($('blank-w').value, 10) || 0, parseInt($('blank-h').value, 10) || 0]
+    : [side, side];
+  const region = $('blank-region').selectedOptions[0]?.textContent || '';
+  $('blank-summary').textContent = `${cells[0]} × ${cells[1]} cells · ${blankChoice.players} players · ${region}`;
+}
+function blankSeg(id, key, attr, parse = (v) => v) {
+  $(id).querySelectorAll('.bseg-btn').forEach((b) => {
+    b.onclick = () => {
+      blankChoice[key] = parse(b.dataset[attr]);
+      $(id).querySelectorAll('.bseg-btn').forEach((x) => x.classList.toggle('on', x === b));
+      if (key === 'size') $('blank-custom').classList.toggle('hidden', blankChoice.size !== 'custom');
+      blankSummary();
+    };
+  });
+}
+async function openBlankModal() {
+  openOverlay('blank-modal');
+  if (!blankOptions) {
+    try {
+      const res = await fetch('/api/studio/blank/options');
+      if (res.ok) blankOptions = await res.json();
+    } catch (_) {}
+    const sel = $('blank-region');
+    sel.innerHTML = '';
+    for (const r of blankOptions?.regions || [{ id: 'rohan', name: 'Rohan' }]) {
+      const o = document.createElement('option');
+      o.value = r.id; o.textContent = r.name;
+      sel.appendChild(o);
+    }
+  }
+  blankSummary();
+  $('blank-title').focus();
+}
+blankSeg('blank-size', 'size', 'size');
+blankSeg('blank-players', 'players', 'n', (v) => parseInt(v, 10));
+blankSeg('blank-relief', 'relief', 'relief');
+['blank-w', 'blank-h', 'blank-region'].forEach((id) => $(id).addEventListener('input', blankSummary));
+$('studio-blank-btn').onclick = openBlankModal;
+$('empty-blank').onclick = openBlankModal;
+$('blank-close').onclick = () => closeOverlay('blank-modal');
+$('blank-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    title: $('blank-title').value.trim(), size: blankChoice.size, players: blankChoice.players,
+    width: parseInt($('blank-w').value, 10) || 500, height: parseInt($('blank-h').value, 10) || 500,
+    region: $('blank-region').value || 'rohan', relief: blankChoice.relief,
+  };
+  if (body.size === 'custom' && [body.width, body.height].some((n) => n < 200 || n > 900)) {
+    toast('Width and height are 200 to 900 cells.', true);
+    return;
+  }
+  closeOverlay('blank-modal');
+  busy(true, 1);
+  $('busy-stage').textContent = 'Laying out a blank map…';
+  $('busy-hint').textContent = 'Level ground, the fortresses on a ring and their AI farm sites';
+  try {
+    const res = await fetch('/api/studio/blank', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!res.ok) { toast(`Could not make the map: ${await errorText(res)}`, true); return; }
+    const result = await res.json();
+    history.unshift(result);
+    setResultMode('inspect');
+    show(result);
+    toast(`"${result.title}" is ready: the editor is open. Install into BFME2 when you like it.`);
+    setTimeout(() => { try { window.StudioEditor?.enter(); } catch (_) {} }, 150);
+  } catch (err) {
+    toast(`Could not make the map: ${err.message || err}`, true);
+  } finally {
+    busy(false);
+  }
+};
 $('empty-load-lib').onclick = openLoadMapModal;
 $('empty-go-forge').onclick = () => setRoom('forge');
 $('load-map-close').onclick = () => closeOverlay('load-map-modal');
@@ -5413,6 +5779,7 @@ async function init() {
           if (view3d.handle && $('view-3d').classList.contains('active')) {
             const id = current.project_id;
             view3d.stale = false;
+            if (view3d.handle.isLive?.()) view3d.handle.liveOpen(id);   // the engine reads the edited map meanwhile
             view3d.handle.reload(`/api/projects/${id}/scene3d${bust}`, `/api/projects/${id}/scene3d.bin${bust}`)
               .then(() => {
                 if (view3d?.handle && view3d.id === id) {

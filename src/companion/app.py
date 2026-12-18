@@ -6,9 +6,11 @@ Save/Run/Discard flow, and the canvas-drawing GUI.
 """
 import atexit
 import io
+import random
 import re
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -809,6 +811,33 @@ def _stop_engine_view():
 atexit.register(_stop_engine_view)      # the game view's job closes with the app
 
 
+@app.post('/api/engine/get')
+def engine_get():
+    """Download and install the game engine view's engine (engine_install: the installer's engine, from this
+    project's GitHub release, checked by its SHA-256); poll GET for progress."""
+    import sys
+    from companion import engine_install, engine_view
+    if not getattr(sys, 'frozen', False):
+        raise HTTPException(400, 'A development checkout uses the toolkit\'s own engine.')
+    if engine_view.bundled_engine() is not None:
+        return {'state': 'done', 'done': 0, 'total': 0, 'error': ''}
+    engine_install.start(before_swap=engine_view.shutdown)
+    return engine_install.progress()
+
+
+@app.get('/api/engine/get')
+def engine_get_progress():
+    from companion import engine_install
+    return engine_install.progress()
+
+
+@app.post('/api/engine/get/cancel')
+def engine_get_cancel():
+    from companion import engine_install
+    engine_install.cancel()
+    return engine_install.progress()
+
+
 @app.get('/api/engine/status')
 def engine_status():
     """Whether the game view can be made on this computer, and what to do if not."""
@@ -901,7 +930,9 @@ def terrain_texture(name: str):
 
 @app.get('/api/projects/{project_id}/preview.png')
 def project_preview(project_id: str):
+    from companion import studio_editor
     project = _get_project(project_id)
+    studio_editor.wait_preview(project)
     path = project['dir'] / 'preview.png'
     if not path.exists():
         raise HTTPException(404, 'No preview for this project')
@@ -919,6 +950,8 @@ def project_overlay(project_id: str, kind: str):
     project = _get_project(project_id)
     path = project['dir'] / f'overlay_{kind}.png'
     if not path.exists():
+        from companion import studio_editor
+        studio_editor.wait_preview(project)
         preview = project['dir'] / 'preview.png'
         if not preview.exists():
             raise HTTPException(404, 'No preview for this project')
@@ -1533,6 +1566,241 @@ def project_editor_engine_snapshot(project_id: str, req: EngineSnapshotRequest):
     return res
 
 
+class EngineLiveOpen(BaseModel):
+    width: int = 1280
+    height: int = 800
+
+
+def _live_terrain_only(project):
+    """Whether nothing but the ground changed since the map the live engine picture last read (the editor's
+    objects_signature, kept with each edit), so the engine builds only the terrain again. The editor writes the
+    edited map to the project's .map after every edit (uncompressed), so the engine reads that file."""
+    signature = project.get('objects_signature')
+    if signature is None and project.get('result') is not None and getattr(project['result'], 'map', None) is not None:
+        from companion import studio_editor
+        signature = project['objects_signature'] = studio_editor.objects_signature(project['result'].map)
+    terrain_only = signature is not None and project.get('_live_signature') == signature
+    project['_live_signature'] = signature
+    return terrain_only
+
+
+@app.post('/api/projects/{project_id}/editor/live/open')
+def project_editor_live_open(project_id: str, req: EngineLiveOpen):
+    """The 3D Builder's live engine picture on this map, as edited: the engine started (the first time, under a
+    minute) or the map read again when it changed (about ten seconds after an edit), then streaming."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    _map_ready(project)
+    if not engine_view.live_running():                 # a running engine is ready; the check reads every file
+        st_eng = engine_view.status()
+        if st_eng['state'] != 'ready':
+            return {'live': False, **st_eng}
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    size = (max(320, min(2560, req.width)), max(200, min(1600, req.height)))
+    started = time.monotonic()
+    try:
+        path, terrain_only = maps[0], _live_terrain_only(project)
+        engine_view.live_show(path, size, terrain_only)
+    except Exception as error:
+        return {'live': False, 'state': 'failed', 'reason': str(error)[:320]}
+    return {'live': True, 'seconds': round(time.monotonic() - started, 1), 'terrain_only': terrain_only}
+
+
+class EngineLiveCamera(BaseModel):
+    n: int
+    eye: list[float]
+    target: list[float]
+    fov: float
+    near: float = 10.0
+    far: float = 50000.0
+    width: int | None = None
+    height: int | None = None
+
+
+@app.get('/api/projects/{project_id}/editor/probe')
+def editor_probe(project_id: str, x0: float, y0: float, x1: float | None = None, y1: float | None = None):
+    """Height, slope and ground at a point; with a second point the line's length, rise, height profile, the walk
+    round obstacles and march times."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.probe_payload(project_id, project, x0, y0, x1, y1)
+
+
+@app.get('/api/projects/{project_id}/editor/lighting')
+def editor_lighting(project_id: str):
+    """The map's sun (bearing, height, colours) and the lighting presets."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    return studio_editor.lighting_payload(project_id, project)
+
+
+@app.get('/api/editor/sounds')
+def editor_sounds():
+    """The game's ambient sounds: sound beds and point sounds by group."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    return studio_editor.sound_list()
+
+
+@app.get('/api/editor/walls')
+def editor_walls():
+    """The wall kits and the game's fences, barricades and hedges (the Wall / Fence tool)."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    return studio_editor.walls_payload()
+
+
+@app.get('/api/projects/{project_id}/editor/textures')
+def editor_textures(project_id: str, x: float | None = None, y: float | None = None):
+    """The map's ground textures and the game's (texture painting); with x, y: the texture there (the eyedropper)."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    if x is not None and y is not None:
+        return {'texture': studio_editor.texture_at(project_id, project, x, y)}
+    return studio_editor.textures_payload(project_id, project)
+
+
+@app.get('/api/projects/{project_id}/editor/objects')
+def editor_objects(project_id: str, x: float | None = None, y: float | None = None, r: float | None = None,
+                   box: str | None = None, q: str | None = None, ids: str | None = None, limit: int = 400):
+    """The object inspector's finds: near (x, y) within r, inside box=x0,y0,x1,y1, by template words q, or ids."""
+    _require_editor_enabled()
+    from companion import studio_editor
+    project = _get_project(project_id)
+    _map_ready(project)
+    try:
+        return studio_editor.inspect_objects(
+            project_id, project, x=x, y=y, r=r,
+            box=tuple(float(b) for b in box.split(',')) if box else None, q=q,
+            ids=[i for i in ids.split(',') if i] if ids is not None else None, limit=limit)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+
+@app.post('/api/editor/live/camera')
+def editor_live_camera(req: EngineLiveCamera):
+    """The page's 3D camera for the live engine picture (fov across, degrees); live False: open it again."""
+    from companion import engine_view
+    size = (max(320, min(2560, req.width)), max(200, min(1600, req.height))) if req.width and req.height else None
+    return {'live': engine_view.live_camera(req.n, req.eye[:3], req.target[:3], req.fov, req.near, req.far, size)}
+
+
+@app.get('/api/editor/live/frames')
+def editor_live_frames():
+    """The live engine picture's frames, newest only (engine_view.live_frames)."""
+    from companion import engine_view
+    return StreamingResponse(engine_view.live_frames(), media_type='application/octet-stream',
+                             headers={'Cache-Control': 'no-store'})
+
+
+class EngineBattle(BaseModel):
+    ai: Literal['easy', 'medium', 'hard', 'brutal'] = 'brutal'
+    speed: float = 10.0
+    cash: int = 2000
+    factions: Literal['mixed', 'random'] = 'mixed'
+
+
+class EngineLiveTest(BaseModel):
+    on: bool = True
+    battle: EngineBattle | None = None
+
+
+class EngineTestSpeed(BaseModel):
+    speed: float = 1.0
+    paused: bool | None = None
+
+
+@app.post('/api/editor/live/test/speed')
+def editor_live_test_speed(req: EngineTestSpeed):
+    """The running test game's speed (0.5 to 20) and pause."""
+    from companion import engine_view
+    if req.speed not in engine_view.BATTLE_SPEEDS:
+        raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
+    return {'ok': engine_view.live_test_speed(req.speed, req.paused)}
+
+
+@app.get('/api/editor/live/test/report')
+def editor_live_test_report():
+    """How the running test game stands: game time, kills, each player's units and buildings, the AI's tasks."""
+    from companion import engine_view
+    try:
+        return engine_view.live_test_report()
+    except Exception as error:
+        return {'error': str(error)[:200]}
+
+
+@app.post('/api/projects/{project_id}/editor/live/test')
+def project_editor_live_test(project_id: str, req: EngineLiveTest):
+    """Test mode in the live engine picture: the map run as a game (units selected and ordered from the page, the
+    AI's paths drawn), or ended. Starting packs the map for the game and starts the engine again on it when it
+    changed since the last test (about a minute)."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    if not req.on:
+        engine_view.live_test(None, on=False)
+        return {'test': False}
+    _map_ready(project)
+    if not engine_view.live_running():
+        st_eng = engine_view.status()
+        if st_eng['state'] != 'ready':
+            return {'test': False, **st_eng}
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    players = len(getattr(project.get('result'), 'starts', None) or []) or 2
+    battle = req.battle.model_dump() if req.battle else None
+    if battle and battle['speed'] not in engine_view.BATTLE_SPEEDS:
+        raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
+    if battle and not 500 <= battle['cash'] <= 100000:
+        raise HTTPException(400, 'Starting cash is 500 to 100,000.')
+    try:
+        seconds = engine_view.live_test(maps[0], on=True, players=players, battle=battle)
+    except Exception as error:
+        return {'test': False, 'state': 'failed', 'reason': str(error)[:320]}
+    project['_live_signature'] = None            # the engine started again: the next live open reads the map whole
+    return {'test': True, 'seconds': round(seconds or 0, 1), 'players': players, 'battle': bool(battle)}
+
+
+class EngineLiveInput(BaseModel):
+    events: list[dict]
+
+
+@app.post('/api/editor/live/input')
+def editor_live_input(req: EngineLiveInput):
+    """The page's mouse and keys for Test mode (in the live picture's pixels)."""
+    from companion import engine_view
+    return {'ok': engine_view.live_input(req.events[:64])}
+
+
+class EngineLiveViews(BaseModel):
+    views: dict[str, bool] = {}
+    quality: str | None = None
+
+
+@app.post('/api/editor/live/views')
+def editor_live_views(req: EngineLiveViews):
+    """What the live engine picture shows (shadows, grass, weather, clouds, objects ...) and its Quality; kept for
+    the next map the engine opens."""
+    from companion import engine_view
+    return {'applied': engine_view.live_views(req.views, req.quality), 'views': engine_view._live['views'],
+            'quality': engine_view._live['quality']}
+
+
+@app.post('/api/editor/live/stop')
+def editor_live_stop():
+    from companion import engine_view
+    engine_view.live_stop()
+    return {'live': False}
+
+
 @app.get('/api/projects/{project_id}/editor/engine-snapshots')
 def project_editor_engine_snapshots(project_id: str):
     """List previously rendered OpenBFME game-engine snapshots for this project."""
@@ -1618,6 +1886,57 @@ def map_inspect(folder: str):
         shutil.rmtree(project_dir, ignore_errors=True)
         raise
     return _register_custom(project_id, result, project_dir)
+
+
+class BlankMapRequest(BaseModel):
+    title: str = ''
+    size: str = 'medium'                 # small / medium / large / huge, or custom (width x height below)
+    width: int = 500
+    height: int = 500
+    players: int = 2
+    region: str = 'rohan'
+    relief: str = 'flat'
+
+
+@app.get('/api/studio/blank/options')
+def blank_options():
+    """What a blank map can be: sizes (cells a side), regions, grounds."""
+    from companion import blank_map
+    return {'sizes': blank_map.SIZES, 'min': blank_map.MIN_CELLS, 'max': blank_map.MAX_CELLS,
+            'regions': [{'id': k, 'name': v} for k, v in blank_map.REGIONS.items()],
+            'reliefs': list(blank_map.RELIEF)}
+
+
+@app.post('/api/studio/blank')
+def studio_blank(req: BlankMapRequest):
+    """A blank map (blank_map.create) opened in the studio as a custom map, its fortresses' AI farm sites laid
+    out by the editor's refit (an Undo step, like any edit)."""
+    from companion import blank_map, maps_library, studio_editor
+    if req.size in blank_map.SIZES:
+        width = height = blank_map.SIZES[req.size]
+    elif req.size == 'custom':
+        width, height = req.width, req.height
+    else:
+        raise HTTPException(400, f'Unknown size: {req.size}')
+    project_id = uuid.uuid4().hex
+    project_dir = config.PROJECTS / project_id
+    try:
+        name = blank_map.create(project_dir, title=req.title, width=width, height=height, players=req.players,
+                                region=req.region, relief=req.relief, seed=random.randrange(1, 1 << 30))
+        result = maps_library._analyze_folder_for_studio(project_dir, name, source='blank')
+    except ValueError as error:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise HTTPException(400, str(error))
+    except Exception:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+    result.profile.weights = {req.region: 1.0}
+    _register_custom(project_id, result, project_dir)
+    try:
+        studio_editor.apply_action(project_id, _PROJECTS[project_id], 'refit_farms', {'count': 6})
+    except Exception:                      # the map opens without them; Regenerate AI farms tries again
+        pass
+    return _project_payload(project_id, _PROJECTS[project_id]['result'])
 
 
 @app.post('/api/studio/load-file')

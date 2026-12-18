@@ -3,6 +3,8 @@
 
     python tools/test_studio_editor.py
 """
+import copy
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -450,6 +452,10 @@ def main() -> int:
         s_as = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'ShireMill', 'u': 0.24, 'v': 0.80})
         s_f3 = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'Player_Start', 'u': 0.73, 'v': 0.185})
         p3_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 3), None)
+        near_p3 = [o for o in s_f3['editable_objects'] if o['kind'] == 'farm' and p3_obj is not None
+                   and math.hypot(o['x'] - p3_obj['x'], o['y'] - p3_obj['y']) < 1200]
+        check('A new fortress gets its own AI farm sites', len(near_p3) >= 3 and 'farm sites' in s_f3['message'],
+              f"{len(near_p3)} farms near it; {s_f3['message']}")
         # Delete Player 2 and verify Player 3 renumbers down to Player 2 contiguously!
         p2_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 2), None)
         s_fdel = studio_editor.apply_action('knobs2', proj_k2, 'delete_object', {'id': p2_obj['id']})
@@ -608,6 +614,26 @@ def main() -> int:
         check('Global scenery frequency thins rocks evenly, restores originals on slide-back, and scatters trees globally',
               r_start >= 10 and r_thin < r_start and r_rest >= r_start - 1 and s_more['budgets']['trees'] > 0,
               f'start={r_start}, thin={r_thin}, rest={r_rest}, trees={s_more["budgets"]["trees"]}')
+
+        # Ferns, grass and flowers the game draws as full models are shrubs to the tools but not in the shrub
+        # buffer: the budget leaves them out, and the Shrubs slider at 100% leaves every one of them standing
+        sess_f = proj_adv['editor']
+        bush = next(o for o in sess_f.objects if o['template'] == 'OptBushLG06')
+        for i in range(40):
+            f = copy.deepcopy(bush)
+            f['template'] = 'Fern01'
+            f['x'], f['y'] = 380.0 + (i % 8) * 14.0, 300.0 + (i // 8) * 14.0
+            studio_editor._set_prop(f, 'uniqueID', 3, f'Fern_t{i}')
+            sess_f.objects.append(f)
+        sess_f.budgets = studio_editor._compute_budgets(sess_f)
+        sess_f.scenery_base = studio_editor._scenery_counts(sess_f)
+        all_shrubs = sess_f.scenery_base['shrubs']
+        s_same = studio_editor.apply_action('adv1', proj_adv, 'set_scenery_frequency', {'category': 'shrubs', 'scale': 1.0})
+        check('the shrub budget counts the game\'s shrub buffer, and Shrubs at 100% keeps ferns and grass',
+              studio_editor._buffer_kind('Fern01') is None and sess_f.budgets['shrubs'] <= all_shrubs - 40
+              and studio_editor._scenery_counts(sess_f)['shrubs'] == all_shrubs
+              and s_same['scenery_freq']['shrubs']['count'] == all_shrubs,
+              f"buffer={sess_f.budgets['shrubs']}, all={all_shrubs}, after={studio_editor._scenery_counts(sess_f)['shrubs']}")
 
         # Global whole-map biome swap keeps cliff texture strictly LAST & restyles foliage/rocks
         s_gb = studio_editor.apply_action('adv1', proj_adv, 'set_global_biome', {'region': 'mordor', 'restyle_scenery': True})
@@ -821,6 +847,307 @@ def main() -> int:
         erebor_ok = ('RuinedTowerSnow' in tpls_erebor and 'CaveTrollLairSnow' in tpls_erebor)
         check('Global Biome Reskin restyles regional buildings, statues, fences, and snow variants to fit target biome',
               mordor_ok and erebor_ok, f'mordor_ok={mordor_ok}, erebor_ok={erebor_ok}')
+
+        # Object inspector: find any object by place, box or name; edit, delete, copy/paste; gameplay objects kept
+        proj_in = _make_project(tmp / 'insp', below=False)
+        near = studio_editor.inspect_objects('insp', proj_in, x=420.0, y=720.0, r=40.0)
+        tree = next((o for o in near['objects'] if o['template'] == 'TreeShire01'), None)
+        boxed = studio_editor.inspect_objects('insp', proj_in, box=(300, 300, 900, 800))
+        named = studio_editor.inspect_objects('insp', proj_in, q='bush lg')
+        lair_row = next((o for o in boxed['objects'] if o['template'] == 'WargLair'), None)
+        check('inspector finds any object near a point, in a box and by name, gameplay ones marked locked',
+              tree is not None and near['objects'][0]['template'] == 'TreeShire01'
+              and boxed['total'] >= 4 and named['total'] == 1 and named['templates'][0]['template'] == 'OptBushLG06'
+              and lair_row is not None and lair_row.get('locked'),
+              f"near={[o['template'] for o in near['objects']]}, box={boxed['total']}, named={named['templates']}")
+        bush = named['objects'][0]
+        studio_editor.apply_action('insp', proj_in, 'inspect_edit', {
+            'ids': [tree['id'], lair_row['id']], 'set': {'angle': 1.0, 'scale': 1.4}, 'delta': {'x': 25.0}})
+        after = {o['id']: o for o in studio_editor.inspect_objects('insp', proj_in, ids=[tree['id'], lair_row['id']])['objects']}
+        saved = {o['template']: o for o in proj_in['result'].map.objects()}
+        check('inspector edits move/turn/scale scenery, leave gameplay objects alone and reach the saved map',
+              abs(after[tree['id']]['x'] - 445.0) < 0.2 and abs(after[tree['id']]['angle'] - 1.0) < 1e-3
+              and abs(after[tree['id']]['scale'] - 1.4) < 1e-3 and after[lair_row['id']]['x'] == lair_row['x']
+              and abs(saved['TreeShire01']['x'] - 445.0) < 0.2,
+              f"tree={after.get(tree['id'])}, lair={after.get(lair_row['id'])}")
+        refused = False
+        try:
+            studio_editor.apply_action('insp', proj_in, 'inspect_edit', {'ids': [bush['id']], 'set': {'template': 'NoSuchThing_xyz'}})
+        except ValueError:
+            refused = True
+        st_in = studio_editor.state_payload('insp', proj_in)
+        refused = refused or any('no usable object' in str(v) for v in (st_in.get('last_error'), st_in.get('message')))
+        n0 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'inspect_paste', {
+            'x': 700.0, 'y': 900.0, 'items': [{'template': 'TreeShire01', 'dx': -10, 'dy': 0, 'angle': 0.5, 'scale': 1.2},
+                                              {'template': 'OptBushLG06', 'dx': 10, 'dy': 0},
+                                              {'template': 'WargLair', 'dx': 0, 'dy': 30}]})
+        pasted = studio_editor.inspect_objects('insp', proj_in, box=(650, 850, 750, 950))['objects']
+        n1 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'inspect_delete', {'ids': [o['id'] for o in pasted] + [lair_row['id']]})
+        n2 = len(proj_in['result'].map.objects())
+        studio_editor.apply_action('insp', proj_in, 'undo', {})
+        n3 = len(proj_in['result'].map.objects())
+        check('inspector refuses unknown templates, pastes copies (not gameplay ones) with new ids, deletes, undoes',
+              refused and n1 == n0 + 2 and sorted(o['template'] for o in pasted) == ['OptBushLG06', 'TreeShire01']
+              and all(o['id'] not in (tree['id'], bush['id']) for o in pasted) and n2 == n0 and n3 == n1,
+              f'refused={refused}, n0={n0}, n1={n1}, n2={n2}, n3={n3}, pasted={[o["template"] for o in pasted]}')
+
+        # Texture painting: a game texture joins the palette before the cliff one, paints under the brush (not on
+        # cliffs), "only" limits it, unknown names are refused, the eyedropper reads it back
+        proj_tx = _make_project(tmp / 'tex', below=False)
+        tx0 = studio_editor.textures_payload('tex', proj_tx)
+        new_tex = next((t['name'] for t in tx0['game'] if t['name'] not in [m['name'] for m in tx0['map']]
+                        and t['group'] == 'Snow'), None) or next((t['name'] for t in tx0['game'] if t['name'] not in [m['name'] for m in tx0['map']]), None)
+        if new_tex:
+            studio_editor.apply_action('tex', proj_tx, 'paint_texture', {
+                'points': [{'u': 0.30, 'v': 0.40}, {'u': 0.36, 'v': 0.40}], 'radius': 80, 'texture': new_tex, 'edge': 'hard'})
+            tx1 = studio_editor.textures_payload('tex', proj_tx)
+            ex_t = proj_tx['editor'].ex
+            at = studio_editor.texture_at('tex', proj_tx, 0.33 * ex_t, 0.60 * proj_tx['editor'].ey)
+            names1 = [m['name'] for m in tx1['map']]
+            studio_editor.apply_action('tex', proj_tx, 'paint_texture', {
+                'points': [{'u': 0.33, 'v': 0.40}], 'radius': 400, 'texture': 'RocksMud05', 'only': new_tex, 'edge': 'hard'})
+            tx2 = studio_editor.textures_payload('tex', proj_tx)
+            share_new = next((m['share'] for m in tx2['map'] if m['name'] == new_tex), 0.0)
+            refused_tx = False
+            try:
+                studio_editor.apply_action('tex', proj_tx, 'paint_texture', {'u': 0.5, 'v': 0.5, 'radius': 80, 'texture': 'NotATexture_zz'})
+            except ValueError:
+                refused_tx = True
+            check('texture painting adds a game texture before the cliff one, paints it, limits to "only", refuses unknown names',
+                  new_tex in names1 and names1[-1] == tx0['map'][-1]['name'] and at == new_tex
+                  and share_new == 0.0 and refused_tx,
+                  f'new={new_tex}, names={names1}, at={at}, share_after_only={share_new}, refused={refused_tx}')
+        else:
+            print('--   no game files: texture painting not checked')
+
+        # Lakes and ponds: a water area of its own above the map's water, a carved basin, a deep middle blocked; the
+        # map's water level unchanged; undo takes it away; one below the map's water is refused; the 3D scene shows it
+        proj_pd = _make_project(tmp / 'pond', below=False)
+        from mapworkshop.mapkit.graphics import records as _recs
+        from companion import scene3d as _sc
+        ring_uv = [{'u': 0.62 + 0.07 * np.cos(a), 'v': 0.25 + 0.07 * np.sin(a)} for a in np.linspace(0, 2 * np.pi, 9)[:-1]]
+        sp = studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': ring_uv, 'depth': 30})
+        areas = [a for a in _recs(proj_pd['result'].map, 'StandingWaterAreas')]
+        pond = next((a for a in areas if str(a.get('name', '')).startswith('EditorPond')), None)
+        sess_pd = proj_pd['editor']
+        cx_w, cy_w = 0.62 * sess_pd.ex, 0.75 * sess_pd.ey
+        ci = int(np.argmin(np.abs(sess_pd.x[0] - cx_w))); ri = int(np.argmin(np.abs(sess_pd.y[:, 0] - cy_w)))
+        scene_pd, _ = _sc.build(proj_pd['result'].map)
+        lvl_ok = pond is not None and 50 <= pond['water_height'] <= 58
+        check('a pond gets its own water area above the map\'s water, a basin, a blocked deep middle, and shows in 3D',
+              lvl_ok and sess_pd.z[ri, ci] < pond['water_height'] - 20 and sess_pd.imp_ov[ri, ci] == 1
+              and sp['water_level'] == 40.0 and any(abs(p_['level'] - pond['water_height']) < 0.5 for p_ in scene_pd.get('pools', [])),
+              f"pond={pond and pond['water_height']}, z_mid={sess_pd.z[ri, ci]}, imp={sess_pd.imp_ov[ri, ci]}, wl={sp['water_level']}, pools={scene_pd.get('pools')}")
+        studio_editor.apply_action('pond', proj_pd, 'undo', {})
+        gone = not any(str(a.get('name', '')).startswith('EditorPond') for a in _recs(proj_pd['result'].map, 'StandingWaterAreas'))
+        low_refused = False
+        try:
+            studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': ring_uv, 'level': 30})
+        except ValueError:
+            low_refused = True
+        site_refused = False
+        try:          # round the Outpost at (360, 360) of 1200 x 1200 (near fortress 1's yard too)
+            studio_editor.apply_action('pond', proj_pd, 'add_pond', {'points': [
+                {'u': 0.30 + 0.05 * np.cos(a), 'v': 0.70 + 0.05 * np.sin(a)} for a in np.linspace(0, 2 * np.pi, 9)[:-1]]})
+        except ValueError as err:
+            site_refused = 'takes in' in str(err)
+        check('undo removes the pond; one at or below the map\'s water, or over a site, is refused',
+              gone and low_refused and site_refused, f'gone={gone}, refused={low_refused}, site={site_refused}')
+
+        # Walls and fences: a chain wall (segments, hubs, a gate) and a fence end to end; never through a fortress yard
+        proj_wl = _make_project(tmp / 'wall', below=False)
+        n_w0 = len(proj_wl['result'].map.objects())
+        studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+            'points': [{'u': 0.62, 'v': 0.20}, {'u': 0.95, 'v': 0.20}], 'kind': 'wall:men', 'gate': True})
+        w_tpls = [o['template'] for o in proj_wl['result'].map.objects()][n_w0:]
+        n_w1 = len(proj_wl['result'].map.objects())
+        studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+            'points': [{'u': 0.62, 'v': 0.25}, {'u': 0.95, 'v': 0.25}], 'kind': 'fence:ShireFence01'})
+        f_objs = [o for o in proj_wl['result'].map.objects()][n_w1:]
+        f_gap = (max(o['x'] for o in f_objs) - min(o['x'] for o in f_objs)) / max(1, len(f_objs) - 1) if f_objs else 0
+        yard_refused = False
+        try:
+            studio_editor.apply_action('wall', proj_wl, 'draw_wall', {
+                'points': [{'u': 0.20, 'v': 0.52}, {'u': 0.35, 'v': 0.52}], 'kind': 'wall:dwarves'})
+        except ValueError as err:
+            yard_refused = 'fortress' in str(err)
+        check('walls lay segments with hubs and a gate, fences run end to end, never through a fortress yard',
+              w_tpls.count('MenWallSegmentSmall') >= 5 and w_tpls.count('MenWallHubSmall') == 2
+              and w_tpls.count('MenWallGateSmall') == 1 and len(f_objs) >= 8
+              and all(o['template'] == 'ShireFence01' for o in f_objs) and 20 < f_gap < 45 and yard_refused,
+              f'wall={sorted(set(w_tpls))} x{len(w_tpls)}, fences={len(f_objs)} gap={f_gap:.1f}, yard_refused={yard_refused}')
+
+        # Sun and light: a preset and a typed sun land in the map's lighting (read back the same), the 3D scene follows,
+        # undo restores
+        proj_lt = _make_project(tmp / 'light', below=False)
+        if 'GlobalLighting' not in {proj_lt['result'].map.names[c.name_id] for c in proj_lt['result'].map.chunks}:
+            studio_editor.apply_action('light', proj_lt, 'set_atmosphere', {'atmosphere': 'clear'})
+        lt0 = studio_editor.lighting_payload('light', proj_lt)
+        studio_editor.apply_action('light', proj_lt, 'set_lighting', {'preset': 'dusk'})
+        lt1 = studio_editor.lighting_payload('light', proj_lt)
+        studio_editor.apply_action('light', proj_lt, 'set_lighting', {'azimuth': 45, 'elevation': 60, 'sun': [0.9, 0.9, 0.9], 'ambient': [0.3, 0.3, 0.3]})
+        lt2 = studio_editor.lighting_payload('light', proj_lt)
+        sc_lt, _ = _sc.build(proj_lt['result'].map)
+        studio_editor.apply_action('light', proj_lt, 'undo', {})
+        lt3 = studio_editor.lighting_payload('light', proj_lt)
+        check('sun and light: a preset and typed values reach the map and its 3D scene, undo restores',
+              (lt1['azimuth'], lt1['elevation']) == (272, 11) and abs(lt1['sun'][2] - 0.36) < 0.01
+              and (lt2['azimuth'], lt2['elevation']) == (45, 60) and abs(sc_lt['sun']['terrain']['ambient'][0] - 0.3) < 0.01
+              and (lt3['azimuth'], lt3['elevation']) == (272, 11),
+              f'before={lt0}, dusk={lt1}, typed={lt2}, undone={lt3}')
+
+        # Waypoints and areas: a linked path, Gollum spawn points, a named area reach the map's chunks; a player's start
+        # is refused; deleting a path waypoint drops its links; undo brings it back
+        proj_mk = _make_project(tmp / 'marks', below=False)
+        from mapworkshop.formats import sections as _sections
+        st_mk = studio_editor.apply_action('marks', proj_mk, 'add_waypoints', {
+            'points': [{'u': 0.3, 'v': 0.3}, {'u': 0.5, 'v': 0.32}, {'u': 0.7, 'v': 0.3}], 'name': 'Raid Path', 'link': True})
+        studio_editor.apply_action('marks', proj_mk, 'add_waypoints', {'points': [{'u': 0.5, 'v': 0.6}], 'kind': 'gollum'})
+        studio_editor.apply_action('marks', proj_mk, 'add_area', {
+            'points': [{'u': 0.4, 'v': 0.4}, {'u': 0.6, 'v': 0.4}, {'u': 0.6, 'v': 0.55}, {'u': 0.4, 'v': 0.55}], 'name': 'Ford Watch'})
+        m_mk = proj_mk['result'].map
+        wl = _sections.read(m_mk, 'WaypointsList')
+        ta = _sections.read(m_mk, 'TriggerAreas')
+        wnames = [str(dict((k, v) for k, _, v in o['properties']).get('waypointName')) for o in m_mk.objects() if o['template'] == '*Waypoints/Waypoint']
+        start_refused = False
+        try:
+            studio_editor.apply_action('marks', proj_mk, 'delete_marker', {'kind': 'waypoint', 'name': 'Player_1_Start'})
+        except ValueError:
+            start_refused = True
+        studio_editor.apply_action('marks', proj_mk, 'delete_marker', {'kind': 'waypoint', 'name': 'Raid Path 2'})
+        links_after = _sections.read(m_mk, 'WaypointsList')
+        studio_editor.apply_action('marks', proj_mk, 'undo', {})
+        links_undone = _sections.read(m_mk, 'WaypointsList')
+        new_gollum = [n for n in wnames if n.startswith('SpawnPoint_SkirmishGollum_')]
+        check('waypoints and areas: a linked path, Gollum spawn points and an area reach the map; starts stay; undo restores',
+              len(wl) == 2 and {'Raid Path 1', 'Raid Path 2', 'Raid Path 3'} <= set(wnames) and len(new_gollum) >= 1
+              and len(set(wnames)) == len(wnames) and [a['name'] for a in ta] == ['Ford Watch'] and len(ta[0]['points']) == 4
+              and start_refused and links_after == [] and len(links_undone) == 2
+              and len(st_mk['marks']['links']) == 2,
+              f'links={wl}, names={wnames}, areas={[a["name"] for a in ta]}, start_refused={start_refused}, after={links_after}, undone={links_undone}')
+
+        # Measure and height probe: a point's height and ground; a line's length, rise, profile, the walk round a river
+        # (longer than the straight line, or None when cut off) and march times
+        proj_pb = _make_project(tmp / 'probe', below=False)
+        sess_pb = studio_editor._ensure_session('probe', proj_pb)
+        pt_pb = studio_editor.probe_payload('probe', proj_pb, 300, 300)
+        ln_pb = studio_editor.probe_payload('probe', proj_pb, 100, 200, 460, 680)         # open ground: 600 long
+        bay_pb = studio_editor.probe_payload('probe', proj_pb, 150, 840, 400, 1100)       # round the bay's corner
+        across = studio_editor.probe_payload('probe', proj_pb, 450, 600, 750, 600)       # over the river: cut off
+        check('measure: height and ground at a point; length, rise, profile, walk and march times along a line',
+              abs(pt_pb['a']['z'] - sess_pb.z_at(300, 300)) < 0.11 and pt_pb['a']['ground'] in ('flat ground', 'sloped ground')
+              and ln_pb['distance'] == 600 and len(ln_pb['profile']) == 48 and ln_pb['walk'] is not None
+              and 600 <= ln_pb['walk'] <= 680 and ln_pb['foot_s'] == round(ln_pb['walk'] / 60)
+              and bay_pb['walk'] is not None and bay_pb['walk'] > bay_pb['distance'] * 1.12
+              and abs(ln_pb['rise'] - (ln_pb['b']['z'] - ln_pb['a']['z'])) < 0.11
+              and across['walk'] is None and across['blocked_share'] > 0.2,
+              f'point={pt_pb}, line={ {k: v for k, v in ln_pb.items() if k != "profile"} }, bay={bay_pb.get('walk')}/{bay_pb.get('distance')}, across={ {k: v for k, v in across.items() if k != "profile"} }')
+
+        # Ambient sound: the game's sounds listed by group; a bed replaces the old one at the centre, spread over the
+        # map; a point sound with a range; nothing that isn't one of the game's sounds
+        proj_sd = _make_project(tmp / 'sound', below=False)
+        sl_sd = studio_editor.sound_list()
+        if sl_sd['beds']:
+            studio_editor.apply_action('sound', proj_sd, 'set_sound_bed', {'template': sl_sd['beds'][0]})
+            studio_editor.apply_action('sound', proj_sd, 'set_sound_bed', {'template': sl_sd['beds'][-1]})
+            pt_name = next(n for g in sl_sd['groups'] for n in g['sounds'])
+            st_sd = studio_editor.apply_action('sound', proj_sd, 'add_sound', {'u': 0.25, 'v': 0.5, 'template': pt_name, 'range': 400})
+            beds_on_map = [o for o in proj_sd['result'].map.objects() if o['template'].lower().startswith('ambstream_')]
+            bad_refused = False
+            try:
+                studio_editor.apply_action('sound', proj_sd, 'add_sound', {'u': 0.3, 'v': 0.5, 'template': 'TreeShire01'})
+            except ValueError:
+                bad_refused = True
+            check('ambient sound: listed by group; one bed over the map; a point sound with its range; others refused',
+                  len(sl_sd['beds']) >= 10 and any(g['name'] == 'Water' for g in sl_sd['groups'])
+                  and len(beds_on_map) == 1 and beds_on_map[0]['template'] == sl_sd['beds'][-1]
+                  and st_sd['sounds']['bed'] == sl_sd['beds'][-1] and len(st_sd['sounds']['points']) == 1
+                  and st_sd['sounds']['points'][0]['range'] == 400 and bad_refused,
+                  f'beds={len(sl_sd["beds"])}, groups={[g["name"] for g in sl_sd["groups"]]}, on_map={[o["template"] for o in beds_on_map]}, sounds={st_sd["sounds"]}, bad_refused={bad_refused}')
+        else:
+            check('ambient sound: the game\'s sounds are listed', False, 'no sound beds found in the game data')
+
+        # Fix up the map: reconnect (refused across water, a pass over dry ground), cliff texture, tidy scenery
+        proj_fx = _make_project(tmp / 'fixup', below=False)
+        fx0 = studio_editor.state_payload('fixup', proj_fx)
+        wet_refused = ''
+        try:
+            studio_editor.apply_action('fixup', proj_fx, 'fix_reconnect', {})
+        except ValueError as error:
+            wet_refused = str(error)
+        studio_editor.apply_action('fixup', proj_fx, 'set_water_level', {'enabled': False})
+        # bases in opposite corners with a dry gorge between them, clear of their yards
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        sess_fx.z[:] = 58.0
+        sess_fx.z[np.abs(sess_fx.x + sess_fx.y - 1200.0) < 55.0] = 20.0
+        for o in sess_fx.objects:
+            name = dict((q[0], q[2]) for q in o.get('properties', [])).get('waypointName', '')
+            if name in ('Player_1_Start', 'Player_2_Start'):
+                o['x'] = o['y'] = 200.0 if name == 'Player_1_Start' else 1000.0
+        fx_dry = studio_editor.state_payload('fixup', proj_fx)
+        fx_rc = studio_editor.apply_action('fixup', proj_fx, 'fix_reconnect', {}) if not fx_dry['guardrail']['connected'] else fx_dry
+        check('Fix up: Reconnect refuses across water and carves a pass across a dry trench',
+              not fx0['guardrail']['connected'] and 'water' in wet_refused and not fx_dry['guardrail']['connected']
+              and fx_rc['guardrail']['connected'] and 'pass' in fx_rc['message'].lower(),
+              f"refused={wet_refused!r}, dry={fx_dry['guardrail']}, after={fx_rc['guardrail']}, msg={fx_rc.get('message')}")
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        cliff_i = st._palette_roles(sess_fx.palette)['cliff']
+        steep = st.slope_of(sess_fx.z) >= st.CLIFF_SLOPE
+        sess_fx.labels[steep] = 2                       # as if painted over
+        fx_cl = studio_editor.apply_action('fixup', proj_fx, 'fix_cliffs', {})
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        steep = st.slope_of(sess_fx.z) >= st.CLIFF_SLOPE
+        check('Fix up: Texture cliffs gives every cliff its texture',
+              'cliff texture' in fx_cl['message'] and steep.any() and bool(np.all(sess_fx.labels[steep] == cliff_i)),
+              fx_cl['message'])
+        studio_editor.apply_action('fixup', proj_fx, 'set_water_level', {'enabled': True, 'level': 40.0})
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        sess_fx.objects.append(studio_editor._new_obj('TreeHopea', 300.0, 900.0, 0.0, 0.0, layer='Test'))
+        fx_td = studio_editor.apply_action('fixup', proj_fx, 'fix_tidy', {})
+        left = [o for o in studio_editor._ensure_session('fixup', proj_fx).objects if o.get('layer') == 'Test' or (
+            o['template'] == 'TreeHopea' and abs(float(o['x']) - 300.0) < 1 and abs(float(o['y']) - 900.0) < 1)]
+        check('Fix up: Tidy scenery takes a tree out of the river', 'Tidied' in fx_td['message'] and not left,
+              f"{fx_td['message']}; left={len(left)}")
+        fx_all = studio_editor.apply_action('fixup', proj_fx, 'fix_all', {})
+        nothing = ''
+        try:
+            nothing = 'did: ' + studio_editor.apply_action('fixup', proj_fx, 'fix_all', {})['message']
+        except ValueError as error:
+            nothing = str(error)
+        fx_un = studio_editor.apply_action('fixup', proj_fx, 'undo', {})
+        check('Fix up: Fix everything runs the fixes as one Undo step, and says when nothing is left',
+              bool(fx_all['message']) and 'Nothing to fix' in nothing and fx_un['can_undo'],
+              f"all={fx_all['message']!r}, again={nothing!r}")
+        studio_editor.wait_preview(proj_fx)
+
+        # A blank map: the size, players and region asked for, level yards, every fortress connected, farm sites
+        from companion import blank_map, maps_library
+        bl_dir = tmp / 'blank'
+        bl_name = blank_map.create(bl_dir, title='The Empty Vale!', width=300, height=240, players=3,
+                                   region='gondor', relief='rolling', seed=3)
+        bl_res = maps_library._analyze_folder_for_studio(bl_dir, bl_name, source='blank')
+        bl_proj = {'result': bl_res, 'dir': bl_dir}
+        bl_sess = studio_editor._ensure_session('blank', bl_proj)
+        yard_flat = all(float(np.ptp(bl_sess.z[(np.hypot(bl_sess.x - sx, bl_sess.y - sy) < 250)])) < 0.1
+                        for sx, sy in bl_sess.starts())          # (the farm sites' grading comes after)
+        bl_st = studio_editor.apply_action('blank', bl_proj, 'refit_farms', {'count': 6})
+        bl_sess = studio_editor._ensure_session('blank', bl_proj)
+        bl_farms = [o for o in bl_st['editable_objects'] if o['kind'] == 'farm']
+        bad = []
+        for kw in (dict(width=150, height=300, players=2), dict(width=300, height=300, players=9),
+                   dict(width=300, height=300, players=2, region='narnia')):
+            try:
+                blank_map.create(tmp / 'blank_bad', title='x', **kw)
+            except ValueError:
+                bad.append(True)
+        check('Blank map: size, players, region, level yards, connected, farm sites; bad choices refused',
+              bl_name == 'TheEmptyVale' and len(bl_res.starts) == 3 and bl_res.features['width_cells'] == 300
+              and bl_res.features['height_cells'] == 240 and yard_flat and bl_st['guardrail']['connected']
+              and len(bl_farms) >= 12 and len(bad) == 3 and 'GrassMediumType46' in bl_sess.palette,
+              f"name={bl_name}, starts={len(bl_res.starts)}, flat={yard_flat}, farms={len(bl_farms)}, bad={len(bad)}, palette={bl_sess.palette[:4]}")
+        studio_editor.wait_preview(bl_proj)
 
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)

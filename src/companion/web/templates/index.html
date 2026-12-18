@@ -675,6 +675,7 @@
             </svg>
             <span>Load custom map</span>
           </button>
+          <button type="button" id="studio-blank-btn" class="ghost small-btn" title="Start an empty map of the size, players and region you choose, and build it yourself in the editor">&#10010; New blank map</button>
           <button type="button" id="reroll-btn" class="ghost small-btn" title="Forge another map from the same settings with a fresh seed">New seed</button>
           <button type="button" id="discard-others-btn" class="ghost small-btn danger hidden" title="Discard all unstarred maps (or every map except the current one)">Discard others</button>
         </div>
@@ -691,6 +692,7 @@
           <p class="muted">Inspect top-down terrain plans, <b>Clash Heatmaps</b>, walkable/buildable layers, interactive <b>3D terrain</b>, rush timings, and base fairness — for newly forged maps or any custom BFME2 map on your PC.</p>
           <div class="studio-empty-actions">
             <button type="button" id="empty-load-lib" class="primary">Load from Map Library</button>
+            <button type="button" id="empty-blank" class="ghost" title="An empty map to build yourself in the editor">&#10010; New blank map</button>
             <label class="ghost button-like" title="Inspect a .zip map archive or loose .map file without installing it">
               <span>Open .zip or .map file&hellip;</span>
               <input type="file" id="empty-load-file" accept=".zip,.map" hidden>
@@ -807,11 +809,64 @@
                 <div id="view-3d" class="view view3d" aria-label="The map in 3D">
                   <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
                   <div class="view3d-tools">
-                    <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Game engine view</button>
+                    <button type="button" id="view3d-live" class="ghost small-btn live-btn" title="Show the map as the game engine draws it, live, with the editor's tools over it">Engine view</button>
+                    <details id="view3d-live-display" class="live-display hidden">
+                      <summary class="ghost small-btn" title="What the engine view shows (shadows, grass, weather) and its graphics quality">Display &#9662;</summary>
+                      <div class="live-display-menu" role="group" aria-label="What the engine view shows">
+                        <label><input type="checkbox" data-live-view="shadows"> Shadows</label>
+                        <label><input type="checkbox" data-live-view="grass"> Grass &amp; ground cover</label>
+                        <label><input type="checkbox" data-live-view="fog"> Weather (fog, rain, snow)</label>
+                        <label><input type="checkbox" data-live-view="clouds"> Cloud shadows</label>
+                        <label><input type="checkbox" data-live-view="objects"> Objects</label>
+                        <label><input type="checkbox" data-live-view="water"> Water</label>
+                        <label><input type="checkbox" data-live-view="roads"> Roads</label>
+                        <label><input type="checkbox" data-live-view="starts"> Starting positions</label>
+                        <label class="live-display-q">Quality
+                          <select id="view3d-live-quality" title="Lower it if the engine view is slow on this computer">
+                            <option>Very Low</option><option>Low</option><option>Medium</option><option>High</option><option>Ultra High</option>
+                          </select>
+                        </label>
+                      </div>
+                    </details>
+                    <button type="button" id="view3d-test" class="ghost small-btn live-btn hidden" title="Run the map as a game in the engine: left click or drag selects units, right click moves them or attacks (Shift: a waypoint), X stops, Esc lets go; the AI's paths are drawn. Middle drag and the wheel move the camera">&#9876; Test</button>
+                    <details id="view3d-battle" class="live-display hidden">
+                      <summary class="ghost small-btn" title="Watch the computer players fight a whole game on this map, up to 20 times as fast">&#9881; AI battle &#9662;</summary>
+                      <div class="live-display-menu battle-menu" role="group" aria-label="AI battle">
+                        <label class="live-display-q">AI
+                          <select id="battle-ai"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="brutal" selected>Brutal</option></select>
+                        </label>
+                        <label class="live-display-q">Factions
+                          <select id="battle-factions"><option value="mixed" selected>One of each in turn</option><option value="random">Random</option></select>
+                        </label>
+                        <label class="live-display-q">Starting cash
+                          <select id="battle-cash"><option value="1000">1,000</option><option value="2000" selected>2,000</option><option value="5000">5,000</option><option value="10000">10,000</option></select>
+                        </label>
+                        <label class="live-display-q">Speed
+                          <select id="battle-speed"><option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option><option value="20">20x</option></select>
+                        </label>
+                        <p class="muted small" style="margin:.2rem 0 0;max-width:16rem">Every fortress gets a computer player, each on its own side; they build, gather and fight as in a skirmish.</p>
+                        <button type="button" id="battle-start" class="primary small-btn">Start the battle</button>
+                      </div>
+                    </details>
+                    <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Take a still picture of the map as the game engine draws it, from exactly where the 3D camera stands (Engine view is the live one)">&#128247; Engine snapshot</button>
                     <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
                     <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
                     <button type="button" id="view3d-full" class="ghost" title="Make the 3D view fill the window (Esc to return)">&#x2922; Full window</button>
+                  </div>
+                  <div id="battle-hud" class="battle-hud hidden" aria-live="polite">
+                    <div class="battle-hud-head">
+                      <strong>AI battle</strong>
+                      <span id="battle-clock" class="battle-clock">0:00</span>
+                      <span class="battle-speeds" role="group" aria-label="Game speed">
+                        <button type="button" class="bspd" data-speed="pause" title="Pause / resume">&#10073;&#10073;</button>
+                        <button type="button" class="bspd" data-speed="1">1x</button><button type="button" class="bspd" data-speed="4">4x</button>
+                        <button type="button" class="bspd" data-speed="10">10x</button><button type="button" class="bspd" data-speed="20">20x</button>
+                      </span>
+                      <span id="battle-kills" class="muted small"></span>
+                      <button type="button" id="battle-end" class="ghost small-btn">End</button>
+                    </div>
+                    <div id="battle-players" class="battle-players"></div>
                   </div>
                   <div id="ed3d-toolbar" class="ed3d-toolbar hidden" role="toolbar" aria-label="3D Builder viewport tools">
                     <button type="button" id="ed3d-cam-toggle" class="ghost small-btn" title="Switch between Tool Mode (left-click edits) and Orbit Camera Mode (left-drag pans)">&#9874; Tool Mode</button>
@@ -858,14 +913,15 @@
                   <span id="ed-gr-pill" class="ed-gr-pill ok">&#10003; All bases connected</span>
                   <span id="ed-gr-fixes" class="ed-gr-fixes hidden">
                     <button type="button" id="ed-fix-stranded" class="ghost small-btn hidden" title="Move stranded objectives onto nearest valid playable ground and re-grade pads">Fix Stranded</button>
+                    <button type="button" id="ed-fix-connect" class="ghost small-btn" title="Let the forge cut a pass or a ramp to the cut-off fortress">Reconnect</button>
                     <button type="button" id="ed-fix-pass" class="ghost small-btn">Carve Pass</button>
                     <button type="button" id="ed-fix-bridge" class="ghost small-btn">Add Bridge</button>
                   </span>
                   <span id="ed-status-msg" class="ed-status-msg muted small"></span>
                 </div>
                 <div class="ed-gr-budgets">
-                  <span class="ed-bud" title="BFME2 silently drops trees past 1,200">Trees <b id="ed-bud-trees">0</b>/1200</span>
-                  <span class="ed-bud" title="BFME2 silently drops shrubs past 2,000">Shrubs <b id="ed-bud-shrubs">0</b>/2000</span>
+                  <span class="ed-bud" title="Trees the game draws from its tree buffer; it silently drops any past 1,200. Dead snags and other full-model trees don't count.">Trees <b id="ed-bud-trees">0</b>/1200</span>
+                  <span class="ed-bud" title="Shrubs the game draws from its shrub buffer; it silently drops any past 2,000. Ferns, grass and flowers drawn as full models don't count.">Shrubs <b id="ed-bud-shrubs">0</b>/2000</span>
                 </div>
               </div>
 
@@ -963,11 +1019,11 @@
               </div>
 
               <nav class="tabs ed-tabs" role="tablist">
-                <button type="button" class="edtab active" data-edtab="objects">Objects &amp; AI</button>
-                <button type="button" class="edtab" data-edtab="sculpt">Sculpt &amp; Stamps</button>
-                <button type="button" class="edtab" data-edtab="foliage">Foliage &amp; Erase</button>
-                <button type="button" class="edtab" data-edtab="scenes">Scenes &amp; Assets</button>
-                <button type="button" class="edtab" data-edtab="world">World &amp; Relocate</button>
+                <button type="button" class="edtab active" data-edtab="objects" title="Objects &amp; AI: fortresses, sites, lairs, farms, fix-ups, waypoints">Objects</button>
+                <button type="button" class="edtab" data-edtab="sculpt" title="Sculpt &amp; Stamps: raise, lower, smooth, passes, ramps, rivers, landforms">Sculpt</button>
+                <button type="button" class="edtab" data-edtab="foliage" title="Foliage &amp; Erase: trees, shrubs, rocks, ground cover">Foliage</button>
+                <button type="button" class="edtab" data-edtab="scenes" title="Scenes &amp; Assets: villages, camps, ruins, single objects">Scenes</button>
+                <button type="button" class="edtab" data-edtab="world" title="World &amp; Relocate: water, weather, light, sound, moving land">World</button>
               </nav>
 
               <div class="ed-body">
@@ -984,6 +1040,20 @@
 
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Inspect Objects</span>
+                      <button type="button" class="ed-tool-btn" data-tool="inspect" title="Any object: trees, rocks, buildings, props">&#128269; Inspect</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Click any object on the map (trees, rocks, buildings, props), <kbd>Shift</kbd>+click to add more, or drag a box. Type new values and Apply; <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> copy and paste at the cursor (onto other maps too); <kbd>Del</kbd> removes.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <input id="ed-insp-q" type="search" placeholder="Find objects on this map by name" spellcheck="false" style="flex:1">
+                      <button type="button" id="ed-insp-find" class="ghost small-btn">Find</button>
+                    </div>
+                    <div id="ed-insp-found" class="ed-insp-found hidden"></div>
+                    <div id="ed-insp-box" class="ed-selected-box hidden"></div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Add Gameplay Object</span>
                       <span class="muted small">Click Plan to place</span>
                     </div>
@@ -993,7 +1063,7 @@
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="SignalFire">+ Signal Fire</button>
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="ShipWright">+ Port (Snap)</button>
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="FarmTemplate">+ AI Farm</button>
-                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Player_Start">+ Fortress</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Player_Start" title="Add a player's fortress (up to 8): its yard is levelled and its AI farm sites laid out. To remove one, select it and click Remove fortress">+ Fortress</button>
                     </div>
                     <div class="ed-inline-row" style="margin-top:.45rem">
                       <select id="ed-lair-tpl"></select>
@@ -1001,20 +1071,51 @@
                     </div>
                   </div>
 
-                  <div class="ed-card">
+                  <div class="ed-card ed-fixup">
                     <div class="ed-card-head">
-                      <span class="label">AI Economy Refit</span>
-                      <span class="muted small">Fixes custom map AI</span>
+                      <span class="label">Fix Up the Map</span>
+                      <span class="muted small">The forge's own repairs</span>
                     </div>
-                    <div class="ed-inline-row">
-                      <label class="ed-inline-ctrl"><span>Farms/base</span>
+                    <p class="help" style="margin:.1rem 0 .4rem">After your edits, let the generator tidy up what they left behind. Each fix is one Undo step.</p>
+                    <button type="button" id="ed-fixall-btn" class="primary small-btn ed-fixall" title="Reconnect fortresses, move stranded sites, texture cliffs and tidy scenery, as one Undo step">&#10024; Fix everything</button>
+                    <div class="ed-fix-grid">
+                      <button type="button" class="ghost small-btn" data-fix="fix_reconnect" title="Cut a pass through a ridge, or a ramp across a gorge, from any fortress that can't reach the others on foot (across water it needs a bridge or a port)">Reconnect fortresses</button>
+                      <button type="button" class="ghost small-btn" data-fix="auto_fix_objectives" title="Move outposts, inns, signal fires and lairs off water, cliffs and unreachable ground, and level their pads">Rescue stranded sites</button>
+                      <button type="button" class="ghost small-btn" data-fix="fix_cliffs" title="Give every slope too steep to walk the cliff texture, as the generator does">Texture cliffs</button>
+                      <button type="button" class="ghost small-btn" data-fix="fix_tidy" title="Take trees, shrubs and rocks out of water, off cliffs, and off fortress yards and site pads">Tidy scenery</button>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.5rem">
+                      <label class="ed-inline-ctrl" title="AI farm sites per fortress"><span>AI farms per base</span>
                         <select id="ed-refit-count">
                           <option value="4">4</option><option value="6" selected>6</option>
                           <option value="8">8</option><option value="10">10</option>
                         </select>
                       </label>
-                      <button type="button" id="ed-refit-all-btn" class="ghost small-btn">Refit All Bases</button>
+                      <button type="button" id="ed-refit-all-btn" class="ghost small-btn" title="Lay out every fortress's AI farm sites again on the land as it is now (the computer players build farms only on these)">Regenerate AI farms</button>
                     </div>
+                  </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Waypoints &amp; Areas</span>
+                      <span class="ed-inline-row" style="gap:.3rem">
+                        <button type="button" class="ed-tool-btn" data-tool="add_waypoints">&#9670; Waypoint</button>
+                        <button type="button" class="ed-tool-btn" data-tool="add_area">&#11040; Area</button>
+                      </span>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">For scripts, as Worldbuilder writes them; skirmish itself reads the players' starts and Gollum's spawn points.</p>
+                    <div class="ed-inline-row ed-subrow">
+                      <select id="ed-wp-kind" title="What a click places">
+                        <option value="single">One waypoint</option>
+                        <option value="path">A path (linked)</option>
+                        <option value="gollum">Gollum spawn point</option>
+                      </select>
+                      <input type="text" id="ed-wp-name" value="Waypoint" maxlength="48" title="Waypoint name" style="flex:1;min-width:0">
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <span class="muted small">Area name</span>
+                      <input type="text" id="ed-area-name" value="Area" maxlength="48" style="flex:1;min-width:0">
+                    </div>
+                    <div id="ed-mk-list" class="ed-mk-list"></div>
                   </div>
                 </div>
 
@@ -1097,6 +1198,15 @@
                       </div>
                     </div>
                   </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Measure &amp; Height</span>
+                      <button type="button" class="ed-tool-btn" data-tool="measure" title="Measure (M)">&#128207; Measure</button>
+                    </div>
+                    <div id="ed-ms-hover" class="muted small">Hover over the map for the ground's height.</div>
+                    <div id="ed-ms-out" class="small" style="margin-top:.3rem">Drag on the map (or click one end, then the other).</div>
+                    <canvas id="ed-ms-profile" class="ed-ms-profile hidden" title="The height along the line (water in blue)"></canvas>
+                  </div>
                 </div>
 
                 <!-- TAB 3: FOLIAGE GROVE BRUSHES & SELECTIVE ERASER -->
@@ -1165,6 +1275,17 @@
                 <div class="edpanel" data-edpanel="scenes">
                   <div class="ed-card">
                     <div class="ed-card-head">
+                      <span class="label">Walls &amp; Fences</span>
+                      <button type="button" class="ed-tool-btn" data-tool="draw_wall">&#129521; Draw Wall</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Drag a straight line, or click corner after corner and right-click to finish. A wall gets a hub at every corner; fences run end to end. Never across a fortress's yard, and never closing a fortress off.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <select id="ed-wall-kind" style="flex:1"></select>
+                      <label class="ed-check" title="A gate in the longest stretch of a wall"><input type="checkbox" id="ed-wall-gate" checked><span>Gate</span></label>
+                    </div>
+                  </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
                       <span class="label">Curated Scene Stamper</span>
                       <span id="ed-scene-count" class="mini-tag">0 scenes</span>
                     </div>
@@ -1206,6 +1327,23 @@
                     </div>
                     <div id="ed-asset-list" class="ed-asset-list"></div>
                   </div>
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Ambient Sound</span>
+                      <button type="button" class="ed-tool-btn" data-tool="add_sound">&#128264; Place Sound</button>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <span class="muted small" title="The background sound over the whole map">Sound bed</span>
+                      <select id="ed-sd-bed" style="flex:1;min-width:0"></select>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <select id="ed-sd-point" style="flex:1;min-width:0" title="The point sound a click places"></select>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Heard to <b id="ed-sd-range-out">game default</b></span><input type="range" id="ed-sd-range" min="0" max="1500" step="25" value="0"></label>
+                    </div>
+                    <div id="ed-sd-info" class="muted small"></div>
+                  </div>
                 </div>
 
                 <!-- TAB 5: RELOCATION, CAVERNS, BIOME BRUSH, WATER, ATMOSPHERE & HEIGHTMAP -->
@@ -1229,6 +1367,60 @@
                       <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="fill_wall">Fill Wall</button>
                       <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="carve_chasm">Carve Chasm</button>
                       <button type="button" class="ed-tool-btn" data-tool="cavern" data-cmode="move_room">Move Room</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Sun &amp; Light</span>
+                      <span class="muted small">previews in 3D</span>
+                    </div>
+                    <div class="ed-inline-row ed-light-presets" id="ed-light-presets" style="flex-wrap:wrap;gap:.25rem"></div>
+                    <div class="ed-sliders">
+                      <label><span>Sun bearing <b id="ed-light-az-out">230&deg;</b></span><input type="range" id="ed-light-az" min="0" max="359" step="1" value="230"></label>
+                      <label><span>Sun height <b id="ed-light-el-out">38&deg;</b></span><input type="range" id="ed-light-el" min="3" max="88" step="1" value="38"></label>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <label class="ed-inline-ctrl" title="The sunlight's colour"><span>Sun</span><input type="color" id="ed-light-sun" value="#c7b89e"></label>
+                      <label class="ed-inline-ctrl" title="The colour of the shade"><span>Shade</span><input type="color" id="ed-light-amb" value="#33363d"></label>
+                      <button type="button" id="ed-light-apply" class="primary small-btn">Apply</button>
+                      <button type="button" id="ed-light-reset" class="ghost small-btn" title="Back to the map's own light">Revert preview</button>
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Lake / Pond</span>
+                      <button type="button" class="ed-tool-btn" data-tool="add_pond">&#128167; Draw Pond</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Drag a loop on higher ground: inside it becomes a lake with its own water, a shallow shore and a deep middle that armies go round, as in the game.</p>
+                    <div class="ed-sliders">
+                      <label><span>Depth <b id="ed-pond-depth-out">28</b></span><input type="range" id="ed-pond-depth" min="8" max="70" step="2" value="28"></label>
+                    </div>
+                    <div class="ed-inline-row ed-subrow">
+                      <label class="ed-check" title="Otherwise the water sits where its banks hold it"><input type="checkbox" id="ed-pond-level-on"><span>Water height</span></label>
+                      <input type="number" id="ed-pond-level" step="1" placeholder="auto" style="width:6rem">
+                    </div>
+                  </div>
+
+                  <div class="ed-card">
+                    <div class="ed-card-head">
+                      <span class="label">Paint Ground Texture</span>
+                      <button type="button" class="ed-tool-btn" data-tool="paint_texture">&#128396; Paint Texture</button>
+                    </div>
+                    <p class="help" style="margin:.25rem 0 0">Painting <b id="ed-tex-cur">&mdash;</b>. Choose any of the game's ground textures, then click or drag on the map. Steep cliffs keep their cliff texture.</p>
+                    <div class="ed-inline-row" style="margin-top:.35rem">
+                      <input id="ed-tex-q" type="search" placeholder="Search textures (grass, snow, mordor…)" spellcheck="false" style="flex:1">
+                      <select id="ed-tex-edge" title="Edge of the brush"><option value="soft">Natural edge</option><option value="hard">Hard edge</option></select>
+                    </div>
+                    <div id="ed-tex-grid" class="ed-tex-grid"></div>
+                    <div class="ed-inline-row ed-subrow" style="flex-wrap:wrap">
+                      <button type="button" id="ed-tex-pick" class="ghost small-btn" title="Then click the map">Pick from map</button>
+                      <label class="ed-check" title="Paint only where the ground has this texture now"><input type="checkbox" id="ed-tex-only"><span>Only over <b id="ed-tex-only-name">a texture picked from the map</b></span></label>
+                      <button type="button" id="ed-tex-pick-only" class="ghost small-btn" title="Then click the map">Pick</button>
+                    </div>
+                    <div class="ed-sliders">
+                      <label><span>Brush size <b id="ed-trad-out">160</b></span><input type="range" id="ed-tex-radius" min="20" max="600" step="10" value="160"></label>
                     </div>
                   </div>
 
@@ -1829,6 +2021,58 @@
       </ul>
     </div>
   </div>
+</div>
+
+<!-- New blank map -->
+<div id="blank-modal" class="blank-modal hidden" role="dialog" aria-label="New blank map">
+  <div class="guide-bar">
+    <strong>New Blank Map</strong>
+    <button type="button" id="blank-close" class="ghost small-btn">Close</button>
+  </div>
+  <form id="blank-form" class="blank-form" autocomplete="off">
+    <p class="muted small blank-lead">An empty canvas: level ground in the region's own textures, the fortresses on a ring with their AI farm sites. It opens in the editor, ready to sculpt, paint and place.</p>
+    <label class="blank-row"><span class="label">Name</span>
+      <input id="blank-title" type="text" maxlength="60" placeholder="My New Map" spellcheck="false">
+    </label>
+    <div class="blank-row"><span class="label">Size</span>
+      <div class="bseg" id="blank-size" role="radiogroup" aria-label="Map size">
+        <button type="button" class="bseg-btn" data-size="small" title="400 x 400 cells">Small</button>
+        <button type="button" class="bseg-btn on" data-size="medium" title="500 x 500 cells">Medium</button>
+        <button type="button" class="bseg-btn" data-size="large" title="600 x 600 cells">Large</button>
+        <button type="button" class="bseg-btn" data-size="huge" title="720 x 720 cells">Huge</button>
+        <button type="button" class="bseg-btn" data-size="custom" title="Your own width and height">Custom</button>
+      </div>
+    </div>
+    <div class="blank-row hidden" id="blank-custom"><span class="label">Cells</span>
+      <span class="blank-wh">
+        <input id="blank-w" type="number" min="200" max="900" step="10" value="500" aria-label="Width in cells"> &times;
+        <input id="blank-h" type="number" min="200" max="900" step="10" value="500" aria-label="Height in cells">
+        <span class="muted small">200 to 900 a side (10 game units a cell)</span>
+      </span>
+    </div>
+    <div class="blank-row"><span class="label">Players</span>
+      <div class="bseg" id="blank-players" role="radiogroup" aria-label="Players">
+        <button type="button" class="bseg-btn on" data-n="2">2</button><button type="button" class="bseg-btn" data-n="3">3</button>
+        <button type="button" class="bseg-btn" data-n="4">4</button><button type="button" class="bseg-btn" data-n="5">5</button>
+        <button type="button" class="bseg-btn" data-n="6">6</button><button type="button" class="bseg-btn" data-n="7">7</button>
+        <button type="button" class="bseg-btn" data-n="8">8</button>
+      </div>
+    </div>
+    <label class="blank-row"><span class="label">Region</span>
+      <select id="blank-region" title="The ground's textures, and what the foliage and scenery brushes paint"></select>
+    </label>
+    <div class="blank-row"><span class="label">Ground</span>
+      <div class="bseg" id="blank-relief" role="radiogroup" aria-label="Ground">
+        <button type="button" class="bseg-btn on" data-relief="flat" title="Dead level">Flat</button>
+        <button type="button" class="bseg-btn" data-relief="gentle" title="Low, broad swells">Gentle swells</button>
+        <button type="button" class="bseg-btn" data-relief="rolling" title="Rolling ground (the yards stay level)">Rolling</button>
+      </div>
+    </div>
+    <div class="blank-foot">
+      <span id="blank-summary" class="muted small"></span>
+      <button type="submit" id="blank-create" class="primary">Create and edit</button>
+    </div>
+  </form>
 </div>
 
 <!-- Game Engine View Snapshot Viewer Modal -->
