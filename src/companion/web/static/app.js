@@ -3403,8 +3403,45 @@ const LIVE_TEXT = {
   failed: ['Engine view failed', ''],
   unavailable: ['Engine view', ''],
 };
+// What the engine view shows (engine_view.live_views): kept in this browser, sent before it opens and on change.
+const LIVE_VIEW_DEFAULTS = { shadows: true, grass: true, fog: true, clouds: true, objects: true, water: true, roads: true, starts: false };
+const liveDisplay = (() => {
+  const d = { views: { ...LIVE_VIEW_DEFAULTS }, quality: 'High' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('engineLiveDisplay') || '{}');
+    Object.assign(d.views, saved.views || {});
+    if (saved.quality) d.quality = saved.quality;
+  } catch (_) {}
+  return d;
+})();
+function liveDisplaySend() {
+  localStorage.setItem('engineLiveDisplay', JSON.stringify(liveDisplay));
+  return fetch('/api/editor/live/views', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(liveDisplay) }).catch(() => {});
+}
+(function liveDisplayWire() {
+  const box = $('view3d-live-display');
+  if (!box) return;
+  box.querySelectorAll('[data-live-view]').forEach((c) => {
+    c.checked = !!liveDisplay.views[c.dataset.liveView];
+    c.addEventListener('change', () => { liveDisplay.views[c.dataset.liveView] = c.checked; liveDisplaySend(); });
+  });
+  const q = $('view3d-live-quality');
+  if (q) {
+    q.value = liveDisplay.quality;
+    q.addEventListener('change', () => { liveDisplay.quality = q.value; liveDisplaySend(); });
+  }
+  document.addEventListener('click', (e) => { if (box.open && !box.contains(e.target)) box.open = false; });
+})();
+
 function engineLiveUi(state, detail = '') {
   engineLive.state = state;
+  const disp = $('view3d-live-display');
+  if (disp) {
+    const shown = state === 'live' || state === 'starting' || state === 'catching-up';
+    disp.classList.toggle('hidden', !shown);
+    if (!shown) disp.open = false;
+  }
   const b = $('view3d-live');
   if (!b) return;
   const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;
@@ -3435,6 +3472,7 @@ async function engineLiveStart(force = false) {
     }
     return;
   }
+  await liveDisplaySend();          // the engine opens the map with them
   h.liveOpen(current.project_id, engineLiveUi);
 }
 function engineLiveStop() { view3d?.handle?.liveClose?.(); }

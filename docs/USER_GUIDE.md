@@ -784,6 +784,12 @@ into the app, and installs it for your Windows user (in `%LOCALAPPDATA%\BFME2Map
 uninstalling Map Forge removes it, and it never touches the game). Clicking the button while it
 downloads cancels. An engine from an older Map Forge says **Update the game engine view**.
 
+**Display** (beside Engine view, while it's on) chooses what the engine view draws: **Shadows**,
+**Grass & ground cover**, **Weather** (fog, rain and snow), **Cloud shadows**, **Objects**, **Water**,
+**Roads** and **Starting positions**, and its **Quality** (Very Low to Ultra High). Shadows, grass,
+weather and cloud shadows start on at High, as the game draws the map; lower the Quality or switch
+shadows and grass off if the engine view is slow on your PC. The choices are remembered.
+
 **Game engine view** (in the same bar, beside Whole map, Go to base and Full
 window) takes a picture of the map as the game engine itself draws
 it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.

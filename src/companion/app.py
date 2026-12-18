@@ -1700,6 +1700,20 @@ def editor_live_frames():
                              headers={'Cache-Control': 'no-store'})
 
 
+class EngineLiveViews(BaseModel):
+    views: dict[str, bool] = {}
+    quality: str | None = None
+
+
+@app.post('/api/editor/live/views')
+def editor_live_views(req: EngineLiveViews):
+    """What the live engine picture shows (shadows, grass, weather, clouds, objects ...) and its Quality; kept for
+    the next map the engine opens."""
+    from companion import engine_view
+    return {'applied': engine_view.live_views(req.views, req.quality), 'views': engine_view._live['views'],
+            'quality': engine_view._live['quality']}
+
+
 @app.post('/api/editor/live/stop')
 def editor_live_stop():
     from companion import engine_view

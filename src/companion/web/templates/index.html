@@ -808,6 +808,24 @@
                   <div id="view3d-status" class="view3d-status">Open the 3D tab to look around the map.</div>
                   <div class="view3d-tools">
                     <button type="button" id="view3d-live" class="ghost small-btn live-btn" title="Show the map as the game engine draws it, live, with the editor's tools over it">Engine view</button>
+                    <details id="view3d-live-display" class="live-display hidden">
+                      <summary class="ghost small-btn" title="What the engine view shows (shadows, grass, weather) and its graphics quality">Display &#9662;</summary>
+                      <div class="live-display-menu" role="group" aria-label="What the engine view shows">
+                        <label><input type="checkbox" data-live-view="shadows"> Shadows</label>
+                        <label><input type="checkbox" data-live-view="grass"> Grass &amp; ground cover</label>
+                        <label><input type="checkbox" data-live-view="fog"> Weather (fog, rain, snow)</label>
+                        <label><input type="checkbox" data-live-view="clouds"> Cloud shadows</label>
+                        <label><input type="checkbox" data-live-view="objects"> Objects</label>
+                        <label><input type="checkbox" data-live-view="water"> Water</label>
+                        <label><input type="checkbox" data-live-view="roads"> Roads</label>
+                        <label><input type="checkbox" data-live-view="starts"> Starting positions</label>
+                        <label class="live-display-q">Quality
+                          <select id="view3d-live-quality" title="Lower it if the engine view is slow on this computer">
+                            <option>Very Low</option><option>Low</option><option>Medium</option><option>High</option><option>Ultra High</option>
+                          </select>
+                        </label>
+                      </div>
+                    </details>
                     <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Game engine view</button>
                     <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>

@@ -94,7 +94,9 @@ def shutdown():
 LIVE_FPS = 60
 LIVE_QUALITY = 0.72
 _live = {'cond': threading.Condition(), 'frame': None, 'n': 0, 'map': None, 'size': (1280, 800), 'camera': None,
-         'on': False, 'readers': 0}
+         'on': False, 'readers': 0, 'views': {}, 'quality': None}
+LIVE_VIEWS = ('objects', 'water', 'roads', 'grass', 'shadows', 'fog', 'clouds', 'grid', 'border', 'starts')
+LIVE_QUALITIES = ('Very Low', 'Low', 'Medium', 'High', 'Ultra High')
 
 
 def _open_server():
@@ -126,6 +128,8 @@ def live_show(map_path, size=None, terrain_only=False):
         srv = _open_server()
         try:
             srv.show(Path(map_path), size=size, terrain_only=terrain_only)
+            if _live['views'] or _live['quality']:      # the page's display choices (a new engine starts without)
+                srv.views(_live['views'], _live['quality'])
             srv.stream(True, size, LIVE_FPS, LIVE_QUALITY, _on_frame)
             _live.update(map=str(map_path), size=size, on=True)
             if _live['camera'] is not None:            # a new map resets the viewer's camera: the page's again
@@ -156,6 +160,23 @@ def live_camera(number, eye, target, fov, near=10.0, far=50000.0, size=None):
         srv.camera(**camera)
     except RuntimeError:
         return False
+    return True
+
+
+def live_views(views=None, quality=None):
+    """What the live picture shows ({name: on} of LIVE_VIEWS: shadows, grass, fog (weather), clouds ...) and its
+    Quality (LIVE_QUALITIES), kept for the next time the engine opens a map. Whether the open engine took them."""
+    _live['views'] = {k: bool(v) for k, v in (views or {}).items() if k in LIVE_VIEWS}
+    _live['quality'] = quality if quality in LIVE_QUALITIES else None
+    srv = _server['srv']
+    if srv is None or not srv.alive() or not _live['on']:
+        return False
+    with _serve:                                       # not in the middle of a picture
+        try:
+            srv.views(_live['views'], _live['quality'])
+        except RuntimeError:
+            return False
+        _server['used'] = time.monotonic()
     return True
 
 
