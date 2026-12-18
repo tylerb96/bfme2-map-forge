@@ -3812,3 +3812,8 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .ed-mk-row { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
 .ed-mk-row > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-ms-profile { width: 100%; height: 70px; margin-top: .35rem; background: rgba(0,0,0,.25); border-radius: 4px; }
+
+/* Fix Up the Map: one big button, then the fixes one by one */
+.ed-fixup .ed-fixall { width: 100%; justify-content: center; margin-bottom: .4rem; }
+.ed-fix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
+.ed-fix-grid .small-btn { white-space: normal; line-height: 1.2; min-height: 2rem; }

@@ -878,6 +878,7 @@
                   <span id="ed-gr-pill" class="ed-gr-pill ok">&#10003; All bases connected</span>
                   <span id="ed-gr-fixes" class="ed-gr-fixes hidden">
                     <button type="button" id="ed-fix-stranded" class="ghost small-btn hidden" title="Move stranded objectives onto nearest valid playable ground and re-grade pads">Fix Stranded</button>
+                    <button type="button" id="ed-fix-connect" class="ghost small-btn" title="Let the forge cut a pass or a ramp to the cut-off fortress">Reconnect</button>
                     <button type="button" id="ed-fix-pass" class="ghost small-btn">Carve Pass</button>
                     <button type="button" id="ed-fix-bridge" class="ghost small-btn">Add Bridge</button>
                   </span>
@@ -1035,19 +1036,27 @@
                     </div>
                   </div>
 
-                  <div class="ed-card">
+                  <div class="ed-card ed-fixup">
                     <div class="ed-card-head">
-                      <span class="label">AI Economy Refit</span>
-                      <span class="muted small">Fixes custom map AI</span>
+                      <span class="label">Fix Up the Map</span>
+                      <span class="muted small">The forge's own repairs</span>
                     </div>
-                    <div class="ed-inline-row">
-                      <label class="ed-inline-ctrl"><span>Farms/base</span>
+                    <p class="help" style="margin:.1rem 0 .4rem">After your edits, let the generator tidy up what they left behind. Each fix is one Undo step.</p>
+                    <button type="button" id="ed-fixall-btn" class="primary small-btn ed-fixall" title="Reconnect fortresses, move stranded sites, texture cliffs and tidy scenery, as one Undo step">&#10024; Fix everything</button>
+                    <div class="ed-fix-grid">
+                      <button type="button" class="ghost small-btn" data-fix="fix_reconnect" title="Cut a pass through a ridge, or a ramp across a gorge, from any fortress that can't reach the others on foot (across water it needs a bridge or a port)">Reconnect fortresses</button>
+                      <button type="button" class="ghost small-btn" data-fix="auto_fix_objectives" title="Move outposts, inns, signal fires and lairs off water, cliffs and unreachable ground, and level their pads">Rescue stranded sites</button>
+                      <button type="button" class="ghost small-btn" data-fix="fix_cliffs" title="Give every slope too steep to walk the cliff texture, as the generator does">Texture cliffs</button>
+                      <button type="button" class="ghost small-btn" data-fix="fix_tidy" title="Take trees, shrubs and rocks out of water, off cliffs, and off fortress yards and site pads">Tidy scenery</button>
+                    </div>
+                    <div class="ed-inline-row" style="margin-top:.5rem">
+                      <label class="ed-inline-ctrl" title="AI farm sites per fortress"><span>AI farms per base</span>
                         <select id="ed-refit-count">
                           <option value="4">4</option><option value="6" selected>6</option>
                           <option value="8">8</option><option value="10">10</option>
                         </select>
                       </label>
-                      <button type="button" id="ed-refit-all-btn" class="ghost small-btn">Refit All Bases</button>
+                      <button type="button" id="ed-refit-all-btn" class="ghost small-btn" title="Lay out every fortress's AI farm sites again on the land as it is now (the computer players build farms only on these)">Regenerate AI farms</button>
                     </div>
                   </div>
                   <div class="ed-card">

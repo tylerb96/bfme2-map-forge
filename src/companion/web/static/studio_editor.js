@@ -731,6 +731,10 @@
       swap_bridge: ['Swapping bridge…', 'Re-seating bridge deck & preview'],
       refit_farms: ['Refitting AI farms…', 'Placing buildable farm plots'],
       auto_fix_objectives: ['Fixing stranded objectives…', 'Nudging sites onto dry ground'],
+      fix_all: ['Fixing up the map…', 'Reconnecting, rescuing sites, texturing cliffs, tidying'],
+      fix_reconnect: ['Reconnecting fortresses…', 'Cutting a pass or a ramp'],
+      fix_cliffs: ['Texturing cliffs…', 'Painting steep slopes'],
+      fix_tidy: ['Tidying scenery…', 'Clearing water, cliffs and yards'],
       sculpt_brush: ['Sculpting terrain…', 'Blending slopes, textures & minimap'],
       stamp_landform: [`Stamping ${(params.kind || 'landform').replace('_', ' ')}…`, 'Integrating relief & re-texturing'],
       add_bridge: ['Building bridge…', 'Sculpting organic headlands & deck'],
@@ -862,6 +866,7 @@
         pill.textContent = `⚠ ${(gr.warnings && gr.warnings[0]) || 'Connectivity warning'}`;
         fixes?.classList.remove('hidden');
         $('ed-fix-pass')?.classList.toggle('hidden', !!gr.connected);
+        $('ed-fix-connect')?.classList.toggle('hidden', !!gr.connected);
         $('ed-fix-bridge')?.classList.toggle('hidden', !!gr.connected);
         $('ed-fix-stranded')?.classList.toggle('hidden', !(gr.stranded_count > 0));
       }
@@ -4003,6 +4008,9 @@
     $('ed-fix-pass')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('carve_pass'); });
     $('ed-fix-bridge')?.addEventListener('click', () => { switchEdTab('sculpt'); setActiveTool('add_bridge'); });
     $('ed-fix-stranded')?.addEventListener('click', () => runAction('auto_fix_objectives'));
+    $('ed-fix-connect')?.addEventListener('click', () => runAction('fix_reconnect'));
+    $('ed-fixall-btn')?.addEventListener('click', () => runAction('fix_all'));
+    document.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', () => runAction(b.dataset.fix)));
 
     document.querySelectorAll('.edtab').forEach((t) => {
       t.onclick = () => switchEdTab(t.dataset.edtab);

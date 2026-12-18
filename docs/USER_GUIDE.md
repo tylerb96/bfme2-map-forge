@@ -690,8 +690,21 @@ editor off if you'd rather not have it.
   ship can land), AI farm site, Fortress, or a creep lair of the kind you pick. A new **Fortress** (up to
   8) gets its yard levelled and its own AI farm sites; select a fortress and click **Remove fortress** to
   take it away (a map keeps at least 2, and the other players are numbered again 1, 2, 3...).
-- **AI economy refit** - gives every base the number of AI farm sites you choose, fitted round its
-  fortress (useful on custom maps whose computer players build too few farms).
+- **Fix Up the Map** - the forge's own repairs, for after your edits. **Fix everything** runs the four
+  below as one Undo step, or click one:
+  - **Reconnect fortresses** - a fortress that can't reach the others on foot gets a pass cut through the
+    ridge in its way, or a ramp across the gorge (across water it needs a bridge or a port, and says so).
+  - **Rescue stranded sites** - outposts, inns, signal fires and lairs left in water, on cliffs or on
+    ground nobody can reach are moved to the nearest good spot and their pads levelled.
+  - **Texture cliffs** - slopes you made too steep to walk that still show grass or dirt get cliff texture.
+  - **Tidy scenery** - trees, shrubs and rocks left in water, on cliffs, or on a fortress's yard or a site's
+    pad are taken away.
+
+  Texture cliffs and Tidy scenery only look where you edited (and at scenery you added), so they never
+  undo what the generator chose: on a map you haven't touched, they find nothing.
+  **Regenerate AI farms** lays out every fortress's AI farm sites again on the land as it is now, as many
+  per base as you choose (the computer players build farms only on these; useful on custom maps whose
+  computer players build too few).
 - **Inspect objects** - every other object on the map: trees, rocks, buildings, props, sounds. Click one
   (Shift+click adds more, or drag a box round several, or find them by name) to see its name, position,
   height, angle and size; type new values (or `+20` to add to them) and **Apply** to change them all,

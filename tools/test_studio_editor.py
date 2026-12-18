@@ -1048,6 +1048,59 @@ def main() -> int:
         else:
             check('ambient sound: the game\'s sounds are listed', False, 'no sound beds found in the game data')
 
+        # Fix up the map: reconnect (refused across water, a pass over dry ground), cliff texture, tidy scenery
+        proj_fx = _make_project(tmp / 'fixup', below=False)
+        fx0 = studio_editor.state_payload('fixup', proj_fx)
+        wet_refused = ''
+        try:
+            studio_editor.apply_action('fixup', proj_fx, 'fix_reconnect', {})
+        except ValueError as error:
+            wet_refused = str(error)
+        studio_editor.apply_action('fixup', proj_fx, 'set_water_level', {'enabled': False})
+        # bases in opposite corners with a dry gorge between them, clear of their yards
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        sess_fx.z[:] = 58.0
+        sess_fx.z[np.abs(sess_fx.x + sess_fx.y - 1200.0) < 55.0] = 20.0
+        for o in sess_fx.objects:
+            name = dict((q[0], q[2]) for q in o.get('properties', [])).get('waypointName', '')
+            if name in ('Player_1_Start', 'Player_2_Start'):
+                o['x'] = o['y'] = 200.0 if name == 'Player_1_Start' else 1000.0
+        fx_dry = studio_editor.state_payload('fixup', proj_fx)
+        fx_rc = studio_editor.apply_action('fixup', proj_fx, 'fix_reconnect', {}) if not fx_dry['guardrail']['connected'] else fx_dry
+        check('Fix up: Reconnect refuses across water and carves a pass across a dry trench',
+              not fx0['guardrail']['connected'] and 'water' in wet_refused and not fx_dry['guardrail']['connected']
+              and fx_rc['guardrail']['connected'] and 'pass' in fx_rc['message'].lower(),
+              f"refused={wet_refused!r}, dry={fx_dry['guardrail']}, after={fx_rc['guardrail']}, msg={fx_rc.get('message')}")
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        cliff_i = st._palette_roles(sess_fx.palette)['cliff']
+        steep = st.slope_of(sess_fx.z) >= st.CLIFF_SLOPE
+        sess_fx.labels[steep] = 2                       # as if painted over
+        fx_cl = studio_editor.apply_action('fixup', proj_fx, 'fix_cliffs', {})
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        steep = st.slope_of(sess_fx.z) >= st.CLIFF_SLOPE
+        check('Fix up: Texture cliffs gives every cliff its texture',
+              'cliff texture' in fx_cl['message'] and steep.any() and bool(np.all(sess_fx.labels[steep] == cliff_i)),
+              fx_cl['message'])
+        studio_editor.apply_action('fixup', proj_fx, 'set_water_level', {'enabled': True, 'level': 40.0})
+        sess_fx = studio_editor._ensure_session('fixup', proj_fx)
+        sess_fx.objects.append(studio_editor._new_obj('TreeHopea', 300.0, 900.0, 0.0, 0.0, layer='Test'))
+        fx_td = studio_editor.apply_action('fixup', proj_fx, 'fix_tidy', {})
+        left = [o for o in studio_editor._ensure_session('fixup', proj_fx).objects if o.get('layer') == 'Test' or (
+            o['template'] == 'TreeHopea' and abs(float(o['x']) - 300.0) < 1 and abs(float(o['y']) - 900.0) < 1)]
+        check('Fix up: Tidy scenery takes a tree out of the river', 'Tidied' in fx_td['message'] and not left,
+              f"{fx_td['message']}; left={len(left)}")
+        fx_all = studio_editor.apply_action('fixup', proj_fx, 'fix_all', {})
+        nothing = ''
+        try:
+            nothing = 'did: ' + studio_editor.apply_action('fixup', proj_fx, 'fix_all', {})['message']
+        except ValueError as error:
+            nothing = str(error)
+        fx_un = studio_editor.apply_action('fixup', proj_fx, 'undo', {})
+        check('Fix up: Fix everything runs the fixes as one Undo step, and says when nothing is left',
+              bool(fx_all['message']) and 'Nothing to fix' in nothing and fx_un['can_undo'],
+              f"all={fx_all['message']!r}, again={nothing!r}")
+        studio_editor.wait_preview(proj_fx)
+
         # Scene search (multi-select cultures/kinds + search text) and 3D W3D asset/scene payload
         sc_multi = studio_editor.search_scenes(cultures=['rohan', 'gondor'], kinds=['village', 'camp'], q='', limit=40)
         sc_q = studio_editor.search_scenes(cultures=[], kinds=[], q='camp', limit=20)

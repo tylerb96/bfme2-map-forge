@@ -2877,6 +2877,157 @@ def _resculpt_object_spot(sess: EditorSession, kind: str, template: str,
     return changed
 
 
+# ---------------------------------------------------------------- Fix up the map: the generator's corrections
+def _edited_mask(sess: EditorSession, grow: int = 3) -> np.ndarray:
+    """The cells changed since the map was opened (height, texture, or the water line moving over them), grown by
+    a few cells: the fix-ups that judge the land work only here, so they never second-guess what the generator (or
+    the map's maker) chose on ground nobody has touched."""
+    base = sess.baseline
+    edited = np.abs(sess.z - base.z) > 0.5
+    if list(sess.palette) == list(base.palette) and sess.labels.shape == base.labels.shape:
+        edited |= sess.labels != base.labels
+    else:
+        edited[:] = True
+    if not sess.below and (sess.water_level != base.water_level or sess.has_water != base.has_water):
+        levels = [float(v) for v in (sess.water_level, base.water_level) if v is not None]
+        if levels:
+            edited |= (sess.z >= min(levels) - 6.0) & (sess.z <= max(levels) + 6.0)
+    for _ in range(max(0, grow)):
+        g = edited.copy()
+        g[1:, :] |= edited[:-1, :]
+        g[:-1, :] |= edited[1:, :]
+        g[:, 1:] |= edited[:, :-1]
+        g[:, :-1] |= edited[:, 1:]
+        edited = g
+    return edited
+
+
+def _scenery_key(o: dict) -> tuple:
+    return (o['template'], round(float(o['x']), 1), round(float(o['y']), 1))
+
+
+def _do_fix_tidy(sess: EditorSession) -> tuple[bool, str]:
+    """The generator's finish hygiene where the map was edited, and on scenery added since it was opened: trees,
+    shrubs and loose rocks in water or on cliffs, or on a fortress's yard or a site's or lair's pad."""
+    edited = _edited_mask(sess)
+    known = {_scenery_key(o) for o in sess.baseline.objects}
+    for o in sess.objects:
+        if _classify_template(o['template']) in ('tree', 'shrub', 'rock') and _scenery_key(o) not in known:
+            rr, cc = sess.cell(float(o['x']), float(o['y']))
+            edited[rr, cc] = True
+    before = len(sess.objects)
+    if edited.any():
+        _cull_invalid_vegetation_and_reseat(sess, edited)
+    span = min(sess.ex, sess.ey)
+    pads = [(sx, sy, min(420.0, min(450.0, span * 0.22) * 0.95)) for sx, sy in sess.starts()]
+    for o in sess.objects:
+        k = _classify_template(o['template'])
+        if k in ('site', 'lair') and o['template'] != 'ShipWright':
+            pads.append((float(o['x']), float(o['y']), 190.0 if k == 'site' else 210.0))
+    kept = []
+    for o in sess.objects:
+        if _classify_template(o['template']) in ('tree', 'shrub', 'rock') and not _is_road_obj(o):
+            ox, oy = float(o['x']), float(o['y'])
+            rr, cc = sess.cell(ox, oy)
+            if edited[rr, cc] and any((ox - px) ** 2 + (oy - py) ** 2 <= r * r for px, py, r in pads):
+                continue
+        kept.append(o)
+    sess.objects = kept
+    removed = before - len(sess.objects)
+    if not removed:
+        return False, 'Nothing to tidy where the map was edited: no trees or rocks in water, on cliffs, or on yards and pads.'
+    return True, f'Tidied {removed} tree(s), shrub(s) and rock(s) from water, cliffs, yards and pads.'
+
+
+_HARD_GROUND = re.compile(r'cliff|rock|stone|snow|ice|lava|ash', re.I)
+
+
+def _do_fix_cliffs(sess: EditorSession) -> tuple[bool, str, np.ndarray]:
+    """Cliff texture where the map was edited on every slope steep enough to be a cliff that still shows soft
+    ground (grass, dirt, crops: what a sculpt leaves when it raises a wall); cliff, rock, stone and snow stay, as
+    the generator mixes them on its faces."""
+    roles = st._palette_roles(sess.palette)
+    soft = np.array([not _HARD_GROUND.search(t or '') for t in sess.palette], dtype=bool)
+    steep = st.slope_of(sess.z) >= st.CLIFF_SLOPE
+    if sess.water_level is not None and not sess.below:
+        steep &= sess.z > float(sess.water_level) + 1.0
+    labels = np.clip(sess.labels.astype(np.int64), 0, max(0, len(sess.palette) - 1))
+    changed = steep & soft[labels] & _edited_mask(sess)
+    n = int(changed.sum())
+    if not n:
+        return False, 'Every cliff where the map was edited already has cliff or rock texture.', changed
+    sess.labels = sess.labels.copy()
+    sess.labels[changed] = roles['cliff']
+    return True, f'Gave {n} steep cell(s) cliff texture.', changed
+
+
+def _do_fix_reconnect(sess: EditorSession) -> tuple[bool, str]:
+    """A way cut from each fortress that can't reach Player 1 on foot to the nearest ground that can: the Carve
+    Pass tool's pass through a ridge, or its Ramp across a gorge. A fortress across water gets none (it needs a
+    bridge or a port)."""
+    gr = _run_guardrail(sess)
+    if gr['connected']:
+        return False, 'Every fortress already reaches the others on foot.'
+    starts = sess.starts()
+    walk = _walkable_grid(sess)
+    H, W = walk.shape
+    b = sess.border
+    inner = walk[b:H - b, b:W - b] if b else walk
+    ih, iw = inner.shape
+    p1r = max(0, min(ih - 1, int(round(starts[0][1] / st.CELL))))
+    p1c = max(0, min(iw - 1, int(round(starts[0][0] / st.CELL))))
+    ys, xs = np.nonzero(inner)
+    if not ys.size:
+        return False, 'No walkable ground to connect to.'
+    seed = min(zip(ys.tolist(), xs.tolist()), key=lambda rc: (rc[0] - p1r) ** 2 + (rc[1] - p1c) ** 2)
+    reached = fastflood.flood(inner, [seed])
+    rys, rxs = np.nonzero(reached)
+    done, skipped, all_changed = [], [], np.zeros(sess.z.shape, dtype=bool)
+    for idx in gr['isolated_bases']:
+        if idx == 1 or idx > len(starts):
+            continue
+        sx, sy = starts[idx - 1]
+        d2 = (rxs * st.CELL - sx) ** 2 + (rys * st.CELL - sy) ** 2
+        k = int(np.argmin(d2))
+        tx, ty = float(rxs[k] * st.CELL), float(rys[k] * st.CELL)
+        dist = math.hypot(tx - sx, ty - sy)
+        steps = max(2, int(dist / 20.0))
+        wet = False
+        if sess.water_level is not None and not sess.below:
+            for i in range(steps + 1):
+                rr, cc = sess.cell(sx + (tx - sx) * i / steps, sy + (ty - sy) * i / steps)
+                if sess.z[rr, cc] < float(sess.water_level) - 2.0:
+                    wet = True
+                    break
+        if wet:
+            skipped.append(f'P{idx} (across water: add a bridge or a port)')
+            continue
+        ux, uy = (tx - sx) / max(1.0, dist), (ty - sy) / max(1.0, dist)
+        a = (sx + ux * min(260.0, dist * 0.4), sy + uy * min(260.0, dist * 0.4))
+        bpt = (tx + ux * 120.0, ty + uy * 120.0)
+        # a pass where a ridge is in the way (it only lowers); where that leaves a gorge or a trench, a graded
+        # ramp across it (it fills as well)
+        z_before = sess.z.copy()
+        sess.z, ch = st.apply_carve_pass(sess.z, sess.x, sess.y, sess.imp_ov, a, bpt, width=220.0,
+                                         starts=starts, protect_bases=True)
+        if idx in _run_guardrail(sess)['isolated_bases']:
+            sess.z = z_before
+            sess.z, ch = st.apply_ramp(sess.z, sess.x, sess.y, sess.imp_ov, a, bpt, width=200.0,
+                                       starts=starts, protect_bases=True)
+        all_changed |= ch
+        done.append(f'P{idx}')
+    if all_changed.any():
+        sess.labels = st.auto_retexture_changed(sess.labels, sess.palette, sess.z, all_changed, sess.water_level,
+                                                sess.below, sess.x, sess.y)
+        _cull_invalid_vegetation_and_reseat(sess, all_changed)
+    if not done:
+        return False, 'Could not carve a pass: ' + '; '.join(skipped)
+    after = _run_guardrail(sess)
+    tail = ' All fortresses now connect.' if after['connected'] else \
+        f" Still cut off: {', '.join(f'P{i}' for i in after['isolated_bases'])} (try Carve Pass by hand, a bridge or a port)."
+    return True, f"Carved a pass for {', '.join(done)}." + (f" Skipped {'; '.join(skipped)}." if skipped else '') + tail
+
+
 def _do_auto_fix_objectives(sess: EditorSession) -> tuple[bool, str]:
     """Repair stranded, flooded, or cliff-stuck objectives/lairs by re-leveling or nudging onto nearest valid ground."""
     from mapworkshop.mapkit import sites as mk_sites
@@ -4115,6 +4266,50 @@ def _execute_edit(project: dict, sess: EditorSession, action: str, params: dict)
             ok, msg = _do_auto_fix_objectives(sess)
             if ok:
                 terrain_changed = True
+
+        elif action == 'fix_tidy':
+            label = 'Tidy Scenery'
+            ok, msg = _do_fix_tidy(sess)
+            if not ok:
+                raise ValueError(msg)
+
+        elif action == 'fix_cliffs':
+            label = 'Texture Cliffs'
+            ok, msg, _ = _do_fix_cliffs(sess)
+            if not ok:
+                raise ValueError(msg)
+            terrain_changed = True
+
+        elif action == 'fix_reconnect':
+            label = 'Reconnect Fortresses'
+            ok, msg = _do_fix_reconnect(sess)
+            if not ok:
+                raise ValueError(msg)
+            terrain_changed = True
+
+        elif action == 'fix_all':
+            # every fix-up in turn as one undo step: ways in first (the others then see the land as it will be)
+            label = 'Fix Up the Map'
+            done = []
+            ok, m1 = _do_fix_reconnect(sess)
+            if ok:
+                done.append(m1)
+                terrain_changed = True
+            ok, m2 = _do_auto_fix_objectives(sess)
+            if ok:
+                done.append(m2)
+                terrain_changed = True
+            ok, m3, _ = _do_fix_cliffs(sess)
+            if ok:
+                done.append(m3)
+                terrain_changed = True
+            ok, m4 = _do_fix_tidy(sess)
+            if ok:
+                done.append(m4)
+            if not done:
+                raise ValueError('Nothing to fix: fortresses connect, sites stand on good ground, cliffs are textured '
+                                 'and no scenery is in water, on cliffs or on yards.')
+            ok, msg = True, ' '.join(done)      # (ok was the last fix's own answer)
 
         elif action == 'delete_object':
             oid = str(params.get('id') or '')
