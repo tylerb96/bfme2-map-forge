@@ -650,8 +650,15 @@ class RtsCamera {
     let drag = null;
     let toolDown = false;
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    let testDown = null;            // Test mode: the button held down, its events going to the engine's game
     dom.addEventListener('pointerdown', (e) => {
       dom.focus();
+      if (this.testInput && (e.button === 0 || e.button === 2)) {
+        testDown = e.button;
+        dom.setPointerCapture(e.pointerId);
+        this.testInput({ kind: 'button', button: e.button === 0 ? 1 : 2, pressed: true, shift: e.shiftKey }, e);
+        return;
+      }
       const useCamera = !this.editorMode || this.cameraOnly || e.button === 2 || e.button === 1 || this.spaceHeld || e.altKey;
       if (!useCamera && e.button === 0 && this.toolCallbacks?.onPointerDown) {
         toolDown = true;
@@ -662,11 +669,15 @@ class RtsCamera {
       drag = {
         x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: 0,
         button: e.button,
-        turn: e.button === 2 || (e.shiftKey && !this.editorMode) || (e.altKey && e.button === 0),
+        turn: e.button === 2 || (this.testInput && e.button === 1) || (e.shiftKey && !this.editorMode) || (e.altKey && e.button === 0),
       };
       dom.setPointerCapture(e.pointerId);
     });
     dom.addEventListener('pointermove', (e) => {
+      if (testDown !== null) {
+        if (testDown === 0) this.testInput?.({ kind: 'motion' }, e);
+        return;
+      }
       if (toolDown) {
         this.toolCallbacks?.onPointerMove?.(e);
         return;
@@ -688,6 +699,12 @@ class RtsCamera {
       }
     });
     const end = (e) => {
+      if (testDown !== null) {
+        const b = testDown;
+        testDown = null;
+        this.testInput?.({ kind: 'button', button: b === 0 ? 1 : 2, pressed: false, shift: e.shiftKey }, e);
+        return;
+      }
       if (toolDown) {
         toolDown = false;
         this.toolCallbacks?.onPointerUp?.(e);
@@ -699,7 +716,7 @@ class RtsCamera {
       drag = null;
     };
     dom.addEventListener('pointerup', end);
-    dom.addEventListener('pointercancel', () => { toolDown = false; drag = null; });
+    dom.addEventListener('pointercancel', () => { toolDown = false; drag = null; testDown = null; });
     dom.addEventListener('pointerleave', () => { if (this.editorMode && !toolDown) this.toolCallbacks?.onPointerLeave?.(); });
     dom.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -711,6 +728,11 @@ class RtsCamera {
       this.apply();
     }, { passive: false });
     dom.addEventListener('keydown', (e) => {
+      if (this.testInput && (e.key === 'Escape' || e.key.toLowerCase() === 'x') && !e.ctrlKey && !e.metaKey) {
+        this.testInput({ kind: 'key', key: e.key === 'Escape' ? 'Escape' : 'X', pressed: true }, null);
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
       if (e.key === 'Escape') return;
       if (this.editorMode) {
         if (e.code === 'Space') { this.spaceHeld = true; dom.classList.add('pan-cursor'); e.preventDefault(); return; }
@@ -1059,7 +1081,50 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     if (!wasOn) liveRead();
     return res;
   }
+  // Test mode (the map run as a game in the engine): the page's mouse and keys go to the engine in the live
+  // picture's pixels; motion only while the left button is down (a selection box), at most every 40 ms.
+  const test = { on: false, motion: null, timer: 0 };
+  function testPost(events) {
+    fetch('/api/editor/live/input', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }) }).catch(() => {});
+  }
+  function testAt(e) {
+    const r = canvas.getBoundingClientRect();
+    const [w, h] = liveCanvas.width && liveCanvas.height ? [liveCanvas.width, liveCanvas.height] : liveSize();
+    return { x: Math.round(((e.clientX - r.left) * w) / Math.max(1, r.width)),
+             y: Math.round(((e.clientY - r.top) * h) / Math.max(1, r.height)) };
+  }
+  function testInput(ev, e) {
+    if (!test.on) return;
+    const at = e ? testAt(e) : {};
+    if (ev.kind === 'motion') {
+      test.motion = { ...ev, ...at };
+      if (!test.timer) {
+        test.timer = setTimeout(() => { test.timer = 0; if (test.motion) testPost([test.motion]); test.motion = null; }, 40);
+      }
+      return;
+    }
+    const events = [];
+    if (test.motion) { events.push(test.motion); test.motion = null; }
+    events.push({ ...ev, ...at });
+    if (ev.kind === 'key') events.push({ ...ev, pressed: false });
+    testPost(events);
+  }
+  function liveTest(on) {
+    test.on = !!on;
+    if (rts) rts.testInput = test.on ? testInput : null;
+    canvas.classList.toggle('test-cursor', test.on);
+  }
+  // While the engine starts again (Test mode on a map packed anew): its frames and its "not live" answers wait.
+  function liveHold(on) {
+    if (on) { live.blocked = true; return; }
+    live.minFrame = live.received + 6;
+    live.blocked = false;
+    live.sentKey = '';
+    liveSendCamera();
+  }
   function liveClose() {
+    liveTest(false);
     const wasOn = live.on;
     live.on = false;
     live.controller?.abort();
@@ -1657,6 +1722,10 @@ export async function open(container, sceneUrl, dataUrl, textureUrl, { onProgres
     captureDataUrl,
     liveOpen,
     liveClose,
+    liveTest,
+    liveHold,
+    isTesting() { return test.on; },
+    testKey(key) { testInput({ kind: 'key', key, pressed: true }, null); },
     isLive() { return live.on; },
     dispose() {
       liveClose();

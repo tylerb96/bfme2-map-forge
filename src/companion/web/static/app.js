@@ -3434,14 +3434,72 @@ function liveDisplaySend() {
   document.addEventListener('click', (e) => { if (box.open && !box.contains(e.target)) box.open = false; });
 })();
 
+// Test mode (engine_view.live_test): the map run as a game in the live engine picture, its units selected and
+// ordered from the page (view3d.js liveTest). The first test of a map (or after an edit) starts the engine again
+// with the map packed for the game, about a minute; the picture waits meanwhile (liveHold).
+const engineTest = { on: false, starting: false };
+function engineTestUi() {
+  const b = $('view3d-test');
+  if (!b) return;
+  b.textContent = engineTest.starting ? 'Test starting…' : (engineTest.on ? '\u25A0 End test' : '\u2694 Test');
+  b.classList.toggle('on', engineTest.on || engineTest.starting);
+  b.classList.toggle('busy', engineTest.starting);
+  b.disabled = engineTest.starting;
+}
+function engineTestEnded() {
+  if (!engineTest.on) return;
+  engineTest.on = false;
+  view3d?.handle?.liveTest?.(false);
+  engineTestUi();
+}
+async function engineTestToggle() {
+  const h = view3d?.handle;
+  if (!h || !current || engineTest.starting) return;
+  const url = `/api/projects/${current.project_id}/editor/live/test`;
+  const post = (on) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) });
+  if (engineTest.on) {
+    engineTestEnded();
+    post(false).catch(() => {});
+    return;
+  }
+  engineTest.starting = true;
+  engineTestUi();
+  h.liveHold?.(true);
+  let res;
+  try { res = await (await post(true)).json(); } catch (e) { res = { test: false, reason: String(e) }; }
+  h.liveHold?.(false);
+  engineTest.starting = false;
+  engineTest.on = !!res.test;
+  h.liveTest?.(engineTest.on);
+  engineTestUi();
+  if (res.test) {
+    toast(`Test mode: the game runs (${res.players} players, each on its own side). Left click or drag selects units, right click orders them; X stops, Esc lets go.`);
+  } else {
+    toast(`Test mode did not start: ${res.reason || res.state || 'unknown error'}`, true);
+  }
+}
+$('view3d-test')?.addEventListener('click', engineTestToggle);
+// X (stop) and Esc (let go) reach the game wherever the focus is, but not while typing (the 3D view's own keys
+// already went: it stops them there).
+document.addEventListener('keydown', (e) => {
+  if (!engineTest.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key === 'Escape' ? 'Escape' : (e.key.toLowerCase() === 'x' ? 'X' : '');
+  if (!k || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  view3d?.handle?.testKey?.(k);
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
 function engineLiveUi(state, detail = '') {
   engineLive.state = state;
+  const shown = state === 'live' || state === 'starting' || state === 'catching-up';
   const disp = $('view3d-live-display');
   if (disp) {
-    const shown = state === 'live' || state === 'starting' || state === 'catching-up';
     disp.classList.toggle('hidden', !shown);
     if (!shown) disp.open = false;
   }
+  $('view3d-test')?.classList.toggle('hidden', !shown);
+  if (state !== 'live' && !engineTest.starting) engineTestEnded();   // the engine read the map again: the game ended
   const b = $('view3d-live');
   if (!b) return;
   const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;

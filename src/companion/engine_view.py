@@ -180,6 +180,55 @@ def live_views(views=None, quality=None):
     return True
 
 
+TEST_FACTIONS = ('Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Goblins', 'Angmar')
+
+
+def test_slots(players):
+    """Test mode's line-up for a map of `players` starts: each player its own side (so any army can attack any
+    other), the factions in turn, every slot human (no skirmish AI moves an army; an order goes out as the owner of
+    the units selected)."""
+    n = max(2, min(8, int(players or 2)))
+    return [dict(player=f'Player_{i + 1}', faction='Faction' + TEST_FACTIONS[i % len(TEST_FACTIONS)], human=True,
+                 team=i, start_index=i) for i in range(n)]
+
+
+def live_test(map_path, on=True, players=2):
+    """Test mode under the live picture: the map run as a game (PictureServer.test; the engine starts again with
+    the map packed when it changed since the last test, as long as a first start), or ended. Returns the seconds
+    the game took to load (on), None (off)."""
+    with _serve:
+        srv = _open_server()
+        try:
+            if not on:
+                if srv.alive():
+                    srv.test_off()
+                return None
+            seconds = srv.test(Path(map_path), test_slots(players), size=_live['size'])
+            if _live['views'] or _live['quality']:
+                srv.views(_live['views'], _live['quality'])
+            srv.stream(True, _live['size'], LIVE_FPS, LIVE_QUALITY, _on_frame)
+            _live.update(map=str(map_path), on=True)
+            if _live['camera'] is not None:
+                srv.camera(**_live['camera'])
+            return seconds
+        finally:
+            _server['used'] = time.monotonic()
+            _idle_close_later()
+
+
+def live_input(events):
+    """The page's mouse and keys for Test mode (PictureServer.input). False when the engine isn't open."""
+    srv = _server['srv']
+    if srv is None or not srv.alive():
+        return False
+    _server['used'] = time.monotonic()
+    try:
+        srv.input(events)
+    except RuntimeError:
+        return False
+    return True
+
+
 def live_stop():
     """The live frames off (the 3D Builder closed or hidden); the viewer stays open for pictures until idle."""
     _live['on'] = False

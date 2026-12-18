@@ -998,7 +998,11 @@
       const opts = catalog.bridges.map((b) => `<option value="${escapeHtml(b.template)}" ${b.template === obj.template ? 'selected' : ''}>${escapeHtml(b.label)}</option>`).join('');
       extra = `<div class="ed-inline-row" style="margin-top:.35rem"><select id="ed-sel-swap-bridge">${opts}</select><button type="button" id="ed-sel-swap-bridge-btn" class="ghost small-btn">Swap Style</button></div>`;
     } else if (obj.kind === 'base') {
-      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>`;
+      const nBases = (edState.editable_objects || []).filter((o) => o.kind === 'base').length;
+      extra = `<div class="ed-inline-row" style="margin-top:.35rem"><button type="button" id="ed-sel-refit-btn" class="ghost small-btn">Refit AI Farms Here</button></div>
+        <div class="muted small" style="margin-top:.3rem">${nBases > 2
+          ? 'Drag to move it (its yard is graded again). Removing it renumbers the other players.'
+          : 'A skirmish map needs at least 2 fortresses: add another (+ Fortress) before removing this one.'}</div>`;
     }
     const canDel = obj.kind !== 'base' || (edState.editable_objects || []).filter((o) => o.kind === 'base').length > 2;
     box.innerHTML = `
@@ -1010,7 +1014,7 @@
         <label class="ed-inline-ctrl" style="flex:1"><span>Angle <b id="ed-sel-ang-out">${deg}&deg;</b></span>
           <input type="range" id="ed-sel-ang" min="0" max="355" step="5" value="${deg}">
         </label>
-        ${canDel ? '<button type="button" id="ed-sel-del" class="ghost small-btn danger">Delete</button>' : ''}
+        ${canDel ? `<button type="button" id="ed-sel-del" class="ghost small-btn danger">${obj.kind === 'base' ? 'Remove fortress' : 'Delete'}</button>` : ''}
       </div>
       ${extra}`;
 

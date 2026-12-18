@@ -1700,6 +1700,48 @@ def editor_live_frames():
                              headers={'Cache-Control': 'no-store'})
 
 
+class EngineLiveTest(BaseModel):
+    on: bool = True
+
+
+@app.post('/api/projects/{project_id}/editor/live/test')
+def project_editor_live_test(project_id: str, req: EngineLiveTest):
+    """Test mode in the live engine picture: the map run as a game (units selected and ordered from the page, the
+    AI's paths drawn), or ended. Starting packs the map for the game and starts the engine again on it when it
+    changed since the last test (about a minute)."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    if not req.on:
+        engine_view.live_test(None, on=False)
+        return {'test': False}
+    _map_ready(project)
+    if not engine_view.live_running():
+        st_eng = engine_view.status()
+        if st_eng['state'] != 'ready':
+            return {'test': False, **st_eng}
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    players = len(getattr(project.get('result'), 'starts', None) or []) or 2
+    try:
+        seconds = engine_view.live_test(maps[0], on=True, players=players)
+    except Exception as error:
+        return {'test': False, 'state': 'failed', 'reason': str(error)[:320]}
+    project['_live_signature'] = None            # the engine started again: the next live open reads the map whole
+    return {'test': True, 'seconds': round(seconds or 0, 1), 'players': players}
+
+
+class EngineLiveInput(BaseModel):
+    events: list[dict]
+
+
+@app.post('/api/editor/live/input')
+def editor_live_input(req: EngineLiveInput):
+    """The page's mouse and keys for Test mode (in the live picture's pixels)."""
+    from companion import engine_view
+    return {'ok': engine_view.live_input(req.events[:64])}
+
+
 class EngineLiveViews(BaseModel):
     views: dict[str, bool] = {}
     quality: str | None = None

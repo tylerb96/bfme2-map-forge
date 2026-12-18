@@ -826,6 +826,7 @@
                         </label>
                       </div>
                     </details>
+                    <button type="button" id="view3d-test" class="ghost small-btn live-btn hidden" title="Run the map as a game in the engine: left click or drag selects units, right click moves them or attacks (Shift: a waypoint), X stops, Esc lets go; the AI's paths are drawn. Middle drag and the wheel move the camera">&#9876; Test</button>
                     <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Game engine view</button>
                     <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
@@ -1026,7 +1027,7 @@
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="SignalFire">+ Signal Fire</button>
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="ShipWright">+ Port (Snap)</button>
                       <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="FarmTemplate">+ AI Farm</button>
-                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Player_Start">+ Fortress</button>
+                      <button type="button" class="ed-tool-btn" data-tool="add_obj" data-tpl="Player_Start" title="Add a player's fortress (up to 8): its yard is levelled and its AI farm sites laid out. To remove one, select it and click Remove fortress">+ Fortress</button>
                     </div>
                     <div class="ed-inline-row" style="margin-top:.45rem">
                       <select id="ed-lair-tpl"></select>

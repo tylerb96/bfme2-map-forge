@@ -3,6 +3,7 @@
 
     python tools/test_studio_editor.py
 """
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -450,6 +451,10 @@ def main() -> int:
         s_as = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'ShireMill', 'u': 0.24, 'v': 0.80})
         s_f3 = studio_editor.apply_action('knobs2', proj_k2, 'add_object', {'template': 'Player_Start', 'u': 0.73, 'v': 0.185})
         p3_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 3), None)
+        near_p3 = [o for o in s_f3['editable_objects'] if o['kind'] == 'farm' and p3_obj is not None
+                   and math.hypot(o['x'] - p3_obj['x'], o['y'] - p3_obj['y']) < 1200]
+        check('A new fortress gets its own AI farm sites', len(near_p3) >= 3 and 'farm sites' in s_f3['message'],
+              f"{len(near_p3)} farms near it; {s_f3['message']}")
         # Delete Player 2 and verify Player 3 renumbers down to Player 2 contiguously!
         p2_obj = next((o for o in s_f3['editable_objects'] if o['kind'] == 'base' and o.get('player') == 2), None)
         s_fdel = studio_editor.apply_action('knobs2', proj_k2, 'delete_object', {'id': p2_obj['id']})

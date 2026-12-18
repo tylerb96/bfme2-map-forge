@@ -2974,7 +2974,9 @@ def _do_add_site_or_lair(sess: EditorSession, template: str, wx: float, wy: floa
             extra=[('waypointID', 1, nxt), ('waypointName', 3, wp_name), ('waypointTypeOption', 3, '')],
         )
         sess.objects.append(obj)
-        return True, f'Added Player {nxt} Fortress and graded start yard.'
+        farms_ok, _ = _do_refit_farms(sess, wp_name)     # its own AI farm sites, as a forged base has
+        return True, (f'Added Player {nxt} Fortress: graded its yard' +
+                      (' and laid out its AI farm sites.' if farms_ok else '; no room for AI farm sites here yet.'))
 
     if template == 'ShipWright':
         sx, sy, sang, snap_ok = _find_shoreline_snap(sess, wx, wy)

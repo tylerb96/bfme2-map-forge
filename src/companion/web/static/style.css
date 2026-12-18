@@ -2499,6 +2499,7 @@ input[type=range]:focus { box-shadow: none; border-color: var(--gold); }
 .live-btn.busy { opacity: 0.8; font-style: italic; }
 .live-btn.bad { border-color: #b4553f; color: #e59a87; }
 .live-display { position: relative; }
+canvas.test-cursor { cursor: crosshair; }
 .live-display > summary { list-style: none; cursor: pointer; font-size: .74rem; padding: .24rem .5rem; background: rgba(16, 13, 9, .85);
   border: 1px solid var(--line, #4a3d28); border-radius: 4px; white-space: nowrap; }
 .live-display > summary::-webkit-details-marker { display: none; }
