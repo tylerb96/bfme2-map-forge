@@ -690,7 +690,8 @@ from then on: **Install** puts it into the game.
   yards alone.
 - The bar under the map keeps watch as you work: *Bases connected* and how much of each base's yard is
   still buildable, or a warning (a base cut off, a site stranded) with one-click fixes - **Carve Pass**,
-  **Add Bridge**, **Fix Stranded** - and the counts of trees and shrubs against the game's limits.
+  **Add Bridge**, **Fix Stranded** - and the counts of trees and shrubs against the game's limits (only those the game draws from its tree and
+  shrub buffers: ferns, grass, flowers and dead snags drawn as full models don't count, and have no limit).
 - Plain wheel sizes the brush (Ctrl+wheel zooms the plan; **+**, **-** and **0** too); **[** and **]**
   also size it; **Q** and **E** turn an object or scene before you place it. A green marker means it can
   go there; red says why not.

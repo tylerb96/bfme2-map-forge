@@ -19,6 +19,7 @@ import hashlib
 import pickle
 import math
 import random
+import functools
 import re
 import threading
 import time
@@ -842,16 +843,32 @@ def _ensure_session(project_id: str, project: dict) -> EditorSession:
     return sess
 
 
+@functools.lru_cache(maxsize=4096)
+def _buffer_kind(tpl: str) -> str | None:
+    """'tree' / 'shrub' when the game draws the template from its 1,200-tree or 2,000-shrub buffer, else None.
+    Ferns, grass and flowers that the game draws as full models are shrubs to the editor's tools (erase, thin)
+    but take no room in the buffer, so the budget leaves them out, as the generator's cap does. A template the
+    game data does not know keeps the editor's guess."""
+    k = _classify_template(tpl)
+    try:
+        from companion.biomes import ecology
+        if ecology._assets().template_model(tpl):
+            return ecology.kind(tpl)
+    except Exception:
+        pass
+    return k if k in ('tree', 'shrub') else None
+
+
 def _compute_budgets(sess: EditorSession) -> dict:
     trees = shrubs = rocks = props = sites_n = lairs_n = farms_n = bridges_n = 0
     for o in sess.objects:
         if _is_road_obj(o):
             continue
         k = _classify_template(o['template'])
-        if k == 'tree':
-            trees += 1
-        elif k == 'shrub':
-            shrubs += 1
+        if k in ('tree', 'shrub'):
+            b = _buffer_kind(o['template'])
+            trees += b == 'tree'
+            shrubs += b == 'shrub'
         elif k == 'rock':
             rocks += 1
         elif k == 'site':
