@@ -793,8 +793,9 @@ weather and cloud shadows start on at High, as the game draws the map; lower the
 shadows and grass off if the engine view is slow on your PC. The choices are remembered.
 
 **Test** (beside Display) runs the map as a game in the engine, so you can see how armies move on it
-without starting BFME2. Every player gets their starting army, each on their own side. Left click a
-unit or drag a box to select (Shift adds), right click the ground to move there or an enemy to attack
+without starting BFME2. Each player gets a small test army in front of their fortress (Gondor and Rohan
+for players 1, 3, 5, 7; Mordor for 2, 4, 6, 8), each on their own side; the armies are only in the test's
+copy of the map, never in your map. Left click a unit or drag a box to select (Shift adds), right click the ground to move there or an enemy to attack
 it (Shift+right click adds a waypoint), **X** stops them and **Esc** lets go. The engine's panel in the
 corner pauses the game, changes its speed and shows the **Paths** the units' AI follows (orange while
 it waits for the pathfinder, red when it's blocked). The middle mouse button and the wheel still move the

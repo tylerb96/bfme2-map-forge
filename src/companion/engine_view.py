@@ -180,16 +180,61 @@ def live_views(views=None, quality=None):
     return True
 
 
-TEST_FACTIONS = ('Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Goblins', 'Angmar')
+TEST_FACTIONS = ('Men', 'Mordor')
+# Test mode's armies (the toolkit's Test Mode Lab's): (template, metres ahead of the fortress, metres to its side)
+TEST_ARMIES = {
+    'Men': [('GondorFighterHorde', 420, -110), ('GondorFighterHorde', 420, 110), ('GondorArcherHorde', 330, 0),
+            ('RohanRohirrimHorde', 470, 260)],
+    'Mordor': [('MordorFighterHorde', 420, -110), ('MordorFighterHorde', 420, 110), ('MordorArcherHorde', 330, 0),
+               ('MordorMountainTroll', 470, 260)],
+}
 
 
 def test_slots(players):
     """Test mode's line-up for a map of `players` starts: each player its own side (so any army can attack any
-    other), the factions in turn, every slot human (no skirmish AI moves an army; an order goes out as the owner of
-    the units selected)."""
+    other), Men and Mordor in turn (their armies are test_copy's), every slot human (no skirmish AI moves an army;
+    an order goes out as the owner of the units selected)."""
     n = max(2, min(8, int(players or 2)))
     return [dict(player=f'Player_{i + 1}', faction='Faction' + TEST_FACTIONS[i % len(TEST_FACTIONS)], human=True,
                  team=i, start_index=i) for i in range(n)]
+
+
+def test_copy(map_path, folder):
+    """A copy of the map for Test mode with a small army in front of each fortress, facing the map's middle
+    (Gondor and Rohan for odd players, Mordor for even ones), in folder/<name>/ with the files beside the map. The
+    map itself is never changed. (the copy's path, the number of players)"""
+    import math
+    import re
+    import shutil
+    from mapworkshop.formats.map import Map
+    from mapworkshop.mapkit.blank import add_object
+    map_path = Path(map_path)
+    m = Map(map_path.read_bytes())
+    hm = m.heightmap()
+    border = int(hm['border'])
+    cx, cy = (int(hm['width']) - 2 * border) * 5.0, (int(hm['height']) - 2 * border) * 5.0
+    starts = {}
+    for o in m.objects():
+        props = {p[0]: p[2] for p in o.get('properties', [])} if isinstance(o, dict) else {}
+        name = str(props.get('waypointName') or '')
+        hit = re.fullmatch(r'Player_(\d+)_Start', name)
+        if hit:
+            starts[int(hit.group(1))] = (float(o['x']), float(o['y']))
+    for n, (sx, sy) in sorted(starts.items()):
+        facing = math.atan2(cy - sy, cx - sx)
+        ax, ay = math.cos(facing), math.sin(facing)
+        for template, ahead, side in TEST_ARMIES[TEST_FACTIONS[(n - 1) % len(TEST_FACTIONS)]]:
+            add_object(m, template, sx + ax * ahead - ay * side, sy + ay * ahead + ax * side, angle=facing,
+                       layer='TestArmies', extra=[('originalOwner', 3, f'Player_{n}/teamPlayer_{n}')])
+    out = Path(folder) / map_path.stem
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    for f in map_path.parent.iterdir():
+        if f.is_file() and f != map_path and (f.suffix.lower() in ('.tga', '.str') or f.name.lower() == 'map.ini'):
+            shutil.copy2(f, out / f.name)
+    copy = out / map_path.name
+    copy.write_bytes(m.encode())
+    return copy, max(2, len(starts))
 
 
 def live_test(map_path, on=True, players=2):
@@ -203,7 +248,8 @@ def live_test(map_path, on=True, players=2):
                 if srv.alive():
                     srv.test_off()
                 return None
-            seconds = srv.test(Path(map_path), test_slots(players), size=_live['size'])
+            copy, players = test_copy(map_path, Path(map_path).parent / 'test')
+            seconds = srv.test(copy, test_slots(players), size=_live['size'])
             if _live['views'] or _live['quality']:
                 srv.views(_live['views'], _live['quality'])
             srv.stream(True, _live['size'], LIVE_FPS, LIVE_QUALITY, _on_frame)
