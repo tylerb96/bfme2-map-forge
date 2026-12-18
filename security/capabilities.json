@@ -24,6 +24,9 @@
  "src/companion/biomes/ecology.py": [
   "reflection"
  ],
+ "src/companion/blank_map.py": [
+  "writes-files"
+ ],
  "src/companion/bridge/build.py": [
   "deletes-files",
   "writes-files"
@@ -31,7 +34,14 @@
  "src/companion/config.py": [
   "writes-files"
  ],
+ "src/companion/engine_install.py": [
+  "archives",
+  "deletes-files",
+  "network",
+  "writes-files"
+ ],
  "src/companion/engine_view.py": [
+  "deletes-files",
   "native",
   "processes",
   "writes-files"
@@ -52,6 +62,10 @@
  ],
  "src/companion/scene3d.py": [
   "writes-files"
+ ],
+ "src/companion/studio_editor.py": [
+  "code-from-data",
+  "deletes-files"
  ],
  "src/companion/updates.py": [
   "deletes-files",
@@ -80,6 +94,12 @@
  ],
  "tools/suite.py": [
   "processes",
+  "writes-files"
+ ],
+ "tools/test_engine_install.py": [
+  "archives",
+  "deletes-files",
+  "network",
   "writes-files"
  ],
  "tools/test_maps.py": [
