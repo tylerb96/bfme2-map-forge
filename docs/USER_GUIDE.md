@@ -603,7 +603,7 @@ never given again; the name box's suggestion button offers another that fits the
   (**Game engine view**, ticked unless you pick *Map Forge only*). It is its own download of
   about 100 MB, fetched only when it isn't installed already: updates to Map Forge keep it and
   download it again only when the engine itself changes, and an update keeps the choice you
-  made. Left out, the tab and the 3D view's **Game engine view** button say so; run the installer
+  made. Left out, the tab and the 3D view's **Engine view** button say so; run the installer
   again and tick it to add it. The first picture after installing takes a few minutes longer:
   the engine prepares itself once and gathers the game files it reads into its own working
   folder - on the same drive as the game these are links to the game's own files and take no
@@ -838,8 +838,8 @@ more it runs about half that on a typical PC. The scoreboard shows the game time
 fallen, and each side's strength (its units and buildings), with **defeated** when a side is wiped
 out. **End** goes back to the map. The battle runs on a copy in the engine; your map is not changed.
 
-**Game engine view** (in the same bar, beside Whole map, Go to base and Full
-window) takes a picture of the map as the game engine itself draws
+**Engine snapshot** (in the same bar, beside Whole map, Go to base and Full
+window) takes a still picture of the map as the game engine itself draws
 it (OpenBFME's engine - see *Game view* above) from exactly where your 3D camera stands, with your edits.
 The first picture since Map Forge started takes a while (the engine starts and builds the map, under a
 minute). After that the engine stays open in the background: another angle comes in about a second, and

@@ -3362,7 +3362,11 @@
     const d = meas.data;
     const out = $('ed-ms-out');
     if (!out) return;
-    if (!d) { out.textContent = 'Drag on the map (or click one end, then the other).'; return; }
+    if (!d) {
+      out.textContent = 'Drag on the map (or click one end, then the other).';
+      $('ed-ms-profile')?.classList.add('hidden');      // the height chart shows once there is a line to draw
+      return;
+    }
     const walk = d.walk == null ? 'no way round on foot' : (d.walk > d.distance * 1.03 ? `${d.walk} walking round` : 'a straight walk');
     out.innerHTML = `<b>${d.distance}</b> straight · ${walk}<br>`
       + `Rise <b>${d.rise > 0 ? '+' : ''}${d.rise}</b> (${d.a.z} → ${d.b.z}) · steepest ${d.steepest}°`
@@ -3370,6 +3374,7 @@
       + `March: soldiers ${fmtS(d.foot_s)} · cavalry ${fmtS(d.horse_s)}`;
     const cv = $('ed-ms-profile');
     if (!cv) return;
+    cv.classList.remove('hidden');                       // shown before it is sized: a hidden canvas has no width
     const ctx = cv.getContext('2d');
     const W = cv.width = cv.clientWidth * (window.devicePixelRatio || 1) || 300;
     const H = cv.height = cv.clientHeight * (window.devicePixelRatio || 1) || 70;

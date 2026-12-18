@@ -848,7 +848,7 @@
                         <button type="button" id="battle-start" class="primary small-btn">Start the battle</button>
                       </div>
                     </details>
-                    <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Render a high-res BFME2 / OpenBFME game-engine snapshot from this exact 3D camera angle">&#128247; Game engine view</button>
+                    <button type="button" id="view3d-engine-snap" class="primary small-btn engine-snap-btn" title="Take a still picture of the map as the game engine draws it, from exactly where the 3D camera stands (Engine view is the live one)">&#128247; Engine snapshot</button>
                     <button type="button" id="view3d-snaps-btn" class="ghost small-btn hidden" title="Browse game-engine snapshots rendered for this map">Snapshots <span id="view3d-snaps-cnt" class="mini-count">0</span></button>
                     <button type="button" id="view3d-reset" class="ghost" title="Back to the whole map (Home)">Whole map</button>
                     <select id="view3d-base" title="Jump to a base (keys 1-8)"><option value="">Go to base...</option></select>
@@ -1205,7 +1205,7 @@
                     </div>
                     <div id="ed-ms-hover" class="muted small">Hover over the map for the ground's height.</div>
                     <div id="ed-ms-out" class="small" style="margin-top:.3rem">Drag on the map (or click one end, then the other).</div>
-                    <canvas id="ed-ms-profile" class="ed-ms-profile" title="The height along the line (water in blue)"></canvas>
+                    <canvas id="ed-ms-profile" class="ed-ms-profile hidden" title="The height along the line (water in blue)"></canvas>
                   </div>
                 </div>
 
