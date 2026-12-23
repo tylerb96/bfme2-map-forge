@@ -180,7 +180,7 @@ def _spots(t, ground, reach, taken, rng):
     found = []
     for i in rng.sample(range(len(rows)), min(len(rows), 500)):
         x, y = float(t.x[rows[i], cols[i]]), float(t.y[rows[i], cols[i]])
-        if any(math.dist((x, y), (a, b)) < r * .9 + reach * .75 for a, b, r in taken):
+        if any(math.dist((x, y), (a, b)) < r + reach * .9 for a, b, r in taken):
             continue
         (rs, cs), d = t.window(x, y, reach)
         under = t.z[rs, cs][d < reach]

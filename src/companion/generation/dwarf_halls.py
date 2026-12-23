@@ -401,13 +401,14 @@ def furnish(m, t, objectives, seed):
                 put(KERB, at(p, 50, heads[k]), heads[k] + math.pi / 2, 'DwarfKerbs')
     # Banners and torches on the long walls, evenly: every fourth tile along, banner and torch by turns.
     lit = []
+    wet = lambda p: t.water is not None and bool(t.water[cell(p)])      # noqa: E731
     for r, c, k, p, h in runs:
         along = c if k in (1, 3) else r
         if along % 4 or t.start_dist[cell(p)] < 300:
             continue
         if (along // 4) % 2:
             put(kit['banner'], at(p, 11, h), h + math.pi / 2, 'DwarfBanners', scale=fit_scale(kit['banner'], .95))
-        elif all(math.dist(p, q) > 330 for q in lit):
+        elif not wet(p) and all(math.dist(p, q) > 330 for q in lit):
             put(kit['torch'], at(p, -12, h), h, 'Torches')
             lit.append(p)
     clear = lambda p, r_: all(math.dist(p, (x0, y0)) > r_ + min(r0, 150) for x0, y0, r0 in objectives)   # noqa: E731
@@ -416,7 +417,7 @@ def furnish(m, t, objectives, seed):
     gold, rack = _installed(['EreborGold01']), _installed(['EreborRack01', 'EreborRack02'])
     urns, work = _installed(['Urn01', 'Urn02', 'WineVat']), _installed(['EreborCart01', 'EreborCart03', 'EreborCutter01'])
     for p, h in t.masonry['shrines']:
-        if t.rock[cell(p)] or not clear(p, 60):
+        if t.rock[cell(p)] or wet(p) or not clear(p, 60):
             continue
         kind = rng.choices(('statue', 'hoard', 'armoury', 'store', 'workshop'), weights=(.35, .15, .2, .2, .1))[0]
         side = h + math.pi / 2
