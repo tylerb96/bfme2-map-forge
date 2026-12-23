@@ -109,11 +109,12 @@ CORE_FARM_GAP = 2                # more apart than this between bases, on the fa
 LAND_PER_PLAYER = {2: 48600, 3: 36000, 4: 34000, 5: 32500, 6: 31500, 7: 27500, 8: 24000}
 LAND_SLACK = 1.4        # owner 2026-12-15: "Aim for about 1.3-1.5 times EA size" (with LAND_BAND)
 SIZE_TO_LAND = .8      # the first guess: the old Auto size times this (measured), then put right by the land made
-LAND_BAND = (.93, 1.07)  # land per player within this of the target: kept; else the map is made again at the right size
+LAND_BAND = (.85, 1.15)  # (owner 2026-12-23: wider, +/-7% spent a third of the forging on resizes) land per player within this of the target: kept; else the map is made again at the right size
 FEATURE_POWER = 1.0     # the land's features shrink as the map's side to this power (1: in step with it)
 COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs more to wander (knobs shore-coast-3p, 4p)
 COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
+BUILD_NEAR = .85         # the share of the ground round a base that must take a building (the game's own rule)
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
@@ -232,10 +233,9 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
     alt_seed = seed
     for k in range(tries):
-        # Clean, or - once it has had to try again - fair within GOOD_ENOUGH (a
-        # balance fault only: badness = the spread): keep it. Chasing the last
-        # few percent on big sea maps cost up to four full forges (~2 minutes).
-        if score <= 0 or (k > 0 and score <= GOOD_ENOUGH):
+        # Clean, or fair within GOOD_ENOUGH (a balance fault only: badness = the spread): keep it, the first try too
+        # (owner 2026-12-23). Chasing the last few percent on big sea maps cost up to four full forges (~2 minutes).
+        if score <= GOOD_ENOUGH:
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         _TRY[0] = k + 1
@@ -791,7 +791,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
         rock = getattr(t, 'rock', None)
-        if rock is not None and rock[max(0, r - 9):r + 10, max(0, c - 9):c + 10].any():
+        near = 15 if getattr(t, 'masonry', None) else 9          # (a dwarf hall's wall pieces stand out from the rock)
+        if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
             return False
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
             return False
@@ -1524,7 +1525,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
     from companion.generation import finish
     objs, feature_report['paths_cleared'] = finish.clear_paths(t, objs)
-    feature_report['rocks_seated'] = finish.seat_rocks(m, t, objs, dirty=bool(feature_report['paths_cleared']))
+    feature_report['flags_turned'] = finish.open_flags(t, objs, starts)
+    feature_report['rocks_seated'] = finish.seat_rocks(
+        m, t, objs, dirty=bool(feature_report['paths_cleared'] or feature_report['flags_turned']))
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     if not below and t.form.get('spot'):
@@ -1752,12 +1755,13 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     report['farm_sites_unreachable'] = unreachable
     if unreachable:
         badness += unreachable
-    buildable = []
-    for x, y in starts:
-        (rs, cs), d = t.window(x, y, 450)
-        buildable.append(float((t.slope[rs, cs][d < 450] <= terrain.MAX_BUILD_SLOPE).mean()))
+    from companion import buildable as build_rule
+    bad = (t.slope >= texturing.IMPASSABLE_SLOPE) | t.water
+    if getattr(t, 'rock', None) is not None:
+        bad = bad | t.rock
+    buildable = build_rule.share_near(t.z, bad, starts, border=t.border)
     report['start_buildable'] = round(min(buildable), 3)
-    if min(buildable) < .95:
+    if min(buildable) < BUILD_NEAR:
         badness += 2
         warnings.append(f'Only {round(min(buildable) * 100)}% of the ground near one base is buildable.')
     even_teams = bool(teams) and len(teams) > 1 and len(set(teams)) == 1

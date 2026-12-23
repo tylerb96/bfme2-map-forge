@@ -982,16 +982,11 @@ def _run_guardrail(sess: EditorSession) -> dict:
                 warnings.append(f'{len(stranded)} objective(s)/lair(s) stranded on unplayable or unreachable ground.')
 
     # Check buildable fraction around bases
-    sl = st.slope_of(sess.z)
     build_ok = 0.0
     if starts:
-        ratios = []
-        for sx, sy in starts:
-            ring = (np.hypot(sess.x - sx, sess.y - sy) <= 500.0)
-            if ring.any():
-                ok = walk & (sl <= 0.55)
-                ratios.append(float(ok[ring].mean()))
-        build_ok = float(min(ratios)) if ratios else 0.0
+        from companion import buildable
+        r0, c0 = sess.cell(0.0, 0.0)
+        build_ok = min(buildable.share_near(sess.z, ~walk, starts, 500.0, border=max(r0, 0)))
         if build_ok < 0.25:
             warnings.append(f'Tight build space near a fortress ({round(build_ok * 100)}% buildable).')
 

@@ -63,6 +63,56 @@ def clear_paths(t, objs):
     return keep, len(objs) - len(keep)
 
 
+FLAG_ROOM = 100.0       # the ground an army needs round a capture flag ...
+FLAG_OPEN = .9          # ... and how much of it must be open; EA's own flags: .87 at the least, nearly all above .95
+
+
+def open_flags(t, objs, starts):
+    """Every capture flag where an army can stand round it: a flag hemmed in by a cliff, water or walls goes to the
+    openest side of its structure (it was always due east; a signal fire by a waterfall couldn't be captured - owner
+    2026-12-23; EA's own flags stand on every side). Moves the objects in `objs`; returns how many."""
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    from mapworkshop.mapkit.sites import FLAG, LINKED
+    flags = [o for o in objs if o['template'] == FLAG]
+    if not flags:
+        return 0
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep & ~t.water
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck
+    reached = flood(walk, [t.cell(x, y) for x, y in starts])
+    solid = asset_rules.Occupied(objs, margin=5)
+    ring = [(r * math.cos(k * math.tau / n), r * math.sin(k * math.tau / n))
+            for r, n in ((0, 1), (30, 6), (60, 10), (FLAG_ROOM, 16)) for k in range(n)]
+    ex, ey = t.extent
+
+    def room(x, y):
+        good = 0
+        for dx, dy in ring:
+            p = (x + dx, y + dy)
+            good += 0 < p[0] < ex and 0 < p[1] < ey and bool(reached[t.cell(*p)]) and p not in solid
+        return good / len(ring) if reached[t.cell(x, y)] and (x, y) not in solid else 0.0
+    moved = 0
+    sites = [o for o in objs if o['template'] in LINKED and o['template'] != 'ShipWright']
+    for f in flags:
+        near = min(sites, key=lambda o: math.dist((o['x'], o['y']), (f['x'], f['y'])), default=None)
+        if near is None or math.dist((near['x'], near['y']), (f['x'], f['y'])) > 200:
+            continue
+        now = room(f['x'], f['y'])
+        if now >= FLAG_OPEN:
+            continue
+        far = LINKED[near['template']][0]
+        a0 = math.atan2(f['y'] - near['y'], f['x'] - near['x'])
+        best = max(((room(near['x'] + d * math.cos(a0 + k * math.tau / 24), near['y'] + d * math.sin(a0 + k * math.tau / 24)),
+                     -abs(d - far), -min(k, 24 - k), d, a0 + k * math.tau / 24) for d in (far, far + 25) for k in range(24)))
+        if best[0] > now + .03:
+            f['x'], f['y'] = near['x'] + best[3] * math.cos(best[4]), near['y'] + best[3] * math.sin(best[4])
+            moved += 1
+    return moved
+
+
 def seat_rocks(m, t, objs=None, dirty=False):
     """Every rock sat on the final ground (asset_rules.seat_rock): sunk where an edge would hang, turned or moved a
     little where that finds it a seat, removed where it has none. Returns (sunk, moved, removed). `objs`: the map's

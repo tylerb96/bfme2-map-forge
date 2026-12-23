@@ -29,8 +29,8 @@ LAIR_SHORT = {
 }
 
 LEGENDS = {
-    'buildable': [('#3fbf5a', 'Buildable: level enough for buildings and farms'),
-                  ('#d9a43a', 'Walkable, too steep to build on'),
+    'buildable': [('#3fbf5a', 'A farm or building fits here (big ones need a little more room)'),
+                  ('#d9a43a', 'Walkable, but too uneven or too tight to build on'),
                   ('#c8423a', 'Impassable')],
     'walkable': [('#4aa3df', 'Open to armies'), ('#7fd6d0', 'Wadeable water'), ('#c8423a', 'Impassable: cliffs, rock, deep water')],
     'elevation': [('#1f5f73', 'Low'), ('#6aa84f', ''), ('#e8d26a', ''), ('#f4f1ea', 'High'),
@@ -656,8 +656,10 @@ def layer(m, kind, result=None):
     def paint(mask, colour, alpha):
         out[mask] = (*_hex(colour), alpha)
     if kind == 'buildable':
-        paint(~blocked & ~wet & (slope > MAX_BUILD_SLOPE), '#d9a43a', 120)
-        paint(~blocked & ~wet & (slope <= MAX_BUILD_SLOPE), '#3fbf5a', 95)
+        from companion import buildable                 # the game's own rule, not a slope
+        fits = buildable.legal(z, blocked | wet | buildable.solids(m.objects(), z.shape))
+        paint(~blocked & ~wet & ~fits, '#d9a43a', 120)
+        paint(~blocked & ~wet & fits, '#3fbf5a', 95)
         paint(blocked, '#c8423a', 140)
     elif kind == 'walkable':
         walk_blocked = blocked & ~bridges
