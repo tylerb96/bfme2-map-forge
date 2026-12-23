@@ -732,6 +732,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             fall_areas, fall_streams = falls_mod.carve(t, surface_falls)
             t.refresh()
 
+    if not below:
+        # A dwarf hall in a mountain of its own, open to the land (mountain_hold.py): underground on a surface map
+        from companion.generation import mountain_hold
+        mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
+                           mirrored=fold > 1 and mirror >= terrain.FOLD)
+
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -1323,6 +1329,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     objectives = [(x, y, lairs.GUARD_RANGE.get(k, 250.0)) for k, x, y, _ in placed_lairs]
     objectives += [(x, y, 190.0) for k, x, y, *_ in placed_sites]
     worn = [(x, y, 270.0) for x, y in starts] + [(x, y, 85.0) for _, x, y, *_ in placed_lairs + placed_sites]
+    if not below:
+        objectives += mountain_hold.circles(t)          # (no hamlet or ruin on its slopes; the woods come later)
     hard, soft = vegetation.masks(t, farms, objectives, builds=True)
     field_mask = np.zeros(t.z.shape, bool)
     area_factor = (width * height) / (500.0 * 500.0)
@@ -1362,6 +1370,17 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                        places, starts, amount)
             objectives += [(x, y, r + 40) for _, x, y, r in placed_scenes]
             feature_report['scenes'] = scene_report
+
+        if t.hold:
+            feature_report['hold'] = sum(mountain_hold.furnish(m, t, seed).values())
+
+        # The place the map is remembered by (signatures.py); before the scenes' leftovers and the woods
+        from companion.generation import signatures
+        signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
+                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0)
+        objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        if signs:
+            feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]
 
         # Landmarks (generation/landmarks.py): now and then a recognisable piece where the map has the spot for it -
         # the famous ones very rarely. Vegetation keeps clear of them.
@@ -1435,6 +1454,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             feature_report['bridges'] = underground.place_bridges(m, t)
         # Textures and vegetation
         hard, soft = vegetation.masks(t, farms, objectives)
+        if t.hold:
+            hard, soft = hard | t.hold['inside'], soft | t.hold['inside']      # nothing grows on its stone floors
         hard |= field_mask | (t.track > .5)
         soft |= field_mask
         forest = vegetation.forest_field(t, eco, hard, seed)

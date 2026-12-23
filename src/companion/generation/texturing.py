@@ -319,6 +319,11 @@ def _commit(m, t, eco, labels, palette=None):
     if getattr(t, 'rock', None) is not None:
         blocked = blocked | t.rock
     cliff_is_last = palette[-1] == eco.textures[ri['cliff']]
+    kept = labels
+    if getattr(t, 'hold', None):
+        from companion.generation import mountain_hold
+        palette, labels = mountain_hold.floors(t, palette, labels, cliff_is_last)
+        cliff = labels == len(palette) - 1
     set_materials(m, palette, labels, blocked=blocked, cell_sizes=terrain_cell_sizes(palette),
                   corner_blends=True, cliffs=cliff if (cliff_is_last and cliff.any()) else None)
-    return labels
+    return kept

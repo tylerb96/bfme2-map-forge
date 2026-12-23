@@ -509,6 +509,16 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   stream by a hamlet, a lighthouse on a lake's open shore (not a marsh or a pond), a dragon's lair in a northern cliff, a shipwreck on the coast, great
   bones in a wasteland (a dragon's bones only in dragon country). A landmark stands on level ground, never half
   buried in a slope, and never twice on one map; a hamlet's water mill stands on its water, a couple to a map at most. The famous places are very rare - most maps of their region never see one.
+- **Signature places.** Most maps have one place you'd remember them by, some two, never two alike: an elven retreat,
+  a great mallorn, the Shire's party tree, a ring of standing stones, an avenue of kings, Arnor's fallen gate, a
+  broken aqueduct, a forest of stone pillars, a field of great beasts' bones, goblin towers, a tower of the enemy, a
+  broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Each belongs to its own lands and
+  stands clear of the roads and bases. They are scenery: nothing in them fights or can be captured. With both
+  *Settlements* and *Ruins* at 0 there are none.
+- **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
+  masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground
+  like any other, so farms, a lair or an outpost may stand inside - a place worth holding. None on Mirror; on
+  Balanced it lies about as far from one side as the other.
 - **Islands and islets.** Islands come in many shapes - headlands, inlets, long or crescent isles - and the open sea may
   hold a few small islets without a base: one with a capturable site, a lair, a nest of lairs, or level ground for another
   fortress. You reach them by ship (or a sandbar on island chains); on fair maps every side is as near one as the others.

@@ -34,6 +34,11 @@ KERB, KERB_OUTER = 'EreborEdge', 'EreborEdgeCorner'
 RAW = ('mine', 'pit', 'grotto')        # where they still dig: rough rock, no masonry
 
 
+def kit_installed():
+    from companion.biomes.ecology import _installed
+    return len(_installed(['EreborWall01', 'EreborCorner02', 'EreborNiche01', 'EreborStep'])) == 4
+
+
 class Grid:
     """A tile grid over the map, turned by `theta` about `origin`."""
 
