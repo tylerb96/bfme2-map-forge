@@ -659,6 +659,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
     flow_kind = flow.choose(options.flow, seed, player_count, teams)
+    if options.rock == 'none' and options.flow in (None, '', 'auto') and flow_kind in ('two', 'three', 'passes', 'flanks'):
+        flow_kind = 'natural'       # those fronts are walls of rock: none where the player asked for none (stress 2026-12-23)
 
     _progress(0.03, 'Raising the land')
     # Landscape ---------------------------------------------------------------------------
@@ -735,6 +737,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not below:
         # A dwarf hall in a mountain of its own, open to the land (mountain_hold.py): underground on a surface map
         from companion.generation import mountain_hold
+        t.no_rock = options.rock == 'none'
         mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
                            mirrored=fold > 1 and mirror >= terrain.FOLD)
 

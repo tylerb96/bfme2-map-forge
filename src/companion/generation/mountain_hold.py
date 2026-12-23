@@ -57,7 +57,7 @@ def plan(t, starts, teams, weights, seed, fair, mirrored):
     """Choose a site and shape the ground for a hold. Returns t.hold (a dict) or None."""
     rng = random.Random(seed + 9970)
     t.hold = None
-    if mirrored or FORCE[0] is False or (rng.random() >= odds(weights) and not FORCE[0]):
+    if getattr(t, 'no_rock', False) or mirrored or FORCE[0] is False or (rng.random() >= odds(weights) and not FORCE[0]):
         return None
     if not dwarf_halls.kit_installed():
         return None

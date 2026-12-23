@@ -265,7 +265,9 @@ def check(r, case, secs):
         told = any('farm sites fit' in str(w) for w in r.warnings) or bool(r.features.get('island_outposts'))
         (soft if told else hard).append(f'farm sites below the minimum ({floor}{", warned" if told else ""})')
         if min(per) < 3:
-            hard.append(f'a base with only {min(per)} farm sites')
+            # (an island base short of farms gets Outposts instead: accepted, owner's island rule)
+            made_up = bool(r.features.get('island_outposts'))
+            (soft if made_up else hard).append(f'a base with only {min(per)} farm sites{", outposts instead" if made_up else ""}')
     for _, x, y, _ in r.placed_lairs:
         if min(math.dist((x, y), s) for s in r.starts) < 600:
             hard.append('a lair within 600 of a base')
