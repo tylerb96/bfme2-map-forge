@@ -259,7 +259,8 @@ one). On *Auto* about one map in two gets them, where the land has such places; 
 *Balanced* and *Mirror* maps every base gets one at about the same distance from it, or no
 base does (so they are rarer there). Pick a number and that many are placed as far as the
 land allows, and the result says if fewer fitted (beside a route between the bases, when
-the places that mean something run out). *None*: no towers. (The towers by an uneven
+the places that mean something run out; on a small map a typed
+number may also stand a little nearer a base, never within 900, or further from the roads). *None*: no towers. (The towers by an uneven
 team's passes, under *Help for the smaller side*, come on top.)
 
 **Lair nests** - a nest is 2-5 lairs of the same creatures packed together (three most

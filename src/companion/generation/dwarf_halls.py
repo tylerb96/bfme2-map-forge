@@ -433,11 +433,14 @@ def furnish(m, t, objectives, seed):
         if stock:
             for s in (-1, 1):
                 for d in ((-20, 45) if kind in ('armoury', 'workshop') else (-40, 0, 40)):
-                    put(rng.choice(stock), at(at(p, d, h), s * rng.uniform(70, 95), side), side + (math.pi if s > 0 else 0),
-                        'DwarfShrines')
+                    q = at(at(p, d, h), s * rng.uniform(70, 95), side)
+                    name = rng.choice(stock)
+                    if not wet(q):                  # (a chamber by the lake: no wine vats standing in it)
+                        put(name, q, side + (math.pi if s > 0 else 0), 'DwarfShrines')
         if kit['torch']:
             for s in (-1, 1):
-                put(kit['torch'], at(at(p, 75, h), s * 100, side), h, 'Torches')
+                if not wet(at(at(p, 75, h), s * 100, side)):
+                    put(kit['torch'], at(at(p, 75, h), s * 100, side), h, 'Torches')
     # The dais: two flights of steps on every side, and the throne where nothing else stands on it.
     seat = t.masonry.get('dais')
     if seat:

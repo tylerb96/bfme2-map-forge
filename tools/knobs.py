@@ -121,8 +121,17 @@ def _water_facts(r, t):
             continue
         cx, cy = lk['center']
         yy, xx = np.indices(grid.shape)
-        inside = np.hypot(xx * 10 + 5 - cx, yy * 10 + 5 - cy) < lk['radius'] * .75
-        wet = inside & ((grid == 1) | (grid == 7))
+        away = np.hypot(xx * 10 + 5 - cx, yy * 10 + 5 - cy)
+        water = (grid == 1) | (grid == 7)
+        inside = away < lk['radius'] * .75
+        wet = inside & water
+        if lk.get('central') and 30 < wet.sum() < .1 * inside.sum():
+            # Roads may cut a great lake into pools round a dry middle, and only their shallow tips reach inside: then
+            # each pool as far as the lake's own radius (wm-lake-4p 2026-12-23: tips 66% deep, 4% of the disc; the
+            # pools 88%). No further: past it a neighbouring pool joins in.
+            from companion.generation.fastflood import flood
+            near = water & (away < lk['radius'])
+            wet = flood(near, [(int(r_), int(c_)) for r_, c_ in zip(*np.nonzero(wet))])
         if wet.sum() > 30:
             deep_shares.append(float((grid[wet] == 7).mean()))
     road_deep = 0
