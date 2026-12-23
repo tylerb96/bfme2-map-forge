@@ -1694,7 +1694,8 @@ def _is_underground(profile, options, seed):
         return options.realm == 'underground'
     # Auto stays on the surface when the player asked for something only the surface has: a delving has no
     # landmass, landform or surface water, so going below would quietly drop the choice.
-    if any(getattr(options, k, 'auto') not in ('auto', None) for k in ('landmass', 'landform', 'water')):
+    if any(v not in ('auto', None) for v in (getattr(options, 'landmass', 'auto'), getattr(options, 'landform', 'auto'),
+                                             getattr(options, 'water', 'auto'))):
         return False
     # Auto: the delvings lie under the mountains - likeliest under Moria and Erebor.
     chance = geo_odds.underground_chance(profile.origin, profile.weights)

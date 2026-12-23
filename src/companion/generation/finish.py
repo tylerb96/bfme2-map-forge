@@ -15,8 +15,7 @@ def _free(t, occupied, x, y):
     if (x, y) in occupied:
         return False
     rc = t.cell(x, y)
-    for mask, limit in (('track', .35), ('paint_track', .5)):
-        grid = getattr(t, mask, None)
+    for grid, limit in ((getattr(t, 'track', None), .35), (getattr(t, 'paint_track', None), .5)):
         if grid is not None and grid[rc] >= limit:
             return False
     return True

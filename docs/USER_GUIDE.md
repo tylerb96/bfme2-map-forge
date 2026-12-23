@@ -380,8 +380,8 @@ players meet there, over ground worth holding.
   same angle). If an exact copy lands on unusable ground it may shift slightly (up to
   200). A count that can't be shared evenly is rounded - the result says how many were
   left out.
-- *About 55-89*: every base (every team, in even-team games) usually gets the same kinds
-  of lair - about 85% of *Balanced* maps - each at a
+- *About 55-89*: every base (every team, in even-team games) often gets the same kinds
+  of lair (more *Balanced* maps than not; *Mirror* always does) - each at a
   similar distance, though not in the same places. The count is rounded to whole sets
   for this (one of each kind per base), so it can be a little more or less than usual.
   Lair nests are left out of these maps.
