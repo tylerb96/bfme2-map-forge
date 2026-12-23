@@ -518,6 +518,20 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             width, height = height, width
     width = width or size
     height = height or size
+
+    def resized(scale, grow=False):
+        """(scale, whether that scale makes a different map) for a resize. A size held at its floor (the least for
+        its bases, the islands' or a coast's need) built the same land again from the same seed: ~30-60 s for
+        nothing, 22% of resizes (local/scratch/retries, 2026-12-22). Growing steps on as those rebuilds did, until
+        the size moves or reaches the old size; when nothing moves, the caller carries on with the scale it ends
+        at - the map its rebuild would have made."""
+        while True:
+            if (options.map_size == 'auto' and not width_given and not below
+                    and max(least, island_need, coast_need, int(round(unscaled * scale / 10) * 10)) != size):
+                return scale, True
+            if not grow or scale >= 1.0:
+                return scale, False
+            scale = min(1.0, scale * FARM_GROW)
     title = naming.generate_title(profile.weights, seed=seed)
 
     m = blank.create(width=width, height=height, title=title, player_count=player_count,
@@ -695,13 +709,19 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if options.map_size == 'auto' and not width_given and size_scale < 1.0 and _water_short(t, options.water, land_kind):
             # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
             # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
-            raise _Resize(min(1.0, size_scale * FARM_GROW))
+            again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+            if moves:
+                raise _Resize(again)
+            size_scale, settle = again, False
         if settle and options.map_size == 'auto' and not width_given:
             # Sized by its land: the first guess put right once by the land this map actually has (its water,
             # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
             ratio = playable_land(t) / (land_target(player_count) * player_count)
             if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
-                raise _Resize(size_scale * min(1.5, max(.6, ratio ** -.5)))
+                again, moves = resized(size_scale * min(1.5, max(.6, ratio ** -.5)))
+                if moves:
+                    raise _Resize(again)
+                size_scale = again
 
     surface_falls, fall_areas, fall_streams = [], [], []
     if not below:
@@ -736,7 +756,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             and not width_given and size_scale < 1.0):
         # Sized by its land and a base came out short of its farms (a 4v4 coast: 4 of 6): the map grows a step and
         # is made again, up to its old size - a smaller map never costs a base its farm floor.
-        raise _Resize(min(1.0, size_scale * FARM_GROW))
+        again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+        if moves:
+            raise _Resize(again)
+        size_scale = again
     if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
                         f'map size, or less impassable rock, fits more.')
