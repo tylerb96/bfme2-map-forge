@@ -33,11 +33,13 @@ MOODS = {
 }
 
 
+SNOWY = .005        # this share of the map's ground under snow is enough for falling snow
 ORDINARY = ('clear', 'haze', 'dusk', 'rain', 'snow')
 
 
-def choose(weights, option, seed):
-    """The mood: a preset name, or 'sun:<name>' for a Mordor sun."""
+def choose(weights, option, seed, snowy=True):
+    """The mood: a preset name, or 'sun:<name>' for a Mordor sun. `snowy`: the map has snow on its ground; without
+    it Auto never draws falling snow (it fell on summer grass: 6 of 36 survey maps, 2026-12-24)."""
     rng = random.Random(seed + 1300)
     if option == 'shadow':
         # The Shadow of Mordor: one of Mordor's own suns, not always the same.
@@ -60,6 +62,8 @@ def choose(weights, option, seed):
             for mood in ORDINARY:
                 if mood not in have:
                     pool[mood] = pool.get(mood, 0.0) + share * floor
+    if not snowy and len(pool) > 1:
+        pool.pop('snow', None)
     moods = list(pool)
     return odds.draw('mood', moods, [pool[k] for k in moods], rng)
 

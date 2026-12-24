@@ -199,7 +199,7 @@ ECOLOGIES = {
     'fornost': Ecology(
         textures=dict(bed='RocksMud05', shore='DirtHarlindon02', grass='GrassBrownLands08', grass_alt='GrassBrownLands07',
                       grass_lush='GrassHarlindon06', litter='GrassOldForest02', dirt='DirtHarlindon02',
-                      track='DirtHarlindon02', rock='RockIronHills05', snow=None, cliff='CliffEttenmoors01'),
+                      track='DirtHarlindon02', rock='RockEttenmoors01', snow=None, cliff='CliffEttenmoors01'),
         canopy=[['TreeOldForest02', 'TreeDiospyros2', 'TreeOldForest03'], _GENERIC_TREES_CONIFER],
         margin_trees=['TreeDead01', 'TreeShire02'], edge_shrubs=['OldForestShrub08', 'EttenmoorsShrub01', 'OptBushLG06'],
         under_shrubs=['OldForestShrub04'], ground_cover=['Fern01'], meadow=['OptGrass09', 'EttenmoorsShrub02', 'OptGrass04'],

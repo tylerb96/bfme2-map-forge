@@ -423,7 +423,8 @@ FOOTPRINT = {
     'DolGulTower2b': (-29, -29, 29, 29, 131), 'DolGulTower3': (-27, -27, 27, 27, 106),
     'DolGulWall01': (-43, -15, 43, 15, 118), 'DolGulWall02': (-44, -16, 45, 15, 118),
     'DragonBones': (-94, -95, 46, 96, 18), 'DragonsTreasure': (-34, -44, 47, 29, 18),
-    'DurinsTower01': (-31, -30, 30, 30, 104), 'DwarvenBuilding02': (-69, -64, 60, 50, 69),
+    'DurinsTower01': (-31, -30, 30, 30, 104), 'DwarvenBuilding01P': (-84, -123, 67, 109, 92),
+    'DwarvenBuilding02': (-69, -64, 60, 50, 69),
     'DwarvenBuilding02P': (-67, -37, 49, 47, 66), 'DwarvenBuilding03P': (-47, -57, 49, 25, 61),
     'DwarvenHearth': (-27, -27, 27, 27, 34), 'DwarvenStatue': (-15, -10, 35, 25, 73),
     'DwarvishRuinSnow01': (-34, -31, 9, 31, 60), 'DwarvishRuinSnow02': (-30, -10, 30, 10, 18),
@@ -760,6 +761,14 @@ def seat(t, template, x, y, angle, scale=1.0):
     if high - low > max(BURY_MIN, BURY_SHARE * height):
         return None
     return -round(float(centre - low), 1)
+
+
+def along(template, direction):
+    """The angle that lays the piece's long side along `direction`: the wall pieces are modelled along their own y
+    (a hold's walls stood out from the outpost like spokes, seen 2026-12-24)."""
+    import math
+    x0, y0, x1, y1, _ = FOOTPRINT.get(template, (-1, -1, 1, 1, 0))
+    return direction if x1 - x0 >= y1 - y0 else direction - math.pi / 2
 
 
 class Occupied:

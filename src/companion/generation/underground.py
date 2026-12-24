@@ -1970,7 +1970,7 @@ KIND_PALETTE = {
                   track='RugErebor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffErebor03'),
     # filth and black rock: Mordor dirt and mud, Morgul rock
     'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='RocksMordorMud01',
-                   grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor05', dirt='DirtMordor01',
+                   grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor01', dirt='DirtMordor01',
                    track='DirtMordor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffMordor05'),
     # bare living rock: mud, Iron Hills dirt and rock, wet sand by the water
     'natural': dict(bed='RocksMud05', shore='SandType3Wet', grass='DirtIronHills01', grass_alt='RocksMud05',
@@ -2017,10 +2017,15 @@ def paint_labels(t, eco, seed):
     labels[mid > .15] = ri['grass_alt']
     labels[(mid < -.25) & (fine > 0)] = ri['grass_lush']
     labels[(t.track > .35 + .1 * fine)] = ri['track']
+    bare = getattr(t, 'delving', None) in ('goblin', 'natural')
+    worn = fbm(t.x, t.y, scale=130, seed=seed + 983, octaves=4) if bare else None
     for k_, (sx_, sy_) in enumerate(t.starts):                  # paved yards round each fortress, each its own
         yard = (getattr(t, 'yards', None) or [430.0] * len(t.starts))[k_]
         (rs, cs), d = t.window(sx_, sy_, yard + 160)
-        labels[rs, cs][d < yard + 110 * mid[rs, cs] + 50 * fine[rs, cs]] = ri['field']
+        reach = yard + 110 * mid[rs, cs] + 50 * fine[rs, cs]
+        if worn is not None:             # a bare cave has no paving: trodden ground, fraying out into the floor
+            reach = yard * .5 + 210 * mid[rs, cs] + 170 * worn[rs, cs]
+        labels[rs, cs][d < reach] = ri['field']
     center, great = t.great_hall
     if getattr(t, 'masonry', None):
         from companion.generation import dwarf_halls
@@ -2034,7 +2039,8 @@ def paint_labels(t, eco, seed):
         v_ = -(t.x - center[0]) * math.sin(a_) + (t.y - center[1]) * math.cos(a_)
         hall = np.maximum(np.maximum(np.abs(u_), np.abs(v_)), (np.abs(u_) + np.abs(v_)) / math.sqrt(2)) < great * .72
     else:
-        hall = np.hypot(t.x - center[0], t.y - center[1]) < great * (.75 + .1 * fine)
+        hall = np.hypot(t.x - center[0], t.y - center[1]) < great * (
+            .75 + .1 * fine if worn is None else .45 + .4 * mid + .35 * worn)
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
     labels[t.rock] = ri['rock']
     labels[t.slope > .8] = ri['cliff']

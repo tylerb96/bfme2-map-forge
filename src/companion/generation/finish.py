@@ -64,6 +64,7 @@ def clear_paths(t, objs):
 
 FLAG_ROOM = 100.0       # the ground an army needs round a capture flag ...
 FLAG_OPEN = .9          # ... and how much of it must be open; EA's own flags: .87 at the least, nearly all above .95
+PORT_OPEN = .4          # (a port's flag has the shore beside it)
 
 
 def open_flags(t, objs, starts):
@@ -87,25 +88,32 @@ def open_flags(t, objs, starts):
             for r, n in ((0, 1), (30, 6), (60, 10), (FLAG_ROOM, 16)) for k in range(n)]
     ex, ey = t.extent
 
-    def room(x, y):
+    def room(x, y, ground):
         good = 0
         for dx, dy in ring:
             p = (x + dx, y + dy)
-            good += 0 < p[0] < ex and 0 < p[1] < ey and bool(reached[t.cell(*p)]) and p not in solid
-        return good / len(ring) if reached[t.cell(x, y)] and (x, y) not in solid else 0.0
+            good += 0 < p[0] < ex and 0 < p[1] < ey and bool(ground[t.cell(*p)]) and p not in solid
+        return good / len(ring) if ground[t.cell(x, y)] and (x, y) not in solid else 0.0
     moved = 0
-    sites = [o for o in objs if o['template'] in LINKED and o['template'] != 'ShipWright']
+    sites = [o for o in objs if o['template'] in LINKED]
     for f in flags:
         near = min(sites, key=lambda o: math.dist((o['x'], o['y']), (f['x'], f['y'])), default=None)
         if near is None or math.dist((near['x'], near['y']), (f['x'], f['y'])) > 200:
             continue
-        now = room(f['x'], f['y'])
-        if now >= FLAG_OPEN:
-            continue
         far = LINKED[near['template']][0]
         a0 = math.atan2(f['y'] - near['y'], f['x'] - near['x'])
-        best = max(((room(near['x'] + d * math.cos(a0 + k * math.tau / 24), near['y'] + d * math.sin(a0 + k * math.tau / 24)),
-                     -abs(d - far), -min(k, 24 - k), d, a0 + k * math.tau / 24) for d in (far, far + 25) for k in range(24)))
+        for ground in (reached, walk):           # (an island's site is reached by ship: judged on its own ground)
+            now = room(f['x'], f['y'], ground)
+            if now >= (PORT_OPEN if near['template'] == 'ShipWright' else FLAG_OPEN):
+                break
+            best = max(((room(near['x'] + d * math.cos(a0 + k * math.tau / 24),
+                              near['y'] + d * math.sin(a0 + k * math.tau / 24), ground),
+                         -abs(d - far), -min(k, 24 - k), d, a0 + k * math.tau / 24)
+                        for d in (far, far + 25) for k in range(24)))
+            if best[0] > 0:
+                break
+        if now >= (PORT_OPEN if near['template'] == 'ShipWright' else FLAG_OPEN):
+            continue
         if best[0] > now + .03:
             f['x'], f['y'] = near['x'] + best[3] * math.cos(best[4]), near['y'] + best[3] * math.sin(best[4])
             moved += 1

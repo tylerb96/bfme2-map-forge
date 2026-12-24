@@ -806,12 +806,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Objectives: lairs and capturable sites, on usable ground only --------------------------
     farm_points = [(x, y) for x, y, _ in farms]
 
+    walked = None if below or land_kind in ISLAND_OUTPOST_KINDS else capturable_sites.walked(t, starts)
+
     def accept(x, y):
         if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):
             return False                       # a turned copy off the map (stress 2000: 5 crashes on an empty window)
         r, c = t.cell(x, y)
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
+        if walked is not None and not walked[r, c]:
+            return False                       # land no army can walk to (a signal fire past an uncrossable river)
         rock = getattr(t, 'rock', None)
         near = 15 if getattr(t, 'masonry', None) else 9          # (a dwarf hall's wall pieces stand out from the rock)
         if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
@@ -1162,7 +1166,6 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # hand a base's outpost to its neighbour where its own ground had no room (inspect1.png: base 0 had
         # none, base 3 two); a base short of its share looks further out on its own, never takes another's.
         from collections import Counter
-        from mapworkshop.mapkit.sites import FLAG
 
         def nearest(x, y):
             return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
@@ -1182,14 +1185,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 short_s[k] -= 1
                 moved.append(site)
         if moved:
-            gone = [(x, y) for _, x, y, *_ in moved]
-            objs = m.objects()
-            drop = set()
-            for idx, o in enumerate(objs):
-                for gx, gy in gone:
-                    if (o['template'] in want and math.dist((o['x'], o['y']), (gx, gy)) < 2) or                                 (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260):
-                        drop.add(idx)
-            m.set_objects([o for idx, o in enumerate(objs) if idx not in drop])
+            m.set_objects(capturable_sites.without_sites(m.objects(), [site[:3] for site in moved]))
             placed_sites = [s_ for s_ in placed_sites if s_ not in moved]
         placed_sites = [(k, x, y, nearest(x, y)) for k, x, y, *_ in placed_sites]
         for i in range(player_count):
@@ -1233,10 +1229,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 if not more:
                     continue
                 gx, gy = own[i]
-                objs = m.objects()
-                m.set_objects([o for o in objs if not (
-                    (o['template'] == kind and math.dist((o['x'], o['y']), (gx, gy)) < 2)
-                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260))])
+                m.set_objects(capturable_sites.without_sites(m.objects(), [(kind, gx, gy)]))
                 placed_sites = [s_ for s_ in placed_sites if not (s_[0] == kind and s_[1] == gx and s_[2] == gy)]
                 placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
     if island_outposts:
@@ -1558,7 +1551,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
     else:
-        mood = atmosphere.choose(profile.weights, options.atmosphere, seed)
+        white = [i for i, name in enumerate(eco.textures) if 'snow' in (name or '').lower()]
+        mood = atmosphere.choose(profile.weights, options.atmosphere, seed,
+                                 snowy=bool(white) and float(np.isin(labels, white).mean()) >= atmosphere.SNOWY)
         ini += atmosphere.apply(m, t, mood)
         veg['ambience'] = ambience.populate(m, t, profile.weights, forest, places, mood, seed)
     atmosphere.full_light(m)

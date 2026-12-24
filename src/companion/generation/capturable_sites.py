@@ -19,7 +19,7 @@ then reported as placed fewer than requested, not a hard error.
 import math
 import random
 
-from mapworkshop.mapkit.sites import LINKED, neutral_site, shipwright
+from mapworkshop.mapkit.sites import FLAG, LINKED, flag_position, neutral_site, shipwright
 
 from companion.biomes import asset_rules
 from companion.generation import fair_placement, guardrails, lairs
@@ -40,6 +40,34 @@ SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag dist
 # (2026-12-10). Preferred, not required - a crowded map still gets all its sites.
 SAME_KIND_APART = 600.0
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
+
+
+def walked(t, starts):
+    """The cells an army can walk to from the bases, fords and the routes' own crossings (bridges come later) counted
+    as walkable; None where no base stands on walkable ground."""
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    reached = flood(walk | (t.corridor_dist < 40), [t.cell(x, y) for x, y in starts])
+    return reached if reached.any() else None
+
+
+def without_sites(objs, gone):
+    """The objects without the sites `gone` ((kind, x, y) each) and their own flags: the flag at the spot the site's
+    flag is set down on (every flag within 260 went before, a neighbour's too - 2 of 310 sites on 41 survey maps had
+    no flag left, so nobody could take them)."""
+    flags = [i for i, o in enumerate(objs) if o['template'] == FLAG]
+    drop = set()
+    for kind, x, y in gone:
+        for i, o in enumerate(objs):
+            if o['template'] != kind or math.dist((o['x'], o['y']), (x, y)) >= 2:
+                continue
+            spot = flag_position(kind, o['x'], o['y'], float(o.get('angle') or 0.0))
+            drop.add(i)
+            drop.update(f for f in flags if math.dist((objs[f]['x'], objs[f]['y']), spot) < 6)
+    return [o for i, o in enumerate(objs) if i not in drop]
 
 
 def is_random(value) -> bool:

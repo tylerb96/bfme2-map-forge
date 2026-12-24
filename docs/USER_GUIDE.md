@@ -444,6 +444,8 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **Rock between the sides.** On a team map the mountain spurs and the ridge with passes run between the two
   teams, not between teammates - also on uneven teams and below Balanced, where the ridge couldn't be made
   before.
+- **Falling snow.** Left on Auto, snow falls only on a map with snow on its ground. Pick *Snow* yourself and it falls
+  anywhere.
 - **Snow.** Snow lies a set height above the bases' own ground, so how snowy a map is follows its region, not
   how high the land happened to be drawn: snow on the Ettenmoors' rises, Moria's mountains snow-topped, Erebor
   green with snow only on the highest crags, as on EA's own maps. It lies on peaks, rims and slopes: a broad flat

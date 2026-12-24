@@ -114,11 +114,13 @@ KITS = {
         monument=['MBMMStatue1'], battle=['Skeleton', 'CartWreck', 'CatapultWreck01', 'BrokenDoor', 'DragonBones'],
         road='MinasMorgulRoad01', trail='FtprintsDrk'),
     'moria': dict(
-        settlement=dict(houses=['DwarvenBuilding03', 'DwarvenBuilding01', 'DwarvenBuilding02'], fences=[],
+        settlement=dict(houses=['DwarvenBuilding03P', 'DwarvenBuilding01P', 'DwarvenBuilding02P'],   # (without the P: the same houses in ruins)
+                        fences=[],
                         clutter=['EreborCart01', 'EreborCart03', 'Barrel', 'TimberPile01'], animals=[], fire=['FirePit'], fields=False),
         rates=dict(settlement=.25, camp=.2, ruin=1.4, monument=.5, battlefield=.2),
         camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['Barrel', 'TimberPile01']),
-        ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvishRuinSnow01'],
+        ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvishRuinSnow01',
+                        'DwarvenBuilding01', 'DwarvenBuilding03'],
                   rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'DwarvishRuinSnow06']),
         monument=['SnowyStatue01', 'SnowyStatue02', 'SnowyStatue03'],
         battle=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'CartWreck'],
@@ -150,12 +152,13 @@ KITS = {
         monument=['FornostBrokenStatue3', 'FornostBrokenStatue1', 'Urn01'],
         battle=['Skeleton', 'CartWreck', 'BrokenFurniture', 'CatapultWreck01'], road='FornostRoad02', trail='FtprintsDrk02'),
     'erebor': dict(
-        settlement=dict(houses=['DwarvenBuilding01', 'DwarvenBuilding02', 'DwarvenBuilding03'], fences=[],
+        settlement=dict(houses=['DwarvenBuilding01P', 'DwarvenBuilding02P', 'DwarvenBuilding03P'], fences=[],
                         clutter=['EreborCart01', 'EreborCart03', 'Barrel', 'TimberPile01'],
                         animals=['Pig'], fire=['EreborBBQ01', 'FirePit'], fields=False),
         rates=dict(settlement=.6, camp=.3, ruin=.8, monument=.5, battlefield=.4),
         camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['EreborCart02', 'Barrel']),
-        ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04'],
+        ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvenBuilding01',
+                        'DwarvenBuilding03'],
                   rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'DwarvishRuinSnow06']),
         monument=['SnowyStatue01', 'SnowyStatue02'], battle=['Skeleton', 'DragonBones', 'CartWreck'],
         road='EreborRoad01', trail='Footprints'),
@@ -593,7 +596,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         fire = _installed(spec.get('fire', []))
         if fire:
             b.put(_pick(rng, fire), x0, y0, 'Camp', radius=20)
-        n = rng.randint(2, 5)
+        n = rng.randint(3, 6)
         a0 = rng.random() * math.tau
         for k in range(n):
             a = a0 + k * math.tau / n + rng.uniform(-.25, .25)
@@ -729,10 +732,18 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         cx, cy = pts[len(pts) // 2]
         fought.append((cx, cy))
         b = _Builder(m, t, blocked, rng, seed)
-        for _ in range(rng.randint(10, 22)):
-            p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + int(rng.gauss(0, 5))))]
-            a, rr = rng.random() * math.tau, abs(rng.gauss(0, 170)) + 140
-            b.put(_pick(rng, debris), p[0] + rr * math.cos(a), p[1] + rr * math.sin(a), 'Battlefield', radius=14, max_slope=.5)
+        # Where the lines met: a few knots of wreckage beside the road, thick in the middle and thinning out, the big
+        # wrecks at their hearts. (Ten to twenty small things over 800 by 500 of grass were nothing to see: visual
+        # survey, 2026-12-24.)
+        wrecks = [d for d in debris if re.search('Wreck|DragonBones|GiantSkull', d)] or debris
+        for _ in range(rng.randint(2, 4)):
+            p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + rng.randint(-4, 4)))]
+            a, rr = rng.random() * math.tau, rng.uniform(170, 290)
+            kx, ky = p[0] + rr * math.cos(a), p[1] + rr * math.sin(a)
+            b.put(_pick(rng, wrecks), kx, ky, 'Battlefield', radius=26, max_slope=.5)
+            for _ in range(rng.randint(5, 10)):
+                a, rr = rng.random() * math.tau, 34 + abs(rng.gauss(0, 48))
+                b.put(b.few(_pick(rng, debris)), kx + rr * math.cos(a), ky + rr * math.sin(a), 'Battlefield', radius=11, max_slope=.5)
         if b.count:
             report['battlefield'] += 1
             places.append(('battlefield', cx, cy))
@@ -995,6 +1006,7 @@ def distance_to_blocked(walk):
     return distance_to(~walk) if (~walk).any() else np.full(walk.shape, 1e6)
 
 
+MARSH_WIDE, MARSH_SHARE = 300.0, .22     # marsh ground is a marsh where this share of the land that far round is
 MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a marsh island is all marsh)
 
 
@@ -1032,6 +1044,10 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     from companion.generation import habitat
     from mapworkshop.mapkit.relief import distance_to
     wet = habitat.marsh(t)
+    # (a real marsh, not the low strip along any river's bank: paving stopped 250 short of every ordinary ford, a road
+    # ending in a field - traced on two maps, 2026-12-24)
+    if wet.any():
+        wet = wet & (habitat._box_share(wet, int(MARSH_WIDE / CELL)) > MARSH_SHARE)
     boggy = (distance_to(wet) * CELL < MARSH_ROAD_GAP) if wet.any() else None
     for i, line in enumerate(lines):
         if use_road:
@@ -1186,8 +1202,9 @@ def pass_ruins(m, t, eco_shares, blocked, seed):
                 x = px + side * d * nx + f * math.cos(a)
                 y = py + side * d * ny + f * math.sin(a)
                 # Wall lengths run across the way's line, like the wall it was.
-                b.put(rng.choice(main), x, y, 'Ruins', radius=55, angle=a + math.pi / 2 + rng.uniform(-.25, .25),
-                      max_slope=.8)
+                piece = rng.choice(main)
+                b.put(piece, x, y, 'Ruins', radius=55, max_slope=.8,
+                      angle=asset_rules.along(piece, a + math.pi / 2) + rng.uniform(-.25, .25))
             if rubble:
                 for k in range(rng.randint(1, 3)):
                     d = half + rng.uniform(10, 60)

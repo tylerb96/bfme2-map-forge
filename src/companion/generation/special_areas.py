@@ -11,7 +11,7 @@ import random
 import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
-from mapworkshop.mapkit.sites import FLAG, flag_position, neutral_site
+from mapworkshop.mapkit.sites import neutral_site
 
 from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
@@ -25,11 +25,10 @@ def _lift(t):
 
 
 def _remove_site(m, kind, x, y):
-    """Take a site and its own flag off the map (the flag where neutral_site put it)."""
-    fx, fy = flag_position(kind, x, y, 0.0)
+    """Take a site and its own flag off the map."""
+    from companion.generation.capturable_sites import without_sites
     objs = m.objects()
-    keep = [o for o in objs if not ((o['template'] == kind and math.dist((o['x'], o['y']), (x, y)) < 2)
-                                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (fx, fy)) < 6))]
+    keep = without_sites(objs, [(kind, x, y)])
     m.set_objects(keep)
     return len(objs) - len(keep)
 
@@ -72,14 +71,15 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
             r0, c0 = t.cell(x, y)
             ruins = _installed(HOLD_RUINS)
             if ruins and lift[r0, c0] > 12 and rng.random() < .7:
-                # a broken ring of old walls round the outpost, gaps left for the ways in
+                # a broken ring of old walls round the outpost, always two wide ways in (its flag is taken on foot)
                 start = rng.random() * math.tau
-                pieces = rng.randint(6, 8)
+                pieces = 6
+                ways_in = {0, rng.choice((2, 3, 4))}
                 for k in range(pieces):
-                    if rng.random() < .25:
+                    if k in ways_in or rng.random() < .12:
                         continue                                    # a gap
-                    a = start + k / pieces * math.tau + rng.uniform(-.15, .15)
-                    d = rng.uniform(150, 200)
+                    a = start + k / pieces * math.tau + rng.uniform(-.08, .08)
+                    d = rng.uniform(190, 215)
                     px, py = x + d * math.cos(a), y + d * math.sin(a)
                     r, c = t.cell(px, py)
                     if t.water[r, c] or t.slope[r, c] > .5:
@@ -88,10 +88,11 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
                     if t.corridor_dist[r, c] < CORRIDOR_HALF + 30:
                         continue                                    # never on a route
                     tpl = rng.choice(ruins)
-                    z = asset_rules.seat(t, tpl, px, py, a + math.pi / 2)     # sunk to the ground, never hanging
+                    turn = asset_rules.along(tpl, a + math.pi / 2)            # its length round the ring
+                    z = asset_rules.seat(t, tpl, px, py, turn)                # sunk to the ground, never hanging
                     if z is None:
                         continue
-                    add_object(m, tpl, px, py, a + math.pi / 2, layer='HoldRuins', z=z)
+                    add_object(m, tpl, px, py, turn, layer='HoldRuins', z=z)
                 report['holds'] += 1
         out.append(site)
     return out, report
