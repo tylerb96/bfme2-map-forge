@@ -307,6 +307,54 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
     return counts, shares
 
 
+FEW = 3                # of one kind of clutter about a place
+
+
+def _ring_walk(rng, x0, y0, r, start, length, step, wobble=.16):
+    """Points `step` apart along a fence line round a place, and the way it runs at each: [(x, y, angle)]. It bows in
+    and out as it goes, as fences follow the ground: on one radius they stood in an exact arc, like a compass had
+    drawn them (seen on every third village, 2026-12-24)."""
+    waves = [(rng.uniform(.5, 1.0) * wobble / k ** .7, k, rng.random() * math.tau) for k in (2, 3, 5)]
+    at = lambda a: r * (1 + sum(h * math.sin(k * a + p) for h, k, p in waves))
+    out, a, gone = [], start, 0.0
+    while gone < length:
+        q = at(a)
+        x, y = x0 + q * math.cos(a), y0 + q * math.sin(a)
+        b = a
+        while math.dist((x, y), (x0 + at(b) * math.cos(b), y0 + at(b) * math.sin(b))) < step:
+            b += .004
+        nx, ny = x0 + at(b) * math.cos(b), y0 + at(b) * math.sin(b)
+        out.append(((x + nx) / 2, (y + ny) / 2, math.atan2(ny - y, nx - x)))
+        a, gone = b, gone + step
+    return out
+
+
+def _wall_length(template):
+    """How long a stretch of straight wall is, or 0 for anything else."""
+    x0, y0, x1, y1, _ = asset_rules.FOOTPRINT.get(template, (0, 0, 1, 1, 0))
+    a, b = sorted((x1 - x0, y1 - y0))
+    return b if b > 100 and b > 5 * a else 0.0
+
+
+def _fallen_house(rng, b, x0, y0, walls, axis):
+    """What is left of a building's outer walls: stretches along the sides of one oblong, a side or two gone. The
+    kits list these 130-180 long walls with the rubble, and five to twelve of them were strewn at any angle and
+    through each other (seen 2026-12-24)."""
+    half = (rng.uniform(95, 125), rng.uniform(75, 100))
+    lost = set(rng.sample(range(4), rng.choice((1, 1, 2))))
+    for side in range(4):
+        if side in lost:
+            continue
+        wall = _pick(rng, walls)
+        x_, y_, x2, y2, _ = asset_rules.FOOTPRINT[wall]
+        out = axis + side * math.pi / 2                                 # from the middle to this side
+        run = out + math.pi / 2                                         # along it
+        slip = rng.uniform(-18, 18)                                     # broken at one end more than the other
+        d = half[side % 2]
+        b.put(wall, x0 + d * math.cos(out) + slip * math.cos(run), y0 + d * math.sin(out) + slip * math.sin(run),
+              'RuinRubble', radius=14, max_slope=.6, angle=run - (math.pi / 2 if y2 - y_ > x2 - x_ else 0.0))
+
+
 class _Builder:
     """Places one feature's objects with local spacing and ground checks."""
 
@@ -314,7 +362,14 @@ class _Builder:
         self.m, self.t, self.blocked, self.rng, self.seed = m, t, blocked, rng, seed
         self.placed = []          # (x, y, radius)
         self.count = 0
+        self.kinds = {}
         self.occupied = asset_rules.Occupied()      # the houses' and walls' own ground: no clutter inside them
+
+    def few(self, template):
+        """`template`, or None once FEW of it lie about this place (a kit with one kind of clutter set nine of the same
+        lamp in one elven yard, seen 2026-12-24)."""
+        self.kinds[template] = self.kinds.get(template, 0) + 1
+        return template if self.kinds[template] <= FEW else None
 
     def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None, scale=None):
         from mapworkshop.mapkit.blank import add_object
@@ -471,17 +526,16 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             fa = rng.random() * math.tau
             span = rng.uniform(1.6, 3.2)
             fr = rng.uniform(250, 290)
-            steps = int(span * fr / 32)
-            for k in range(steps):
-                a = fa + k * 32 / fr
-                if k == steps // 2:
+            line = _ring_walk(rng, x0, y0, fr, fa, span * fr, 32)
+            fence = _pick(rng, fences)                       # one hand built it; an odd panel mended
+            for k, (fx, fy, along) in enumerate(line):
+                if k == len(line) // 2:
                     continue   # a gate
-                b.put(_pick(rng, fences), x0 + fr * math.cos(a), y0 + fr * math.sin(a), 'HamletFences', radius=12,
-                      angle=a + math.pi / 2)
+                b.put(fence if rng.random() < .85 else _pick(rng, fences), fx, fy, 'HamletFences', radius=12, angle=along)
         clutter = _installed(spec.get('clutter', []))
         for _ in range(rng.randint(6, 12)):
             a, rr = rng.random() * math.tau, rng.uniform(30, 170)
-            b.put(_pick(rng, clutter), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'HamletClutter', radius=10)
+            b.put(b.few(_pick(rng, clutter)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'HamletClutter', radius=10)
         fire = _installed(spec.get('fire', []))
         if fire:
             b.put(_pick(rng, fire), x0 + rng.uniform(-30, 30), y0 + rng.uniform(-30, 30), 'HamletClutter', radius=15)
@@ -542,14 +596,18 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         fences = _installed(spec.get('fences', []))
         if fences:
             fa = rng.random() * math.tau
-            for k in range(rng.randint(6, 12)):
-                a = fa + k * 28 / 190
-                b.put(_pick(rng, fences), x0 + 190 * math.cos(a), y0 + 190 * math.sin(a), 'CampDefences', radius=10,
-                      angle=a + math.pi / 2)
+            # a line of one kind, each beside the last (a Barricade02d is 53 across: at 28 apart they stood in each
+            # other, a grid of spikes - seen 2026-12-24)
+            kind = _pick(rng, fences)
+            x_, y_, x2, y2, _ = asset_rules.FOOTPRINT.get(kind, (-14, -14, 14, 14, 0))
+            wide = max(x2 - x_, y2 - y_)
+            turn = 0.0 if x2 - x_ >= y2 - y_ else math.pi / 2      # its long side along the line
+            for fx, fy, along in _ring_walk(rng, x0, y0, 190, fa, rng.randint(6, 12) * 28, wide * 1.05):
+                b.put(kind, fx, fy, 'CampDefences', radius=wide * .4, angle=along + turn)
         clutter = _installed(spec.get('clutter', []))
         for _ in range(rng.randint(4, 9)):
             a, rr = rng.random() * math.tau, rng.uniform(30, 160)
-            b.put(_pick(rng, clutter), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Camp', radius=10)
+            b.put(b.few(_pick(rng, clutter)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Camp', radius=10)
         if b.count:
             worn_spots.append((x0, y0, 150.0))
             objectives.append((x0, y0, 230.0))
@@ -579,11 +637,17 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.flatten_pad(x0, y0, 130, 260)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
-        for k in range(rng.randint(1, 3)):
-            a, rr = rng.random() * math.tau, (0 if k == 0 else rng.uniform(70, 140))
-            b.put(_pick(rng, main), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Ruins', radius=45, max_slope=.6)
         rubble = _installed(spec.get('rubble', []))
-        for _ in range(rng.randint(5, 12)):
+        walls = [q for q in rubble if _wall_length(q)]
+        rubble = [q for q in rubble if q not in walls]
+        axis = rng.random() * math.tau
+        for k in range(rng.randint(1, 3)):
+            a, rr = rng.random() * math.tau, (0 if k == 0 else rng.uniform(150, 210) if walls else rng.uniform(70, 140))
+            b.put(_pick(rng, main), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Ruins', radius=45, max_slope=.6,
+                  angle=axis + rng.randrange(4) * math.pi / 2 if walls and k == 0 else None)
+        if walls:
+            _fallen_house(rng, b, x0, y0, walls, axis)
+        for _ in range(rng.randint(5, 12) if rubble else 0):
             a, rr = rng.random() * math.tau, rng.uniform(50, 200)
             b.put(_pick(rng, rubble), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'RuinRubble', radius=14, max_slope=.6)
         if b.count:
@@ -695,6 +759,8 @@ def _fields(t, rng, x0, y0, blocked, field_mask, b, kit):
 # Roads and trails ------------------------------------------------------------------------------
 
 ROAD_SEGMENT, TRAIL_SEGMENT = 115.0, 60.0
+ROAD_YARD = START_FLAT * .64      # a road's pieces stop this near a base, where its painted bed does (terrain.worn_from)
+ROAD_SCRAP = 180.0      # no stretch of paving shorter than this
 TRACK_STEEP = 1.0       # a road or trail decal stops where the ground is steeper than this
 
 
@@ -702,17 +768,22 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     """Chained road segments along `line`, ends shared like the retail maps,
     skipped through water, inside start plateaus and where `skip` (a mask) is set."""
     from mapworkshop.mapkit.roads import START, END
-    pts = resample(line, step)
+    def open_(p):
+        r = t.cell(*p)              # (no footprints or ruts draped down a cliff face: placement audit 2026-12-09)
+        return not (t.water[r] or t.start_dist[r] < ROAD_YARD or (skip is not None and skip[r]) or t.slope[r] > TRACK_STEEP)
+    # The open stretches first, then each cut into segments: cut first, a segment with one foot in a base's yard or a
+    # bog was dropped whole, so a road's paving ended up to 115 short of its painted bed - and short scraps of it lay
+    # between two gaps (seen on every paved map, 2026-12-24).
+    runs = [[]]
+    for p in resample(line, 10.0):
+        if open_(p):
+            runs[-1].append(p)
+        elif runs[-1]:
+            runs.append([])
     encoded = []
     k = 0
-    for a, b in zip(pts, pts[1:]):
-        ra, rb = t.cell(*a), t.cell(*b)
-        if t.water[ra] or t.water[rb] or t.start_dist[ra] < START_FLAT * .75 or t.start_dist[rb] < START_FLAT * .75:
-            continue
-        if skip is not None and (skip[ra] or skip[rb]):
-            continue
-        if max(t.slope[ra], t.slope[rb], t.slope[t.cell((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)]) > TRACK_STEEP:
-            continue            # no footprints or ruts draped down a cliff face (placement audit 2026-12-09)
+    for a, b in ((a, b) for run in runs if (len(run) - 1) * 10.0 >= min(ROAD_SCRAP, 2 * step)
+                 for pts in [resample(run, step)] for a, b in zip(pts, pts[1:])):
         if math.dist(a, b) < 5:
             continue
         k += 1

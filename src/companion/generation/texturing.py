@@ -76,8 +76,14 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     # trees off every route, is the fallback (underground, no roads asked for).
     track = getattr(t, 'paint_track', None)
     track = track if track is not None else t.track if t.track is not None else np.zeros(z.shape)
-    labels[(track > .22 + .12 * fine) & (track <= .4 + .1 * fine) & (slope < .5)] = ri['dirt']
-    labels[(track > .4 + .1 * fine) & (slope < .5)] = ri['track']
+    way = (track > .4 + .1 * fine) & (slope < .5)
+    # Its trodden verge, one cell wide along some stretches: taken from the path's own strength it was narrower than a
+    # cell and broke into pale dots, beads along every road (seen close up, 2026-12-24).
+    beside = np.zeros(way.shape, bool)
+    for a, b in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        beside |= np.roll(way, (a, b), (0, 1))
+    labels[beside & ~way & (mid > .08) & (slope < .5)] = ri['dirt']
+    labels[way] = ri['track']
 
     labels[slope > .42 + .1 * fine] = ri['rock']
     if eco.snowline is not None:

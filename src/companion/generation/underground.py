@@ -1969,8 +1969,8 @@ KIND_PALETTE = {
                   grass_lush='StoneErebor10', litter='StoneErebor12', field='StoneErebor12', dirt='DirtErebor01',
                   track='RugErebor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffErebor03'),
     # filth and black rock: Mordor dirt and mud, Morgul rock
-    'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='DirtMordor06',
-                   grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor05', dirt='DirtMinasMorgul01',
+    'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='RocksMordorMud01',
+                   grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor05', dirt='DirtMordor01',
                    track='DirtMordor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffMordor05'),
     # bare living rock: mud, Iron Hills dirt and rock, wet sand by the water
     'natural': dict(bed='RocksMud05', shore='SandType3Wet', grass='DirtIronHills01', grass_alt='RocksMud05',
@@ -1979,12 +1979,19 @@ KIND_PALETTE = {
 }
 
 
-def palette(eco, kind=None):
+# Mordor's burnt orange dirt was the second ground of every goblin cave, a quarter of the floor in hard-edged blotches
+# that read as lava (seen on every one, 2026-12-24): now and then it still is, a scorched cave.
+SCORCHED_ODDS = .15
+
+
+def palette(eco, kind=None, seed=0):
     """Swap the resolved ecology's terrain palette for the delving's own stone (KIND_PALETTE)."""
     from companion.biomes import ecology as ecology_module
     names, index = [], {}
     pal = dict(UNDERGROUND_PALETTE)
     pal.update(KIND_PALETTE.get(kind, {}))
+    if kind == 'goblin' and random.Random(seed + 9417).random() < SCORCHED_ODDS:
+        pal['grass_alt'] = 'DirtMordor06'
     for role in ecology_module.TEXTURE_ROLES:
         name = pal.get(role)
         if name and not ecology_module._installed_texture(name):

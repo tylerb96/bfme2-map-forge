@@ -833,7 +833,11 @@ def seat_rock(t, template, x, y, angle, scale=1.0):
     g = (t.z[r0, c0] * (1 - dr) * (1 - dc) + t.z[r0, c0 + 1] * (1 - dr) * dc + t.z[r0 + 1, c0] * dr * (1 - dc)
          + t.z[r0 + 1, c0 + 1] * dr * dc)
     base = float(_ground_at(t, x, y))
-    gap = float((base + under - g).max())
+    # A pillar, an arch or an outcrop open underneath stands on its feet: what is high above them on level ground isn't
+    # an edge that hangs. Judged by its whole underside, no ground suited it, and 12 kinds of 88 - every stone pillar -
+    # were always taken away (a "forest of stone pillars" with none in it, seen 2026-12-24).
+    feet = under <= under.min() + ROCK_HANG_MAX * min(scale, 1.0)
+    gap = float((base + under - g)[feet].max()) if _rock_open(template) else float((base + under - g).max())
     if gap <= HANG_OK:
         return 0.0
     deepest = float(np.quantile(base + top - g - ROCK_SHOW, 1 - ROCK_VISIBLE))     # (half of it still shows)
@@ -841,6 +845,14 @@ def seat_rock(t, template, x, y, angle, scale=1.0):
     if gap - sink > ROCK_HANG_MAX:
         return None
     return -round(sink, 1)
+
+
+def _rock_open(template):
+    """Whether a rock is open underneath: no seat (seat_rock) by its whole underside even on level ground."""
+    import numpy as np
+    _, under, top, _, _ = _rock_grids(template)
+    sink = max(0.0, min(float(under.max()) - 1.0, float(np.quantile(top - ROCK_SHOW, 1 - ROCK_VISIBLE))))
+    return float(under.max()) - sink > ROCK_HANG_MAX
 
 
 _ROCK_GRIDS = {}

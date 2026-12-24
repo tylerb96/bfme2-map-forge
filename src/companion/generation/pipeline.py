@@ -686,7 +686,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
                               funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout)
-        eco = underground.palette(eco, getattr(t, 'delving', None))
+        eco = underground.palette(eco, getattr(t, 'delving', None), seed)
     else:
         # a team pattern other than the arcs (team_layouts) leans away from the shapes built round the middle; below
         # Balanced the arcs a little too (owner 2026-12-10: team maps all "a central feature")
