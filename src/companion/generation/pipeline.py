@@ -25,6 +25,7 @@ from companion.generation import (fair_placement, landmass, pocket, ambience, at
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
+DEEP_WATER_ALPHA = (.8, .95)
 DEFAULT_CAMERA_HEIGHT = 650.0  # what this install's community maps store (Eastemnet, Trollshaws, Eastfarthing...); stock stores 300
 
 
@@ -1516,6 +1517,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         from mapworkshop.formats import sections
         env = sections.read(m, 'EnvironmentData')
         env['water_max_alpha_depth'] = WATER_OPAQUE_DEPTH
+        # ...and even deep water lets a little of its bed through, some waters clearer than others (EA: median .87, p10 .67)
+        env['deep_water_alpha'] = round(random.Random(seed + 7741).uniform(*DEEP_WATER_ALPHA), 2)
         sections.write(m, 'EnvironmentData', env)
 
         def height_at(px, py):
@@ -1535,7 +1538,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 pass
         if surface_falls:
             feature_report['falls'] = falls_mod.place(m, t, surface_falls, seed)
-        ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = No\nEnd\n'
+        # The water mirrors the sky and the shores: at High graphics the game blends it up to 80% towards its reflection,
+        # and with none it blends towards black - off from the first version until 2026-12-24 (owner: "the water look just
+        # really plain"), with a sky set over every map for it to mirror. On in 30 of EA's 32 multiplayer maps with water.
+        ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = Yes\nEnd\n'
     camera = float(options.camera_height or auto_camera(width, height))
     blank.set_world(m, cameraMaxHeight=camera)
     if below:
