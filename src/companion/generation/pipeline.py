@@ -1497,7 +1497,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # of their 64 maps' areas) or the near-still pond (.001). The sea keeps the moat's slow drift.
         sea = getattr(t, 'sea', None)
         has_sea = sea is not None and bool(np.asarray(sea).any())
-        blank.water_plane(m, 'Water', L, uv_speed=.035, shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D')
+        # Underground the game's own cave water: the pond's, mirroring a cave's dark roof, read as slabs of grey stone
+        # (engine pictures, 2026-12-24); this one is a murky green.
+        still = 'Wtr_MoatCave.W3D' if below else 'Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D'
+        blank.water_plane(m, 'Water', L, uv_speed=.035, shader=still)
         if fall_areas:
             # the falls' streams and tarns: water areas of their own, at the lips' heights (falls.py)
             from mapworkshop.formats.water import standing_water
@@ -1505,7 +1508,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             rows = [dict(id=1, name='Water', layer='Water', uv_speed=.035, additive=0, bump_texture='WaterRippleBump.tga',
                          sky_texture='SkyEnv.tga', points=[(-300, -300), (main[0] + 300, -300), (main[0] + 300, main[1] + 300),
                                                            (-300, main[1] + 300)], water_height=L,
-                         shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D', depth_colors='LUTDepthTint.tga')]
+                         shader=still, depth_colors='LUTDepthTint.tga')]
             for k, (name, points, area_h) in enumerate(fall_areas):
                 rows.append(dict(id=k + 2, name=name, layer='Water', uv_speed=.03, additive=0, bump_texture='WaterRippleBump.tga',
                                  sky_texture='SkyEnv.tga', points=[tuple(map(float, p)) for p in points], water_height=int(area_h),
