@@ -83,6 +83,17 @@ def light_rain():
         weather.PRESETS['snow'], particles=dict(weather.PRESETS['snow']['particles'], spacing=42, point=(3, 10)))
 
 
+def full_light(m):
+    """Switch on the game's overbright light. Its shaders double the light only when this value is above 1; the blank
+    map the toolkit starts from has 1.0, so until 2026-12-24 every map was lit at half strength: a clear day here (.60
+    on flat ground) was as dark as Helm's Deep at night (.55). 45 of EA's 46 maps have 2.0 (their median 1.32)."""
+    from mapworkshop.formats.lighting import decode, encode
+    chunk = m.chunk('GlobalLighting')
+    lighting = decode(chunk.data, chunk.version)
+    lighting['overbright_value'] = 2.0
+    chunk.data = encode(lighting, chunk.version)
+
+
 def apply(m, t, mood):
     """Apply the mood to the map; returns the map.ini text it needs."""
     from mapworkshop.mapkit import weather

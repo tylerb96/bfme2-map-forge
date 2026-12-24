@@ -96,5 +96,7 @@ def create(project_dir, *, title: str, width: int, height: int, players: int, re
     blank.starts(m, starts)
 
     project_dir.mkdir(parents=True, exist_ok=True)
+    from companion.generation import atmosphere
+    atmosphere.full_light(m)               # the toolkit's bare map is lit at half strength
     (project_dir / f'{name}.map').write_bytes(m.encode())
     return name

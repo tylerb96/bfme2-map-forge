@@ -1552,6 +1552,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         mood = atmosphere.choose(profile.weights, options.atmosphere, seed)
         ini += atmosphere.apply(m, t, mood)
         veg['ambience'] = ambience.populate(m, t, profile.weights, forest, places, mood, seed)
+    atmosphere.full_light(m)
     # Nothing snow-capped stands where the ground has no snow (asset_rules.SNOW_TWINS): after every placer, scenes included.
     from companion.biomes import asset_rules
     objs = m.objects()                    # read once for both (roadmap P1.C2)
