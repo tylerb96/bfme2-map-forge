@@ -126,7 +126,7 @@ def populate(m, t, weights, forest, places, mood, seed):
         for k in range(max(2, int(lake['radius'] / 120))):
             a = k / max(2, int(lake['radius'] / 120)) * math.tau + rng.random()
             p = (lx + math.cos(a) * lake['radius'] * .8, ly + math.sin(a) * lake['radius'] * .8)
-            if lake_sounds:
+            if lake_sounds and 0 < p[0] < ex and 0 < p[1] < ey:      # (a great lake may run off the map)
                 put(lake_sounds, [p])
                 taken.append(p)
 

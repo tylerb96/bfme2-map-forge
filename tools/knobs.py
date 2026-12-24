@@ -121,8 +121,17 @@ def _water_facts(r, t):
             continue
         cx, cy = lk['center']
         yy, xx = np.indices(grid.shape)
-        inside = np.hypot(xx * 10 + 5 - cx, yy * 10 + 5 - cy) < lk['radius'] * .75
-        wet = inside & ((grid == 1) | (grid == 7))
+        away = np.hypot(xx * 10 + 5 - cx, yy * 10 + 5 - cy)
+        water = (grid == 1) | (grid == 7)
+        inside = away < lk['radius'] * .75
+        wet = inside & water
+        if lk.get('central') and 30 < wet.sum() < .1 * inside.sum():
+            # Roads may cut a great lake into pools round a dry middle, and only their shallow tips reach inside: then
+            # each pool as far as the lake's own radius (wm-lake-4p 2026-12-23: tips 66% deep, 4% of the disc; the
+            # pools 88%). No further: past it a neighbouring pool joins in.
+            from companion.generation.fastflood import flood
+            near = water & (away < lk['radius'])
+            wet = flood(near, [(int(r_), int(c_)) for r_, c_ in zip(*np.nonzero(wet))])
         if wet.sum() > 30:
             deep_shares.append(float((grid[wet] == 7).mean()))
     road_deep = 0
@@ -317,6 +326,10 @@ CHECKS = [
     ('settlements & ruins: each slider only moves its own features, never down',
      [job(f's{v}', settlements=v) for v in (0, 100, 200, 300)] + [job(f'r{v}', ruins=v) for v in (0, 300)],
      lambda m: _sliders(m)),
+    ('signature places: More gives at least as many, None gives neither them nor a mountain hold',
+     [job(f'sig-{v}-{k}', spot=s, seed=4100 + k, signature=v, realm='surface') for v in ('auto', 'more', 'none')
+      for k, s in enumerate(('rohan', 'moria'))],
+     lambda m: _signature(m)),
     ('relief: changes roughness, not the landform',
      [job(f'relief-{v}', relief=v) for v in ('flat', 'rolling', 'hilly', 'mountainous')],
      lambda m: ('landform changed: ' + str({k: v['landform'] for k, v in m.items()}))
@@ -759,11 +772,23 @@ def _same_kinds(r, teams):
     return same([p for p in r.placed_sites if p[0] != 'ShipWright']), same(r.placed_lairs)
 
 
+def _signature(m):
+    n = {k: len(r['features'].get('signature') or []) for k, r in m.items()}
+    holds = {k: bool(r['features'].get('hold')) for k, r in m.items()}
+    for k in (0, 1):
+        if n[f'sig-none-{k}'] or holds[f'sig-none-{k}']:
+            return f'None left {n[f"sig-none-{k}"]} places, hold {holds[f"sig-none-{k}"]}'
+    more, auto = sum(n[f'sig-more-{k}'] for k in (0, 1)), sum(n[f'sig-auto-{k}'] for k in (0, 1))
+    return None if more >= max(auto, 2) else f'More gave {more} places on two maps, Auto {auto}'
+
+
 def _fair_kinds(m):
     odd_sites = [k for k, r in m.items() if not r['same_kinds'][0]]
     odd_lairs = [k for k, r in m.items() if not r['same_kinds'][1]]
-    # Balanced evens the kinds on about 85% of maps (the dial is the chance): one odd map of six is allowed.
-    if len(odd_sites) > 1 or len(odd_lairs) > 1:
+    # Balanced leans even, no more (owner 2026-12-23: variety over fairness). Measured on 60 maps of these six
+    # line-ups that day: lairs even on 31 (two teams 17 of 20, free-for-alls of 6 and 8 only 3 of 20), sites on 40.
+    # So about three odd lair maps of six are normal; five or more means the evening has broken.
+    if len(odd_sites) > 1 or len(odd_lairs) > 4:
         return f'different kinds per share - sites: {odd_sites}, lairs: {odd_lairs}'
     return None
 

@@ -279,7 +279,12 @@ def trench(land):
     floor = rng.uniform(350, 950)
     d = wander(land, seg_dist(land, pts), .55 * floor, 9341)
     reach = floor / 2 + .75 * depth / RAMP_SLOPE + 60           # past the banks either side, eased as a ramp
-    return wall(floor / 2 - d, -depth, kind, ramps_across(land, pts, 4, rng.randint(2, 4), reach)), \
+    # Its ends rise and close like a valley's head: cut off square, a wet one ended in a straight-sided wedge of water
+    # (FAULTS T-11). Past the map's edge they don't show.
+    end = np.minimum(np.hypot(land.x - pts[0][0], land.y - pts[0][1]), np.hypot(land.x - pts[-1][0], land.y - pts[-1][1]))
+    d = d + .5 * floor * (1 - smoothstep(0, 520, end))
+    return wall(floor / 2 - d, -depth, kind, ramps_across(land, pts, 4, rng.randint(2, 4), reach)) \
+        * (.3 + .7 * smoothstep(0, 520, end)), \
         dict(kind='trench', edge=kind, depth=round(depth), floor=round(floor))
 
 

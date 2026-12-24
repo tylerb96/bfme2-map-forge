@@ -92,6 +92,11 @@ OPTION_SCOPES = {
         'label': 'Roads',
         'reason': 'Surface roads and footpaths do not spawn in underground tunnels.',
     },
+    'signature': {
+        'scope': 'surface',
+        'label': 'Signature places',
+        'reason': 'Signature places and mountain holds are surface features (delvings have remarkable rooms of their own).',
+    },
     'settlements': {
         'scope': 'surface',
         'label': 'Settlements',
@@ -192,7 +197,7 @@ ROWS_LANDMASS_CLASH = ('coast', 'bay', 'isthmus', 'island_realm', 'inland_sea') 
 # if a future generator change adds underground landform/water/landmass/atmosphere support!).
 SURFACE_ONLY_PARAM_WATCHLIST = frozenset({
     'landform', 'landmass', 'water', 'waterform', 'river_choice',
-    'rock', 'relief', 'relief_scale', 'atmosphere', 'roads', 'forest',
+    'rock', 'relief', 'relief_scale', 'atmosphere', 'roads', 'signature', 'forest',
 })
 
 

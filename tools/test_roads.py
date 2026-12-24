@@ -103,7 +103,37 @@ def main():
           underground.check_bridges(steep, [(a, b)], river, 0) == ([], [(a, b)])
           and underground.seat_bridges(hump, x, y, [(a, b)], river & (hump < 99), ~river, 91.0, 0,
                                        below=False)[2] == [])
-    print(f'{10 - failed}/10 road and bridge tests passed')
+    # Drawn roads keep to ground an army can walk (owner 2026-12-23: a path ran through water too deep to ford).
+    from types import SimpleNamespace
+    from companion.generation import features
+
+    def land(ford):
+        n = 401
+        z = np.zeros((n, n))
+        water = np.zeros((n, n), bool)
+        water[:, 190:211] = True                               # a river 200 wide down the middle
+        deep = water.copy()
+        if ford is not None:
+            deep[ford - 12:ford + 13] = False                  # waded only here
+        return SimpleNamespace(z=z, slope=z, water=water, deep=deep, rock=None, deck=None, border=0,
+                               cell=lambda px, py: (min(n - 1, max(0, int(round(py / 10)))), min(n - 1, max(0, int(round(px / 10))))))
+    road = [(x, 2000.0) for x in range(300, 3701, 50)]
+
+    def drawn(ford, **kw):
+        t = land(ford)
+        walk = features._open_ground(t)
+        out = features._walkable_roads(t, [road], walk, **kw)
+        dry = all(walk[t.cell(*p)] for ln in out for p in terrain.resample(ln, 10.0))
+        return out, dry
+    near, dry1 = drawn(230)
+    check('a road planned over deep water steps aside to the ford close by',
+          len(near) == 1 and dry1 and math.dist(near[0][0], road[0]) < 60 and math.dist(near[0][-1], road[-1]) < 60)
+    far_, dry2 = drawn(390)
+    none, _ = drawn(None)
+    pieces, dry3 = drawn(None, pieces=True)
+    check('with no ford near it is not drawn, or only its dry parts',
+          far_ == [] and none == [] and dry2 and dry3 and len(pieces) == 2)
+    print(f'{12 - failed}/12 road and bridge tests passed')
     return 1 if failed else 0
 
 

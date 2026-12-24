@@ -779,6 +779,18 @@ def main():
                 check('Esc returns the 3D view to its tab', not page.eval_on_selector('#view-3d', 'e => e.classList.contains("full")'))
                 if shots:
                     page.screenshot(path=str(shots / 'result-3d.png'))
+            # (the engine buttons took the full-screen forging overlay's class while the engine started: 2026-12-23)
+            shape = page.evaluate('''() => ['view3d-live', 'view3d-test'].map((id) => {
+                const b = document.getElementById(id), was = b.className;
+                b.classList.remove('hidden'); b.classList.add('starting');
+                const s = getComputedStyle(b).position; b.className = was; return s; })''')
+            clash = [w for w in ("'busy', engineTest", "'busy', state", "classList.add('busy')")
+                     if w in (ROOT / 'src/companion/web/static/app.js').read_text(encoding='utf-8')]
+            check('a starting engine button stays a button, never a cover over the window',
+                  'fixed' not in shape and not clash, f'{shape} {clash}')
+            check('Test and AI battle wait until the engine picture is up',
+                  page.evaluate('() => { engineTestUi(); return document.getElementById("battle-start").disabled'
+                                ' && document.getElementById("view3d-test").disabled; }'))
             page.click('button.vtab[data-view="preview"]')
             check('back on the Plan tab the 3D view stops drawing', page.is_visible('#view-preview')
                   and not page.is_visible('#view-3d'))

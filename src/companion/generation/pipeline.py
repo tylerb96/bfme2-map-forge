@@ -59,6 +59,7 @@ class Options:
     camera_height: float | None = None  # None: by map size (auto_camera)
     shape: str = 'auto'             # internal for now (roadmap 0.9-d): auto (a rectangle by chance) | square
     underdog: str = 'auto'          # uneven teams - help for the smaller side: auto (as before) | none | some | lots
+    signature: str = 'auto'         # signature places and mountain holds: auto (by chance) | more | none
     base_layout: str = 'auto'       # where the bases stand (BASE_LAYOUTS): auto (by chance) | a free-for-all or team pattern
 
 
@@ -109,11 +110,12 @@ CORE_FARM_GAP = 2                # more apart than this between bases, on the fa
 LAND_PER_PLAYER = {2: 48600, 3: 36000, 4: 34000, 5: 32500, 6: 31500, 7: 27500, 8: 24000}
 LAND_SLACK = 1.4        # owner 2026-12-15: "Aim for about 1.3-1.5 times EA size" (with LAND_BAND)
 SIZE_TO_LAND = .8      # the first guess: the old Auto size times this (measured), then put right by the land made
-LAND_BAND = (.93, 1.07)  # land per player within this of the target: kept; else the map is made again at the right size
+LAND_BAND = (.85, 1.15)  # (owner 2026-12-23: wider, +/-7% spent a third of the forging on resizes) land per player within this of the target: kept; else the map is made again at the right size
 FEATURE_POWER = 1.0     # the land's features shrink as the map's side to this power (1: in step with it)
 COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs more to wander (knobs shore-coast-3p, 4p)
 COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
+BUILD_NEAR = .85         # the share of the ground round a base that must take a building (the game's own rule)
 GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
@@ -232,10 +234,9 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
     alt_seed = seed
     for k in range(tries):
-        # Clean, or - once it has had to try again - fair within GOOD_ENOUGH (a
-        # balance fault only: badness = the spread): keep it. Chasing the last
-        # few percent on big sea maps cost up to four full forges (~2 minutes).
-        if score <= 0 or (k > 0 and score <= GOOD_ENOUGH):
+        # Clean, or fair within GOOD_ENOUGH (a balance fault only: badness = the spread): keep it, the first try too
+        # (owner 2026-12-23). Chasing the last few percent on big sea maps cost up to four full forges (~2 minutes).
+        if score <= GOOD_ENOUGH:
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         _TRY[0] = k + 1
@@ -659,6 +660,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
 
     # Map flow: decided once the bases stand, before the land is built (its own dice; F1: classic).
     flow_kind = flow.choose(options.flow, seed, player_count, teams)
+    if options.rock == 'none' and options.flow in (None, '', 'auto') and flow_kind in ('two', 'three', 'passes', 'flanks'):
+        flow_kind = 'natural'       # those fronts are walls of rock: none where the player asked for none (stress 2026-12-23)
 
     _progress(0.03, 'Raising the land')
     # Landscape ---------------------------------------------------------------------------
@@ -732,6 +735,13 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             fall_areas, fall_streams = falls_mod.carve(t, surface_falls)
             t.refresh()
 
+    if not below:
+        # A dwarf hall in a mountain of its own, open to the land (mountain_hold.py): underground on a surface map
+        from companion.generation import mountain_hold
+        t.no_rock = options.rock == 'none'
+        mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
+                           mirrored=fold > 1 and mirror >= terrain.FOLD, want=options.signature)
+
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
     farms = economy.plan(t, starts, center, symmetric and mirror >= .95 and exact_bases, seed,
@@ -791,7 +801,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
         rock = getattr(t, 'rock', None)
-        if rock is not None and rock[max(0, r - 9):r + 10, max(0, c - 9):c + 10].any():
+        near = 15 if getattr(t, 'masonry', None) else 9          # (a dwarf hall's wall pieces stand out from the rock)
+        if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
             return False
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
             return False
@@ -1322,6 +1333,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     objectives = [(x, y, lairs.GUARD_RANGE.get(k, 250.0)) for k, x, y, _ in placed_lairs]
     objectives += [(x, y, 190.0) for k, x, y, *_ in placed_sites]
     worn = [(x, y, 270.0) for x, y in starts] + [(x, y, 85.0) for _, x, y, *_ in placed_lairs + placed_sites]
+    if not below:
+        objectives += mountain_hold.circles(t)          # (no hamlet or ruin on its slopes; the woods come later)
     hard, soft = vegetation.masks(t, farms, objectives, builds=True)
     field_mask = np.zeros(t.z.shape, bool)
     area_factor = (width * height) / (500.0 * 500.0)
@@ -1361,6 +1374,18 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                        places, starts, amount)
             objectives += [(x, y, r + 40) for _, x, y, r in placed_scenes]
             feature_report['scenes'] = scene_report
+
+        if t.hold:
+            feature_report['hold'] = sum(mountain_hold.furnish(m, t, seed).values())
+
+        # The place the map is remembered by (signatures.py); before the scenes' leftovers and the woods
+        from companion.generation import signatures
+        signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
+                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
+                                 want=options.signature)
+        objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        if signs:
+            feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]
 
         # Landmarks (generation/landmarks.py): now and then a recognisable piece where the map has the spot for it -
         # the famous ones very rarely. Vegetation keeps clear of them.
@@ -1434,6 +1459,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             feature_report['bridges'] = underground.place_bridges(m, t)
         # Textures and vegetation
         hard, soft = vegetation.masks(t, farms, objectives)
+        if t.hold:
+            hard, soft = hard | t.hold['inside'], soft | t.hold['inside']      # nothing grows on its stone floors
         hard |= field_mask | (t.track > .5)
         soft |= field_mask
         forest = vegetation.forest_field(t, eco, hard, seed)
@@ -1524,7 +1551,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
     from companion.generation import finish
     objs, feature_report['paths_cleared'] = finish.clear_paths(t, objs)
-    feature_report['rocks_seated'] = finish.seat_rocks(m, t, objs, dirty=bool(feature_report['paths_cleared']))
+    feature_report['flags_turned'] = finish.open_flags(t, objs, starts)
+    feature_report['rocks_seated'] = finish.seat_rocks(
+        m, t, objs, dirty=bool(feature_report['paths_cleared'] or feature_report['flags_turned']))
     feature_report['atmosphere'] = mood
     feature_report['landform'] = 'underground' if below else t.form['form']
     if not below and t.form.get('spot'):
@@ -1667,7 +1696,8 @@ def _is_underground(profile, options, seed):
         return options.realm == 'underground'
     # Auto stays on the surface when the player asked for something only the surface has: a delving has no
     # landmass, landform or surface water, so going below would quietly drop the choice.
-    if any(getattr(options, k, 'auto') not in ('auto', None) for k in ('landmass', 'landform', 'water')):
+    if any(v not in ('auto', None) for v in (getattr(options, 'landmass', 'auto'), getattr(options, 'landform', 'auto'),
+                                             getattr(options, 'water', 'auto'))):
         return False
     # Auto: the delvings lie under the mountains - likeliest under Moria and Erebor.
     chance = geo_odds.underground_chance(profile.origin, profile.weights)
@@ -1752,12 +1782,13 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     report['farm_sites_unreachable'] = unreachable
     if unreachable:
         badness += unreachable
-    buildable = []
-    for x, y in starts:
-        (rs, cs), d = t.window(x, y, 450)
-        buildable.append(float((t.slope[rs, cs][d < 450] <= terrain.MAX_BUILD_SLOPE).mean()))
+    from companion import buildable as build_rule
+    bad = (t.slope >= texturing.IMPASSABLE_SLOPE) | t.water
+    if getattr(t, 'rock', None) is not None:
+        bad = bad | t.rock
+    buildable = build_rule.share_near(t.z, bad, starts, border=t.border)
     report['start_buildable'] = round(min(buildable), 3)
-    if min(buildable) < .95:
+    if min(buildable) < BUILD_NEAR:
         badness += 2
         warnings.append(f'Only {round(min(buildable) * 100)}% of the ground near one base is buildable.')
     even_teams = bool(teams) and len(teams) > 1 and len(set(teams)) == 1

@@ -348,7 +348,10 @@ def terrain_texture(name, cache_dir):
     file = assets.terrain_textures.get(name.lower())
     if not file:
         return None
-    pixels = np.asarray(assets.image(file))[..., :3]
+    image = assets.image(file)
+    if image is None:               # named in terrain.ini, but the game doesn't ship the picture
+        return None
+    pixels = np.asarray(image)[..., :3]
     cache_dir.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix('.part')
     Image.fromarray(np.ascontiguousarray(pixels.astype(np.uint8))).save(part, format='JPEG', quality=90)

@@ -32,6 +32,8 @@ APART = 900.0              # two towers at least this far apart
 FAIR_APART = 600.0         # ... on fair maps (team camps' paired bases stand close: 900 refused them all)
 SNAP = 320.0               # fair maps: a turned copy settles on a usable spot this near
 REASON_WEIGHT = dict(bridge=3.0, ford=2.5, pass_=2.5, rise=1.5)
+TYPED_CLEAR = 900.0        # a typed count that doesn't fit so: this near a base (its own ground still kept) ...
+TYPED_ROUTE = 800.0        # ... and this far from a route
 ROADSIDE = .3               # a typed count past the places that mean something: beside a route between bases
 
 
@@ -45,7 +47,7 @@ def _walk(t):
     return walk
 
 
-def candidates(t, starts, avoid, farms):
+def candidates(t, starts, avoid, farms, clear=CLEAR_OF_BASE, far=500.0):
     """[(x, y, reasons, score)]: level dry ground beside a route (not on it), clear of bases, farms and
     objectives; `reasons` empty where nothing but the route itself makes it a place (typed counts only)."""
     from companion.generation import economy, terrain
@@ -65,9 +67,9 @@ def candidates(t, starts, avoid, farms):
             if t.water[r, c] or t.water_dist[r, c] < 120 or not walk[r, c]:
                 continue
             cd = t.corridor_dist[r, c]
-            if not 140 <= cd <= 500 or clearance[r, c] < 120:
+            if not 140 <= cd <= far or clearance[r, c] < 120:
                 continue
-            if min(math.dist((x, y), s) for s in starts) < CLEAR_OF_BASE:
+            if min(math.dist((x, y), s) for s in starts) < clear:
                 continue
             if any(math.dist((x, y), (ax, ay)) < ar for ax, ay, ar in avoid):
                 continue
@@ -190,7 +192,14 @@ def place(m, t, starts, count, fair, avoid, farms, seed, snowy=False, center=Non
     spots = candidates(t, starts, avoid, farms)
     if not typed and not fair:
         spots = [s for s in spots if s[2]]          # Auto: only where a tower means something
+    dice = rng.getstate()
     chosen = choose(spots, starts, want, fair, rng, typed, center)
+    if typed and len(chosen) < want:
+        # A typed count is placed as far as it fits: a small map's bases and roads leave no room by the usual rules
+        rng.setstate(dice)
+        more = choose(candidates(t, starts, avoid, farms, TYPED_CLEAR, TYPED_ROUTE), starts, want, fair, rng, typed, center)
+        if len(more) > len(chosen):
+            chosen = more
     placed = []
     for x, y, reasons, _ in chosen:
         template = TOWER_SNOW if snowy else TOWER       # (asset_rules.thaw makes it plain where the ground has no snow)

@@ -27,7 +27,7 @@ def options(body):
         map_size=body['map_size'], relief=body['relief'], water=body['water'], forest=body['forest'],
         settlements=max(0, min(300, body['settlements'])), ruins=max(0, min(300, body['ruins'])), roads=body['roads'],
         realm=body['realm'], cave=body['cave'], atmosphere=body['atmosphere'], landform=body['landform'],
-        look=body['look'], rock=body['rock'],
+        look=body['look'], rock=body['rock'], signature=body.get('signature') or 'auto',
         farm_min=farm_min if farm_min == 'random' else max(1, min(10, farm_min)),
         landmass=body['landmass'], max_lairs=max(0, min(40, body['max_lairs'])),
         nests=nests if nests == 'auto' else max(0, min(8, nests)), max_nests=max(0, min(8, body['max_nests'])),

@@ -504,7 +504,7 @@ let OPTION_RULES = {
     ShipWright: { scope: 'surface', note: 'Surface only — requires a lake or sea shore.' },
   },
 };
-const SURFACE_ONLY_SEGS = new Set(['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look']);
+const SURFACE_ONLY_SEGS = new Set(['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look']);
 const VISUAL_SCOPED_SEGS = new Set(['landform', 'landmass', 'water', 'atmosphere', 'cave']);
 let bindingGuard = false;
 let lastBindingUndo = null;
@@ -581,7 +581,7 @@ $('binding-close-btn').onclick = hideBindingBanner;
 
 function activeSurfaceSummary() {
   const active = [];
-  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look'].forEach((k) => {
+  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look'].forEach((k) => {
     if (state[k] && state[k] !== 'auto') active.push(segLabel(k));
   });
   if ($('forest') && parseInt($('forest').value, 10) >= 0) active.push('Forest');
@@ -593,7 +593,7 @@ function activeSurfaceSummary() {
 
 function clearSurfaceOverrides() {
   const cleared = [];
-  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look'].forEach((k) => {
+  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look'].forEach((k) => {
     if (state[k] && state[k] !== 'auto') { cleared.push(segLabel(k)); setSegRaw(k, 'auto'); }
   });
   if ($('forest') && parseInt($('forest').value, 10) >= 0) { cleared.push('Forest'); $('forest').value = -1; refreshForest(); }
@@ -1026,6 +1026,7 @@ function syncOverrides() {
   if (state.realm !== 'underground') {
     if (state.atmosphere && state.atmosphere !== 'auto') push('world', 'Sky', segLabel('atmosphere'), () => setSeg('atmosphere', 'auto'));
     if (state.roads && state.roads !== 'auto') push('world', 'Roads', segLabel('roads'), () => setSeg('roads', 'auto'));
+    if (state.signature && state.signature !== 'auto') push('world', 'Signature places', segLabel('signature'), () => setSeg('signature', 'auto'));
     const st = parseInt($('settlements').value, 10);
     if (st !== 100) push('world', 'Settlements', `${st}%`, () => { $('settlements').value = 100; refreshSettlements(); });
     const ru = parseInt($('ruins').value, 10);
@@ -1118,6 +1119,7 @@ function renderBlueprint() {
     cave: state.cave || 'auto',
     atmosphere: state.atmosphere || 'auto',
     roads: state.roads || 'auto',
+    signature: state.signature || 'auto',
     mapSize: state.map_size || 'auto',
     forest: parseInt($('forest')?.value ?? '-1', 10),
     settlements: parseInt($('settlements')?.value ?? '100', 10),
@@ -1269,12 +1271,13 @@ $('reset-land-btn').onclick = () => {
 };
 $('roll-world-btn').onclick = () => {
   rollSegs(['atmosphere', 'roads']);
+  setSeg('signature', Math.random() < .7 ? 'auto' : 'more');      // (a roll never takes the places away)
   $('settlements').value = Math.floor(Math.random() * 31) * 10; refreshSettlements();
   $('ruins').value = Math.floor(Math.random() * 31) * 10; refreshRuins();
   syncOverrides();
 };
 $('reset-world-btn').onclick = () => {
-  ['realm', 'cave', 'atmosphere', 'roads'].forEach((n) => setSeg(n, 'auto'));
+  ['realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => setSeg(n, 'auto'));
   if ($('cave-rules')) $('cave-rules').value = 'on';
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
@@ -1542,7 +1545,7 @@ const PRESETS = {
 function resetAll() {
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    ['layout', 'map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['layout', 'map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSegRaw(n, first.dataset.value);
     });
@@ -1599,6 +1602,7 @@ function randomizeAll() {
       const opts = [...document.querySelectorAll(`.seg[data-name="${name}"] button`)].map((b) => b.dataset.value);
       if (opts.length) setSegRaw(name, pick(opts));
     });
+    setSegRaw('signature', Math.random() < .7 ? 'auto' : 'more');  // (a roll never takes the places away)
     const below = Math.random() < .15;
     setSegRaw('realm', below ? 'underground' : 'surface');
     const caves = [...document.querySelectorAll('.seg[data-name="cave"] button')].map((b) => b.dataset.value);
@@ -1625,7 +1629,7 @@ function applyBuiltInPreset(name, chip) {
   if (!p) return;
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSegRaw(n, first.dataset.value);
     });
@@ -1815,7 +1819,7 @@ function requestBody(seedOverride) {
     lair_requests: collectCounts('lair-inputs'),
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
-    map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads,
+    map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads, signature: state.signature,
     landform: state.landform, rock: state.rock, landmass: state.landmass, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
     forest: forest < 0 ? null : forest,
     settlements: parseInt($('settlements').value, 10),
@@ -3259,6 +3263,8 @@ function showEngineSnapModal(snap, errorInfo = null) {
   if (dlBtn) {
     dlBtn.href = snap.image_url;
     dlBtn.download = `${(current?.title || 'map').replace(/[^a-z0-9_-]+/gi, '_')}_${snap.snap_id}.png`;
+    // The app's own window doesn't download files: there the picture opens in the browser, to save from.
+    dlBtn.onclick = window.pywebview ? (e) => { e.preventDefault(); window.open(snap.image_url, '_blank'); } : null;
   }
   const hasBuilderRef = Boolean(engineSnaps.builderRefs[snap.snap_id]);
   if (cmpBtn) {
@@ -3443,8 +3449,16 @@ function engineTestUi() {
   if (!b) return;
   b.textContent = engineTest.starting ? 'Test starting…' : (engineTest.on ? '\u25A0 End test' : '\u2694 Test');
   b.classList.toggle('on', engineTest.on || engineTest.starting);
-  b.classList.toggle('busy', engineTest.starting);
-  b.disabled = engineTest.starting;
+  b.classList.toggle('starting', engineTest.starting);
+  // Only from a picture that is up: a game started while the engine still opened the map was lost when the plain
+  // map came in over it, its scoreboard left at 0:00.
+  const wait = !engineTest.on && engineLive.state !== 'live';
+  b.disabled = engineTest.starting || wait;
+  const go = $('battle-start');
+  if (go) {
+    go.disabled = engineTest.starting || wait;
+    go.textContent = wait ? 'Waiting for the engine…' : 'Start the battle';
+  }
 }
 function engineTestEnded() {
   if (!engineTest.on) return;
@@ -3469,6 +3483,7 @@ function battleBegin(speed) {
   battle.speed = Number(speed) || 10;
   battle.paused = false;
   battle.peak = {};
+  battle.silent = 0;
   $('battle-hud')?.classList.remove('hidden');
   $('battle-players').innerHTML = '<span class="muted small">The armies are forming…</span>';
   battleSpeedUi();
@@ -3486,7 +3501,16 @@ async function battlePoll() {
   if (!battle.on) return;
   let r;
   try { r = await (await fetch('/api/editor/live/test/report')).json(); } catch (_) { return; }
-  if (!battle.on || !r || r.error || r.seconds === undefined) return;
+  if (!battle.on) return;
+  if (!r || r.error || r.seconds === undefined) {
+    battle.silent += 1;
+    if (battle.silent >= 8) {              // ~16 seconds without a word: the game is gone
+      engineTestEnded();
+      toast('The AI battle stopped: the engine closed the game. Start it again from AI battle.', true);
+    }
+    return;
+  }
+  battle.silent = 0;
   const s = Math.floor(r.seconds);
   $('battle-clock').textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
   $('battle-kills').textContent = `${(r.kills || 0).toLocaleString()} killed`;
@@ -3526,7 +3550,7 @@ $('battle-start')?.addEventListener('click', () => {
 });
 async function engineTestToggle(battle = null) {
   const h = view3d?.handle;
-  if (!h || !current || engineTest.starting) return;
+  if (!h || !current || engineTest.starting || (!engineTest.on && engineLive.state !== 'live')) return;
   const url = `/api/projects/${current.project_id}/editor/live/test`;
   const post = (on, b = null) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b ? { on, battle: b } : { on }) });
   if (engineTest.on) {
@@ -3580,13 +3604,14 @@ function engineLiveUi(state, detail = '') {
     if (!shown) bt.open = false;
   }
   if (state !== 'live' && !engineTest.starting) engineTestEnded();   // the engine read the map again: the game ended
+  engineTestUi();
   const b = $('view3d-live');
   if (!b) return;
   const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;
   b.textContent = text;
   b.title = detail || title || LIVE_TEXT.off[1];
   b.classList.toggle('on', state === 'live' || state === 'starting' || state === 'catching-up');
-  b.classList.toggle('busy', state === 'starting' || state === 'catching-up');
+  b.classList.toggle('starting', state === 'starting' || state === 'catching-up');
   b.classList.toggle('bad', state === 'failed');
   if (state === 'live') engineLive.retried = false;
   if (state === 'lost' && !engineLive.retried && engineLive.want) {   // the engine closed (idle): open it again
@@ -3626,7 +3651,7 @@ async function engineGet(after) {
   const show = (text, title = '') => {
     document.querySelectorAll('.engine-get-btn').forEach((b) => { b.textContent = text; b.disabled = true; if (title) b.title = title; });
     const live = $('view3d-live');
-    if (live && engineLive.state === 'unavailable') { live.textContent = text; live.classList.add('busy'); }
+    if (live && engineLive.state === 'unavailable') { live.textContent = text; live.classList.add('starting'); }
   };
   let p;
   try {
@@ -3641,7 +3666,7 @@ async function engineGet(after) {
   } catch (e) { p = { state: 'failed', error: String(e) }; }
   engineGetting.running = false;
   document.querySelectorAll('.engine-get-btn').forEach((b) => { b.disabled = false; });
-  $('view3d-live')?.classList.remove('busy');
+  $('view3d-live')?.classList.remove('starting');
   engineLive.status = null;
   if (p.state === 'done') {
     toast('The game engine view is installed.');
@@ -4512,6 +4537,11 @@ $('grp-prefix-remove').onclick = () => runGroupPrefix(true);
 $('grp-export-btn').onclick = async () => {
   const g = groupById(activeGroupId);
   if (!g) return;
+  // The app's own window doesn't download files: there the .zip is saved through its Save As dialog.
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.export_maps) {
+    await exportFolders(mapsCache.filter((m) => (m.groups || []).includes(g.id)).map((m) => m.folder), mapsStatus);
+    return;
+  }
   const res = await fetch(`/api/map-groups/${encodeURIComponent(g.id)}/export`, { method: 'POST' });
   if (!res.ok) { mapsStatus(await errorText(res), true); return; }
   const blob = await res.blob();
@@ -5095,8 +5125,9 @@ libPane.addEventListener('drop', (e) => {
 function applySettings(s) {
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
+    const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature', 'look'];
     segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSegRaw(n, s[n]); });
+    if (!s.signature) setSegRaw('signature', 'auto');          // a map from before the setting
     $('player-count').value = s.player_count; refreshPlayers();
     setSegRaw('layout', s.teams ? 'team' : 'ffa');
     if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();

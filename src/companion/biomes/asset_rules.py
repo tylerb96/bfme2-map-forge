@@ -693,6 +693,23 @@ FOOTPRINT = {
     'WeathertopWall02': (-6, -22, 6, 22, 47), 'WeathertopWall03': (-14, -62, 14, 62, 64),
     'WeathertopWall04': (-19, -17, 19, 17, 44), 'WildmenBuildingHouse': (-30, -36, 36, 37, 58),
     'WineVat': (-13, -9, 15, 9, 16), 'WoodBeams02': (-8, -17, 8, 17, 13),
+    # signature places and dwarf masonry (signatures.py, dwarf_halls.py), measured the same way
+    'RivCBTower': (-26, -79, 26, 116, 145),
+    'FornostGate': (-69, -140, 152, 143, 221),
+    'FornostGate2': (-69, -140, 119, 143, 140),
+    'MoriaAquaduct01': (-21, -142, 21, 134, 198),
+    'PMTomb01': (-27, -16, 27, 16, 32),
+    'TombColumn01': (-7, -7, 7, 7, 31),
+    'TombColumn04': (-7, -7, 7, 7, 31),
+    'MBMMStatue1': (-24, -18, 24, 18, 62),
+    'OsgiliathStatue04': (-30, -36, 29, 18, 35),
+    'OsgiliathRuin22': (-5, -9, 5, 9, 24),
+    'Erebortower': (-32, -30, 32, 35, 64),
+    'WeathertopStatue01': (-8, -7, 8, 7, 79),
+    'WeathertopStatue02': (-8, -7, 8, 7, 38),
+    'EreborEdge': (-50, -32, 50, 0, 0),
+    'EreborThrone': (-164, -93, 166, 97, 159),
+    'BlueMtnCorner': (-50, -50, 75, 75, 104),
 }
 HANG_OK = 3.0           # a lip this high under a corner doesn't show
 BURY_SHARE = .4         # sunk to meet the ground, a piece may lose this share of its height at the high end ...

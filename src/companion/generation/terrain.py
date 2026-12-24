@@ -1491,8 +1491,10 @@ def _bend(t, line, seed, keep_from=()):
     road), kept only if it stays clear of the bases' yards it must keep out of."""
     if len(line) < 4:
         return line
-    amp = m(random.Random(seed).uniform(140, 240))
-    bent = _meander(line, amp, seed)
+    amp = m(random.Random(seed).uniform(160, 260))
+    # its own shorter bends, right up to its ends: with a river's, the last ~1,000 of a way over the water ran dead
+    # straight, a ruled chain of islets (FAULTS T-24)
+    bent = _meander(line, amp, seed, wave=640.0, ripple=210.0, ease=150.0)
     bent = [line[0]] + bent[1:-1] + [line[-1]]
     for px, py in resample(bent, 40.0):
         if any(math.dist((px, py), q) < 1000 for q in keep_from):

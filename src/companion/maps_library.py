@@ -804,14 +804,8 @@ def _analyze_folder_for_studio(project_dir: Path, folder_name: str, source: str 
             warnings.append('No FarmTemplate AI farm markers found — skirmish AI players may struggle to build an economy.')
         elif unreachable:
             warnings.append(f'{unreachable} AI farm marker{"s" if unreachable != 1 else ""} cannot be reached on foot from their nearest fortress.')
-        buildable_fracs = []
-        yy, xx = np.ogrid[:z_play.shape[0], :z_play.shape[1]]
-        for x, y in starts:
-            r, c = cell_of(x, y)
-            disk = ((yy - r) ** 2 + (xx - c) ** 2) <= 45 ** 2
-            if disk.any():
-                ok_cells = (~blocked & ~wet & (slope <= overlays.MAX_BUILD_SLOPE))[disk]
-                buildable_fracs.append(float(ok_cells.mean()))
+        from companion import buildable
+        buildable_fracs = buildable.share_near(z_play, blocked | wet, starts)
         checks['start_buildable'] = round(min(buildable_fracs), 3) if buildable_fracs else 1.0
         if len(starts) > 1:
             try:

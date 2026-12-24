@@ -2496,7 +2496,8 @@ input[type=range]:focus { box-shadow: none; border-color: var(--gold); }
 .view3d-live { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 .view3d-live.hidden { display: none; }
 .live-btn.on { border-color: #c9a24a; color: #f1d58a; }
-.live-btn.busy { opacity: 0.8; font-style: italic; }
+/* (not .busy: that is the full-screen forging overlay - the button once covered the whole window with it) */
+.live-btn.starting { opacity: 0.8; font-style: italic; }
 .live-btn.bad { border-color: #b4553f; color: #e59a87; }
 .live-display { position: relative; }
 canvas.test-cursor { cursor: crosshair; }
