@@ -229,12 +229,21 @@ def _carve_one(t, f, L, areas, streams, wet_all, clear_all):
     bed = L - 11.0
     # the notch the fall stands in: widening outwards like a gorge's mouth, its walls ragged, not a box
     notch = (half + 26) * (1 + .14 * np.sin(-along / 38 + f['phase']) + .08 * np.sin(lat / 23)) + .4 * np.clip(-along, 0, None)
-    in_front = (along < -4) & (np.abs(lat) < notch) & (along > -pool_r * 1.8)
+    in_front = (along < -4) & (np.abs(lat) < notch) & (along > -pool_r * (1.35 + .2 * np.sin(lat / 37 + f['phase'])
+                                                                          + .1 * np.sin(lat / 13)))
     pa = np.arctan2(t.y - pcy, t.x - pcx)
     pr = pool_r * (1 + .2 * np.sin(3 * pa + f['phase']) + .1 * np.sin(5 * pa + 2.3 * f['phase']))   # never round
     pool = dp < pr
     shore = (dp >= pr) & (dp < pr + 60)
     t.z = np.where(pool | in_front, np.minimum(t.z, bed + 6 * np.clip(dp / pr, 0, 1) ** 2), t.z)
+    # ...and its sides and mouth lean back into the land, uneven, instead of standing sheer: where the land in front of
+    # the fall was high they were a quarry, a pit with ruler-straight walls 150 high (visual survey, 2026-12-24)
+    reach = pool_r * (1.35 + .2 * np.sin(lat / 37 + f['phase']) + .1 * np.sin(lat / 13))
+    out = np.hypot(np.clip(np.abs(lat) - notch, 0, None), np.clip(-along - reach, 0, None))
+    out = np.minimum(out, np.clip(dp - pr, 0, None))
+    out = np.clip(out + 11 * np.sin(along / 19 + f['phase']) + 8 * np.sin(lat / 14 + 2 * f['phase']), 0, None)
+    lean = 1.25 + .3 * np.sin(along / 29 + 2 * f['phase']) + .2 * np.sin(lat / 21 + f['phase']) + 3 * np.clip(1 + along / 70, 0, 1)
+    t.z = np.where((along < -4) & (out < 260), np.minimum(t.z, L + 2.0 + out * lean), t.z)
     t.z = np.where(shore & (t.z < L + 1.5), np.minimum(t.z, L + 1.0 + (dp - pr) * .05), t.z)
     # the stream: a channel 10 deep below its water, banks rising to the top
     on = (along > -4) & (along < run) & (lat_s < half_a + 30)

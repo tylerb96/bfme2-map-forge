@@ -151,7 +151,7 @@ KITS = {
         battle=['Skeleton', 'CartWreck', 'BrokenFurniture', 'CatapultWreck01'], road='FornostRoad02', trail='FtprintsDrk02'),
     'erebor': dict(
         settlement=dict(houses=['DwarvenBuilding01', 'DwarvenBuilding02', 'DwarvenBuilding03'], fences=[],
-                        clutter=['EreborCart01', 'EreborCart03', 'EreborTable01', 'EreborRack02', 'Barrel', 'TimberPile01'],
+                        clutter=['EreborCart01', 'EreborCart03', 'Barrel', 'TimberPile01'],
                         animals=['Pig'], fire=['EreborBBQ01', 'FirePit'], fields=False),
         rates=dict(settlement=.6, camp=.3, ruin=.8, monument=.5, battlefield=.4),
         camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['EreborCart02', 'Barrel']),
@@ -195,6 +195,11 @@ def _ambience_member(rng, name):
     from companion.generation.ambience import member      # (a herd's own variants - owner: "all the horses look the same")
     return member(rng, name)
 
+
+STILTS = re.compile(r'^LBhouses_')      # lake-town houses, on legs over the water
+STILTS_REACH = 330.0                    # ...so only by it; further off the same people build on the ground
+DRY_HOUSES = ['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07']
+OLD_STATUES = ['Statue01', 'Statue02', 'Statue03']      # where a region has no statue of its own: the old kingdoms'
 
 MILLS_MAX = 2          # water mills on one map, each by its hamlet's water
 # Stone town houses and halls are built to a plan, not dropped round a green at odd angles (owner 2026-12-10: "No
@@ -486,6 +491,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if not site:
             continue
         x0, y0 = site
+        if near_water[t.cell(x0, y0)] > STILTS_REACH and any(STILTS.match(h) for h in houses):
+            houses = _installed(DRY_HOUSES) or houses       # (a stilt village on a dry plain: visual survey 2026-12-24)
         t.flatten_pad(x0, y0, 280, 450)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
@@ -675,10 +682,22 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.flatten_pad(x0, y0, 70, 160)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
-        b.put(_pick(rng, pieces), x0, y0, 'Monument', radius=30)
-        for _ in range(rng.randint(0, 3)):
-            a = rng.random() * math.tau
-            b.put(_pick(rng, pieces), x0 + 60 * math.cos(a), y0 + 60 * math.sin(a), 'Monument', radius=20)
+        # A place somebody made: a statue with something kept beside it in pairs, and now and then the stones of what
+        # stood round it. (It was one piece, often a knee-high urn, alone in a field: visual survey, 2026-12-24.)
+        urns = [p for p in pieces if p.startswith('Urn')]
+        middle = _pick(rng, [p for p in pieces if p not in urns] or _installed(OLD_STATUES) or pieces)
+        face = rng.random() * math.tau
+        b.put(middle, x0, y0, 'Monument', radius=30, angle=face)
+        beside = _pick(rng, urns or _installed(['Urn01', 'Urn02', 'OsgiliathPillar01']) or pieces)
+        for row in range(rng.choice((1, 1, 2, 3))):
+            for side in (-1, 1):
+                along, out = 45 + 62 * row, 58
+                b.put(beside, x0 + along * math.cos(face) - side * out * math.sin(face),
+                      y0 + along * math.sin(face) + side * out * math.cos(face), 'Monument', radius=12, angle=face)
+        rubble = [p for p in _installed(kit.get('ruin', {}).get('rubble', [])) if not _wall_length(p)]
+        for _ in range(rng.randint(1, 3) if rubble and rng.random() < .45 else 0):
+            a, rr = rng.random() * math.tau, rng.uniform(110, 190)
+            b.put(_pick(rng, rubble), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Monument', radius=25)
         if b.count:
             objectives.append((x0, y0, 110.0))
             taken.append((x0, y0, 600.0))

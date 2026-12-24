@@ -717,6 +717,7 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
     # every habitat"; learnt from the maps, reviewed by hand (local/scratch/pool/habitat_kit_review.json).
     from companion.biomes.habitat_kits import KITS
     clim = habitat.climate(eco)
+    arid = any(tp == 'TreeAcacia' for tp, _ in lists['margin_trees']) if 'margin_trees' in lists else False
     animals = 0
     open_cliff = (t.corridor_dist > CORRIDOR_HALF) & (t.start_dist > YARD_SOLID)
     for name, where in habitat.masks(t, forest).items():
@@ -726,6 +727,8 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             continue
         weight = where.astype(float)
         for template, per_km2, role in kit:
+            if role == 'tree' and arid and 'Dead' not in template and template != 'TreeLog':
+                continue              # no spruces in the desert (the temperate kits' trees: visual survey, 2026-12-24)
             if name in OPEN_HABITATS and role in ('rock', 'solid'):
                 continue              # open fields stay clean, as on the real maps; rocks gather at cliffs and shores
             share = KIT_SHARE * (.5 if name in OPEN_HABITATS else 1.0)

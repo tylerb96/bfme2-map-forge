@@ -175,9 +175,11 @@ ECOLOGIES = {
         deadwood=['TreeSnowyDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'Wolf'], remains=_REMAINS,
         forest_cover=0.1, tree_gap=(40.0, 80.0), rockiness=0.9, meadow_density=0.25, snowline=110.0),
     'harad': Ecology(
-        textures=dict(bed='SandType3wet', shore='SandType3wet', grass='SandMediumType13', grass_alt='LotRSandType02',
-                      grass_lush='LotRSandType01', litter='SandType3med', dirt='DirtHarad02', track='DirtHarad01',
-                      rock='SandMediumType2b', snow=None, cliff='CliffRhun01'),
+        # (The sands of the game's own Harad. The ground was SandMediumType13, which is almost white: beside anything
+        # else it read as snow lying on a desert, half of every map - seen in the visual survey, 2026-12-24.)
+        textures=dict(bed='SandType3wet', shore='SandType3wet', grass='DirtRhun07', grass_alt='LotRSandType02',
+                      grass_lush='LotRSandType01', litter='SandType3med', dirt='DirtRhun02', track='DirtMediumType12',
+                      rock='SandMediumType2b', snow=None, cliff='LotRDesertCliffType02'),
         canopy=[['TreeHarad01', 'TreeHarad02', 'TreeHarad03']], margin_trees=['TreeHarad02', 'TreeAcacia'],
         edge_shrubs=['PelBush01', 'PelBush03'], under_shrubs=['PelBush02'], ground_cover=['PTGrass15'],
         meadow=['PTGrass14', 'PTGrass15', 'PelBush01', 'OptGrass08'], riparian=['GladdenFieldsShrub02', 'OptGrass02'],
@@ -197,7 +199,7 @@ ECOLOGIES = {
     'fornost': Ecology(
         textures=dict(bed='RocksMud05', shore='DirtHarlindon02', grass='GrassBrownLands08', grass_alt='GrassBrownLands07',
                       grass_lush='GrassHarlindon06', litter='GrassOldForest02', dirt='DirtHarlindon02',
-                      track='DirtHarlindon02', rock='RockEregion01', snow=None, cliff='CliffEttenmoors01'),
+                      track='DirtHarlindon02', rock='RockIronHills05', snow=None, cliff='CliffEttenmoors01'),
         canopy=[['TreeOldForest02', 'TreeDiospyros2', 'TreeOldForest03'], _GENERIC_TREES_CONIFER],
         margin_trees=['TreeDead01', 'TreeShire02'], edge_shrubs=['OldForestShrub08', 'EttenmoorsShrub01', 'OptBushLG06'],
         under_shrubs=['OldForestShrub04'], ground_cover=['Fern01'], meadow=['OptGrass09', 'EttenmoorsShrub02', 'OptGrass04'],
@@ -237,7 +239,7 @@ ECOLOGIES = {
     'neutral': Ecology(
         textures=dict(bed='RocksMud05', shore='SandType3wet', grass='GrassMediumType40', grass_alt='GrassMediumType44b',
                       grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon02',
-                      track='DirtForlindon01', rock='RockEregion01', snow=None, cliff='CliffEttenmoors01'),
+                      track='DirtForlindon01', rock='RockIthilien01', snow=None, cliff='CliffEttenmoors01'),
         canopy=[_GENERIC_TREES_DECIDUOUS[:3], _GENERIC_TREES_CONIFER],
         margin_trees=['TreeHeaven', 'PTree09_Med'],
         edge_shrubs=['OptBushLG06', 'OptBushLG07', 'EttenmoorsShrub02'], under_shrubs=['OptBushLG03', 'OptBush03'],
