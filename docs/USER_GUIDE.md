@@ -391,7 +391,7 @@ players meet there, over ground worth holding.
 - *0*: anywhere on usable ground, near or far.
 
 **Capturable sites** - outposts, inns and signal fires, the same way as lairs. Two of a kind stand well apart
-where the map has room (not two inns side by side). Ports go wherever the lake shore is.
+where the map has room (not two inns side by side), and different kinds keep some room between them too. Ports go wherever the lake shore is.
 
 Lowering the dials makes a map look more natural and play less evenly; the app only warns
 about uneven territory when you asked for a balanced map.

@@ -1993,10 +1993,11 @@ KIND_PALETTE = {
     'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='RocksMordorMud01',
                    grass_lush='RocksMordorMud03', litter='DirtMordor08', field='DirtMordor01', dirt='DirtMordor01',
                    track='DirtMordor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffMordor05'),
-    # bare living rock: mud, Iron Hills dirt and rock, wet sand by the water
+    # bare living rock: mud, Iron Hills dirt, a dark stone hall (RockIronHills01 has tufts of grass drawn on it, and
+    # DirtIronHills02 is so pale that the base's floor shone like chalk: seen 2026-12-24)
     'natural': dict(bed='RocksMud05', shore='SandType3Wet', grass='DirtIronHills01', grass_alt='RocksMud05',
-                    grass_lush='DirtIronHills02', litter='RockIronHills01', field='DirtIronHills03', dirt='RocksMud05',
-                    track='DirtIronHills02', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffIronHills02'),
+                    grass_lush='DirtIronHills03', litter='StoneDG01', field='StoneDG01', dirt='RocksMud05',
+                    track='DirtIronHills03', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffIronHills02'),
 }
 
 
@@ -2607,10 +2608,13 @@ def _dress_wonder(m, b, kind, cx, cy, rad, rng, installed):
         ring(bones, rng.randint(4, 8), .1, .7, radius=10)
 
 
+# Goblin and natural caves were half as bright as the darkest the game itself lights (Erebor, Dol Guldur: sun and
+# ambient together near .7, ours .33): floors near black, and the pools, which no light touches, glowed chalk white in
+# them (visual survey, 2026-12-24).
 LIGHT = {   # (light rgb+intensity, fill, fog colour): warm lamp-light, smoky dim red, cold blue-grey
     'dwarf': ((1.1, 1.05, .98, 1.2), (.38, .33, .28), (16, 11, 8)),
-    'goblin': ((.5, .36, .3, .34), (.14, .05, .04), (12, 7, 6)),
-    'natural': ((.42, .48, .56, .38), (.06, .09, .13), (8, 10, 13)),
+    'goblin': ((.86, .64, .52, .62), (.22, .1, .08), (14, 8, 7)),
+    'natural': ((.7, .78, .88, .62), (.1, .14, .2), (9, 11, 14)),
 }
 
 

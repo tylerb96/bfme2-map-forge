@@ -159,7 +159,7 @@ KITS = {
                         'DwarvenBuilding03'],
                   rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'DwarvishRuinSnow06']),
         monument=['SnowyStatue01', 'SnowyStatue02'], battle=['Skeleton', 'DragonBones', 'CartWreck'],
-        road='DirtRoad10', trail='Footprints'),
+        road='GravelRoad4', trail='Footprints'),   # (DirtRoad10 is chalk white on northern grass)
     'dale': dict(
         settlement=dict(houses=['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07', 'DaleBuilding01', 'DaleBuilding03'],
                         fences=['ShireFence01'], clutter=['Daleprops1', 'Daleprops2', 'Daleprops3', 'Daleprops4', 'Barrel',
@@ -168,7 +168,7 @@ KITS = {
         rates=dict(settlement=1.5, camp=.3, ruin=.4, monument=.4, battlefield=.2),
         camp=camps.LOOKS['dale'],
         ruin=dict(main=['OsgiliathRuin01', 'OsgiliathRuin04'], rubble=['OsgiliathRubble02']),
-        monument=['DaleFountain', 'Monument02', 'Statue01'], road='DirtRoad10', trail='Footprints'),
+        monument=['DaleFountain', 'Monument02', 'Statue01'], road='DirtRoadTracks3', trail='Footprints'),
     'ettenmoors': dict(
         rates=dict(settlement=0.0, camp=.6, ruin=.6, monument=.5, battlefield=.2),
         camp=camps.LOOKS['ettenmoors'],
@@ -352,23 +352,63 @@ def _wall_length(template):
     return b if b > 100 and b > 5 * a else 0.0
 
 
-def _fallen_house(rng, b, x0, y0, walls, axis):
+def _fallen_house(rng, b, x0, y0, walls, axis, room=0.0, layer='RuinRubble', core=0.0):
     """What is left of a building's outer walls: stretches along the sides of one oblong, a side or two gone. The
     kits list these 130-180 long walls with the rubble, and five to twelve of them were strewn at any angle and
     through each other (seen 2026-12-24)."""
-    half = (rng.uniform(95, 125), rng.uniform(75, 100))
-    lost = set(rng.sample(range(4), rng.choice((1, 1, 2))))
+    chosen = [_pick(rng, walls) for _ in range(4)]
+    long = max(_wall_length(w) for w in chosen) / 2
+    room = max(room, core + 26 - long)
+    half = (long + room + rng.uniform(0, 34), long + room + rng.uniform(-4, 8))
+    # One side gone, or two that met: what stands always shares a corner. (Two walls facing each other across a gap, or
+    # stopping short of one another, read as loose slabs from above: "wall scraps" on 17 of 161 maps, 2026-12-24.)
+    first = rng.randrange(4)
+    lost = {first} if rng.random() < .62 else {first, (first + 1) % 4}
     for side in range(4):
         if side in lost:
             continue
-        wall = _pick(rng, walls)
+        wall = chosen[side]
         x_, y_, x2, y2, _ = asset_rules.FOOTPRINT[wall]
         out = axis + side * math.pi / 2                                 # from the middle to this side
-        run = out + math.pi / 2                                         # along it
-        slip = rng.uniform(-18, 18)                                     # broken at one end more than the other
+        run = out + math.pi / 2                                         # along it, toward side + 1
+        toward = [s for s in (1, -1) if (side + s) % 4 not in lost]     # the corners still standing
+        slip = (rng.choice(toward) if toward else 1) * (half[(side + 1) % 2] - _wall_length(wall) / 2)
         d = half[side % 2]
         b.put(wall, x0 + d * math.cos(out) + slip * math.cos(run), y0 + d * math.sin(out) + slip * math.sin(run),
-              'RuinRubble', radius=14, max_slope=.6, angle=run - (math.pi / 2 if y2 - y_ > x2 - x_ else 0.0))
+              layer, radius=14, max_slope=.6, angle=run - (math.pi / 2 if y2 - y_ > x2 - x_ else 0.0))
+        if room > 40 and rng.random() < .75:        # a wider court: a second length runs on from the corner
+            far = slip + math.copysign(_wall_length(wall) + 2, -slip)
+            b.put(wall, x0 + d * math.cos(out) + far * math.cos(run), y0 + d * math.sin(out) + far * math.sin(run),
+                  layer, radius=14, max_slope=.6, angle=run - (math.pi / 2 if y2 - y_ > x2 - x_ else 0.0))
+
+
+DENS = ('FangornTrollCave',)          # kept in a region's `monument` list, but a beast's, not a statue
+
+
+def _attend(b, rng, x0, y0, face, beside, reach=88.0, layer='Monument'):
+    """What stands round a statue somebody raised: a broken ring of columns, or pairs of `beside` leading up to it from
+    the way it faces. `reach`: how far out the ring stands (a tower needs more room than a statue)."""
+    # (a spot a step off where one is taken: most of what belonged beside a statue found no room)
+    def stand(piece, px, py, radius, angle, scale=None):
+        return any(b.put(piece, px + dx, py + dy, layer, radius=radius, angle=angle, scale=scale)
+                   for dx, dy in [(0, 0)] + [(rng.uniform(-16, 16), rng.uniform(-16, 16)) for _ in range(3)])
+    columns = _installed(TOMB_COLUMNS)
+    if beside in TOMB_COLUMNS and rng.random() < .5:
+        # a broken ring of columns round it, one or two gone
+        n = max(rng.randint(6, 8), int(reach / 14))
+        gone = rng.sample(range(n), rng.randint(1, 2))
+        for k in range(n):
+            a, rr = face + (k + .5) * math.tau / n, reach + rng.uniform(-5, 5)
+            if k not in gone:
+                stand(rng.choice(columns), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 14, a)
+    else:
+        big = None if beside in TOMB_COLUMNS else rng.uniform(1.7, 2.3)     # an urn is knee-high as it comes
+        for row in range(rng.choice((2, 2, 3, 3, 4))):
+            for side in (-1, 1):
+                along, out = reach - 43 + 62 * row, max(58, reach * .66)
+                stand(rng.choice(columns) if beside in TOMB_COLUMNS else beside,
+                      x0 + along * math.cos(face) - side * out * math.sin(face),
+                      y0 + along * math.sin(face) + side * out * math.cos(face), 12, face, big)
 
 
 class _Builder:
@@ -638,13 +678,21 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         rubble = _installed(spec.get('rubble', []))
         walls = [q for q in rubble if _wall_length(q)]
         rubble = [q for q in rubble if q not in walls]
-        axis = rng.random() * math.tau
+        axis, stand_here = rng.random() * math.tau, []
         for k in range(rng.randint(1, 3)):
             a, rr = rng.random() * math.tau, (0 if k == 0 else rng.uniform(150, 210) if walls else rng.uniform(70, 140))
-            b.put(_pick(rng, main), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Ruins', radius=45, max_slope=.6,
-                  angle=axis + rng.randrange(4) * math.pi / 2 if walls and k == 0 else None)
-        if walls:
-            _fallen_house(rng, b, x0, y0, walls, axis)
+            # (never the same ruin twice in one place: two of a kind stood side by side facing alike, survey 2026-12-24)
+            piece = _pick(rng, [q for q in main if q not in stand_here] or main)
+            if piece in stand_here:
+                continue
+            stand_here.append(piece)
+            if walls:                       # (a second ruin stands outside the first one's court)
+                rr = rr and rng.uniform(260, 320)
+            stood = b.put(piece, x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Ruins', radius=45, max_slope=.6,
+                          angle=axis + rng.randrange(4) * math.pi / 2 if walls and k == 0 else None)
+            if walls and k == 0:            # its court is as wide as it needs: a long hall blocked the third wall
+                box = asset_rules.FOOTPRINT.get(piece, (-60, -60, 60, 60, 0)) if stood else (0, 0, 0, 0)
+                _fallen_house(rng, b, x0, y0, walls, axis, core=max(abs(v) for v in box[:4]))
         for _ in range(rng.randint(5, 12) if rubble else 0):
             a, rr = rng.random() * math.tau, rng.uniform(50, 200)
             b.put(_pick(rng, rubble), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'RuinRubble', radius=14, max_slope=.6)
@@ -686,27 +734,13 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         x0, y0 = b.placed[0][:2]
         kept = [p for p in urns if p.startswith(('Urn', 'Easterling', 'Cocooned'))]
         beside = _pick(rng, kept + _installed(['Urn01', 'Urn02'] if OBELISK.match(middle) or rng.random() < .3 else TOMB_COLUMNS) or pieces)
-        # (level ground for the whole of it, and a spot a step off where one is taken: on a pad of 70 most of what
-        # belonged beside a statue found no room, and one column stood there alone)
-        def stand(piece, px, py, radius, angle, scale=None):
-            return any(b.put(piece, px + dx, py + dy, 'Monument', radius=radius, angle=angle, scale=scale)
-                       for dx, dy in [(0, 0)] + [(rng.uniform(-16, 16), rng.uniform(-16, 16)) for _ in range(3)])
-        if beside in TOMB_COLUMNS and rng.random() < .5:
-            # a broken ring of columns round it, one or two gone
-            n = rng.randint(6, 8)
-            gone = rng.sample(range(n), rng.randint(1, 2))
-            for k in range(n):
-                a, rr = face + (k + .5) * math.tau / n, 88 + rng.uniform(-5, 5)
-                if k not in gone:
-                    stand(rng.choice(_installed(TOMB_COLUMNS)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 14, a)
+        if middle in DENS:              # nobody raised columns round a troll's den: what it has eaten lies about it
+            for _ in range(rng.randint(4, 7)):
+                a, rr = rng.random() * math.tau, rng.uniform(125, 190)
+                b.put(_pick(rng, _installed(['Bones04', 'Bones07', 'Skeleton'])),
+                      x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Monument', radius=16)
         else:
-            big = None if beside in TOMB_COLUMNS else rng.uniform(1.7, 2.3)     # an urn is knee-high as it comes
-            for row in range(rng.choice((2, 2, 3, 3, 4))):
-                for side in (-1, 1):
-                    along, out = 45 + 62 * row, 58
-                    stand(rng.choice(_installed(TOMB_COLUMNS)) if beside in TOMB_COLUMNS else beside,
-                          x0 + along * math.cos(face) - side * out * math.sin(face),
-                          y0 + along * math.sin(face) + side * out * math.cos(face), 12, face, big)
+            _attend(b, rng, x0, y0, face, beside)
         rubble = [p for p in _installed(kit.get('ruin', {}).get('rubble', [])) if not _wall_length(p)]
         for _ in range(rng.randint(1, 3) if rubble and rng.random() < .45 else 0):
             a, rr = rng.random() * math.tau, rng.uniform(110, 190)
@@ -764,7 +798,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         for shut, kx, ky in sorted(spots):
             if len(knots) >= 4 or shut > .5:
                 break
-            if all(math.dist((kx, ky), k) > 125 for k in knots):
+            # (one field, not two at either end of a stretch of road with nothing at its heart)
+            if all(math.dist((kx, ky), k) > 125 for k in knots) and all(math.dist((kx, ky), k) < 330 for k in knots[:1]):
                 knots.append((kx, ky))
         for kx, ky in knots[:rng.randint(3, 4)]:
             for _ in range(6):
@@ -778,7 +813,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
                 laid += b.put(_pick(rng, fallen), kx + rr * math.cos(a), ky + rr * math.sin(a), 'Battlefield', radius=8, max_slope=.5)
         if b.count:
             report['battlefield'] += 1
-            places.append(('battlefield', cx, cy))
+            places.append(('battlefield', *knots[0]))
     report['places'] = places
     return report, anchors
 
@@ -1157,7 +1192,9 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     if lines or mode == 'auto':
         mask = terrain_module._rasterize(t, lines) if lines else np.zeros(t.z.shape, bool)
         from mapworkshop.mapkit.relief import distance_to
-        t.paint_track = terrain_module.worn_from(t, distance_to(mask) * CELL, seed) if lines else np.zeros(t.z.shape)
+        # (the trodden path runs on from the paving's end into the base's worn ground: they stopped 100 apart, 2026-12-24)
+        t.paint_track = (terrain_module.worn_from(t, distance_to(mask) * CELL, seed, yard=(.25, .45)) if lines
+                         else np.zeros(t.z.shape))
         if use_road and lines and t.track is not None:      # no trees or rocks on the paving
             t.track = np.maximum(t.track, 1 - smoothstep(half, half + 16, distance_to(mask) * CELL))
     # No paving through a marsh (owner 2026-12-01, Echad Tinuen: "stone pathways in a marshland that look
@@ -1283,25 +1320,37 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
             continue
         if asset_rules.unevenness(t, big, x, y, math.atan2(ey / 2 - y, ex / 2 - x)) > asset_rules.LANDMARK_LEVEL:
             continue
-        best = (x, y)
-        break
+        # ...with free ground round it for what belongs there: a tower stood bare beside farm sites that had taken it all
+        (rs, cs), near = t.window(x, y, 170)
+        taken = float(blocked[rs, cs][near < 170].mean())
+        if best is None or taken < best[0]:
+            best = (taken, x, y)
+        if taken < .15:
+            break
     if best is None:
         return None
-    x, y = best
+    x, y = best[1:]
     b = _Builder(m, t, blocked, rng, seed)
     angle = math.atan2(ey / 2 - y, ex / 2 - x)
     piece = rng.choice(main)
     if not b.put(piece, x, y, 'Landmark', radius=60, angle=angle, max_slope=.45, scale=2.2 if SLIGHT.match(piece) else None):
         return None
+    court = [q for q in accents or () if _wall_length(q)]
+    if court:                                # its court's walls, meeting at the corners, not a length standing alone
+        _fallen_house(rng, b, x, y, court, angle, room=rng.uniform(70, 110), layer='Landmark')
+        accents = [q for q in accents if q not in court]
+    elif rng.random() < .85:                 # (a statue stood on a bare hilltop with nothing round it: survey, 2026-12-24)
+        urns = [q for q in accents or () if q.startswith('Urn')]
+        box = asset_rules.FOOTPRINT.get(piece, (-30, -30, 30, 30, 0))
+        t.flatten_pad(x, y, 150, 270)
+        t.regrade()
+        _attend(b, rng, x, y, angle, rng.choice(urns if urns and rng.random() < .4 else _installed(TOMB_COLUMNS)),
+                reach=max(88.0, max(abs(v) for v in box[:4]) + 48), layer='Landmark')
     for _ in range(rng.randint(5, 9)):
         a, d = rng.random() * math.tau, rng.uniform(90, 220)
         if accents:
             piece = rng.choice(accents)
-            if _wall_length(piece):         # a length of wall stands round it, as its court's, not at any odd angle
-                b.put(piece, x + 210 * math.cos(a), y + 210 * math.sin(a), 'Landmark', radius=70, max_slope=.5,
-                      angle=asset_rules.along(piece, a + math.pi / 2))
-            else:
-                b.put(piece, x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
+            b.put(piece, x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
     objectives.append((x, y, 260.0))
     return (region, x, y)
 

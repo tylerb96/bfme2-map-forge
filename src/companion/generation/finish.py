@@ -1,6 +1,7 @@
 """The finishing stage (roadmap P0.3, P1.O1): after every placer, on the ground as the game will have it, each object
 is checked against its kind's rule and set right - or taken away when it has no good seat there."""
 import math
+import re
 
 from companion.biomes import asset_rules
 from companion.biomes.rock_shapes import ROCK_SHAPES
@@ -21,18 +22,36 @@ def _free(t, occupied, x, y):
     return True
 
 
-def _nudged(t, tpl, x, y, angle, scale, occupied):
-    for r in NUDGE:
+def _nudged(t, tpl, x, y, angle, scale, occupied, built=None):
+    for r in NUDGE + ((90.0, 130.0) if built else ()):
         for k in range(8):
             nx, ny = x + r * math.cos(k * math.pi / 4), y + r * math.sin(k * math.pi / 4)
             if not _free(t, occupied, nx, ny):
                 continue
             for j in range(4):
                 a = angle + j * math.pi / 4
+                if built and _into(built, tpl, nx, ny, a, scale):
+                    continue
                 z = asset_rules.seat_rock(t, tpl, nx, ny, a, scale)
                 if z is not None:
                     return nx, ny, a, z
     return None
+
+
+# A rock is placed by its middle, and a cluster is 150 across: 70 on 52 maps reached into an inn, a ruin's wall or a tent
+# (visual survey, 2026-12-24). Rocks scattered by the land's own passes keep clear of what was built; those a scene
+# set down are where it wants them, and ferns, bones and rubble among the stones are as they should be.
+WILD_ROCKS = re.compile(r'Habitat_|(WallRocks|BoulderGroups|BankStones|SteepScree|Scree|MarshRocks)$')
+NOT_BUILT = re.compile(r'Fern|Root|Bush|Grass|Shrub|Bones|Skeleton|Rubble|Debris|Web|Tree', re.I)
+
+
+def _into(built, tpl, x, y, angle, scale):
+    """Whether a rock's body reaches into something built."""
+    shape = asset_rules._rock_grids(tpl)
+    if shape is None:
+        return (x, y) in built
+    u, v, ca, sa = shape[3], shape[4], math.cos(angle) * scale, math.sin(angle) * scale
+    return sum((x + ca * a - sa * b, y + sa * a + ca * b) in built for a, b in zip(u, v)) >= 2
 
 
 # Pieces cleared off the painted path: the shrubs, grass and loose rocks the vegetation pass set down before the
@@ -128,6 +147,8 @@ def seat_rocks(m, t, objs=None, dirty=False):
     keep, sunk, turned, removed = [], 0, 0, 0
     occupied = None
     objs = objs if objs is not None else m.objects()
+    built = asset_rules.Occupied([o for o in objs if o.get('template') not in ROCK_SHAPES
+                                  and not NOT_BUILT.search(o.get('template') or '')], margin=4)
     before = [dict(o) for o in objs]          # as they lie before any is moved (what stands where, for nudges)
     for o in objs:
         tpl = o.get('template')
@@ -136,6 +157,17 @@ def seat_rocks(m, t, objs=None, dirty=False):
             continue
         scale = next((float(v) for k, _, v in o.get('properties') or () if k == 'objectPrototypeScale'), 1.0)
         angle = float(o.get('angle') or 0.0)
+        layer = next((v for k, _, v in o.get('properties') or () if k == 'objectLayer'), '')
+        if WILD_ROCKS.match(layer) and _into(built, tpl, o['x'], o['y'], angle, scale):
+            if occupied is None:
+                occupied = asset_rules.Occupied(before, margin=10)
+            found = _nudged(t, tpl, o['x'], o['y'], angle, scale, occupied, built)
+            if found is None:
+                removed += 1
+                continue
+            o['x'], o['y'], angle, _ = found
+            o['angle'] = angle
+            turned += 1
         z = asset_rules.seat_rock(t, tpl, o['x'], o['y'], angle, scale)
         if z is None:
             for k in range(1, TURNS):

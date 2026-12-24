@@ -21,6 +21,7 @@ BFME2 draws at most 1,200 TREE-kind and 2,000 SHRUB-kind objects
 the kinds resolve() reads from the game's own INI.
 """
 from dataclasses import dataclass, field
+import re
 from functools import lru_cache
 
 # Texture roles, in palette order. Later entries blend over earlier ones, and
@@ -163,9 +164,10 @@ ECOLOGIES = {
         deadwood=['Bones04', 'Bones07'], critters=['Crow'], remains=_REMAINS,
         forest_cover=0.03, tree_gap=(60.0, 120.0), rockiness=0.95, meadow_density=0.15),
     'moria': Ecology(
-        # (worn ground is bare earth: DirtCaradhras04's snow patches tiled into camouflage round camps and houses)
-        textures=dict(bed='RocksMud05', shore='DirtCaradhras03', grass='GrassEregion07', grass_alt='GrassIsengard03',
-                      grass_lush='GrassEregion07', litter='DirtCaradhras03', dirt='DirtCaradhras01',
+        # (worn ground is bare earth: DirtCaradhras04's snow patches tiled into camouflage round camps and houses;
+        # shores and forest floors too: DirtCaradhras03 lay as scraps of snow by the water, down in a green valley)
+        textures=dict(bed='RocksMud05', shore='DirtCaradhras01', grass='GrassEregion07', grass_alt='GrassIsengard03',
+                      grass_lush='GrassEregion07', litter='DirtCaradhras05', dirt='DirtCaradhras01',
                       track='DirtCaradhras01', rock='RockCaradhras04', snow='SnowCaradhras06', cliff='CliffCaradhras03'),
         canopy=[['TreeEvergreen01b', 'TreeEvergreen02b', 'TreeEvergreen01c']],
         margin_trees=['TreeEvergreen03b'],
@@ -188,7 +190,7 @@ ECOLOGIES = {
         deadwood=['TreeDead05', 'Bones04'], critters=['Crow'], remains=_REMAINS + ['DragonBones'],
         forest_cover=.04, tree_gap=(55.0, 110.0), rockiness=.4, meadow_density=.3),
     'rhun': Ecology(
-        textures=dict(bed='RocksMud05', shore='DirtRhun03a', grass='GrassRhun02', grass_alt='GrassRhun01',
+        textures=dict(bed='RocksMud05', shore='DirtRhun01', grass='GrassRhun02', grass_alt='GrassRhun01',
                       grass_lush='GrassRhun03', litter='DirtRhun02a', dirt='DirtRhun02', track='DirtRhun07',
                       rock='DirtRhun03', snow=None, cliff='CliffRhun01'),
         canopy=[['TreeAcacia', 'TreeDiospyros3', 'PTree09_Med']], margin_trees=['TreeAcacia'],
@@ -218,7 +220,7 @@ ECOLOGIES = {
         rocks_small=_GENERIC_ROCKS_SMALL, deadwood=['TreeIronHillsDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'ElkMale'],
         remains=_REMAINS, forest_cover=.12, tree_gap=(40.0, 80.0), rockiness=.85, meadow_density=.35, snowline=210.0),
     'dale': Ecology(
-        textures=dict(bed='RocksMud05', shore='SandType3wet', grass='GrassIronHills02', grass_alt='GrassHarlindon01',
+        textures=dict(bed='RocksMud05', shore='IthilienDirt12', grass='GrassIronHills02', grass_alt='GrassHarlindon01',
                       grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon10', track='DirtHarlindon02',
                       rock='RockErebor01', snow=None, cliff='CliffIronHills10'),
         canopy=[['TreeIronHills01', 'TreeIronHills03'], _GENERIC_TREES_DECIDUOUS[:3]], margin_trees=['TreeIronHills04', 'PTree09_Med'],
@@ -238,9 +240,9 @@ ECOLOGIES = {
         critters=['Wolf', 'Crow'], remains=_REMAINS + ['GiantSkull01', 'GiantSkull02'], forest_cover=.12,
         tree_gap=(42.0, 84.0), rockiness=.8, meadow_density=.55, snowline=50.0),
     'neutral': Ecology(
-        textures=dict(bed='RocksMud05', shore='SandType3wet', grass='GrassMediumType40', grass_alt='GrassMediumType44b',
+        textures=dict(bed='RocksMud05', shore='DirtHarlindon02', grass='GrassMediumType40', grass_alt='GrassMediumType44b',
                       grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon02',
-                      track='DirtHarlindon01', rock='RockIthilien01', snow=None, cliff='CliffEttenmoors01'),
+                      track='DirtHarlindon02', rock='RockIthilien01', snow=None, cliff='CliffEttenmoors01'),
         canopy=[_GENERIC_TREES_DECIDUOUS[:3], _GENERIC_TREES_CONIFER],
         margin_trees=['TreeHeaven', 'PTree09_Med'],
         edge_shrubs=['OptBushLG06', 'OptBushLG07', 'EttenmoorsShrub02'], under_shrubs=['OptBushLG03', 'OptBush03'],
@@ -253,6 +255,10 @@ _LIST_FIELDS = ('margin_trees', 'feature_trees', 'edge_shrubs', 'under_shrubs', 
                 'rocks_large', 'rocks_small', 'deadwood', 'critters', 'remains')
 # The loudest colours stay in their own region: next door they stood out like lamps - lime trees on the grey Ettenmoors,
 # moss-green boulders on Rohan's dry grass (11 of 132 surveyed maps, 2026-12-24)
+# Nothing green grows in Mordor: a neighbour's share of the land put banyans and elms in full leaf on its ash (visual
+# survey, 2026-12-24). Only dead trees come into it from outside.
+DEAD_LANDS = {'mordor'}
+_LIFELESS = re.compile(r'Dead|Burnt|Charred|Rock|Bone|Skel|Stump|Mordor|Morgul', re.I)
 HOME_ONLY = {'TreeShire02', 'TreeLothlorien01', 'TreeLothlorien02', 'TreeLothlorien12', 'OldForestRock02', 'OldForestRock05', 'OldForestRock15'}
 _NUMBER_FIELDS = ('forest_cover', 'rockiness', 'meadow_density', 'stream_bias')
 
@@ -354,6 +360,8 @@ def resolve(weights: dict) -> Resolved:
     for region, share in contributors.items():
         eco = ECOLOGIES[region]
         stands = [[n for n in _installed(s) if region == dominant or n not in HOME_ONLY] for s in eco.canopy]
+        if dominant in DEAD_LANDS and region != dominant:
+            stands = [[n for n in s if _LIFELESS.search(n)] for s in stands]
         stands = [s for s in stands if s]
         for stand in stands:
             canopy.append((share / len(stands), stand))
@@ -361,6 +369,8 @@ def resolve(weights: dict) -> Resolved:
             names = _installed(getattr(eco, f))
             if region != dominant:
                 names = [n for n in names if n not in HOME_ONLY]
+                if dominant in DEAD_LANDS:       # (green tufts and flowers as well as trees)
+                    names = [n for n in names if _LIFELESS.search(n)]
             for n in names:
                 lists[f].append((n, share / max(len(names), 1)))
     if not canopy:

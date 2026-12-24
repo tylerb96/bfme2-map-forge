@@ -215,13 +215,51 @@ def _find(t, ground, reach, taken, rng, want, pieces=()):
     quick look, 52% of all places were the smallest kind, the standing stones, which took the turn of every bigger
     kind that found no room (stress test 2026-12-24: 33 rings of stones in Lothlorien and 3 mallorns)."""
     hard = 4000 if want == 'more' else 1500
-    for room, tries in ((1.0, 500), (1.0, hard), (.8, hard), (.62, hard)):
+    # (clear of the roads altogether where the land has such a spot: one ran through a ring of stones, seen 2026-12-24)
+    for room, tries, road in ((1.0, hard, 1.1), (1.0, hard, .6), (.8, hard, .6), (.62, hard, .6)):
         # (all of it on fair ground: a ring of twelve stones stood on a cliff's edge with five left, seen 2026-12-24)
-        spot = next((s for s in _spots(t, ground, reach * room, taken, rng, tries, reach * .6)
+        spot = next((s for s in _spots(t, ground, reach * room, taken, rng, tries, reach * road)
                      if _stands(t, *s, pieces) >= .85), None)
         if spot is not None:
             return (*spot, room)
     return None
+
+
+def _facing(t, x, y, reach):
+    """Which way a place looks: to the nearest road."""
+    (rs, cs), d = t.window(x, y, reach * 3)
+    near = np.where(d < reach * 3, t.corridor_dist[rs, cs], np.inf)
+    r, c = np.unravel_index(int(np.argmin(near)), near.shape)
+    return math.atan2(float(t.y[rs, cs][r, c]) - y, float(t.x[rs, cs][r, c]) - x)
+
+
+def _fits(t, q, room, taken, steep=.5):
+    """Whether a piece can stand at q: dry, level, off the road - and in a tight spot well clear of roads and farms."""
+    rc = t.cell(*q)
+    if t.water[rc] or t.slope[rc] > steep or t.corridor_dist[rc] < 60:
+        return False
+    return not (room < 1 and (t.corridor_dist[rc] < 130 or any(math.dist(q, (a, b)) < r for a, b, r in taken)))
+
+
+def _best_spot(t, ground, reach, taken, rng, want, pieces, looks=4):
+    """The spot where most of the place stands, turned as it will be: chosen before any piece was counted out, an avenue
+    of statues kept one of its six (g1504, 2026-12-24). None if under two thirds of it stands anywhere."""
+    best, tried = None, []
+    for _ in range(looks):
+        spot = _find(t, ground, reach, taken + tried, rng, want, pieces)
+        if spot is None:
+            break
+        x, y, room = spot
+        face = _facing(t, x, y, reach)
+        ca, sa = math.cos(face), math.sin(face)
+        stand = [_fits(t, (x + p[1] * ca - p[2] * sa, y + p[1] * sa + p[2] * ca), room, taken) for p in pieces]
+        share = sum(stand) / len(stand) if stand[0] else 0.0          # (its main piece must be there)
+        if best is None or share > best[0]:
+            best = (share, x, y, room, face)
+        if share >= .9:
+            break
+        tried.append((x, y, 220.0 - reach * .9))
+    return best[1:] if best and best[0] >= .66 else None
 
 
 def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
@@ -250,17 +288,12 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
             pieces = [((_installed(p[0] if isinstance(p[0], list) else [p[0]])), *p[1:]) for p in plan(rng)]
             if not pieces or not pieces[0][0]:
                 continue                                       # its main piece isn't in this install
-            spot = _find(t, ground, reach, taken, rng, want, pieces)
+            spot = _best_spot(t, ground, reach, taken, rng, want, pieces)
             if spot is None:
                 continue
-            x, y, room = spot
+            x, y, room, face = spot
             t.flatten_pad(x, y, reach * room * .8, reach * room * 1.35)
             t.regrade()
-            # its way in turned to the nearest road
-            (rs, cs), d = t.window(x, y, reach * 3)
-            near = np.where(d < reach * 3, t.corridor_dist[rs, cs], np.inf)
-            r, c = np.unravel_index(int(np.argmin(near)), near.shape)
-            face = math.atan2(float(t.y[rs, cs][r, c]) - y, float(t.x[rs, cs][r, c]) - x)
             ca, sa = math.cos(face), math.sin(face)
             at = lambda px, py: float(t.z[t.cell(x + px * ca - py * sa, y + px * sa + py * ca)])
             # an aqueduct's spans carry one channel: all at the height of the lowest ground under them, the piers of the
@@ -270,11 +303,8 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
                 if not names:
                     continue
                 q = (x + px * ca - py * sa, y + px * sa + py * ca)
-                rc = t.cell(*q)
-                if t.water[rc] or t.slope[rc] > .5:
+                if not _fits(t, q, room, taken):
                     continue
-                if room < 1 and (t.corridor_dist[rc] < 130 or any(math.dist(q, (a, b)) < r for a, b, r in taken)):
-                    continue                                   # a tight spot: what would stand on a road or a farm
                 add_object(m, rng.choice(names), *q, angle=math.remainder(face + turn, TAU), layer='Signature',
                            extra=[('objectPrototypeScale', 2, round(float(scale), 3))] if abs(scale - 1) > .02 else [],
                            z=level - at(px, py) if names == ['MoriaAquaduct01'] else 0.0)

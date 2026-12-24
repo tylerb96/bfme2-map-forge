@@ -1278,10 +1278,29 @@ def lean_walls(t):
                 z[a, c] = np.minimum(z[a, c], was[b, d] + step[b, d] * math.sqrt(2))
         if np.array_equal(z, was):
             break
+    z = _dull_teeth(z)
     if t.water_level is not None:
         z = np.where(z0 >= t.water_level, np.maximum(z, np.minimum(z0, t.water_level + 1.0)), z)
     t.z = z
     return int((z0 - z > 1).sum())
+
+
+def _dull_teeth(z, spare=1.5, rounds=6):
+    """Where two leaning walls meet in a thin ridge, its crest came out like a saw: single points up to 60 over the crest
+    either side (g3016, 2026-12-24; three times as many as on the game's maps). A point beside a sheer drop is brought
+    down to the crest it stands on, the two highest points next to it and the two highest two cells off. Only lowers."""
+    h, w = z.shape
+    for _ in range(rounds):
+        p = np.pad(z, 2, mode='edge')
+
+        def ring(k):
+            near = [p[2 + a:2 + a + h, 2 + b:2 + b + w] for a in range(-k, k + 1) for b in range(-k, k + 1)
+                    if max(abs(a), abs(b)) == k]
+            return np.partition(np.stack(near), -2, axis=0)[-2:].mean(axis=0)
+        sheer = np.maximum.reduce([np.abs(z - p[2 + a:2 + a + h, 2 + b:2 + b + w])
+                                   for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1))]) > .95 * CELL
+        z = np.where(sheer, np.minimum(z, np.minimum(ring(1) + spare, ring(2) + 2 * spare)), z)
+    return z
 
 
 def ease_impassable(t):
@@ -1855,16 +1874,6 @@ def _open_pocket(t, info, starts, hard, k=4):
     # Wide: only water comes up, and the dry ground beside a crossing (a bank, a
     # wall's slope) eats into it, so the shoal reaches well past the way's own width.
     half = width + 100.0
-    ford = np.zeros(t.z.shape, bool)
-    for r, c in wet:
-        px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
-        r0, c0 = t.cell(px, py)
-        n_ = int(half / CELL) + 1
-        sl = (slice(max(0, r0 - n_), r0 + n_ + 1), slice(max(0, c0 - n_), c0 + n_ + 1))
-        ford[sl] |= np.hypot(t.x[sl] - px, t.y[sl] - py) < half
-    ford &= ~hard
-    wading = L - 2.5
-    t.z = np.where(ford & (t.z < wading), wading, t.z)
     # The dry banks beside the crossing (a bay's cliffs, a gorge's sides) ease
     # down too: low beside the way, back to their own height towards the
     # crossing's reach - a shelving shore, so the way is as wide on dry ground
@@ -1875,6 +1884,16 @@ def _open_pocket(t, info, starts, hard, k=4):
         px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
         path_mask[t.cell(px, py)] = True
     d = distance_to(path_mask) * CELL
+    # The shoal wanders at its edges, shelves off to the deep and has a sandbank or two along it. (One flat depth to a
+    # clean edge cut a lake in two along a ruled line: visual survey, 2026-12-24.)
+    seed = int(abs(starts[0][0] * 7 + starts[0][1] * 13)) % 99991
+    reach = half * .92 + 130 * fbm(t.x, t.y, scale=330, seed=seed, octaves=2) + 40 * fbm(t.x, t.y, scale=110, seed=seed + 1, octaves=2)
+    reach = np.maximum(reach, half * .72)
+    ford = (d < reach) & ~hard
+    wading = L - 2.5
+    banks = np.clip(fbm(t.x, t.y, scale=210, seed=seed + 2, octaves=2) * 16.0 - 2.5, 0, 4.0) * (1 - smoothstep(half * .3, half * .8, d))
+    shoal = wading + banks - 45.0 * smoothstep(0, 170, d - reach)
+    t.z = np.where((d < reach + 170) & ~hard & (t.z < shoal), shoal, t.z)
     cap = wading + 14.0 + 70.0 * np.clip((d - .45 * half) / (.55 * half), 0, 1)
     bank = ford & ~hard & (t.z > cap)
     if getattr(t, 'rock', None) is not None:
@@ -3120,13 +3139,14 @@ def _wear(t, seed):
     t.track = worn_from(t, t.corridor_dist, seed)
 
 
-def worn_from(t, dist, seed):
-    """A worn path's strength (0-1) from the distance to its line."""
+def worn_from(t, dist, seed, yard=(.55, .8)):
+    """A worn path's strength (0-1) from the distance to its line; it fades out in a base's yard, between these shares
+    of START_FLAT."""
     grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
     gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
     worn = 1 - smoothstep(10, 34 + 14 * grain, dist)
     worn *= np.clip(1.05 + gaps, .35, 1.0)
-    worn *= smoothstep(START_FLAT * .55, START_FLAT * .8, t.start_dist) * .7 + .3
+    worn *= smoothstep(START_FLAT * yard[0], START_FLAT * yard[1], t.start_dist) * .7 + .3
     return worn
 
 

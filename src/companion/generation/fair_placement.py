@@ -40,6 +40,9 @@ def attempts_for(fairness: float) -> int:
     return round(MIN_ATTEMPTS + (MAX_ATTEMPTS - MIN_ATTEMPTS) * f)
 
 
+ELBOW_ROOM = .8            # how far from an item of another kind a spot is preferred, as a share of `apart`
+
+
 def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_from_starts=400, seed=None,
                avoid_points=(), avoid_clearance=0, fairness=85, groups=None, apart=0.0, own=False):
     """items: a list with one entry per thing to place (already expanded to
@@ -56,8 +59,10 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     outpost doesn't land inside a hostile lair's guarded zone.
     groups: each start's team (even teams): at a fair dial kinds are shared
     out team by team, then base by base within a team.
-    apart: a spot at least this far from every item of its own kind is
-    preferred where there is one (never required: nothing is left out).
+    apart: a spot at least this far from every item of its own kind, and ELBOW_ROOM of that from every other item
+    and `avoid_points` (other bases' sites, lairs), is preferred where there is one, else the one that comes nearest
+    to it (never required: nothing is left out). A third of our maps had two capturable buildings almost touching,
+    the official ones none (visual survey, 2026-12-24).
     own: at a fair dial a spot nearer its own base than any other is preferred where there is one - the band round a
     base reaches past its neighbours' ground, and a lair given to one base but standing at another's door is that
     other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps).
@@ -121,7 +126,9 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
             candidates = home or candidates
         mine = [(px, py) for pk, px, py, si in placed if si == target]
         same = [(px, py) for pk, px, py, _ in placed if pk == kind] if apart else []
-        x, y = max(candidates, key=lambda p: (all(math.dist(p, q) >= apart for q in same),
+        every = [(px, py) for _, px, py, _ in placed] + list(avoid_points) if apart else []
+        x, y = max(candidates, key=lambda p: (min([1.0] + [math.dist(p, q) / apart for q in same]
+                                                   + [math.dist(p, q) / (apart * ELBOW_ROOM) for q in every]),
                                                min((math.dist(p, o) for o in mine), default=1e9)))
         place_fn(kind, x, y)
         placed.append((kind, x, y, target))
@@ -209,7 +216,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
 
 
 def place_mirrored(items, starts, center, frames, base_candidates, accept, place_fn, min_separation_fn,
-                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False):
+                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False, apart=0.0):
     """Perfect symmetry (the dial at 100): every share of the map gets the same
     items in the same places relative to its base. `frames` holds one
     (origin, heading) per share - a base and its direction to the middle;
@@ -222,6 +229,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     already placed. What doesn't make a whole orbit goes in the middle if one
     item is left over and the middle is free, and is otherwise left out (a
     lair or site for some bases but not others would not be symmetric).
+    apart: as in place_fair - spots with that elbow room are looked for first, any that fit after.
     Returns (placed, report, left_out)."""
     rng = random.Random(seed)
     cx, cy = center
@@ -254,6 +262,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     placed = []
 
     (ox, oy), h0 = frames[0]
+    elbow = [0.0]
 
     def turned(p, k):
         (bx, by), hk = frames[k]
@@ -266,9 +275,9 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
             return False
         if any(math.dist(p, q) < avoid_clearance for q in avoid_points):
             return False
-        if any(math.dist(p, (px, py)) < min_separation_fn(kind, pk) for pk, px, py, _ in placed):
+        if any(math.dist(p, (px, py)) < max(elbow[0], min_separation_fn(kind, pk)) for pk, px, py, _ in placed):
             return False
-        return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
+        return all(math.dist(p, q) >= max(elbow[0], min_separation_fn(kind, kind)) for q in also)
 
     def nearby(kind, q, also, base=None):
         """The copy's own spot, or the nearest acceptable one within NUDGE:
@@ -296,7 +305,8 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     for kind in orbits:
         rng.shuffle(pool)
         pool.sort(key=lambda p: -min((math.dist(p, (x, y)) for _, x, y, _ in placed), default=1e9))
-        for p in pool:
+        for room, p in [(r, p) for r in ((apart * ELBOW_ROOM, 0.0) if apart else (0.0,)) for p in pool]:
+            elbow[0] = room
             if not fits(kind, p):
                 continue
             copies = [p]
@@ -312,6 +322,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
                 break
         else:
             left_out += [kind] * order
+        elbow[0] = 0.0
     leftover = [k for k, v in rest.items() for _ in range(v)]
     if len(leftover) == 1 and fits(leftover[0], center):
         place_fn(leftover[0], cx, cy)

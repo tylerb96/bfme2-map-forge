@@ -11,17 +11,55 @@ steep texture doesn't smear); shore and riverbed at the water.
 """
 import math
 import random
+import re
 
 import numpy as np
 
 from mapworkshop.mapkit.blank import set_materials, terrain_cell_sizes
 from mapworkshop.mapkit.earth import fbm
 
-from companion.generation.terrain import gaussian
+from companion.generation.terrain import CELL, gaussian
 
 CLIFF_SLOPE = .8
 IMPASSABLE_SLOPE = .95
 SNOW_DEEP = 120.0     # this far above the snowline a broad rise lies white too, flat or not (below it only rims, peaks, slopes)
+
+
+SHEER_FACE = 1.7     # steeper than this (60 degrees) a flat-laid ground is stretched to stripes
+SCRAP = 16            # and so is a steep patch with fewer steep cells than this near it (of 81): it read as one pasted tile
+LOW_BANK = 22.0      # a steep bank lower than this is a bank, not a cliff: bare cliff rock on a stream's edge a man could
+                     # step up drew a bright line along the water (owner 2026-12-24: "why does the base look almost white?")
+
+
+SNOWY_ROCK = re.compile(r'^(Rock|Stone)Caradhras', re.I)     # stone with snow lying on it
+
+
+def _faces(z):
+    """How steep each cell of ground is, by its own four corners. (The slope at a point is taken across it: on a sharp
+    crest the two sides cancel and a sheer cell reads as flat.)"""
+    out = np.zeros(z.shape)
+    a, b, c, d = z[:-1, :-1], z[:-1, 1:], z[1:, :-1], z[1:, 1:]
+    out[:-1, :-1] = np.hypot(np.maximum(np.abs(b - a), np.abs(d - c)), np.maximum(np.abs(c - a), np.abs(d - b))) / CELL
+    return out
+
+
+def _around(mask, cells=4):
+    """How many cells of `mask` lie within `cells` of each cell, both ways."""
+    n = np.pad(mask.astype(np.int32), cells + 1).cumsum(0).cumsum(1)
+    k = 2 * cells + 1
+    return (n[k:, k:] - n[:-k, k:] - n[k:, :-k] + n[:-k, :-k])[:mask.shape[0], :mask.shape[1]]
+
+
+def _relief(z, cells=4):
+    """How far the ground rises within `cells` of each point."""
+    hi, lo = z, z
+    for axis in (0, 1):
+        a, b = hi, lo
+        for k in range(1, cells + 1):
+            for s in (k, -k):
+                a, b = np.maximum(a, np.roll(hi, s, axis)), np.minimum(b, np.roll(lo, s, axis))
+        hi, lo = a, b
+    return hi - lo
 
 
 def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
@@ -108,7 +146,22 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         sealed = getattr(t, 'sealed', None)     # (steep ground the height cap eased, kept impassable: drawn as it is)
         labels[t.rock if sealed is None else t.rock & ~sealed] = ri['rock']   # impassable rock (landforms.massifs): bare
     labels[slope > CLIFF_SLOPE] = ri['cliff']
+    steep = slope > CLIFF_SLOPE
+    low = steep & ((_relief(z) < LOW_BANK) | (_around(steep) < SCRAP))
+    if getattr(t, 'rock', None) is not None:
+        low &= ~t.rock
+    labels[low] = ri['rock']
+    if eco.snowline is not None and SNOWY_ROCK.match(eco.textures[ri['rock']]):
+        # Moria's rock has snow on it: down in the green valleys every low bank wore a white scrap (g1182, 2026-12-24)
+        bare = (labels == ri['rock']) & (low | (z < eco.snowline - 40 + 25 * mid))
+        if getattr(t, 'rock', None) is not None:
+            bare &= ~t.rock
+        labels[bare] = ri['dirt']
     palette, varied = _variants(eco, labels, x, y, seed)
+    if palette[-1] == eco.textures[ri['cliff']]:
+        # Only the cliff's own stone is wrapped round a face (the game maps one texture alone); its companions lie flat,
+        # and on a sheer wall they smeared into a barcode with a ruler-straight seam beside it (2026-12-24)
+        varied[_faces(z) > SHEER_FACE] = len(palette) - 1
     palette, varied = _marsh(t, eco, labels, palette, varied, x, y, seed)
     palette, varied = _snow_edge(t, eco, labels, palette, varied, x, y, seed)
     _commit(m, t, eco, varied, palette)
@@ -154,6 +207,20 @@ def _hue(name):
     return (r - g) / lum, (g - b) / lum
 
 
+# Ground with one bold mark on its tile (a crater, a light tuft): over a wide patch the mark comes round every few steps
+# like wallpaper - every Shire base stood on rows of DirtShire03's crater (visual survey, 2026-12-24). They are left out
+# of the patchwork on level ground; a region whose own ground is one of them keeps it. Measured: the strongest mark,
+# blurred to what a player's camera sees, 18 levels or more off the tile's own shade and over 1.6 times the ground's.
+BOLD_MARKS = frozenset("""
+    DirtCaradhras01 DirtCaradhras03 DirtCaradhras04 DirtCaradhras05 DirtDeadMarshes10 DirtHarlindon02
+    DirtHarlindon06 DirtMirkWood04 DirtMirkWood06 DirtMirkWood07 DirtMordor07 DirtRhun09 DirtShire03
+    GrassAmon_Hen04 GrassErebor03 GrassEregion06 GrassForlindon01 GrassForlindon03 GrassHarlindon04
+    GrassIronHills03 GrassIronHills04 GrassIsengard06 GrassIsengard17 GrassMediumType47 GrassOldForest01
+    GrassOldForest04 GrassOldForest05 GrassRivendell02 IthilienDirt10 IthilienDirt14 LothlorienGrass07a
+    LothlorienGrass18 LothlorienGrass20 LothlorienGrass21 PelanorGrass06 RohanDirt02
+""".split())
+
+
 def _variants(eco, labels, x, y, seed):
     """(palette, labels) with each role's companions added; the cliff stays last (the game builds the
     cliff texture from it)."""
@@ -187,7 +254,8 @@ def _variants(eco, labels, x, y, seed):
         def odd(tex):
             return role in ('cliff', 'rock') and math.dist(_hue(tex), _hue(base)) > ROCK_HUE
         options = sorted(((share, tex) for tex, share in COMPANIONS.get(base, {}).items()
-                          if texture_kind(tex) in kinds and tex.lower() in installed and close(tex)), reverse=True)
+                          if texture_kind(tex) in kinds and tex.lower() in installed and close(tex)
+                          and (role in ('cliff', 'rock') or tex not in BOLD_MARKS or base in BOLD_MARKS)), reverse=True)
         vein = next((tex for _, tex in options if odd(tex)), None) if role == 'cliff' and seam else None
         options = ([(0.0, vein)] if vein else []) + [(share, tex) for share, tex in options if not odd(tex)]
         picks = []

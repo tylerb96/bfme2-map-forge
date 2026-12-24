@@ -355,4 +355,4 @@ def place_sites_mirrored(m, starts, center, frames, share, counts, width, height
         accept or (lambda x, y: True),
         place_fn=lambda kind, x, y: neutral_site(m, kind, x, y, angle=0.0),
         min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, apart=SAME_KIND_APART)
