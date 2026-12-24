@@ -771,8 +771,10 @@ def _same_kinds(r, teams):
 def _fair_kinds(m):
     odd_sites = [k for k, r in m.items() if not r['same_kinds'][0]]
     odd_lairs = [k for k, r in m.items() if not r['same_kinds'][1]]
-    # Balanced evens the kinds on about 85% of maps (the dial is the chance): one odd map of six is allowed.
-    if len(odd_sites) > 1 or len(odd_lairs) > 1:
+    # Balanced leans even, no more (owner 2026-12-23: variety over fairness). Measured on 60 maps of these six
+    # line-ups that day: lairs even on 31 (two teams 17 of 20, free-for-alls of 6 and 8 only 3 of 20), sites on 40.
+    # So about three odd lair maps of six are normal; five or more means the evening has broken.
+    if len(odd_sites) > 1 or len(odd_lairs) > 4:
         return f'different kinds per share - sites: {odd_sites}, lairs: {odd_lairs}'
     return None
 

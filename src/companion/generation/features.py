@@ -819,6 +819,92 @@ def _roads_by_land(t, lines, civil, mode, seed):
     return chosen
 
 
+ROAD_DRY_RUN = 400.0    # of a road cut by water with no way round, only pieces at least this long are kept
+ROAD_EASE = 25           # it turns off and comes back this many steps (of 10) from the shore: a bend, not a hook
+ROAD_DETOUR = 900.0     # a road goes round to a ford this much further than straight across (and half as far again), no more
+
+
+def _open_ground(t):
+    """Where an army can walk: no cliff, no rock, no water too deep to wade - or on a bridge's deck."""
+    from companion.generation import texturing
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    if getattr(t, 'deck', None) is not None:
+        walk |= t.deck
+    return walk
+
+
+def _walkable_roads(t, lines, walk, pieces=False):
+    """The drawn roads, each on ground an army can walk from end to end (owner 2026-12-23: "a path through deep
+    water that was not fordable ... Paths shouldn't exist where it's not walkable"). A route's course is planned
+    before the seas, lakes and rivers have their last depths, so one could end up running into deep water beside
+    the real ford. The blocked stretch steps aside to a crossing close by; with none (a long detour laid loops of
+    road over the land) the road isn't drawn, or with `pieces` its long dry parts are."""
+    S = terrain_module.STRIDE
+    room = distance_to_blocked(walk)[::S, ::S]
+    tight = room > S * .5               # open all round the coarse cell; wider ways are liked better (cost)
+    cost = None
+
+    def clear(p):
+        return bool(walk[t.cell(*p)])
+    out = []
+    for n, line in enumerate(lines):
+        pts = resample(line, 10.0)
+        ok = [clear(p) for p in pts]
+        if all(ok):
+            out.append(line)
+            continue
+        if cost is None:
+            zc = t.z[::S, ::S]
+            dy, dx = np.gradient(zc, CELL * S)
+            cost = 1 + 8 * np.hypot(dx, dy) + 1.5 * t.water[::S, ::S] + 3 * (room < S * 1.5) + np.where(tight, 0.0, 1e6)
+        fixed, k = [], 0
+        while k < len(pts) and fixed is not None:
+            if ok[k]:
+                fixed.append(pts[k])
+                k += 1
+                continue
+            e = k
+            while e < len(pts) and not ok[e]:
+                e += 1
+            if not fixed or e >= len(pts):          # it only starts or ends in the water: that end is left off
+                k = e
+                continue
+            # leave and rejoin the course a little way back from the shore, on ground open all round
+            i = next((i for i in range(max(len(fixed) - ROAD_EASE, 0), -1, -1)
+                      if tight[terrain_module._to_coarse(t, *fixed[i])]), None)
+            j = next((j for j in range(min(e + ROAD_EASE, len(pts) - 1), len(pts))
+                      if ok[j] and tight[terrain_module._to_coarse(t, *pts[j])]), None)
+            path = [] if i is None or j is None else astar(cost, terrain_module._to_coarse(t, *fixed[i]),
+                                                          {terrain_module._to_coarse(t, *pts[j])})
+            if (not path or not all(tight[c] for c in path)
+                    or len(path) * S * CELL > 1.5 * math.dist(fixed[i], pts[j]) + ROAD_DETOUR):
+                fixed = None
+                break
+            way = chaikin([fixed[i]] + [terrain_module._from_coarse(t, r, c) for r, c in path[1:-1]][::2] + [pts[j]], 3)
+            fixed = fixed[:i] + list(way)
+            k = j + 1
+        if fixed and len(fixed) > 2 and all(clear(p) for p in resample(fixed, 10.0)):
+            out.append(fixed)
+        elif pieces:
+            run = []
+            for p, good in [*zip(pts, ok), (None, False)]:
+                if good:
+                    run.append(p)
+                    continue
+                if (len(run) - 1) * 10.0 >= ROAD_DRY_RUN:
+                    out.append(run)
+                run = []
+    return out
+
+
+def distance_to_blocked(walk):
+    """Cells to the nearest ground no army can walk."""
+    from mapworkshop.mapkit.relief import distance_to
+    return distance_to(~walk) if (~walk).any() else np.full(walk.shape, 1e6)
+
+
 MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a marsh island is all marsh)
 
 
@@ -841,7 +927,10 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     civil = sum(w * _kit(r)['rates'].get('settlement', 0) for r, w in eco_shares.items())
     use_road = bool(road) and (mode == 'roads' or (mode == 'auto' and rng.random() < min(.95, .5 + .6 * civil)))
     road_n = trail_n = 0
-    lines = [ln for _, ln in terrain_module.merge_parallel(_roads_by_land(t, t.corridors, civil, mode, seed))]
+    walk = _open_ground(t)
+    lines = _walkable_roads(t, _roads_by_land(t, t.corridors, civil, mode, seed), walk, pieces=mode != 'auto')
+    # (checked again once merged: the short links that join two roads are new ground, and a road others joined stays)
+    lines = _walkable_roads(t, [ln for _, ln in terrain_module.merge_parallel(lines)], walk, pieces=True)
     t.paint_track = None
     t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
     if lines or mode == 'auto':
@@ -897,8 +986,8 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             inside = [k for k, q in enumerate(line) if math.dist(q, (ax, ay)) < SPUR_CLEAR and q in occupied]
             if inside:
                 line = line[inside[-1] + 1:]
-            if len(line) < 3:
-                continue
+            if len(line) < 3 or not all(walk[t.cell(*q)] for q in line):
+                continue                      # no trail to a place across deep water or a cliff
             spurs.append(line)
             if trail:
                 trail_n += _road_pairs(m, trail[0], line, t, f'Path{j + 1}', 'Trails', TRAIL_SEGMENT)

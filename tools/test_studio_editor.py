@@ -1088,6 +1088,12 @@ def main() -> int:
                 o['x'] = o['y'] = 200.0 if name == 'Player_1_Start' else 1000.0
         fx_dry = studio_editor.state_payload('fixup', proj_fx)
         fx_rc = studio_editor.apply_action('fixup', proj_fx, 'fix_reconnect', {}) if not fx_dry['guardrail']['connected'] else fx_dry
+        from companion import scene3d as _s3
+        offered = {t['name'].lower() for t in studio_editor.terrain_texture_list()}
+        check('the texture brush offers only textures whose picture the game ships',
+              len(offered) > 500 and not offered & {'mtrocks03', 'fangorngrass01a', 'edorasdirt01'}
+              and _s3.terrain_texture('MTRocks03', tmp / 'tex') is None, f'{len(offered)} offered')
+
         check('Fix up: Reconnect refuses across water and carves a pass across a dry trench',
               not fx0['guardrail']['connected'] and 'water' in wet_refused and not fx_dry['guardrail']['connected']
               and fx_rc['guardrail']['connected'] and 'pass' in fx_rc['message'].lower(),

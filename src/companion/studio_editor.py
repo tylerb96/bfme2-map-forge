@@ -2263,6 +2263,12 @@ def walls_payload() -> dict:
 _TEXTURE_LIST = None
 
 
+def _texture_there(assets, name):
+    """Whether the texture's picture is in the game's files (looked up, not decoded)."""
+    file = getattr(assets, 'terrain_textures', {}).get(name.lower())
+    return bool(file) and assets.texture_key(file) is not None
+
+
 def terrain_texture_list() -> list[dict]:
     """Every ground texture the game has (terrain.ini), [{name, group}], group from the name's first word (Grass,
     Dirt, Rock, Cliff, Snow, ...). Empty without the game's files."""
@@ -2280,6 +2286,10 @@ def terrain_texture_list() -> list[dict]:
         if name.lower() in seen:
             continue
         seen.add(name.lower())
+        # terrain.ini names ~40 textures (Fangorn's grasses among them) whose picture the game doesn't ship: painted,
+        # they would have nothing to draw
+        if not _texture_there(assets, name):
+            continue
         m = re.match(r'[A-Z]?[a-z]+', name)
         out.append({'name': name, 'group': (m.group(0).title() if m else 'Other')})
     out.sort(key=lambda t: (t['group'], t['name'].lower()))
