@@ -32,16 +32,14 @@ import numpy as np
 
 from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
+from companion.generation import camps
 from companion.generation import terrain as terrain_module
 from companion.generation.terrain import CELL, START_FLAT, astar, chaikin, resample, smoothstep
 
 _COMMON_CLUTTER = ['Barrel', 'Barrel02', 'TimberPile01', 'LogBlock01', 'Table01', 'Bench02', 'Stool01', 'CropBundle',
                    'PMClotheLine01', 'WineVat', 'Cart01', 'Cart02']
-_ORC_CAMP = dict(tents=['Tent01', 'CampOnly01', 'CampOnly02'], fire=['FireCampfire', 'FireCampfireNight'],
-                 fences=['BarricadeSharp', 'SpikeBarricade', 'Barricade02d'],
-                 clutter=['TimberPile01', 'TimberPile02', 'LogBlock01', 'CartWreck', 'BrokenFurniture', 'Skeleton',
-                          'GenericTorch2', 'Beams'])
-
+# (Every piece in these lists was photographed beside its name, 2026-12-24: the game's names mislead. CampOnly01 and
+# CampOnly02 are torches - camps made of them had no tents - and GondorAmonHenR1/R2, once Gondor houses, are boulders.)
 KITS = {
     'shire': dict(
         settlement=dict(houses=['ShireGeneric05', 'ShireGeneric06', 'ShireGeneric02', 'ShireGeneric03', 'ShireGeneric01',
@@ -50,38 +48,38 @@ KITS = {
                         clutter=['ShireFood01', 'ShireFood02', 'ShireParty01', 'Shiresign01'] + _COMMON_CLUTTER,
                         animals=['Sheep', 'Pig', 'Chicken', 'Cow'], fire=['FirePit'], mill='ShireMill', fields=True),
         rates=dict(settlement=1.6, camp=.2, ruin=.3, monument=.1, battlefield=0.0),
-        camp=dict(tents=['ShireTent'], fire=['FireCampfire'], fences=[], clutter=_COMMON_CLUTTER[:6]),
+        camp=camps.LOOKS['shire'],
         ruin=dict(main=['HarlindonRuin07', 'HarlindonRuin03', 'HarlindonRuin08', 'HarlindonRuin02'],
                   rubble=['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'HarlindonRuin12']),
-        monument=['Urn01', 'Urn02'], road='DirtRoadTracks3', trail='Footprints'),
+        monument=['Monument03', 'Monument01'], road='DirtRoadTracks3', trail='Footprints'),
     'rohan': dict(
         settlement=dict(houses=['RohanHouse03', 'RohanHouse02', 'RohanHouse01', 'RohanHouse04', 'RohanHouse05'],
                         fences=['ShireFence01', 'ShireFence02'], clutter=['Haystack', 'Cart01', 'Cart02', 'Barrel', 'TimberPile01',
                                                                          'CropBundle', 'FeedingTroughs', 'WineVat'],
                         animals=['HorseGrazing2', 'Sheep', 'Cow', 'Chicken'], fire=['FirePit'], fields=True),
         rates=dict(settlement=.9, camp=.8, ruin=.35, monument=.15, battlefield=.25),
-        camp=dict(tents=['RohanTent01', 'RohanTent01', 'RohanTent02'], fire=['FireCampfire'], fences=[],
-                  clutter=['Cart01', 'Barrel', 'TimberPile01', 'Table01', 'Bench02']),
+        camp=camps.LOOKS['rohan'],
         ruin=dict(main=['OsgiliathRuin01', 'OsgiliathRuin04', 'OsgiliathRuin09'], rubble=['OsgiliathRubble02', 'OsgiliathRubble01']),
-        monument=['OsgiliathStatue01', 'Urn01'], road='DirtRoadTracks3', trail='FtPrintGrass02'),
+        monument=['OsgiliathStatue01', 'Monument02', 'Statue01'], road='DirtRoadTracks3', trail='FtPrintGrass02'),
     'gondor': dict(
         settlement=dict(houses=['GondorBuildingGenericNew01', 'GondorBuildingGenericNew03', 'GondorBuildingGenericNew06',
-                                'GondorBuildingGenericNew07', 'GondorAmonHenR1', 'GondorAmonHenR2'],
+                                'GondorBuildingGenericNew07', 'GondorBuildingGenericNew02', 'GondorBuildingGenericNew04',
+                                'GondorBuildingGenericNew05', 'GondorBuildingGenericNew08'],
                         fences=['ShireFence01', 'ShireFence03'], clutter=['IthilienSupplies01', 'IthilienSupplies02',
                                                                           'IthilienSupplies05'] + _COMMON_CLUTTER,
                         animals=['Cow', 'Chicken', 'Sheep'], fire=['FirePit'], fields=True),
         rates=dict(settlement=.9, camp=.4, ruin=1.0, monument=.5, battlefield=.35),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['IthilienSupplies04', 'IthilienSupplies03', 'Barrel']),
+        camp=camps.LOOKS['gondor'],
         ruin=dict(main=['OsgiliathRuin01', 'OsgiliathRuin04', 'OsgiliathRuin09', 'OsgiliathRuin11', 'OsgiliathRuin15',
                         'OsgiliathRuin19', 'OsgiliathRuin20', 'OsgiliathRuin24'],
                   rubble=['OsgiliathRubble02', 'OsgiliathRubble01', 'OsgiliathRubble04', 'OsgiliathRuin22', 'OsgiliathRuin03',
                           'OsgiliathPillar01']),
-        monument=['OsgiliathStatue01', 'OsgiliathStatue02', 'OsgiliathStatue03', 'OsgiliathStatue04'],
+        monument=['OsgiliathStatue01', 'OsgiliathStatue02', 'OsgiliathStatue03', 'OsgiliathStatue04', 'Monument01', 'Statue02'],
         battle=['PelennorFieldsBattleDebris01', 'PelennorFieldsBattleDebris03', 'PelennorFieldsBattleDebris04',
                 'PelennorFieldsBattleDebris10', 'GondorianCorpse01', 'CatapultWreck01', 'CartWreck', 'Skeleton'],
-        road='FornostRoad02', trail='FtprintsDrk'),
+        road='HarlindonRoad01', trail='FtprintsDrk'),
     'lothlorien': dict(
-        settlement=dict(houses=['ElvenCivilianFarm01', 'ElvenCivilianFarm03', 'ElvenCivilianFarm05', 'ElvenCivilianFarm02'],
+        settlement=dict(houses=['ElvenCivilianFarm01', 'ElvenCivilianFarm03', 'ElvenCivilianFarm05', 'ElvenCivilianFarm02', 'ElvenCivilianFarm04'],
                         fences=[], clutter=['LothlorienStatue02'], animals=['DeerFemale', 'DeerMale'], fire=[], fields=False),
         rates=dict(settlement=.5, camp=0.0, ruin=.8, monument=1.4, battlefield=0.0),
         ruin=dict(main=['HarlindonRuin07', 'HarlindonRuin03', 'HarlindonRuin04', 'HarlindonRuin15'],
@@ -92,101 +90,100 @@ KITS = {
                         clutter=['TimberPile01', 'TimberPile02', 'TimberPile03', 'LogBlock01', 'Barrel', 'Beams'],
                         animals=['Pig', 'Chicken'], fire=['FireCampfire'], fields=False),
         rates=dict(settlement=.6, camp=.15, ruin=.35, monument=.1, battlefield=0.0),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['TimberPile01', 'LogBlock01']),
+        camp=camps.LOOKS['mirkwood'],
         ruin=dict(main=['HarlindonRuin08', 'HarlindonRuin02', 'HarlindonRuin14'], rubble=['HarlindonRuin09', 'HarlindonRuin10']),
-        monument=['Cocooned02', 'Cocooned03'], trail='FtprintsDrk', road=None),
+        monument=['DolGoldurStatue', 'Statue03', 'Cocooned02', 'Cocooned03'], trail='FtprintsDrk', road=None),
     'fangorn': dict(
         rates=dict(settlement=0.0, camp=.05, ruin=.3, monument=.15, battlefield=0.0),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['TimberPile01', 'LogBlock01']),
+        camp=camps.LOOKS['fangorn'],
         ruin=dict(main=['HarlindonRuin08', 'HarlindonRuin02', 'HarlindonRuin14'], rubble=['HarlindonRuin09', 'HarlindonRuin11']),
         monument=['FangornTrollCave'], trail='FtPrintDrkGr01', road=None),
     'isengard': dict(
         rates=dict(settlement=0.0, camp=1.3, ruin=.3, monument=0.0, battlefield=.5),
-        camp=_ORC_CAMP,
+        camp=camps.LOOKS['isengard'],
         ruin=dict(main=['OsgiliathRuin09', 'OsgiliathRuin11'], rubble=['OsgiliathRubble02', 'CartWreck']),
         battle=['CartWreck', 'BrokenFurniture', 'CartPiece', 'Skeleton', 'CatapultWreck01', 'BrokenDoor'],
-        road='GravelRoad2', trail='FtprintsDrk'),
+        road='GravelRoad4', trail='FtprintsDrk'),
     'mordor': dict(
         rates=dict(settlement=0.0, camp=1.1, ruin=.8, monument=.2, battlefield=.6),
-        camp=_ORC_CAMP,
+        camp=camps.LOOKS['mordor'],
         ruin=dict(main=['MMBMMRuin1', 'MMBMMRuin4', 'MMBMMRuin3', 'MMBMMRuin8', 'MMBMMRuin5'],
                   rubble=['MinasMorgulRubble01', 'MinasMorgulRubble02']),
-        monument=['MBMMStatue1'], battle=['Skeleton', 'CartWreck', 'CatapultWreck01', 'BrokenDoor', 'DragonBones'],
-        road='MinasMorgulRoad01', trail='FtprintsDrk'),
+        monument=['MBMMStatue1', 'DolGoldurStatue'], battle=['Skeleton', 'CartWreck', 'CatapultWreck01', 'BrokenDoor', 'DragonBones'],
+        road='GravelRoad4', trail='FtprintsDrk'),
     'moria': dict(
         settlement=dict(houses=['DwarvenBuilding03P', 'DwarvenBuilding01P', 'DwarvenBuilding02P'],   # (without the P: the same houses in ruins)
                         fences=[],
                         clutter=['EreborCart01', 'EreborCart03', 'Barrel', 'TimberPile01'], animals=[], fire=['FirePit'], fields=False),
         rates=dict(settlement=.25, camp=.2, ruin=1.4, monument=.5, battlefield=.2),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['Barrel', 'TimberPile01']),
+        camp=camps.LOOKS['moria'],
         ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvishRuinSnow01',
                         'DwarvenBuilding01', 'DwarvenBuilding03'],
                   rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'DwarvishRuinSnow06']),
         monument=['SnowyStatue01', 'SnowyStatue02', 'SnowyStatue03'],
         battle=['MoriaSkeletonA', 'MoriaSkeletonB', 'MoriaSkeletonC', 'Skeleton', 'CartWreck'],
-        road='DirtRoadSnow', trail='EttenmoorsSnowyFootprints'),
+        road='GravelRoad4', trail='EttenmoorsSnowyFootprints'),
     'harad': dict(
-        settlement=dict(houses=['HaradBuildingFarm', 'Easterling_House_01', 'Easterling_House_02'], fences=[],
+        settlement=dict(houses=['HaradBuildingFarm', 'HaradBuildingArmyK', 'HaradBuildingBarrack2', 'HaradBuildingChurch', 'HaradBuildingWatch',
+                                'Easterling_House_01', 'Easterling_House_02'], fences=[],
                         clutter=['Barrel', 'Cart01', 'WineVat', 'Easterling_Rack1'], animals=['Chicken'], fire=['FirePit'],
                         fields=False),
         rates=dict(settlement=.5, camp=.7, ruin=.4, monument=.2, battlefield=.3),
-        camp=dict(tents=['Tent01', 'CampOnly01'], fire=['FireCampfire'], fences=[], clutter=['Easterling_Banner2', 'Barrel', 'Cart02']),
+        camp=camps.LOOKS['harad'],
         ruin=dict(main=['OsgiliathRuin09', 'OsgiliathRuin04'], rubble=['OsgiliathRubble02', 'OsgiliathRuin22']),
-        monument=['Urn01', 'Urn02'], battle=['Skeleton', 'DragonBones', 'CartWreck'], road=None, trail='Footprints'),
+        monument=['Monument01', 'Monument02', 'Monument03', 'Urn01'], battle=['Skeleton', 'DragonBones', 'CartWreck'], road=None, trail='Footprints'),
     'rhun': dict(
         settlement=dict(houses=['Easterling_House_01', 'Easterling_House_02', 'Easterling_WindMill'], fences=[],
                         clutter=['Easterling_Rack1', 'Easterling_Rack2', 'Barrel', 'Cart01'], animals=['HorseGrazing2', 'Chicken'],
                         fire=['FirePit'], fields=True),
         rates=dict(settlement=.7, camp=.9, ruin=.3, monument=.3, battlefield=.3),
-        camp=dict(tents=['Tent01', 'CampOnly01', 'CampOnly02'], fire=['FireCampfire'], fences=['BarricadeSharp'],
-                  clutter=['Easterling_Banner2', 'Easterling_Banner4', 'Easterling_Rack2', 'Barrel']),
+        camp=camps.LOOKS['rhun'],
         ruin=dict(main=['OsgiliathRuin09', 'OsgiliathRuin11'], rubble=['OsgiliathRubble02']),
-        monument=['Easterling_Banner', 'Urn01'], battle=['Skeleton', 'CartWreck', 'CatapultWreck01'], road=None, trail='Footprints'),
+        monument=['Monument02', 'Monument03', 'Statue03', 'Easterling_Banner2'], battle=['Skeleton', 'CartWreck', 'CatapultWreck01'], road=None, trail='Footprints'),
     'fornost': dict(
         settlement=dict(houses=['LBhouses_01', 'LBhouses_06', 'LBhouses_03'], fences=['ShireFence01', 'ShireFence03'],
                         clutter=_COMMON_CLUTTER, animals=['Sheep', 'Cow'], fire=['FirePit'], fields=True),
         rates=dict(settlement=.35, camp=.3, ruin=1.5, monument=.8, battlefield=.5),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['Barrel', 'TimberPile01']),
+        camp=camps.LOOKS['fornost'],
         ruin=dict(main=['HarlindonRuin07', 'HarlindonRuin03', 'HarlindonRuin04', 'HarlindonRuin15', 'Fornost_FallingTower'],
                   rubble=['FornostBrokenStatue1', 'FornostBrokenStatue2', 'HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11']),
-        monument=['FornostBrokenStatue3', 'FornostBrokenStatue1', 'Urn01'],
-        battle=['Skeleton', 'CartWreck', 'BrokenFurniture', 'CatapultWreck01'], road='FornostRoad02', trail='FtprintsDrk02'),
+        monument=['FornostBrokenStatue3', 'FornostBrokenStatue1', 'Monument01', 'Statue02'],
+        battle=['Skeleton', 'CartWreck', 'BrokenFurniture', 'CatapultWreck01'], road='HarlindonRoad01', trail='FtprintsDrk02'),
     'erebor': dict(
         settlement=dict(houses=['DwarvenBuilding01P', 'DwarvenBuilding02P', 'DwarvenBuilding03P'], fences=[],
                         clutter=['EreborCart01', 'EreborCart03', 'Barrel', 'TimberPile01'],
                         animals=['Pig'], fire=['EreborBBQ01', 'FirePit'], fields=False),
         rates=dict(settlement=.6, camp=.3, ruin=.8, monument=.5, battlefield=.4),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['EreborCart02', 'Barrel']),
+        camp=camps.LOOKS['erebor'],
         ruin=dict(main=['DwarvishRuinSnow02', 'DwarvishRuinSnow03', 'DwarvishRuinSnow04', 'DwarvenBuilding01',
                         'DwarvenBuilding03'],
                   rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07', 'DwarvishRuinSnow06']),
         monument=['SnowyStatue01', 'SnowyStatue02'], battle=['Skeleton', 'DragonBones', 'CartWreck'],
-        road='EreborRoad01', trail='Footprints'),
+        road='DirtRoad10', trail='Footprints'),
     'dale': dict(
-        settlement=dict(houses=['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07'],
+        settlement=dict(houses=['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07', 'DaleBuilding01', 'DaleBuilding03'],
                         fences=['ShireFence01'], clutter=['Daleprops1', 'Daleprops2', 'Daleprops3', 'Daleprops4', 'Barrel',
                                                          'Celduin_Barrel01', 'Celduin_FishNet01', 'Celduin_LobTrap01', 'Cart01'],
                         animals=['Chicken', 'Duck', 'Pig'], fire=['FirePit'], fields=True),
         rates=dict(settlement=1.5, camp=.3, ruin=.4, monument=.4, battlefield=.2),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['Daleprops4', 'Barrel']),
+        camp=camps.LOOKS['dale'],
         ruin=dict(main=['OsgiliathRuin01', 'OsgiliathRuin04'], rubble=['OsgiliathRubble02']),
-        monument=['DaleFountain', 'Urn01'], road='DaleRoad01', trail='Footprints'),
+        monument=['DaleFountain', 'Monument02', 'Statue01'], road='DirtRoad10', trail='Footprints'),
     'ettenmoors': dict(
         rates=dict(settlement=0.0, camp=.6, ruin=.6, monument=.5, battlefield=.2),
-        camp=_ORC_CAMP,
+        camp=camps.LOOKS['ettenmoors'],
         ruin=dict(main=['ElvenRuinSnowy01', 'ElvenRuinSnowy02', 'ElvenRuinSnowy03'], rubble=['DwarvishRuinSnow05', 'DwarvishRuinSnow07']),
         monument=['GiantSkull01', 'GiantSkull02', 'SnowyStatue03'], battle=['Skeleton', 'GiantSkull02', 'CartWreck'],
         road=None, trail='EttenmoorsSnowyFootprints'),
     'neutral': dict(
-        settlement=dict(houses=['LBhouses_01', 'LBhouses_09', 'LBhouses_06', 'LBhouses_03', 'LBhouses_02', 'LBhouses_10',
-                                'LBhouses_13'],
+        settlement=dict(houses=['LBhouses_01', 'LBhouses_09', 'LBhouses_06', 'LBhouses_03', 'LBhouses_02', 'LBhouses_10'],
                         fences=['ShireFence01', 'ShireFence03'], clutter=_COMMON_CLUTTER, animals=['Sheep', 'Cow', 'Chicken', 'Pig'],
                         fire=['FirePit'], fields=True),
         rates=dict(settlement=.7, camp=.35, ruin=.6, monument=.25, battlefield=.15),
-        camp=dict(tents=['Tent01'], fire=['FireCampfire'], fences=[], clutter=['Barrel', 'Cart01', 'TimberPile01']),
+        camp=camps.LOOKS['neutral'],
         ruin=dict(main=['OsgiliathRuin01', 'OsgiliathRuin04', 'HarlindonRuin07', 'HarlindonRuin03'],
                   rubble=['OsgiliathRubble02', 'HarlindonRuin09', 'HarlindonRuin10']),
-        monument=['Urn01', 'Urn02', 'OsgiliathStatue02'],
+        monument=['OsgiliathStatue02', 'Monument01', 'Monument02', 'Statue01', 'Urn01'],
         battle=['CartWreck', 'BrokenFurniture', 'CartPiece', 'Skeleton', 'CatapultWreck01'],
         road='DirtRoadTracks3', trail='Footprints'),
 }
@@ -201,7 +198,12 @@ def _ambience_member(rng, name):
 
 STILTS = re.compile(r'^LBhouses_')      # lake-town houses, on legs over the water
 STILTS_REACH = 330.0                    # ...so only by it; further off the same people build on the ground
-DRY_HOUSES = ['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07']
+DRY_HOUSES = ['DaleBuilding04', 'DaleBuilding02', 'DaleBuilding08', 'DaleBuilding05', 'DaleBuilding07', 'DaleBuilding01', 'DaleBuilding03']
+SMALL = re.compile(r'^(Urn|Cocooned|GiantSkull|Easterling_Banner)')      # knee-high: beside a monument, never the monument
+SLIGHT = re.compile(r'^(LothlorienStatue0[12]|SnowyStatue0[123]|OsgiliathStatue03)$')     # a third to half as tall as the
+#   other statues (every one photographed side by side, 2026-12-24): as a centrepiece it stands larger, or nobody sees it
+OBELISK = re.compile(r'^Monument0[123]$')
+TOMB_COLUMNS = ['TombColumn01', 'TombColumn02', 'TombColumn03', 'TombColumn04']
 OLD_STATUES = ['Statue01', 'Statue02', 'Statue03']      # where a region has no statue of its own: the old kingdoms'
 
 MILLS_MAX = 2          # water mills on one map, each by its hamlet's water
@@ -248,7 +250,7 @@ def _formal_spots(rng, n, x0, y0):
             a = a0 + k * math.tau / n
             spots.append((x0 + r * math.cos(a), y0 + r * math.sin(a), a + math.pi))
     return spots
-ONE_PER_VILLAGE = re.compile(r'mill|tower|watch|temple|church|chapel|keep', re.I)
+ONE_PER_VILLAGE = re.compile(r'mill|barrack|armyk|tower|watch|temple|church|chapel|keep', re.I)
 
 def _installed_roads(names):
     """Road/trail types the install defines (TerrainRoads INI, via the render catalog)."""
@@ -316,6 +318,12 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
 
 
 FEW = 3                # of one kind of clutter about a place
+# An old battle's heaps and its dead (photographed one by one, 2026-12-24; Shield01 has lost its texture in the game's files)
+BATTLE_HEARTS = {'fresh': ['PileDebris01', 'PileDebris02', 'PelennorFieldsBattleDebris02', 'PelennorFieldsBattleDebris09',
+                           'PelennorFieldsBattleDebris10', 'PelennorFieldsBattleDebris03'],
+                 'old': ['PileDebris03', 'PelennorFieldsBattleDebris05', 'PelennorFieldsBattleDebris08', 'PelennorFieldsBattleDebris07']}
+BATTLE_FALLEN = {'fresh': ['DeadOrcA', 'DeadOrcB', 'DeadOrcC', 'DeadOrcD', 'DeadOrcE', 'DeadOrcF', 'Shield02', 'SwordVerticle'],
+                 'old': ['Bones01', 'Bones02', 'Bones03', 'Bones04', 'Bones05', 'Bones06', 'Bones07', 'Skeleton', 'Shield02', 'CartPiece']}
 
 
 def _ring_walk(rng, x0, y0, r, start, length, step, wobble=.16):
@@ -499,9 +507,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.flatten_pad(x0, y0, 280, 450)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
-        n_houses = rng.randint(3, 6)
-        used_here = set()        # (owner 2026-12-02: no identical cottages side by side)
-        used_once = set()        # a mill, a windmill, a tower: one to a village (two windmills stood side by side)
+        n_houses = min(rng.randint(3, 6), 2 * len(set(houses)))      # (no third copy of a house)
+        stood = []               # [(house, x, y)] (owner 2026-12-02 and 12-24: no identical buildings side by side)
         a0 = rng.random() * math.tau
         planned = None
         if any(FORMAL_HOUSES.match(h) for h in houses):
@@ -519,15 +526,19 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
                 a = a0 + k * (math.tau / n_houses) + rng.uniform(-.3, .3)
                 rr = rng.uniform(110, 200)
                 hx, hy = x0 + rr * math.cos(a), y0 + rr * math.sin(a)
-            fresh = [h for h in houses if h not in used_here]           # neighbours differ while the pool lasts
-            pick = _pick(rng, fresh or houses)
-            used_here.add(pick)
-            if ONE_PER_VILLAGE.search(pick) and pick in used_once:
-                pick = _pick(rng, [h for h in houses if not ONE_PER_VILLAGE.search(h)] or houses)
-            if ONE_PER_VILLAGE.search(pick):
-                used_once.add(pick)
-            b.put(pick, hx, hy, 'Hamlet', radius=55,
-                  angle=face if planned else math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.25, .25))
+            # a kind not built here yet; once all are, one its two nearest neighbours aren't. A mill, a tower: one to a village.
+            built = {h for h, *_ in stood}
+            free = [h for h in houses if not (h in built and ONE_PER_VILLAGE.search(h))]
+            by = {h for h, *_ in sorted(stood, key=lambda q: math.dist(q[1:], (hx, hy)))[:2]}
+            pick = _pick(rng, [h for h in free if h not in built] or [h for h in free if h not in by])
+            if not pick:
+                continue
+            turn = face + rng.uniform(-.06, .06) if planned else math.atan2(y0 - hy, x0 - hx) + rng.uniform(-.4, .4)
+            again = pick in built       # the second of a kind stands gable to the street and a little smaller
+            x_, y_, _x, _y, _ = asset_rules.FOOTPRINT.get(pick, (-55, -55, 55, 55, 0))
+            if b.put(pick, hx, hy, 'Hamlet', radius=max(55, .62 * math.hypot(_x - x_, _y - y_) / 2 + 20),
+                     angle=turn + rng.choice((-1, 1)) * math.pi / 2 if again else turn, scale=rng.uniform(.88, .94) if again else None):
+                stood.append((pick, hx, hy))
         if b.count < 2:
             continue
         houses_placed = b.count
@@ -581,10 +592,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if not chosen:
             break
         region, kit = chosen
-        spec = kit.get('camp')
-        tents = _installed(spec['tents'])
-        if not tents:
-            continue
+        looks = kit.get('camp')
+        look = rng.choices(looks, weights=[q['weight'] for q in looks])[0]
         site = _site_search(t, rng, blocked, taken,
                             lambda r, c, relief: (1.5 if 220 < corridor[r, c] < 600 else -1.0) - relief / 25.0, 200, clear - 100)
         if not site:
@@ -593,32 +602,11 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         t.flatten_pad(x0, y0, 180, 320)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
-        fire = _installed(spec.get('fire', []))
-        if fire:
-            b.put(_pick(rng, fire), x0, y0, 'Camp', radius=20)
-        n = rng.randint(3, 6)
-        a0 = rng.random() * math.tau
-        for k in range(n):
-            a = a0 + k * math.tau / n + rng.uniform(-.25, .25)
-            rr = rng.uniform(70, 120)
-            b.put(_pick(rng, tents), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Camp', radius=30,
-                  angle=math.atan2(y0 - (y0 + rr * math.sin(a)), x0 - (x0 + rr * math.cos(a))))
-        fences = _installed(spec.get('fences', []))
-        if fences:
-            fa = rng.random() * math.tau
-            # a line of one kind, each beside the last (a Barricade02d is 53 across: at 28 apart they stood in each
-            # other, a grid of spikes - seen 2026-12-24)
-            kind = _pick(rng, fences)
-            x_, y_, x2, y2, _ = asset_rules.FOOTPRINT.get(kind, (-14, -14, 14, 14, 0))
-            wide = max(x2 - x_, y2 - y_)
-            turn = 0.0 if x2 - x_ >= y2 - y_ else math.pi / 2      # its long side along the line
-            for fx, fy, along in _ring_walk(rng, x0, y0, 190, fa, rng.randint(6, 12) * 28, wide * 1.05):
-                b.put(kind, fx, fy, 'CampDefences', radius=wide * .4, angle=along + turn)
-        clutter = _installed(spec.get('clutter', []))
-        for _ in range(rng.randint(4, 9)):
-            a, rr = rng.random() * math.tau, rng.uniform(30, 160)
-            b.put(b.few(_pick(rng, clutter)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Camp', radius=10)
-        if b.count:
+        # its open side to the nearest road, or whichever way the ground lies
+        ways = [k * math.tau / 16 + rng.uniform(-.1, .1) for k in range(16)]
+        front = min(ways, key=lambda a: corridor[t.cell(x0 + 200 * math.cos(a), y0 + 200 * math.sin(a))])
+        stands = camps.pitch(b, rng, look, x0, y0, front, _ring_walk)
+        if stands:
             worn_spots.append((x0, y0, 150.0))
             objectives.append((x0, y0, 230.0))
             taken.append((x0, y0, 800.0))
@@ -682,27 +670,50 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if not site:
             continue
         x0, y0 = site
-        t.flatten_pad(x0, y0, 70, 160)
+        t.flatten_pad(x0, y0, 150, 270)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
         # A place somebody made: a statue with something kept beside it in pairs, and now and then the stones of what
         # stood round it. (It was one piece, often a knee-high urn, alone in a field: visual survey, 2026-12-24.)
-        urns = [p for p in pieces if p.startswith('Urn')]
+        urns = [p for p in pieces if SMALL.match(p)]
         middle = _pick(rng, [p for p in pieces if p not in urns] or _installed(OLD_STATUES) or pieces)
         face = rng.random() * math.tau
-        b.put(middle, x0, y0, 'Monument', radius=30, angle=face)
-        beside = _pick(rng, urns or _installed(['Urn01', 'Urn02', 'OsgiliathPillar01']) or pieces)
-        for row in range(rng.choice((1, 1, 2, 3))):
-            for side in (-1, 1):
-                along, out = 45 + 62 * row, 58
-                b.put(beside, x0 + along * math.cos(face) - side * out * math.sin(face),
-                      y0 + along * math.sin(face) + side * out * math.cos(face), 'Monument', radius=12, angle=face)
+        size = rng.uniform(1.6, 2.0) if SLIGHT.match(middle) else rng.uniform(1.15, 1.5) if OBELISK.match(middle) else None
+        # The piece itself first: where it couldn't stand, its two urns were set out with nothing between them.
+        if not any(b.put(middle, x0 + dx, y0 + dy, 'Monument', radius=30, angle=face, scale=size)
+                   for dx, dy in [(0, 0)] + [(rng.uniform(-50, 50), rng.uniform(-50, 50)) for _ in range(6)]):
+            continue
+        x0, y0 = b.placed[0][:2]
+        kept = [p for p in urns if p.startswith(('Urn', 'Easterling', 'Cocooned'))]
+        beside = _pick(rng, kept + _installed(['Urn01', 'Urn02'] if OBELISK.match(middle) or rng.random() < .3 else TOMB_COLUMNS) or pieces)
+        # (level ground for the whole of it, and a spot a step off where one is taken: on a pad of 70 most of what
+        # belonged beside a statue found no room, and one column stood there alone)
+        def stand(piece, px, py, radius, angle, scale=None):
+            return any(b.put(piece, px + dx, py + dy, 'Monument', radius=radius, angle=angle, scale=scale)
+                       for dx, dy in [(0, 0)] + [(rng.uniform(-16, 16), rng.uniform(-16, 16)) for _ in range(3)])
+        if beside in TOMB_COLUMNS and rng.random() < .5:
+            # a broken ring of columns round it, one or two gone
+            n = rng.randint(6, 8)
+            gone = rng.sample(range(n), rng.randint(1, 2))
+            for k in range(n):
+                a, rr = face + (k + .5) * math.tau / n, 88 + rng.uniform(-5, 5)
+                if k not in gone:
+                    stand(rng.choice(_installed(TOMB_COLUMNS)), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 14, a)
+        else:
+            big = None if beside in TOMB_COLUMNS else rng.uniform(1.7, 2.3)     # an urn is knee-high as it comes
+            for row in range(rng.choice((2, 2, 3, 3, 4))):
+                for side in (-1, 1):
+                    along, out = 45 + 62 * row, 58
+                    stand(rng.choice(_installed(TOMB_COLUMNS)) if beside in TOMB_COLUMNS else beside,
+                          x0 + along * math.cos(face) - side * out * math.sin(face),
+                          y0 + along * math.sin(face) + side * out * math.cos(face), 12, face, big)
         rubble = [p for p in _installed(kit.get('ruin', {}).get('rubble', [])) if not _wall_length(p)]
         for _ in range(rng.randint(1, 3) if rubble and rng.random() < .45 else 0):
             a, rr = rng.random() * math.tau, rng.uniform(110, 190)
             b.put(_pick(rng, rubble), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 'Monument', radius=25)
         if b.count:
-            objectives.append((x0, y0, 110.0))
+            # (a glade as wide as the trees are tall: at 110 the woods stood over 13 of the first 91 surveyed statues)
+            objectives.append((x0, y0, 190.0))
             taken.append((x0, y0, 600.0))
             report['monument'] += 1
             places.append(('monument', x0, y0))
@@ -732,18 +743,39 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         cx, cy = pts[len(pts) // 2]
         fought.append((cx, cy))
         b = _Builder(m, t, blocked, rng, seed)
-        # Where the lines met: a few knots of wreckage beside the road, thick in the middle and thinning out, the big
-        # wrecks at their hearts. (Ten to twenty small things over 800 by 500 of grass were nothing to see: visual
-        # survey, 2026-12-24.)
-        wrecks = [d for d in debris if re.search('Wreck|DragonBones|GiantSkull', d)] or debris
-        for _ in range(rng.randint(2, 4)):
-            p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + rng.randint(-4, 4)))]
-            a, rr = rng.random() * math.tau, rng.uniform(170, 290)
+        # Where the lines met: a few knots beside the road, each a heap of arms or a wreck with the fallen round it,
+        # thinning outwards. One story to a field: fought days ago, or so long ago only bones and rust are left. (Three
+        # carts and a skeleton over 800 by 500 of grass were nothing to see - 18 of 120 surveyed maps, 2026-12-24.)
+        fresh = rng.random() < .5
+        hearts = _installed(BATTLE_HEARTS['fresh' if fresh else 'old']) + [d for d in debris if re.search('Wreck|DragonBones|GiantSkull', d)]
+        fallen = _installed(BATTLE_FALLEN['fresh' if fresh else 'old'])
+        if fresh:
+            fallen += _installed(['ElvenCorpse01'] if region in ('lothlorien', 'rivendell', 'mirkwood') else ['GondorianCorpse01']) * 3
+        spots = []
+        for _ in range(60):                 # the openest ground beside the road's middle stretch
+            p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + rng.randint(-5, 5)))]
+            a, rr = rng.random() * math.tau, rng.uniform(130, 300)
             kx, ky = p[0] + rr * math.cos(a), p[1] + rr * math.sin(a)
-            b.put(_pick(rng, wrecks), kx, ky, 'Battlefield', radius=26, max_slope=.5)
-            for _ in range(rng.randint(5, 10)):
-                a, rr = rng.random() * math.tau, 34 + abs(rng.gauss(0, 48))
-                b.put(b.few(_pick(rng, debris)), kx + rr * math.cos(a), ky + rr * math.sin(a), 'Battlefield', radius=11, max_slope=.5)
+            (rs, cs), d = t.window(kx, ky, 90)
+            near = d < 90
+            if near.any():
+                spots.append((float((blocked[rs, cs] | t.water[rs, cs] | (t.slope[rs, cs] > .45))[near].mean()), kx, ky))
+        knots = []
+        for shut, kx, ky in sorted(spots):
+            if len(knots) >= 4 or shut > .5:
+                break
+            if all(math.dist((kx, ky), k) > 125 for k in knots):
+                knots.append((kx, ky))
+        for kx, ky in knots[:rng.randint(3, 4)]:
+            for _ in range(6):
+                if b.put(b.few(_pick(rng, hearts)), kx + rng.uniform(-25, 25), ky + rng.uniform(-25, 25), 'Battlefield', radius=26, max_slope=.5):
+                    break
+            want, laid = rng.randint(9, 16), 0
+            for _ in range(40):
+                if laid >= want:
+                    break
+                a, rr = rng.random() * math.tau, 32 + abs(rng.gauss(0, 42))
+                laid += b.put(_pick(rng, fallen), kx + rr * math.cos(a), ky + rr * math.sin(a), 'Battlefield', radius=8, max_slope=.5)
         if b.count:
             report['battlefield'] += 1
             places.append(('battlefield', cx, cy))
@@ -790,14 +822,63 @@ def _fields(t, rng, x0, y0, blocked, field_mask, b, kit):
 
 ROAD_SEGMENT, TRAIL_SEGMENT = 115.0, 60.0
 ROAD_YARD = START_FLAT * .64      # a road's pieces stop this near a base, where its painted bed does (terrain.worn_from)
+SHARP_BEND = math.radians(65)
 ROAD_SCRAP = 180.0      # no stretch of paving shorter than this
 TRACK_STEEP = 1.0       # a road or trail decal stops where the ground is steeper than this
+
+
+def _rounded(run):
+    """A road's course (points 10 apart) with its hairpins eased: a corner sharper than SHARP_BEND over ROAD_SEGMENT is
+    cut into a spike of paving (Emyn Rimeth Divide turned back on itself by 135 degrees, 2026-12-24)."""
+    if len(run) < 3 * ROAD_SEGMENT // 10:
+        return run
+    p = np.asarray(run, float)
+    for _ in range(40):
+        q = p[::int(ROAD_SEGMENT // 10)]
+        h = np.unwrap(np.arctan2(*np.diff(q, axis=0).T[::-1]))
+        if len(q) < 3 or np.abs(np.diff(h)).max() < SHARP_BEND:
+            break
+        for _ in range(10):
+            p[1:-1] = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4
+    return [tuple(v) for v in p]
+
+
+def _eased(lines, clear):
+    """Paved roads with their hairpins eased (_rounded), all together: a road that joins another keeps to it when that one
+    moves (rounded one by one, side roads stopped short of their junctions, 2026-12-24), and roads that now run side by
+    side share one. A road stays as it was where its new course would leave open ground (`clear`: point -> bool)."""
+    def fits(new, old):
+        return all(clear(q) for q in new) or not all(clear(q) for q in old)
+    old = [np.asarray(resample(ln, 10.0), float) for ln in lines]
+    joins = []
+    for i, p in enumerate(old):
+        for end in (0, -1):
+            for j, q in enumerate(old):
+                d = np.hypot(*(q - p[end]).T) if j != i else np.array([np.inf])
+                if d.min() < ROAD_HALF:
+                    joins.append((i, end, j, int(d.argmin())))
+                    break
+    new = []
+    for p in old:
+        e = np.asarray(_rounded(p), float)
+        new.append(e if fits(e, p) else p.copy())
+    for i, end, j, k in joins:
+        shift = new[j][k] - old[j][k]
+        n = min(len(new[i]) - 1, 25)            # the last 250 of it bends over to the road's new course
+        if n < 1 or np.hypot(*shift) < 1:
+            continue
+        ease = np.zeros(len(new[i]))
+        ease[:n] = np.linspace(1, 0, n)
+        new[i] = new[i] + (ease if end == 0 else ease[::-1])[:, None] * shift
+    new = [[tuple(q) for q in p] for p in new]
+    merged = [ln for _, ln in terrain_module.merge_parallel(new, join=4 * ROAD_HALF, stub=60.0)]
+    return merged if all(clear(q) for ln in merged for q in resample(ln, 10.0)) else new
 
 
 def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     """Chained road segments along `line`, ends shared like the retail maps,
     skipped through water, inside start plateaus and where `skip` (a mask) is set."""
-    from mapworkshop.mapkit.roads import START, END
+    from mapworkshop.mapkit.roads import START, END, ANGLED, ALPHA_JOIN
     def open_(p):
         r = t.cell(*p)              # (no footprints or ruts draped down a cliff face: placement audit 2026-12-09)
         return not (t.water[r] or t.start_dist[r] < ROAD_YARD or (skip is not None and skip[r]) or t.slope[r] > TRACK_STEEP)
@@ -812,12 +893,17 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
             runs.append([])
     encoded = []
     k = 0
-    for a, b in ((a, b) for run in runs if (len(run) - 1) * 10.0 >= min(ROAD_SCRAP, 2 * step)
-                 for pts in [resample(run, step)] for a, b in zip(pts, pts[1:])):
+    # Bends are cut at an angle and a road's ends fade out, as EA's maps mark them (610 of their 1,074 bends, 106 of 282
+    # ends). Unmarked, a sharp bend is drawn from the road picture's own bend piece - wheel ruts, on the old stone
+    # roads - and an end is cut square in the grass (every road type photographed, 2026-12-24).
+    fade = ALPHA_JOIN if layer == 'Roads' else 0
+    for a, b, first, last in ((a, b, i == 0, i == len(pts) - 2)
+                              for run in runs if (len(run) - 1) * 10.0 >= min(ROAD_SCRAP, 2 * step)
+                              for pts in [resample(run, step)] for i, (a, b) in enumerate(zip(pts, pts[1:]))):
         if math.dist(a, b) < 5:
             continue
         k += 1
-        for (x, y), flag, suffix in ((a, START, 'start'), (b, END, 'end')):
+        for (x, y), flag, suffix in ((a, START | (fade if first else ANGLED), 'start'), (b, END | (fade if last else ANGLED), 'end')):
             props = [('originalOwner', 3, '/team'), ('uniqueID', 3, f'{name}_{k}_{suffix}'), ('objectLayer', 3, layer)]
             encoded.append(m.encode_object(dict(template=template, x=float(x), y=float(y), z=float(t.z[t.cell(x, y)]),
                                                 angle=0., flags=flag, properties=props)).encode())
@@ -936,6 +1022,35 @@ def _open_ground(t):
     return walk
 
 
+ROAD_HALF = 26.0        # half the width of the roads the kits use (43-52, the game's roads.ini). Its 95-100 wide stone roads
+#                         stepped like stairs on every slope: a strip of road lies at the highest ground under it.
+STANDS_BIG = 30.0       # a piece at least this wide both ways is one a road goes round
+LAIR_WIDE = 55.0        # lairs and capturable buildings with no measured footprint
+
+
+def _standing(m, t, room):
+    """The ground under everything big already standing - lairs, capturable buildings, the landmark, houses, ruins -
+    and `room` round it. The land's routes are planned before these are placed and the drawn roads leave those routes
+    here and there, so 7 of 45 surveyed maps had a road running under a lair, an outpost or a fallen tower
+    (2026-12-24)."""
+    out = np.zeros(t.z.shape, bool)
+    for o in m.objects():
+        box = asset_rules.FOOTPRINT.get(o['template'])
+        if o.get('flags') or (box is None and 'Lair' not in o['template']):
+            continue
+        x0, y0, x1, y1 = box[:4] if box else (-LAIR_WIDE, -LAIR_WIDE, LAIR_WIDE, LAIR_WIDE)
+        if min(x1 - x0, y1 - y0) < STANDS_BIG:
+            continue
+        ca, sa = math.cos(o.get('angle') or 0.0), math.sin(o.get('angle') or 0.0)
+        reach = int((math.hypot(max(-x0, x1), max(-y0, y1)) + room) / CELL) + 1
+        r, c = t.cell(o['x'], o['y'])
+        part = np.s_[max(r - reach, 0):r + reach + 1, max(c - reach, 0):c + reach + 1]
+        dx, dy = t.x[part] - o['x'], t.y[part] - o['y']
+        u, v = ca * dx + sa * dy, ca * dy - sa * dx
+        out[part] |= (u > x0 - room) & (u < x1 + room) & (v > y0 - room) & (v < y1 + room)
+    return out if getattr(t, 'deck', None) is None else out & ~t.deck
+
+
 def _walkable_roads(t, lines, walk, pieces=False):
     """The drawn roads, each on ground an army can walk from end to end (owner 2026-12-23: "a path through deep
     water that was not fordable ... Paths shouldn't exist where it's not walkable"). A route's course is planned
@@ -1024,7 +1139,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         return dict(road_segments=0, trail_segments=0)
     dominant = max(eco_shares, key=eco_shares.get)
     kit = _kit(dominant)
-    road = _installed_roads([kit.get('road')]) or (_installed_roads(['DirtRoadTracks3', 'FornostRoad02']) if kit.get('road') else [])
+    road = _installed_roads([kit.get('road')]) or (_installed_roads(['DirtRoadTracks3', 'DirtRoad10']) if kit.get('road') else [])
     trail = _installed_roads([kit.get('trail')]) or _installed_roads(['Footprints', 'FtprintsDrk', 'FtprintsDrk02'])
     civil = sum(w * _kit(r)['rates'].get('settlement', 0) for r, w in eco_shares.items())
     use_road = bool(road) and (mode == 'roads' or (mode == 'auto' and rng.random() < min(.95, .5 + .6 * civil)))
@@ -1032,13 +1147,19 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     walk = _open_ground(t)
     lines = _walkable_roads(t, _roads_by_land(t, t.corridors, civil, mode, seed), walk, pieces=mode != 'auto')
     # (checked again once merged: the short links that join two roads are new ground, and a road others joined stays)
-    lines = _walkable_roads(t, [ln for _, ln in terrain_module.merge_parallel(lines)], walk, pieces=True)
+    half = ROAD_HALF if use_road else 12
+    lines = _walkable_roads(t, [ln for _, ln in terrain_module.merge_parallel(lines)], walk & ~_standing(m, t, half + 8),
+                            pieces=True)
+    if use_road:
+        lines = _eased(lines, lambda q: bool(walk[t.cell(*q)]))
     t.paint_track = None
     t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
     if lines or mode == 'auto':
         mask = terrain_module._rasterize(t, lines) if lines else np.zeros(t.z.shape, bool)
         from mapworkshop.mapkit.relief import distance_to
         t.paint_track = terrain_module.worn_from(t, distance_to(mask) * CELL, seed) if lines else np.zeros(t.z.shape)
+        if use_road and lines and t.track is not None:      # no trees or rocks on the paving
+            t.track = np.maximum(t.track, 1 - smoothstep(half, half + 16, distance_to(mask) * CELL))
     # No paving through a marsh (owner 2026-12-01, Echad Tinuen: "stone pathways in a marshland that look
     # out of place"; EA's Dead Marshes have none): there the road goes on as a trodden track.
     from companion.generation import habitat
@@ -1119,7 +1240,7 @@ LANDMARKS = {
     'erebor': (['Erebortower', 'SnowyStatue02'], ['DwarvishRuinSnow05', 'DwarvishRuinSnow06', 'EreborCart01']),
     'dale': (['DaleFountain'], ['Daleprops1', 'Daleprops2', 'Urn01']),
     'fornost': (['Fornost_FallingTower', 'FornostBrokenStatue1'], ['FornostBrokenStatue2', 'FornostBrokenStatue3', 'HarlindonRuin09']),
-    'ettenmoors': (['ElvenRuinSnowy03', 'GiantSkull01'], ['GiantSkull02', 'DwarvishRuinSnow05']),
+    'ettenmoors': (['ElvenRuinSnowy03', 'SnowyStatue03'], ['GiantSkull02', 'DwarvishRuinSnow05']),
     'harad': (['Easterling_Tower'], ['Easterling_Banner2', 'Urn01', 'OsgiliathRubble02', 'DragonBones']),
     'rhun': (['Easterling_Tower'], ['Easterling_Banner', 'Easterling_Banner4', 'Urn02']),
     'shire': (['TowerHills_TowerA', 'TowerHills_TowerC'], ['ShireParty01', 'ShireFood01', 'Shiresign01', 'Barrel']),   # the White Towers' hills, not a water mill on a summit
@@ -1155,6 +1276,9 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
         r, c = t.cell(x, y)
         if blocked[r, c] or t.water[r, c] or t.slope[r, c] > .4 or t.corridor_dist[r, c] < 120:
             continue
+        (rs, cs), near = t.window(x, y, 110)
+        if t.water[rs, cs][near < 110].any():       # dry all round it, not at its middle only
+            continue
         if any(math.hypot(x - a2, y - b2) < d + 120 for a2, b2, d in objectives):
             continue
         if asset_rules.unevenness(t, big, x, y, math.atan2(ey / 2 - y, ex / 2 - x)) > asset_rules.LANDMARK_LEVEL:
@@ -1166,12 +1290,18 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     x, y = best
     b = _Builder(m, t, blocked, rng, seed)
     angle = math.atan2(ey / 2 - y, ex / 2 - x)
-    if not b.put(rng.choice(main), x, y, 'Landmark', radius=60, angle=angle, max_slope=.45):
+    piece = rng.choice(main)
+    if not b.put(piece, x, y, 'Landmark', radius=60, angle=angle, max_slope=.45, scale=2.2 if SLIGHT.match(piece) else None):
         return None
     for _ in range(rng.randint(5, 9)):
         a, d = rng.random() * math.tau, rng.uniform(90, 220)
         if accents:
-            b.put(rng.choice(accents), x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
+            piece = rng.choice(accents)
+            if _wall_length(piece):         # a length of wall stands round it, as its court's, not at any odd angle
+                b.put(piece, x + 210 * math.cos(a), y + 210 * math.sin(a), 'Landmark', radius=70, max_slope=.5,
+                      angle=asset_rules.along(piece, a + math.pi / 2))
+            else:
+                b.put(piece, x + d * math.cos(a), y + d * math.sin(a), 'Landmark', radius=24, max_slope=.5)
     objectives.append((x, y, 260.0))
     return (region, x, y)
 

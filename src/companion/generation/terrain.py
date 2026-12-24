@@ -290,6 +290,10 @@ class Terrain:
             if wet.any():
                 near_water = distance_to(wet) * CELL
                 wgt = wgt * smoothstep(0, 60, near_water) * ~wet
+        # ...nor cut a waterfall's banks away (falls.py): a lair's pad beside a high tarn left its water hanging
+        falls = getattr(self, 'fall_clear', None)
+        if falls is not None and falls[rs, cs].any():
+            wgt = wgt * smoothstep(0, 60, distance_to(falls[rs, cs]) * CELL) * ~falls[rs, cs]
         self.z[rs, cs] = patch * (1 - wgt) + target * wgt
 
 
@@ -1243,24 +1247,35 @@ def cap_heights(t):
 
 
 
-SHEER = 4.0        # rock rises at most this steeply (76 degrees); EA's median map has 6 in 10,000 cells over it
+SHEER = 5.0        # rock rises at most this steeply (79 degrees); EA's median map has 6 in 10,000 cells over it
+LEDGE = 1.25       # ...and at least this steeply on a ledge: over what an army can walk, so no cliff becomes a way up
 
 
 def lean_walls(t):
-    """Lean back walls steeper than SHEER. Where a river, a lake or the map's edge cut into a mountain, the wall was
-    left as high as the mountain, up to 500 in one cell: the ground's texture smeared into stripes down it, and what
-    stood between two cuts was a thin blade of rock (seen at a player's camera, 2026-12-24). Rock near a drop is only
-    ever lowered, never raised, to SHEER times its distance from the drop's foot, so the wall stays far too steep to
-    walk and the ground below it stays as it was. Land stays above the water. Returns the cells lowered."""
+    """Shape walls too steep to be rock. Where a river, a lake or the map's edge cut into a mountain, the wall was left
+    as high as the mountain, up to 500 in one cell: the ground's texture smeared into stripes down it, and what stood
+    between two cuts was a thin blade of rock (seen at a player's camera, 2026-12-24). Rock near a drop is only ever
+    lowered, never raised, so the ground below it stays as it was. How steep it may stand differs along the wall
+    (buttresses and gullies) and up it (ledges, wandering, never level all round): one slope for all of it had cut every
+    rock into flat faces, like a gem (12 of 132 surveyed maps, later the same day). Land stays above the water.
+    Returns the cells lowered."""
     z0, z = t.z, t.z.copy()
-    step, slant = SHEER * CELL, SHEER * CELL * math.sqrt(2)
-    for _ in range(80):                                 # (each pass reaches one cell further; tall walls need ~20)
+
+    def spread(n):
+        lo, hi = np.percentile(n, (8, 92))
+        return np.clip((n - lo) / max(hi - lo, 1e-6), 0, 1)
+    fine = spread(fbm(t.x, t.y, 55.0, 7712, 2))
+    along = 1.5 + 2.2 * (.55 * spread(fbm(t.x, t.y, 170.0, 7711, 3)) + .45 * fine)
+    drift = 6.6 * fbm(t.x, t.y, 240.0, 7713, 2) + 1.5 * fine
+    for _ in range(120):                                # (each pass reaches one cell further; tall walls need ~30)
         was = z.copy()
+        ledge = .5 + .5 * np.sin(was / 9.5 + drift)     # a ledge about every 60 up
+        step = np.clip(along * (.45 + 1.5 * ledge ** 1.5), LEDGE, SHEER) * CELL
         for a, b in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
-            z[a] = np.minimum(z[a], was[b] + step)
-            z[:, a] = np.minimum(z[:, a], was[:, b] + step)
+            z[a] = np.minimum(z[a], was[b] + step[b])
+            z[:, a] = np.minimum(z[:, a], was[:, b] + step[:, b])
             for c, d in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
-                z[a, c] = np.minimum(z[a, c], was[b, d] + slant)
+                z[a, c] = np.minimum(z[a, c], was[b, d] + step[b, d] * math.sqrt(2))
         if np.array_equal(z, was):
             break
     if t.water_level is not None:
@@ -2603,7 +2618,10 @@ def _sym_lake(t, seed, rng, at, radius, n, central=True, great=False):
         # Lobes towards the bases (bays they can reach) or between them.
         phase = 0.0 if shape_rng.random() < .5 else math.pi
         outline = 1 + amp * np.cos(n * (ang - start_a) + phase)
-    detail = 1 + .1 * fbm(t.sx, t.sy, scale=max(120.0, radius * .55), seed=seed + 4411, octaves=3)
+    # Bays and points in its shore, the same in every share. (At a tenth of this a centre lake was a smooth capsule or
+    # disc, as if drawn: survey, 2026-12-24.)
+    detail = np.clip(1 + .42 * fbm(t.sx, t.sy, scale=max(150.0, radius * .6), seed=seed + 4411, octaves=3)
+                     + .14 * fbm(t.sx, t.sy, scale=max(70.0, radius * .2), seed=seed + 4415, octaves=2), .68, 1.3)
     d = np.hypot(dx, dy) / (radius * outline * detail)
     if not central and not great:
         # A lake in an extra hollow (landforms.extras) takes the varied shapes of the land's own lakes - a long mere,
@@ -3259,4 +3277,16 @@ def _dry_hollows(t, dug):
     other = low & ~dug
     if other.any():
         alone &= ~flood(low, np.argwhere(other))
-    t.z = np.where(alone, t.water_level + 1.5, t.z)
+    # The whole hollow is made shallower, rim to floor. (Holding only its floor up cut a dead-flat pit with a wall
+    # round it: four perfect rings on a Shire map, 2026-12-24.)
+    floor, z = t.water_level + 1.5, t.z.copy()
+    left = alone.copy()
+    while left.any():
+        hollow = flood(dug, np.argwhere(left)[:1])
+        edge = hollow & ~(np.roll(hollow, 1, 0) & np.roll(hollow, -1, 0) & np.roll(hollow, 1, 1) & np.roll(hollow, -1, 1))
+        rim, deep = float(np.percentile(t.z[edge], 25)), float(t.z[hollow & alone].min())
+        if rim > floor + 1:
+            down = np.clip((rim - t.z) / max(rim - deep, 1e-6), 0, 1)
+            z = np.where(hollow & (alone | ~low), t.z + (floor - deep) * down, z)
+        left &= ~hollow
+    t.z = np.where(alone, np.maximum(z, floor), z)

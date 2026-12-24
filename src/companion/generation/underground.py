@@ -149,6 +149,17 @@ def _segment_dist(x, y, a, b):
     return np.hypot(x - (a[0] + tt * vx), y - (a[1] + tt * vy))
 
 
+def _causeway(x, y, a, b, seed, cut=False):
+    """The ground of a rock causeway from a to b. In a natural cave it winds a little, and its edges with it (a band of
+    even width along a straight line sliced a cave lake into wedges like a pie: visual survey, 2026-12-24); in halls the
+    dwarves cut (`cut`) it runs straight, as they would have built it (owner 2026-12-24)."""
+    if cut:
+        return _segment_dist(x, y, a, b) < BRIDGE_HALF
+    wx = x + 70 * fbm(x, y, scale=260, seed=seed + 9871, octaves=2)
+    wy = y + 70 * fbm(x, y, scale=260, seed=seed + 9872, octaves=2)
+    return _segment_dist(wx, wy, a, b) < BRIDGE_HALF + 6 + 50 * fbm(x, y, scale=95, seed=seed + 9873, octaves=2)
+
+
 def _at(z, p, border):
     return float(z[int(round(p[1] / CELL)) + border, int(round(p[0] / CELL)) + border])
 
@@ -1534,7 +1545,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         if dropped and symmetric:                           # fair: every share the same crossing
             z, deck, filled, bridge_objects, dropped = carved, deck & False, filled & False, [], bridges + dropped
         for a_, b_ in dropped:                              # a rock causeway instead
-            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+            spine |= _causeway(x, y, a_, b_, seed, cut=bool(masonry))
         if deck.any():
             spine &= distance_to(deck) * CELL > 40          # never into a bridge's span
         z = np.where(spine & abyss, FLOOR + 2.5, z)
@@ -1602,6 +1613,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                     rq, cq = int(round(q_[1] / CELL)) + border, int(round(q_[0] / CELL)) + border
                     return q_ if 0 <= rq < H and 0 <= cq < W and open_mask[rq, cq] else None
             return None
+        met = []            # the ways already crossing: a tunnel close by one uses it, round the shore
         for line in spokes if per else []:
             pts = resample(line, 10.0)
             ends = [p for p in pts if math.hypot(p[0] - center[0], p[1] - center[1]) > lake_r * .5]
@@ -1611,9 +1623,13 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             ang = math.atan2(q_[1] - center[1], q_[0] - center[0])
             angles = [ang] + ([ang + math.pi / max(n, 2) * shore_rng().uniform(.45, .75)] if per == 2 else [])
             for a2 in angles:
+                # (fifteen tunnels each had a crossing of their own: more causeway than lake, 2026-12-24)
+                if not symmetric and any(abs(math.remainder(a2 - o, math.tau)) < .75 for o in met):
+                    continue
                 a_ = shore_at(a2)
                 if a_ is None:
                     continue
+                met.append(a2)
                 b_ = (center[0] + (isle_r - 40) * math.cos(a2), center[1] + (isle_r - 40) * math.sin(a2))
                 bridges.append((a_, b_))
         if not bridges:
@@ -1630,7 +1646,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         if dropped and symmetric:                           # fair: every share the same crossing
             z, deck, filled, bridge_objects, dropped = before, deck & False, filled & False, [], bridges + dropped
         for a_, b_ in dropped:                              # a plain rock causeway instead
-            spine |= _segment_dist(x, y, a_, b_) < BRIDGE_HALF
+            spine |= _causeway(x, y, a_, b_, seed, cut=bool(masonry))
         if deck.any():
             spine &= distance_to(deck) * CELL > 40          # never into a bridge's span
         lake &= ~spine & ~filled
@@ -1769,7 +1785,12 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             away = math.atan2(gy_ - center[1], gx_ - center[0])          # towards the map's edge
             px_, py_ = gx_ + .22 * rad * math.cos(away), gy_ + .22 * rad * math.sin(away)
             dpool = np.hypot(x - px_, y - py_) / (rad * .62 * (1 + .18 * fbm(x, y, scale=160, seed=seed + 986, octaves=2)))
-            pool = (dpool < 1) & open_mask & (tunnel_core > 130) & (start_dist > hall_r + 80)
+            # The way through stays dry, its edge wandering in and out (a line at 130 cut the pool off ruler-straight).
+            # In halls the dwarves cut, that line is what they'd have made.
+            wander = 0 if masonry else 110
+            way = 1 + (tunnel_core - (130 if masonry else 165) - wander * fbm(x, y, scale=120, seed=seed + 987, octaves=2)) / (rad * .62)
+            dpool = np.maximum(dpool, 2 - way)
+            pool = (dpool < 1) & open_mask & (tunnel_core > 95) & (start_dist > hall_r + 80)
             pbed = _bed(water_level, np.clip(1 - dpool, 0, 1) * rad * .62, 13.0, shelf=16.0, drop=30.0)
             z = np.where(pool, np.minimum(z, pbed), z)
             fall = _inlet(z, open_mask, tunnel_core, (px_, py_), away, 20.0, rad * 1.6, water_level, x, y, border,
@@ -2370,17 +2391,13 @@ def decorate(m, t, objectives, seed):
             a, d = rng.random() * math.tau, rng.uniform(.25, .8) * rad
             put(rng.choice(mix), cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'Chamber' + kind.title(), radius=18)
         if kind in ('guard', 'pit') and rng.random() < .6:
-            # A goblin camp: tents round a fire, with their clutter.
-            from companion.generation.features import _ORC_CAMP
-            camp = {k: _installed(v) for k, v in _ORC_CAMP.items()}
-            if camp['tents'] and b.put(rng.choice(camp['fire'] or camp['tents']), cx2, cy2, 'GoblinCamp', radius=30):
-                for k in range(rng.randint(3, 5)):
-                    a = k / 4 * math.tau + rng.uniform(-.3, .3)
-                    b.put(rng.choice(camp['tents']), cx2 + 110 * math.cos(a), cy2 + 110 * math.sin(a), 'GoblinCamp',
-                          radius=45, angle=a + math.pi)
-                for _ in range(6):
-                    a, d = rng.random() * math.tau, rng.uniform(60, 180)
-                    b.put(rng.choice(camp['clutter']), cx2 + d * math.cos(a), cy2 + d * math.sin(a), 'GoblinCamp', radius=14)
+            # A goblin or orc camp round its chief's tent, open toward the nearest way in.
+            from companion.generation import camps
+            from companion.generation.features import _ring_walk
+            ways = [k * math.tau / 16 + rng.uniform(-.1, .1) for k in range(16)]
+            front = min(ways, key=lambda a: t.corridor_dist[t.cell(cx2 + 160 * math.cos(a), cy2 + 160 * math.sin(a))])
+            if camps.pitch(b, rng, camps.GOBLINS if delving == 'goblin' or rng.random() < .5 else camps.ORCS,
+                           cx2, cy2, front, _ring_walk, layer='GoblinCamp'):
                 counts['camps'] = counts.get('camps', 0) + 1
         if kind == 'tomb':
             counts['ruins'] = counts.get('ruins', 0) + 1

@@ -58,9 +58,10 @@ def _party_tree(rng):
 
 
 def _standing_stones(rng):
-    """An old barrow ring: tall stones in two rings, some fallen, a tomb at the heart."""
+    """An old barrow ring: tall stones in two rings, some fallen, an altar at the heart."""
     lost = set(rng.sample(range(12), 3))
-    return [('PMTomb01', 0, 0, 0, 1.4)] + _ring(['TombColumn01', 'TombColumn03', 'TombColumn04'], 12, 170, 0, 0, lost, 1.8) + \
+    # (its heart a stepped altar: PMTomb01 is a tomb's front, made to stand in a cliff - a tilted slab in a field)
+    return [('HarlindonRuin08', 0, 0, 0, 1.0)] + _ring(['TombColumn01', 'TombColumn03', 'TombColumn04'], 12, 170, 0, 0, lost, 1.8) + \
         _ring(['Tombstones01'], 6, 95, .5, .3, (rng.randrange(6),))
 
 
@@ -86,7 +87,8 @@ def _fallen_gate(rng):
 def _aqueduct(rng):
     """A line of an old aqueduct striding over the land, a span or two lost."""
     lost = rng.randrange(1, 3)
-    return [('MoriaAquaduct01', 0, -270 + 270 * k, 0, .95) for k in range(3) if k != lost or rng.random() < .4] + \
+    # (every span has a covered spout at its far end: the first is turned round, so spouts stand only at the line's ends)
+    return [('MoriaAquaduct01', 0, 258 * (k - 1), math.pi if k == 0 else 0, .95) for k in range(3) if k != lost or rng.random() < .4] + \
         _scatter(rng, ['HarlindonRuin09', 'OsgiliathRubble01', 'OsgiliathRubble02'], 5, 60, 230)
 
 
@@ -141,7 +143,7 @@ def _dwarf_road(rng):
 def _caravan(rng):
     """An Easterling waypoint: a tower ringed with banners and stores."""
     return [('Easterling_Tower', 0, 0, 0, 1.2)] + _ring(['Easterling_Banner', 'Easterling_Banner2', 'Easterling_Banner4'], 8, 140, 0, 0) + \
-        _ring(['Tent01', 'CampOnly01'], 5, 205, .4, math.pi, (0,)) + _scatter(rng, ['Urn01', 'Urn02', 'Barrel02'], 8, 60, 120, (1.2, 2.0))
+        _ring(['Tent01'], 5, 205, .4, math.pi, (0,)) + _scatter(rng, ['Urn01', 'Urn02', 'Barrel02'], 8, 60, 120, (1.2, 2.0))
 
 
 # name: (what it's called on the map's page, {region: weight}, ground, reach, plan)
@@ -196,13 +198,27 @@ def _spots(t, ground, reach, taken, rng, tries=500, road=None):
         yield x, y
 
 
-def _find(t, ground, reach, taken, rng, want):
+def _stands(t, x, y, pieces):
+    """The share of the place's pieces with fair ground at their distance, whichever way it is turned."""
+    z0, good, n = float(t.z[t.cell(x, y)]), 0, 0
+    for _, px, py, *_ in pieces:
+        d = math.hypot(px, py)
+        for k in range(8 if d > 20 else 1):
+            q = t.cell(x + d * math.cos(k * TAU / 8), y + d * math.sin(k * TAU / 8))
+            good += not t.water[q] and t.slope[q] <= .5 and abs(float(t.z[q]) - z0) < 45
+            n += 1
+    return good / max(1, n)
+
+
+def _find(t, ground, reach, taken, rng, want, pieces=()):
     """(x, y, how much of its room it has) or None. A place looks hard for its ground and will stand tighter: with one
     quick look, 52% of all places were the smallest kind, the standing stones, which took the turn of every bigger
     kind that found no room (stress test 2026-12-24: 33 rings of stones in Lothlorien and 3 mallorns)."""
     hard = 4000 if want == 'more' else 1500
     for room, tries in ((1.0, 500), (1.0, hard), (.8, hard), (.62, hard)):
-        spot = next(iter(_spots(t, ground, reach * room, taken, rng, tries, reach * .6)), None)
+        # (all of it on fair ground: a ring of twelve stones stood on a cliff's edge with five left, seen 2026-12-24)
+        spot = next((s for s in _spots(t, ground, reach * room, taken, rng, tries, reach * .6)
+                     if _stands(t, *s, pieces) >= .85), None)
         if spot is not None:
             return (*spot, room)
     return None
@@ -234,7 +250,7 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
             pieces = [((_installed(p[0] if isinstance(p[0], list) else [p[0]])), *p[1:]) for p in plan(rng)]
             if not pieces or not pieces[0][0]:
                 continue                                       # its main piece isn't in this install
-            spot = _find(t, ground, reach, taken, rng, want)
+            spot = _find(t, ground, reach, taken, rng, want, pieces)
             if spot is None:
                 continue
             x, y, room = spot
@@ -246,6 +262,10 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
             r, c = np.unravel_index(int(np.argmin(near)), near.shape)
             face = math.atan2(float(t.y[rs, cs][r, c]) - y, float(t.x[rs, cs][r, c]) - x)
             ca, sa = math.cos(face), math.sin(face)
+            at = lambda px, py: float(t.z[t.cell(x + px * ca - py * sa, y + px * sa + py * ca)])
+            # an aqueduct's spans carry one channel: all at the height of the lowest ground under them, the piers of the
+            # rest sunk (each on its own ground they stepped up and down - visual survey, 2026-12-24)
+            level = min((at(p[1], p[2]) for p in pieces if p[0] == ['MoriaAquaduct01']), default=None)
             for names, px, py, turn, scale in pieces:
                 if not names:
                     continue
@@ -256,7 +276,8 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
                 if room < 1 and (t.corridor_dist[rc] < 130 or any(math.dist(q, (a, b)) < r for a, b, r in taken)):
                     continue                                   # a tight spot: what would stand on a road or a farm
                 add_object(m, rng.choice(names), *q, angle=math.remainder(face + turn, TAU), layer='Signature',
-                           extra=[('objectPrototypeScale', 2, round(float(scale), 3))] if abs(scale - 1) > .02 else [])
+                           extra=[('objectPrototypeScale', 2, round(float(scale), 3))] if abs(scale - 1) > .02 else [],
+                           z=level - at(px, py) if names == ['MoriaAquaduct01'] else 0.0)
             made.append((name, words, x, y, reach))
             taken.append((x, y, float(reach)))
             break

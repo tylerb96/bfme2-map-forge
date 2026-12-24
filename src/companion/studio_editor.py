@@ -32,7 +32,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from companion import studio_terrain as st
-from companion.generation import fastflood, minimap, preview
+from companion.generation import camps, fastflood, minimap, preview
 
 TREE_CAP = 1200
 SHRUB_CAP = 2000
@@ -152,7 +152,7 @@ def _expanded_asset_catalog() -> list[dict]:
                     _add(t, 'Houses & Towns', rtag)
                 for t in (s.get('fences') or ())[:2]:
                     _add(t, 'Props & Camps', rtag)
-                c = kit.get('camp') or {}
+                c = camps.pieces(kit.get('camp'))
                 for t in (c.get('tents') or ())[:2]:
                     _add(t, 'Props & Camps', rtag)
                 for t in (c.get('fences') or ())[:2]:
@@ -3788,7 +3788,7 @@ def _global_biome_role_tables():
         _add(s.get('fences'), 'fence')
         _add(s.get('animals'), 'critter')
         _add([x for x in (s.get('clutter') or ()) if x not in feat_mod._COMMON_CLUTTER], 'clutter')
-        c = kit.get('camp') or {}
+        c = camps.pieces(kit.get('camp'))
         _add(c.get('tents'), 'tent')
         _add(c.get('fences'), 'fence')
         r = kit.get('ruin') or {}
@@ -3877,7 +3877,7 @@ def _do_set_global_biome(project: dict, sess: EditorSession, region_id: str,
 
         # Target region architectural/cultural asset pools
         t_sett = kit.get('settlement') or {}
-        t_camp = kit.get('camp') or {}
+        t_camp = camps.pieces(kit.get('camp'))
         t_ruin = kit.get('ruin') or {}
         house_pool = _pick_installed(
             t_sett.get('houses') or t_ruin.get('main') or t_camp.get('tents')

@@ -94,6 +94,11 @@ class Land:
         self.inside = inside
         self.root = inside & ((np.abs(sx - x) < CELL) & (np.abs(sy - y) < CELL) if fair else True)
         self.gaussian = gaussian
+        self.dry = None                                     # the height a pit must stay above, where it stays dry
+
+    def above(self, px, py):
+        """How far the ground at a spot stands over the height a pit may be dug to."""
+        return math.inf if self.dry is None else float(self.zb[self.cell(px, py)]) - self.dry
 
     def edge_kind(self, weights=None):
         ks = [k for k, _ in EDGES]
@@ -231,6 +236,9 @@ def lobed(land, cx, cy, r, salt=0):
         a, dd, rr = rng.uniform(0, 2 * math.pi), rng.uniform(.4, .9) * r, rng.uniform(.4, .75) * r
         d = np.minimum(d, np.hypot(land.x - cx - dd * math.cos(a), land.y - cy - dd * math.sin(a)) / rr)
     d = d * (1 + .12 * fbm(land.x, land.y, scale=rng.uniform(250, 450), seed=land.seed + 9320 + salt, octaves=2))
+    # Bays and spurs to its own size: noise broader than a small pit left it a near-perfect circle (2026-12-24)
+    d = d * (1 + .45 * fbm(land.x, land.y, scale=max(80.0, .7 * r), seed=land.seed + 9360 + salt, octaves=2)
+             + .16 * fbm(land.x, land.y, scale=max(40.0, .22 * r), seed=land.seed + 9380 + salt, octaves=2))
     return (1 - d) * r
 
 
@@ -339,8 +347,13 @@ def sink(land):
         sd = lobed(land, cx, cy, r, salt=30 + k)
         rim = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
         kind = 'cliff' if walled else rng.choices(['soft', 'steep'], weights=[.9, .1])[0]
-        out = np.minimum(out, wall(sd, -rng.uniform(25, 75), kind,
-                                   ramps_at(land, rim, rng.randint(1, 2)) if r > 300 or not walled else None))
+        # Only as deep as the ground stands above the water; a pit with no depth for a wall is a grassy bowl. (Cut off
+        # at the water's height it was a dead-flat stage with a thin cliff drawn round it like a line: 2026-12-24.)
+        room = land.above(cx, cy)
+        depth = min(rng.uniform(25, 75), max(12.0, room))
+        if depth < 34:
+            kind = 'soft'
+        out = np.minimum(out, wall(sd, -depth, kind, ramps_at(land, rim, rng.randint(1, 2))))
     return out, dict(kind='sink', count=len(spots), walled=walled)
 
 
@@ -460,6 +473,7 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         land = Land(z, x, y, sx, sy, starts, center, extent, fair, random.Random(seed + 9310 + 41 * k), seed + 17 * k)
         if no_cliffs:
             SLOPES_NOW['cliff'] = SLOPES['soft']              # Rock: None - a cliff is drawn as a soft rise
+        land.dry = water_level + 4.0 if water_level is not None and not wet else None
         got = GROWERS['raise_' if kind == 'raise' else kind](land)
         if got is not None:
             grown.append(got)
@@ -480,7 +494,11 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             # now and then one is let fill (wet) - never near a base (a base's yard drowned: inspect1.png).
             dry = water_level + 4.0
             hold = ~wet | (base_dist < 1700)
-            dz = np.where(hold & (z >= dry) & (z + dz < dry), dry - z, dz)
+            over = z + dz - dry
+            # It comes down to the dry height softly, and its floor rolls (held dead level, it was a sunk stage: 2026-12-24).
+            floor = 8 * np.logaddexp(0, np.clip(over / 8, -60, 60)) \
+                + 12 * np.clip(-over / 20, 0, 1) * np.clip(.4 + fbm(sx, sy, scale=260, seed=seed + 7791, octaves=3), 0, 1)
+            dz = np.where(hold & (z >= dry) & (dz < 0) & (over < 24), np.minimum(dry + floor - z, 0), dz)
         # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
         # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
         # Folded noise: a fair map's shares keep the same outline.

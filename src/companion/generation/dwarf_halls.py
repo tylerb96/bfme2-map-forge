@@ -473,6 +473,9 @@ def _rugs(m, t, grid):
 
     def floor_at(p):
         spots = [t.cell(p[0] + dx, p[1] + dy) for dx, dy in ((0, 0), (32, 0), (-32, 0), (0, 32), (0, -32))]
+        laid = getattr(t, 'floor', None)          # a hold in the open: its own paving only (a carpet ran out of the
+        if laid is not None and not all(laid[q] for q in spots):      # gate onto the grass, seen 2026-12-24)
+            return False
         return not any(t.rock[q] or (t.water is not None and t.water[q]) for q in spots)      # (never up a wall)
 
     def segment(name, p, q, option):

@@ -184,7 +184,7 @@ def furnish(m, t, seed):
     lines = [[h['center'], g] for g in h['gates']]
     view = SimpleNamespace(
         masonry=dict(grid=grid, tiles=h['tiles'], set=h['set'], shrines=[], halls=[], seed=seed),
-        extent=t.extent, cell=t.cell, z=t.z, rock=rock, abyss=np.zeros(t.z.shape, bool), falls=[], water=t.water,
+        extent=t.extent, cell=t.cell, z=t.z, rock=rock, floor=h['inside'], abyss=np.zeros(t.z.shape, bool), falls=[], water=t.water,
         start_dist=np.full(t.z.shape, 1e6), starts=[], corridors=lines, x=t.x, y=t.y,
         great_hall=(h['center'], min(h['size']) * TILE / 2 / dwarf_halls.GREAT_FIELD * .62))
     return dwarf_halls.furnish(m, view, [], seed)

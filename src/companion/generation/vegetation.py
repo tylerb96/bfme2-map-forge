@@ -452,6 +452,9 @@ class _Placer:
         return True
 
 
+MOSSY = ('OldForestRock02', 'OldForestRock05', 'OldForestRock15')     # green all over: rocks for deep shade only
+
+
 def _weighted(rng, items):
     names = [n for n, _ in items]
     return rng.choices(names, weights=[w for _, w in items], k=1)[0] if names else None
@@ -671,6 +674,11 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             p.put(_weighted(rng, lists['deadwood']), x, y, 'Deadwood', gap=110)
 
     # Rocks: boulder groups with downhill fragments, scree, bank stones ------------------------------
+    def rock(kind, r, c):
+        # (the Old Forest's boulders are vivid green with moss: under trees they belong, on open Rohan grass or a bare
+        # cliff they looked painted - visual survey, 2026-12-24)
+        shade = forest[int(r), int(c)] > .3
+        return _weighted(rng, [q for q in lists[kind] if shade or q[0] not in MOSSY] or lists[kind])
     rockiness = eco.numbers['rockiness']
     dzy, dzx = np.gradient(t.z, 10.0)
     hillside = (~hard) & (t.slope > .14) & (t.slope < .6)
@@ -682,13 +690,13 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
         if groups >= groups_wanted or not lists['rocks_large']:
             break
         x, y = world(r, c, jx, jy)
-        if not p.put(_weighted(rng, lists['rocks_large']), x, y, 'BoulderGroups', gap=150, max_slope=.8):
+        if not p.put(rock('rocks_large', r, c), x, y, 'BoulderGroups', gap=150, max_slope=.8):
             continue
         groups += 1
         downhill = math.atan2(-dzy[int(r), int(c)], -dzx[int(r), int(c)])
         for _ in range(rng.randint(1, 3)):
             a, d = downhill + rng.uniform(-1.1, 1.1), rng.uniform(45, 170)
-            p.put(_weighted(rng, lists['rocks_small']), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
+            p.put(rock('rocks_small', r, c), x + d * math.cos(a), y + d * math.sin(a), 'Scree', gap=30,
                   max_slope=.85)
     steep = (t.slope > .5) & (t.slope < .9) & (t.start_dist > YARD_SOLID) & (t.corridor_dist > CORRIDOR_HALF)
     if getattr(t, 'fall_clear', None) is not None:
@@ -701,14 +709,14 @@ def populate(m, t, eco, forest, hard, soft, lairs, seed, dark=1.0):
             if p.counts['SteepScree'] >= n:
                 break
             x, y = world(r, c, jx, jy)
-            p.put(_weighted(rng, lists['rocks_small']), x, y, 'SteepScree', gap=70, allow=steep, max_slope=.95)
+            p.put(rock('rocks_small', r, c), x, y, 'SteepScree', gap=70, allow=steep, max_slope=.95)
     if t.water_level is not None and lists['rocks_small']:
         banks = (t.water_dist < 30) & (t.water_dist > 0) & (t.slope > .12) & ~hard
         for r, c, jx, jy in _sample_cells(rng_np, banks.astype(float), 90):
             if p.counts['BankStones'] >= 30:
                 break
             x, y = world(r, c, jx, jy)
-            p.put(_weighted(rng, lists['rocks_small']), x, y, 'BankStones', gap=130, allow=banks, max_slope=.9)
+            p.put(rock('rocks_small', r, c), x, y, 'BankStones', gap=130, allow=banks, max_slope=.9)
 
     # Habitat kits: what each habitat holds on the official and community maps (biomes.habitat_kits - ducks
     # and bank rocks on a shore, rock clusters at a cliff's foot, deer and wolves in the woods, livestock and

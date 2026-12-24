@@ -109,6 +109,7 @@ own module with a docstring explaining the why:
 | Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms, fitted round the land (rock pulled back only for a base short of its minimum: `terrain.ease_rock`) |
 | Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases (now and then a nest of one kind); ports on lakes and seas where a fleet is worth having (`generation/harbours.py`) |
 | Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails (drawn by the land, merged where they run side by side), stone bridges over fords in settled land |
+| Camps | `generation/camps.py` | how a camp is pitched: each region's looks (Rohan, Gondor, hunters, travellers, orcs, goblins, Easterlings, dwarves), tents facing the fire, arms, stores, seats, horses; `pieces` lists them for the editor |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
 | Finishing | `generation/finish.py`, `biomes/asset_rules.py`, `biomes/rock_shapes.py` | after every placer, each object checked against its kind's rule on the final ground: rocks settled into their slopes (shapes measured from the game's models), turned or moved where they'd hang, else removed |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
