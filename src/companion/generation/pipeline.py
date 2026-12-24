@@ -215,6 +215,15 @@ def _channel_runs(line, height_at, level, step=60.0, rise=2.0):
 REFILL_SLACK = 200.0    # a fair-share lair put back within this of where the one lifted off the line stood, if it can
 REFILL_FIT = 400.0      # ...and within this of every copy of its kind the other bases keep (knobs allows 450)
 
+CUT_OFF_TRIES = 6       # more tries for a map whose bases can't reach each other: never handed over as it is while one
+                        # works (Constitution III; stress test 2026-12-24: s250, 1v4 halls, kept after two cut-off tries)
+
+
+def _joined(result):
+    """Can the bases reach each other, on land or by ship from their ports?"""
+    return bool(result.checks.get('by_sea')) or result.checks.get('starts_connected') is not False
+
+
 def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None, lair_requests=None,
              site_requests=None, fairness=60, seed=None, options=None, balance_retry=True, symmetry=None):
     """drawn_polygon: shapely Polygon in the schematic's [0,1] space. teams:
@@ -233,7 +242,9 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     # the user asked for a balanced map, and keep the best attempt.
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
     alt_seed = seed
-    for k in range(tries):
+    for k in range(tries + (CUT_OFF_TRIES if balance_retry else 0)):
+        if k >= tries and _joined(result):     # the further tries are only for bases still cut off from each other
+            break
         # Clean, or fair within GOOD_ENOUGH (a balance fault only: badness = the spread): keep it, the first try too
         # (owner 2026-12-23). Chasing the last few percent on big sea maps cost up to four full forges (~2 minutes).
         if score <= GOOD_ENOUGH:

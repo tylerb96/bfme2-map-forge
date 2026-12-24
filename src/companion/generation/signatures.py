@@ -197,8 +197,11 @@ def _spots(t, ground, reach, taken, rng, tries=500, road=None):
 
 
 def _find(t, ground, reach, taken, rng, want):
-    """(x, y, how much of its room it has) or None. Asked for more, a place looks harder and stands tighter."""
-    for room, tries in ((1.0, 500), (1.0, 4000), (.8, 4000), (.62, 4000)) if want == 'more' else ((1.0, 500),):
+    """(x, y, how much of its room it has) or None. A place looks hard for its ground and will stand tighter: with one
+    quick look, 52% of all places were the smallest kind, the standing stones, which took the turn of every bigger
+    kind that found no room (stress test 2026-12-24: 33 rings of stones in Lothlorien and 3 mallorns)."""
+    hard = 4000 if want == 'more' else 1500
+    for room, tries in ((1.0, 500), (1.0, hard), (.8, hard), (.62, hard)):
         spot = next(iter(_spots(t, ground, reach * room, taken, rng, tries, reach * .6)), None)
         if spot is not None:
             return (*spot, room)
@@ -221,7 +224,9 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
             break
         pool = [(sum(w * k[1].get(r, 0.0) for r, w in weights.items()), n) for n, k in KINDS.items()
                 if n not in [q[0] for q in made]]
-        pool = [(w, n) for w, n in pool if w > .02] if not FORCE[0] else [(1.0, FORCE[0])] if not made else []
+        # a kind the land only touches is left out while a better one fits it (a mallorn in Isengard, by way of Fangorn)
+        own = [(w, n) for w, n in pool if w > .15] or [(w, n) for w, n in pool if w > .02]
+        pool = own if not FORCE[0] else [(1.0, FORCE[0])] if not made else []
         while pool:
             name = rng.choices([n for _, n in pool], weights=[w for w, _ in pool])[0]
             pool = [(w, n) for w, n in pool if n != name]
