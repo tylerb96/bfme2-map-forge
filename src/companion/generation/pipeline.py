@@ -467,7 +467,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     count_scale = 1.0
     # The land against the sea (landmass.py): drawn now, as it sets the room
     # the map needs and where the bases stand. Underground there's no sea.
-    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count)
+    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count, teams=teams)
     if options.map_size == 'auto':
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
@@ -1612,6 +1612,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if narrow < NARROW_1V1:
             score += .3 + .7 * (1 - narrow / NARROW_1V1)
             checks['flow']['narrow_front'] = round(narrow)
+    # Two enemies who meet through one way only (flowmeasure.single_way, "Flow is critical"): a fault on any map, above
+    # ground or below, so it is tried again and the try with the fewest kept. About 3 maps in 100, half of them
+    # underground (stress test, 2026-12-24); until then it was measured here and never acted on.
+    from companion.generation import flowmeasure
+    single = sum(flowmeasure.single_way(pr) for pr in checks['flow'].get('pairs') or ())
+    if single:
+        score += .2 * min(single, 4)
+        checks['flow']['single_ways'] = single
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)

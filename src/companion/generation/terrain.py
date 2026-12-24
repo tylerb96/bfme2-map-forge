@@ -1156,6 +1156,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         t.z = z_before_lifts + lift
         ease_impassable(t)
     form['height_cap'] = cap_heights(t)
+    form['sheer'] = lean_walls(t)
     _ease(t)
     t.refresh()
     return t
@@ -1240,6 +1241,32 @@ def cap_heights(t):
         t.rock = eased if getattr(t, 'rock', None) is None else (t.rock | eased)
     return dict(cells=int((drop > 1).sum()), cut=round(float(drop.max()), 1), kept_steep=int(eased.sum()))
 
+
+
+SHEER = 4.0        # rock rises at most this steeply (76 degrees); EA's median map has 6 in 10,000 cells over it
+
+
+def lean_walls(t):
+    """Lean back walls steeper than SHEER. Where a river, a lake or the map's edge cut into a mountain, the wall was
+    left as high as the mountain, up to 500 in one cell: the ground's texture smeared into stripes down it, and what
+    stood between two cuts was a thin blade of rock (seen at a player's camera, 2026-12-24). Rock near a drop is only
+    ever lowered, never raised, to SHEER times its distance from the drop's foot, so the wall stays far too steep to
+    walk and the ground below it stays as it was. Land stays above the water. Returns the cells lowered."""
+    z0, z = t.z, t.z.copy()
+    step, slant = SHEER * CELL, SHEER * CELL * math.sqrt(2)
+    for _ in range(80):                                 # (each pass reaches one cell further; tall walls need ~20)
+        was = z.copy()
+        for a, b in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
+            z[a] = np.minimum(z[a], was[b] + step)
+            z[:, a] = np.minimum(z[:, a], was[:, b] + step)
+            for c, d in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
+                z[a, c] = np.minimum(z[a, c], was[b, d] + slant)
+        if np.array_equal(z, was):
+            break
+    if t.water_level is not None:
+        z = np.where(z0 >= t.water_level, np.maximum(z, np.minimum(z0, t.water_level + 1.0)), z)
+    t.z = z
+    return int((z0 - z > 1).sum())
 
 
 def ease_impassable(t):

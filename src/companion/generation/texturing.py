@@ -10,6 +10,7 @@ corridors; rock on steep ground; cliff faces (with cliff UV mapping, so
 steep texture doesn't smear); shore and riverbed at the water.
 """
 import math
+import random
 
 import numpy as np
 
@@ -122,6 +123,10 @@ ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',),
 MAX_TEXTURES = 36      # official maps: median 31, up to 94
 MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
 VARIANT_SHARE = .45    # of a role's ground, laid in its companions
+ROCK_HUE = .22         # a cliff's or rock's companions are at most this far from its own colour (_hue)
+SEAM_ODDS = .22        # ...but now and then a map's cliffs carry a seam of another colour, like an ore vein (owner
+SEAM_SHARE = .13       # 2026-12-24, of orange rock in Gondor: "kinda cool like it was an ore deposit"): this much of them
+SEAM_FORCE = [None]    # tests: True / False
 
 
 def texture_kind(name):
@@ -133,6 +138,14 @@ def texture_kind(name):
         if re.search(pat, n):
             return kind
     return 'other'
+
+
+def _hue(name):
+    """A texture's colour apart from its brightness: how far red stands over green, and green over blue."""
+    from companion.generation.preview import _texture_color
+    r, g, b = _texture_color(name)
+    lum = max(.299 * r + .587 * g + .114 * b, 1.0)
+    return (r - g) / lum, (g - b) / lum
 
 
 def _variants(eco, labels, x, y, seed):
@@ -149,6 +162,7 @@ def _variants(eco, labels, x, y, seed):
     cells = sum(sizes[tex] ** 2 for tex in palette)
     used = set(palette)
     plan = {}                                   # role index -> [(texture, weight)]
+    seam = random.Random(seed + 5871).random() < SEAM_ODDS if SEAM_FORCE[0] is None else SEAM_FORCE[0]
     for role, kinds in ROLE_KINDS.items():
         k = ri.get(role)
         if k is None or not (labels == k).any():
@@ -158,9 +172,18 @@ def _variants(eco, labels, x, y, seed):
 
         def close(tex):               # similar in brightness: a subtle patch, not a blotch
             lt = LUMINANCE.get(tex)
-            return lb is None or lt is None or abs(lt - lb) <= max(10.0, .18 * lb)
+            if not (lb is None or lt is None or abs(lt - lb) <= max(10.0, .18 * lb)):
+                return False
+            # ...and on bare rock in colour: brightness alone laid orange and green rock in patches on Gondor's grey
+            # cliffs (seen at a player's camera, 2026-12-24)
+            return True
+
+        def odd(tex):
+            return role in ('cliff', 'rock') and math.dist(_hue(tex), _hue(base)) > ROCK_HUE
         options = sorted(((share, tex) for tex, share in COMPANIONS.get(base, {}).items()
                           if texture_kind(tex) in kinds and tex.lower() in installed and close(tex)), reverse=True)
+        vein = next((tex for _, tex in options if odd(tex)), None) if role == 'cliff' and seam else None
+        options = ([(0.0, vein)] if vein else []) + [(share, tex) for share, tex in options if not odd(tex)]
         picks = []
         for share, tex in options:
             if len(picks) >= 3 or len(body) + 1 + (1 if cliff_tex else 0) > MAX_TEXTURES:
@@ -188,12 +211,16 @@ def _variants(eco, labels, x, y, seed):
         pct = np.empty(values.size)
         pct[np.argsort(values, kind='stable')] = np.arange(values.size) / max(values.size, 1)
         assigned = out[cells_k]
+        seams = [tex for tex, sh in picks if not sh]     # (a seam has no share of its own: SEAM_SHARE of the noise's peaks)
+        picks = [(tex, sh) for tex, sh in picks if sh]
         total = sum(sh for _, sh in picks)
         lo = 1.0 - VARIANT_SHARE                 # the lowest-noise ground keeps the role's own texture
         for tex, sh in picks:
             hi = lo + VARIANT_SHARE * sh / total
             assigned[(pct >= lo) & (pct < hi + 1e-9)] = index[tex]
             lo = hi
+        for tex in seams:
+            assigned[pct >= 1 - SEAM_SHARE] = index[tex]
         out[cells_k] = assigned
     return new, out.astype(np.int32)
 

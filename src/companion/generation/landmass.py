@@ -75,13 +75,21 @@ GREAT_LAKE_CLASH = ('isthmus', 'bay', 'islands', 'island_chain')
 ONE_V_ONE = {'island_chain': .4, 'inland_sea': .45, 'island_realm': .7}
 
 
-def choose(option, seed, water='auto', players=None):
+# A free-for-all of this many on an island chain can't be crossed: the sandbars run round the ring of islands, so each
+# player reaches only the next one. 65 of 78 such maps fell under half of `flowmeasure.across`, against 7 of about 590
+# on every other land kind (stress test, 2026-12-24). Not drawn by itself there; still made when asked for.
+CHAIN_FFA = 4
+
+
+def choose(option, seed, water='auto', players=None, teams=None):
     if option and option != 'auto':
         return option
     rng = random.Random(seed + 6300)
     weights = dict(AUTO_WEIGHTS)
     if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
         weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
+    if not any(n > 1 for n in teams or ()) and (players or 0) >= CHAIN_FFA:
+        weights.pop('island_chain', None)
     if water in ('lake', 'lakes'):
         # The player asked for a lake (or lakes): an inland sea on top would
         # be two water systems fighting - one shape that is neither.
