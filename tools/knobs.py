@@ -326,6 +326,10 @@ CHECKS = [
     ('settlements & ruins: each slider only moves its own features, never down',
      [job(f's{v}', settlements=v) for v in (0, 100, 200, 300)] + [job(f'r{v}', ruins=v) for v in (0, 300)],
      lambda m: _sliders(m)),
+    ('signature places: More gives at least as many, None gives neither them nor a mountain hold',
+     [job(f'sig-{v}-{k}', spot=s, seed=4100 + k, signature=v, realm='surface') for v in ('auto', 'more', 'none')
+      for k, s in enumerate(('rohan', 'moria'))],
+     lambda m: _signature(m)),
     ('relief: changes roughness, not the landform',
      [job(f'relief-{v}', relief=v) for v in ('flat', 'rolling', 'hilly', 'mountainous')],
      lambda m: ('landform changed: ' + str({k: v['landform'] for k, v in m.items()}))
@@ -766,6 +770,16 @@ def _same_kinds(r, teams):
         shares = [got.get(g, Counter()) for g in sorted(set(team))]
         return all(c == shares[0] for c in shares)
     return same([p for p in r.placed_sites if p[0] != 'ShipWright']), same(r.placed_lairs)
+
+
+def _signature(m):
+    n = {k: len(r['features'].get('signature') or []) for k, r in m.items()}
+    holds = {k: bool(r['features'].get('hold')) for k, r in m.items()}
+    for k in (0, 1):
+        if n[f'sig-none-{k}'] or holds[f'sig-none-{k}']:
+            return f'None left {n[f"sig-none-{k}"]} places, hold {holds[f"sig-none-{k}"]}'
+    more, auto = sum(n[f'sig-more-{k}'] for k in (0, 1)), sum(n[f'sig-auto-{k}'] for k in (0, 1))
+    return None if more >= max(auto, 2) else f'More gave {more} places on two maps, Auto {auto}'
 
 
 def _fair_kinds(m):

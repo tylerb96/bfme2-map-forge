@@ -191,6 +191,7 @@ At the top of the Map Sculptor, above the tabs.
 | **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain* (a light shower that keeps the land and minimap readable), *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
 | **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands and draws them by the land: nearly every route in settled country, fewer in the wilds, few or none in a marsh, and never a road where an army can't walk: over deep water or steep rock it steps aside to a ford or gap close by, or it isn't drawn there. A paved road never runs into a marsh: near marsh ground it goes on as a trodden track. Routes that run side by side share one road, joining and parting like a Y. Where a main route fords a river in settled land, a stone bridge may span it, now and then: armies cross on the deck, the water under it deep, and where the ford is wider than the bridge they can still wade beside it. Two bridges never stand side by side: where two routes would cross at one place, one bridge serves both. |
 | **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |
+| **Signature places** | The places a map is remembered by, and *mountain holds* (both described further down). *Auto*: most surface maps get one place, some two, and a hold by region. *More*: one for sure wherever the land has room, often two or three, and holds two and a half times as likely. *None*: neither. Surface maps only. |
 | **Ruins, monuments & old battlefields** | Ruins, monuments, battlefield wreckage, and the central landmark - likewise. 0 means none, landmark included. |
 
 Raising either slider never gives fewer of anything, and moving one never changes what
@@ -515,7 +516,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   broken aqueduct, a forest of stone pillars, a field of great beasts' bones, goblin towers, a tower of the enemy, a
   broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Each belongs to its own lands and
   stands clear of the roads and bases. They are scenery: nothing in them fights or can be captured. With both
-  *Settlements* and *Ruins* at 0 there are none.
+  *Settlements* and *Ruins* at 0 there are none, unless **Signature places** is on *More*; *None* leaves them out.
 - **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
   masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground
   like any other, so farms, a lair or an outpost may stand inside - a place worth holding. None on Mirror; on

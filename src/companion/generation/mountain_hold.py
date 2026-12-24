@@ -22,6 +22,7 @@ from companion.generation.dwarf_halls import TILE, WALL_TOP
 
 ODDS = {'erebor': .7, 'moria': .7, 'dale': .4, 'ettenmoors': .4, 'fornost': .2, 'neutral': .15, 'isengard': .15,
         'gondor': .12, 'rohan': .12, 'rhun': .12, 'mirkwood': .08, 'mordor': .1}
+MORE = 2.5                # the player asks for more signature places: this many times as likely
 FORCE = [None]            # tests: True / False
 MOUNT = 270.0             # how thick the mountain stands round the hall
 FAR_FROM_BASE = 1100.0    # (its rock, not its middle)
@@ -53,11 +54,14 @@ def _shape(rng):
     return tiles, w, h
 
 
-def plan(t, starts, teams, weights, seed, fair, mirrored):
+def plan(t, starts, teams, weights, seed, fair, mirrored, want='auto'):
     """Choose a site and shape the ground for a hold. Returns t.hold (a dict) or None."""
     rng = random.Random(seed + 9970)
     t.hold = None
-    if getattr(t, 'no_rock', False) or mirrored or FORCE[0] is False or (rng.random() >= odds(weights) and not FORCE[0]):
+    if want == 'none':
+        return None
+    chance = odds(weights) * (MORE if want == 'more' else 1.0)
+    if getattr(t, 'no_rock', False) or mirrored or FORCE[0] is False or (rng.random() >= chance and not FORCE[0]):
         return None
     if not dwarf_halls.kit_installed():
         return None

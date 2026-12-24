@@ -403,6 +403,7 @@ class GenerateRequest(BaseModel):
     settlements: int = 100
     ruins: int = 100
     roads: Literal['auto', 'roads', 'trails', 'none'] = 'auto'
+    signature: Literal['auto', 'more', 'none'] = 'auto'      # signature places and mountain holds
     camera_height: float | None = None
     realm: Literal['auto', 'surface', 'underground'] = 'auto'
     cave: Literal['auto', 'abyss', 'lake', 'halls'] = 'auto'

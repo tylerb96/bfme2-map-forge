@@ -106,7 +106,7 @@ def main() -> int:
     )
 
     # 5. Every segmented control in index.html matches app.GenerateRequest Literal choices.
-    for seg_name in ('landform', 'landmass', 'water', 'rock', 'relief', 'map_size', 'realm', 'cave', 'atmosphere', 'roads', 'look'):
+    for seg_name in ('landform', 'landmass', 'water', 'rock', 'relief', 'map_size', 'realm', 'cave', 'atmosphere', 'roads', 'signature', 'look'):
         html_vals = set(_html_seg_options(html, seg_name))
         req_vals = _literal_values(seg_name)
         check(

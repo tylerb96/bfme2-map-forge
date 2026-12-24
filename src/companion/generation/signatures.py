@@ -15,6 +15,7 @@ import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
 
+MORE = (1.0, .85, .5)       # the player asks for more: one for sure, often two or three
 ODDS = (.8, .3)             # a first, and a second on top
 FAR_FROM_BASE = 1000.0
 FORCE = [None]              # tests: a kind's name
@@ -165,11 +166,11 @@ KINDS = {
 }
 
 
-def _spots(t, ground, reach, taken, rng):
+def _spots(t, ground, reach, taken, rng, tries=500, road=None):
     """Fitting middles for a place, the best ground first."""
     from companion.generation.terrain import gaussian
     ex, ey = t.extent
-    ok = (t.start_dist > FAR_FROM_BASE) & (t.corridor_dist > reach * .6) & (t.water_dist > reach * .7) & (t.slope < .3)
+    ok = (t.start_dist > FAR_FROM_BASE) & (t.corridor_dist > (road or reach * .6)) & (t.water_dist > reach * .7) & (t.slope < .3)
     ok &= (t.x > reach + 120) & (t.y > reach + 120) & (t.x < ex - reach - 120) & (t.y < ey - reach - 120)
     if getattr(t, 'rock', None) is not None:
         ok &= ~t.rock
@@ -178,7 +179,7 @@ def _spots(t, ground, reach, taken, rng):
         return
     lift = t.z - gaussian(t.z, 40)
     found = []
-    for i in rng.sample(range(len(rows)), min(len(rows), 500)):
+    for i in rng.sample(range(len(rows)), min(len(rows), tries)):
         x, y = float(t.x[rows[i], cols[i]]), float(t.y[rows[i], cols[i]])
         if any(math.dist((x, y), (a, b)) < r + reach * .9 for a, b, r in taken):
             continue
@@ -195,13 +196,27 @@ def _spots(t, ground, reach, taken, rng):
         yield x, y
 
 
-def place(m, t, weights, objectives, farms, seed, amount=1.0):
-    """Returns [(kind, words, x, y, reach)]. The ground under each is levelled, so before the heights are written."""
+def _find(t, ground, reach, taken, rng, want):
+    """(x, y, how much of its room it has) or None. Asked for more, a place looks harder and stands tighter."""
+    for room, tries in ((1.0, 500), (1.0, 4000), (.8, 4000), (.62, 4000)) if want == 'more' else ((1.0, 500),):
+        spot = next(iter(_spots(t, ground, reach * room, taken, rng, tries, reach * .6)), None)
+        if spot is not None:
+            return (*spot, room)
+    return None
+
+
+def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto'):
+    """`want` is the player's Signature places: auto, more or none. Returns [(kind, words, x, y, reach)].
+    The ground under each is levelled, so before the heights are written."""
     from companion.biomes.ecology import _installed
     rng = random.Random(seed + 9980)
     taken = [(x, y, r) for x, y, r in objectives] + [(x, y, 110.0) for x, y, *_ in farms]
     made = []
-    for chance in ODDS:
+    if want == 'none':
+        return []
+    if want == 'more':              # asked for: they come even with settlements and ruins at 0
+        amount = 1.0
+    for chance in MORE if want == 'more' else ODDS:
         if not FORCE[0] and rng.random() >= chance * min(1.0, amount):
             break
         pool = [(sum(w * k[1].get(r, 0.0) for r, w in weights.items()), n) for n, k in KINDS.items()
@@ -214,11 +229,11 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0):
             pieces = [((_installed(p[0] if isinstance(p[0], list) else [p[0]])), *p[1:]) for p in plan(rng)]
             if not pieces or not pieces[0][0]:
                 continue                                       # its main piece isn't in this install
-            spot = next(iter(_spots(t, ground, reach, taken, rng)), None)
+            spot = _find(t, ground, reach, taken, rng, want)
             if spot is None:
                 continue
-            x, y = spot
-            t.flatten_pad(x, y, reach * .8, reach * 1.35)
+            x, y, room = spot
+            t.flatten_pad(x, y, reach * room * .8, reach * room * 1.35)
             t.regrade()
             # its way in turned to the nearest road
             (rs, cs), d = t.window(x, y, reach * 3)
@@ -233,6 +248,8 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0):
                 rc = t.cell(*q)
                 if t.water[rc] or t.slope[rc] > .5:
                     continue
+                if room < 1 and (t.corridor_dist[rc] < 130 or any(math.dist(q, (a, b)) < r for a, b, r in taken)):
+                    continue                                   # a tight spot: what would stand on a road or a farm
                 add_object(m, rng.choice(names), *q, angle=math.remainder(face + turn, TAU), layer='Signature',
                            extra=[('objectPrototypeScale', 2, round(float(scale), 3))] if abs(scale - 1) > .02 else [])
             made.append((name, words, x, y, reach))

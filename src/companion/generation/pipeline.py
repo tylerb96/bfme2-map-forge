@@ -59,6 +59,7 @@ class Options:
     camera_height: float | None = None  # None: by map size (auto_camera)
     shape: str = 'auto'             # internal for now (roadmap 0.9-d): auto (a rectangle by chance) | square
     underdog: str = 'auto'          # uneven teams - help for the smaller side: auto (as before) | none | some | lots
+    signature: str = 'auto'         # signature places and mountain holds: auto (by chance) | more | none
     base_layout: str = 'auto'       # where the bases stand (BASE_LAYOUTS): auto (by chance) | a free-for-all or team pattern
 
 
@@ -739,7 +740,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         from companion.generation import mountain_hold
         t.no_rock = options.rock == 'none'
         mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
-                           mirrored=fold > 1 and mirror >= terrain.FOLD)
+                           mirrored=fold > 1 and mirror >= terrain.FOLD, want=options.signature)
 
     _progress(0.38, 'Marking farm sites for the AI')
     # AI economy: farm markers claim level ground first ---------------------------------
@@ -1380,7 +1381,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # The place the map is remembered by (signatures.py); before the scenes' leftovers and the woods
         from companion.generation import signatures
         signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
-                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0)
+                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
+                                 want=options.signature)
         objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
         if signs:
             feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]

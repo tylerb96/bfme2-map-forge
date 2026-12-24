@@ -504,7 +504,7 @@ let OPTION_RULES = {
     ShipWright: { scope: 'surface', note: 'Surface only — requires a lake or sea shore.' },
   },
 };
-const SURFACE_ONLY_SEGS = new Set(['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look']);
+const SURFACE_ONLY_SEGS = new Set(['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look']);
 const VISUAL_SCOPED_SEGS = new Set(['landform', 'landmass', 'water', 'atmosphere', 'cave']);
 let bindingGuard = false;
 let lastBindingUndo = null;
@@ -581,7 +581,7 @@ $('binding-close-btn').onclick = hideBindingBanner;
 
 function activeSurfaceSummary() {
   const active = [];
-  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look'].forEach((k) => {
+  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look'].forEach((k) => {
     if (state[k] && state[k] !== 'auto') active.push(segLabel(k));
   });
   if ($('forest') && parseInt($('forest').value, 10) >= 0) active.push('Forest');
@@ -593,7 +593,7 @@ function activeSurfaceSummary() {
 
 function clearSurfaceOverrides() {
   const cleared = [];
-  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'look'].forEach((k) => {
+  ['landform', 'rock', 'relief', 'landmass', 'water', 'atmosphere', 'roads', 'signature', 'look'].forEach((k) => {
     if (state[k] && state[k] !== 'auto') { cleared.push(segLabel(k)); setSegRaw(k, 'auto'); }
   });
   if ($('forest') && parseInt($('forest').value, 10) >= 0) { cleared.push('Forest'); $('forest').value = -1; refreshForest(); }
@@ -1026,6 +1026,7 @@ function syncOverrides() {
   if (state.realm !== 'underground') {
     if (state.atmosphere && state.atmosphere !== 'auto') push('world', 'Sky', segLabel('atmosphere'), () => setSeg('atmosphere', 'auto'));
     if (state.roads && state.roads !== 'auto') push('world', 'Roads', segLabel('roads'), () => setSeg('roads', 'auto'));
+    if (state.signature && state.signature !== 'auto') push('world', 'Signature places', segLabel('signature'), () => setSeg('signature', 'auto'));
     const st = parseInt($('settlements').value, 10);
     if (st !== 100) push('world', 'Settlements', `${st}%`, () => { $('settlements').value = 100; refreshSettlements(); });
     const ru = parseInt($('ruins').value, 10);
@@ -1118,6 +1119,7 @@ function renderBlueprint() {
     cave: state.cave || 'auto',
     atmosphere: state.atmosphere || 'auto',
     roads: state.roads || 'auto',
+    signature: state.signature || 'auto',
     mapSize: state.map_size || 'auto',
     forest: parseInt($('forest')?.value ?? '-1', 10),
     settlements: parseInt($('settlements')?.value ?? '100', 10),
@@ -1269,12 +1271,13 @@ $('reset-land-btn').onclick = () => {
 };
 $('roll-world-btn').onclick = () => {
   rollSegs(['atmosphere', 'roads']);
+  setSeg('signature', Math.random() < .7 ? 'auto' : 'more');      // (a roll never takes the places away)
   $('settlements').value = Math.floor(Math.random() * 31) * 10; refreshSettlements();
   $('ruins').value = Math.floor(Math.random() * 31) * 10; refreshRuins();
   syncOverrides();
 };
 $('reset-world-btn').onclick = () => {
-  ['realm', 'cave', 'atmosphere', 'roads'].forEach((n) => setSeg(n, 'auto'));
+  ['realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => setSeg(n, 'auto'));
   if ($('cave-rules')) $('cave-rules').value = 'on';
   $('settlements').value = 100; refreshSettlements();
   $('ruins').value = 100; refreshRuins();
@@ -1542,7 +1545,7 @@ const PRESETS = {
 function resetAll() {
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    ['layout', 'map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['layout', 'map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSegRaw(n, first.dataset.value);
     });
@@ -1599,6 +1602,7 @@ function randomizeAll() {
       const opts = [...document.querySelectorAll(`.seg[data-name="${name}"] button`)].map((b) => b.dataset.value);
       if (opts.length) setSegRaw(name, pick(opts));
     });
+    setSegRaw('signature', Math.random() < .7 ? 'auto' : 'more');  // (a roll never takes the places away)
     const below = Math.random() < .15;
     setSegRaw('realm', below ? 'underground' : 'surface');
     const caves = [...document.querySelectorAll('.seg[data-name="cave"] button')].map((b) => b.dataset.value);
@@ -1625,7 +1629,7 @@ function applyBuiltInPreset(name, chip) {
   if (!p) return;
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads'].forEach((n) => {
+    ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature'].forEach((n) => {
       const first = document.querySelector(`.seg[data-name="${n}"] button`);
       if (first) setSegRaw(n, first.dataset.value);
     });
@@ -1815,7 +1819,7 @@ function requestBody(seedOverride) {
     lair_requests: collectCounts('lair-inputs'),
     site_requests: collectCounts('site-inputs'),
     seed: seedOverride !== undefined ? seedOverride : (seedText ? parseInt(seedText, 10) : null),
-    map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads,
+    map_size: state.map_size, relief: state.relief, water: state.water, roads: state.roads, signature: state.signature,
     landform: state.landform, rock: state.rock, landmass: state.landmass, realm: state.realm, cave: state.cave, atmosphere: state.atmosphere,
     forest: forest < 0 ? null : forest,
     settlements: parseInt($('settlements').value, 10),
@@ -5121,8 +5125,9 @@ libPane.addEventListener('drop', (e) => {
 function applySettings(s) {
   hideBindingBanner();
   withBindingsSuppressed(() => {
-    const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'look'];
+    const segs = ['map_size', 'landform', 'landmass', 'rock', 'relief', 'water', 'realm', 'cave', 'atmosphere', 'roads', 'signature', 'look'];
     segs.forEach((n) => { if (s[n] && document.querySelector(`.seg[data-name="${n}"] button[data-value="${s[n]}"]`)) setSegRaw(n, s[n]); });
+    if (!s.signature) setSegRaw('signature', 'auto');          // a map from before the setting
     $('player-count').value = s.player_count; refreshPlayers();
     setSegRaw('layout', s.teams ? 'team' : 'ffa');
     if (s.teams) $('team-sizes').value = s.teams.join(','); syncUnderdog();
