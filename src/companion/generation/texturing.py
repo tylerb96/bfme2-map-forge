@@ -89,6 +89,20 @@ def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
     sub[(score > 0) & (score <= .25) & (f > 0) & flat] = ri['grass_alt']
 
 
+def _bare(x, y, mid, seed):
+    """(bare, thin): where the turf has worn off by itself on open ground, and the thin turf round it. A few wide, ragged
+    patches drawn out one way. It was wherever two smooth noises both peaked, and a peak is round: small smooth pale
+    spots all over the open ground, like puddles (13 of 170 surveyed maps, 2026-12-24)."""
+    a = .7 + seed % 3
+    w = 240 * fbm(x - 900, y, scale=160, seed=seed + 44, octaves=2)
+    u, v = x * math.cos(a) + y * math.sin(a) + w, -x * math.sin(a) + y * math.cos(a) + w
+    s = fbm(u / 2.6, v, scale=170, seed=seed + 45, octaves=3) + .55 * mid + .22 * fbm(x, y - 7000, scale=42, seed=seed + 46, octaves=2)
+    bare = s > .47
+    bare &= _around(bare, 2) >= 15
+    bare &= _around(bare, 4) >= 20
+    return bare, (s > .3) & (_around(bare, 4) >= 10) & ~bare
+
+
 def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     """forest: canopy density (0..1) from vegetation.forest_field.
     worn_spots: [(x, y, radius)] of bare, trampled ground (starts, sites, lairs)."""
@@ -106,7 +120,10 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     hollow = np.clip(gaussian(z, 10) - z, -20, 20)
     labels[(.9 * moist + .035 * hollow + .45 * mid + .25 * fine) > .5] = ri['grass_lush']
     labels[(forest + .22 * fine + .12 * mid) > .45] = ri['litter']
-    labels[(mid > .44) & (fine > .12) & (slope < .3) & (forest < .2)] = ri['dirt']
+    bare, thin = _bare(x, y, mid, seed)
+    open_ = (slope < .3) & (forest < .2)
+    labels[thin & open_] = ri['grass_alt']
+    labels[bare & open_] = ri['dirt']
 
     for px, py, radius in worn_spots:
         _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed)

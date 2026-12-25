@@ -113,6 +113,7 @@ own module with a docstring explaining the why:
 | Camps | `generation/camps.py` | how a camp is pitched: each region's looks (Rohan, Gondor, hunters, travellers, orcs, goblins, Easterlings, dwarves), tents facing the fire, arms, stores, seats, horses; `pieces` lists them for the editor |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
 | Finishing | `generation/finish.py`, `biomes/asset_rules.py`, `biomes/rock_shapes.py` | after every placer, each object checked against its kind's rule on the final ground: rocks settled into their slopes (shapes measured from the game's models), turned or moved where they'd hang, else removed |
+| Caves' characters | `generation/cave_looks.py` | what a wild cave is made of (limestone, drowned, ice, ember-lit, roots, rust, a spider's lair...): its ground, walls, light and stones, likelier where the land above suits it |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
 | Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
 

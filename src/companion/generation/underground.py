@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm, gradient_noise
 from mapworkshop.mapkit.relief import distance_to
 
-from companion.generation import odds
+from companion.generation import cave_looks, odds
 from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
 # The floor stands well above the lowest height a map holds (0) so the abyss can go deep: at 100 every abyss was cut off
@@ -1842,6 +1842,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.expansion = expansion           # (centre, radius, base): the expansion caverns (pipeline gives each something)
     t.variant = variant
     t.delving = delving
+    t.cave_look = cave_looks.choose(delving, getattr(profile, 'weights', None), seed)      # (a wild cave's stone and light)
     t.falls = falls
     t.bridge_objects = bridge_objects
     t.bridges = [o[6] for o in bridge_objects]           # ramp end to ramp end (the preview draws these)
@@ -2022,14 +2023,17 @@ KIND_PALETTE = {
 SCORCHED_ODDS = .15
 
 
-def palette(eco, kind=None, seed=0):
-    """Swap the resolved ecology's terrain palette for the delving's own stone (KIND_PALETTE)."""
+def palette(eco, kind=None, seed=0, look=None):
+    """Swap the resolved ecology's terrain palette for the delving's own stone (KIND_PALETTE, and a wild cave's `look`:
+    cave_looks.LOOKS)."""
     from companion.biomes import ecology as ecology_module
     names, index = [], {}
     pal = dict(UNDERGROUND_PALETTE)
     pal.update(KIND_PALETTE.get(kind, {}))
     if kind == 'goblin' and random.Random(seed + 9417).random() < SCORCHED_ODDS:
         pal['grass_alt'] = 'DirtMordor06'
+    if look in cave_looks.LOOKS and cave_looks.LOOKS[look]['palette']:
+        pal.update(cave_looks.LOOKS[look]['palette'])
     for role in ecology_module.TEXTURE_ROLES:
         name = pal.get(role)
         if name and not ecology_module._installed_texture(name):
@@ -2266,6 +2270,8 @@ def decorate(m, t, objectives, seed):
     rng = random.Random(seed + 990)
     delving = getattr(t, 'delving', None)
     kit = {k: _installed(v) for k, v in {**DECOR, **KIND_DECOR.get(delving, {})}.items()}
+    look = getattr(t, 'cave_look', None)
+    cave_looks.dress(kit, look)
     blocked = t.rock.copy() | (t.start_dist < 680)
     for x0, y0, r in objectives:
         (rs, cs), d = t.window(x0, y0, r)
@@ -2471,6 +2477,7 @@ def decorate(m, t, objectives, seed):
 
     if delving in ('goblin', 'natural'):
         counts.update(cave_places(t, b, objectives, seed, delving))
+        counts['cave_floor'] = cave_looks.floor(t, b, objectives, seed)
     counts['webs'] = spider_webs(m, t, rng)
     # Fallen rock and rubble along the walls (fungus only if a kit ever has a real cave fungus).
     wall_band = (~t.rock) & (distance_to(t.rock) * CELL < 90) & (t.start_dist > 700) & (t.corridor_dist > 120)
@@ -2537,9 +2544,10 @@ def cave_places(t, b, objectives, seed, delving):
         kind = deck.pop()
         size = min(1.35, float(room[rows[k], cols[k]]) / 150.0)
         if kind == 'pillars':
-            ok = b.put(some(['RockColumn01', 'RockColumn03', 'RockColumn07']), x, y, 'CavePlace', radius=36,
+            stones = cave_looks.LOOKS.get(getattr(t, 'cave_look', None) or 'grey')['tall']
+            ok = b.put(some(stones), x, y, 'CavePlace', radius=36,
                        scale=rng.uniform(1.0, 1.35))
-            strew(['RockColumn01', 'RockColumn03', 'RockColumn07', 'RockColumn09'], rng.randint(9, 16), 70, 175 * size, x, y,
+            strew(stones, rng.randint(9, 16), 70, 175 * size, x, y,
                   31, (.35, .95))
             strew(['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18'], 5, 50, 190 * size, x, y, 14)
         elif kind == 'beast':
@@ -2746,13 +2754,13 @@ LIGHT = {   # (light rgb+intensity, fill, fog colour): warm lamp-light, smoky di
 }
 
 
-def lighting(m, kind=None):
+def lighting(m, kind=None, look=None):
     """The delving's light: dwarf lamp-light, goblin smoke, natural cold (LIGHT); deep shadow."""
     from mapworkshop.formats.lighting import decode, encode
     from mapworkshop.mapkit import weather
     chunk = m.chunk('GlobalLighting')
     data = decode(chunk.data, chunk.version)
-    light, fill, fog = LIGHT.get(kind, ((.62, .5, .38, .42), (.18, .09, .03), (14, 10, 8)))
+    light, fill, fog = (cave_looks.LOOKS.get(look) or {}).get('light') or LIGHT.get(kind, ((.62, .5, .38, .42), (.18, .09, .03), (14, 10, 8)))
     weather._apply_light(data, dict(light=light, fill=fill))
     chunk.data = encode(data, chunk.version)
     return 'Weather\n' + '\n'.join(weather._fog_lines((fog, 2600, 9000))) + '\nEnd\n'

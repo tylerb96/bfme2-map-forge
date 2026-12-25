@@ -520,6 +520,10 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   dressed ring round an altar, a rough ring, a horseshoe or a long row - so the same kind of place seldom looks the
   same twice. Each belongs to its own lands and stands clear of the roads, the bases and any other such place. They are scenery: nothing in them fights or can be captured. With both
   *Settlements* and *Ruins* at 0 there are none, unless **Signature places** is on *More*; *None* leaves them out.
+- **Wild caves** (goblin and natural) each have a character: pale limestone full of stalagmites, drowned and mossy, ice,
+  ember-lit black rock with glowing stones, earth grown through with roots, rust-red, a spider's old lair, goblin filth or
+  plain grey stone - its own ground, walls and light, likelier where the land above suits it (ice under Moria and the
+  Ettenmoors, roots under Mirkwood). Dwarf halls keep their masonry.
 - **Villages and camps** are laid out in several ways: cottages round a green, strung along a bending lane, about a
   farmyard or in two clusters; tents in a horseshoe, in two rows, round three sides of a yard, in one line, each few
   men at their own fire, or in the lee of their wagons.

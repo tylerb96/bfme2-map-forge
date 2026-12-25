@@ -401,6 +401,12 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
     # island takes the same draws, turned with its base, so each is the same shape.
     wx = x + rng.uniform(150, 330) * fbm(nx, ny, scale=rng.uniform(500, 800), seed=seed + 6321, octaves=2)
     wy = y + rng.uniform(150, 330) * fbm(nx + 4100, ny - 2700, scale=rng.uniform(500, 800), seed=seed + 6322, octaves=2)
+    if not fair:
+        # Below the fold the straits bend: cut along the halfway line between two islands they were ruled, and three
+        # or four of them met in a triangle or a diamond of sea (g3458, g3192, visual survey 2026-12-24).
+        far = random.Random(seed + 6323)
+        wx = wx + far.uniform(600, 1100) * fbm(nx, ny, scale=far.uniform(800, 1300), seed=seed + 6324, octaves=1)
+        wy = wy + far.uniform(600, 1100) * fbm(nx - 3300, ny + 5200, scale=far.uniform(800, 1300), seed=seed + 6325, octaves=1)
     for k_, g in enumerate(groups):
         irng = random.Random(seed + 6330 + (0 if fair else 31 * k_))
         d = np.full(x.shape, np.inf)
@@ -435,8 +441,8 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             for (ax, ay), (bx, by) in zip(g, g[1:]):
                 vx, vy = bx - ax, by - ay
                 L2 = vx * vx + vy * vy or 1.0
-                tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
-                d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
+                tt = np.clip(((wx - ax) * vx + (wy - ay) * vy) / L2, 0, 1)        # (bent as its shores are)
+                d = np.minimum(d, np.hypot(wx - (ax + tt * vx), wy - (ay + tt * vy)) * 1.15)
         owned.append(d < land_r * (1 + .24 * coast))
         near.append(d)
     # Where islands overlap (a small map for its bases: 8 players on 580 cells) the ground goes to the nearer one;
@@ -457,6 +463,10 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             mine = mine & (distance_to(others & ~mine) * cell > gap * .5 + 10)
         land |= mine
     water = ~land & ~keep
+    if not fair:                                # no crumbs of land off its shores, no puddles of sea inside them
+        from companion.generation.fastflood import flood
+        water = _no_scraps(~flood(~water, [(int(py // cell), int(px // cell)) for px, py in starts]), x)
+        land = ~water
     islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
     if islets:
         for ix, iy, ir, _ in islets:
