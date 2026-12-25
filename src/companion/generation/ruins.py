@@ -1,7 +1,7 @@
 """Ruins as places somebody built (from the visual survey, 2026-12-24: most were one broken piece with rubble strewn
 about it, the same three or four pieces to a land). Whole arrangements in several styles of stone, each drawn from the
 game's own pieces - a street, a gate, a temple, an arcade, a bell tower's court, a tree-grown shrine, a dark keep - so
-one says what stood there. features.build uses them for about half of a map's ruins; the rest are strewn as before.
+one says what stood there. features.build uses them for most of a map's ruins; the rest are strewn as before.
 
 A design returns pieces (names, x, y, turn, scale) in its own frame, +x the way it faces; WALL marks a turn as the way
 the piece's long side runs (asset_rules.along)."""
@@ -274,19 +274,21 @@ STYLES = {
     'fangorn': [(tree_shrine, 1.4), (broken_turret, .8), (garden, .6)], 'mordor': _BLACK,
     'moria': _DWARF, 'erebor': _DWARF, 'ettenmoors': _WATCH + _part([(broken_turret, 1.0), (bell_court, .8)], .6),
 }
-SHARE = .55             # of the ruins in a land with designs of its own
+SHARE = .85             # of the ruins in a land with designs of its own (the strewn ones were the poor ones: a stub and some
+                        # rubble on 3 of 8 sheets in a row, visual survey 2026-12-25)
 
 
-def design(rng, region):
+def design(rng, region, used=()):
     """A design for the land, or None where it has none."""
-    pool = STYLES.get(region)
+    pool = [(d, w) for d, w in STYLES.get(region) or () if d not in used]        # never one twice on a map
     return rng.choices([d for d, _ in pool], weights=[w for _, w in pool])[0] if pool else None
 
 
-def raise_(b, rng, plan, x0, y0, face, installed, layer='Ruins', main=True, radius=12):
+def raise_(b, rng, plan, x0, y0, face, installed, layer='Ruins', main=True, radius=12, nudge=0):
     """Stand `plan`'s pieces about (x0, y0), its front turned to `face`; its main piece, or nothing. Returns how many
     stand. `b` is features._Builder, which keeps each off water, steep ground and whatever is there already. Without a
-    `main` piece (a monument's setting: monuments.py) each stands or not by itself."""
+    `main` piece (a monument's setting: monuments.py) each stands or not by itself. `nudge`: one that finds no ground is
+    tried again up to this far off, turned another way (a battle's litter: a third of it was dropped on lumpy ground)."""
     ca, sa, stood = math.cos(face), math.sin(face), 0
     for k, (names, px, py, turn, scale) in enumerate(plan(rng)):
         names = installed(names)
@@ -299,8 +301,13 @@ def raise_(b, rng, plan, x0, y0, face, installed, layer='Ruins', main=True, radi
         if k == 0 and main and asset_rules.wet_share(b.t, piece, x0 + px * ca - py * sa, y0 + px * sa + py * ca,
                                             math.remainder(turn, math.tau), scale) > .02:
             return 0                                # (a great hall stood with a corner in the lake, g1829, 2026-12-24)
-        ok = b.put(piece, x0 + px * ca - py * sa, y0 + px * sa + py * ca, layer, radius=radius, max_slope=.6,
-                   angle=math.remainder(turn, math.tau), scale=None if abs(scale - 1) < .02 else round(scale, 3))
+        for again in range(8 if nudge else 1):
+            if again:
+                px, py, turn = px + rng.uniform(-nudge, nudge) / 2, py + rng.uniform(-nudge, nudge) / 2, turn + rng.uniform(-.8, .8)
+            ok = b.put(piece, x0 + px * ca - py * sa, y0 + px * sa + py * ca, layer, radius=radius, max_slope=.6,
+                       angle=math.remainder(turn, math.tau), scale=None if abs(scale - 1) < .02 else round(scale, 3))
+            if ok:
+                break
         if k == 0 and main and not ok:
             return 0
         stood += ok

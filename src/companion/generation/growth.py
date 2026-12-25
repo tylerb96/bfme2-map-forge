@@ -446,6 +446,9 @@ def _walkable(z, limit):
     return np.hypot(dx, dy) < limit
 
 
+YARD_EASE = 150.0        # the land's shapes come back past a base's yard over this much more
+
+
 def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None, avoid=None,
          road=None, water_level=None, no_cliffs=False, yard=None):
     """Grow the map's features over `z` (see the module docstring). Returns (z, info)."""
@@ -517,10 +520,12 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         # Folded noise: a fair map's shares keep the same outline.
         # (owner 2026-12-15: a fortress's ground "just needs to be buildable for the AI to build the core buildings
         # right around it" - level to ~510-690 and back to the land by ~780, as EA's maps; was 660-980, eased to 1,150)
-        wob = np.clip(60 + 120 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 180)
+        # (the noise swings about .2 either way: at 60 + 120 of it the edge hardly wandered, and every shape near a base
+        # was cut off by a round bank 90 wide - g778, visual survey 2026-12-25)
+        wob = np.clip(110 + 520 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 280)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
-            w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend
+            w = 1 - smoothstep(max(start_flat + 60, far - 320), far + YARD_EASE, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend
             # the height most of the base's ground takes - not the lift under its own spot, which left the base in a
             # pit or on a plateau with a bank all round it (local/scratch/slopeview.png)
             disc = w > .5

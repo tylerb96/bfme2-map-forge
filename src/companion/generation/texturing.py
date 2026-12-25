@@ -133,6 +133,9 @@ def _bare(x, y, mid, seed):
     return bare, (s > .3) & (_around(bare, 4) >= 10) & ~bare
 
 
+GROUND_BEND = 420.0     # how far the ground's patches are bent (the noise swings about .2 either way)
+
+
 def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     """forest: canopy density (0..1) from vegetation.forest_field.
     worn_spots: [(x, y, radius)] of bare, trampled ground (starts, sites, lairs)."""
@@ -140,6 +143,11 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     x, y, z, slope = t.x, t.y, t.z, t.slope
     if labels is not None:            # a caller-supplied layout (underground realms)
         return _commit(m, t, eco, labels)
+    # Plain noise keeps to its grid: patches of ground had straight sides and square corners, a dark diamond of stone on
+    # a hillside (g612), grasses meeting along a ruler (g3089). Read at a wandering place, they are crooked (survey
+    # 2026-12-25; the caves' floors the day before).
+    x, y = (x + GROUND_BEND * fbm(x, y, scale=230, seed=seed + 984, octaves=3),
+            y + GROUND_BEND * fbm(x, y, scale=230, seed=seed + 985, octaves=3))
     broad = fbm(x, y, scale=1000, seed=seed + 1, octaves=3)
     mid = fbm(x + 3000, y, scale=280, seed=seed + 2, octaves=3)
     fine = fbm(x, y + 3000, scale=85, seed=seed + 3, octaves=2)

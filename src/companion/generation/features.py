@@ -305,6 +305,9 @@ def _kit(region):
     return KITS.get(region, KITS['neutral'])
 
 
+ASH_LANDS = ('mordor',)        # lands where nobody keeps a village
+
+
 def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
     """How many of each feature, from the region mix and the user's sliders."""
     rng = rng or random.Random()
@@ -566,6 +569,11 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
     near_water = t.water_dist
     mills = [0]
 
+    if kits and max(kits, key=lambda q: q[1])[0] in ASH_LANDS and counts.get('settlement'):
+        # On a borderland every village was the neighbour's: a spotless white town of Gondor, sheep and all, in Mordor's
+        # ash (g1465, visual survey 2026-12-25). Orcs have pitched there instead.
+        counts = dict(counts, settlement=0, camp=counts.get('camp', 0) + counts['settlement'])
+
     for _ in range(counts.get('settlement', 0)):
         chosen = kit_for('settlement')
         if not chosen:
@@ -725,9 +733,9 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         if not site:
             continue
         x0, y0 = site
-        # About half are a place somebody built (ruins.py): a street, a gate, a bell tower's court. Never one design twice.
-        plan = ruins.design(rng, region) if rng.random() < ruins.SHARE else None
-        if plan is not None and plan not in built:
+        # Most are a place somebody built (ruins.py): a street, a gate, a bell tower's court. Never one design twice.
+        plan = ruins.design(rng, region, built) if rng.random() < ruins.SHARE else None
+        if plan is not None:
             t.flatten_pad(x0, y0, 200, 340)
             t.regrade()
             b = _Builder(m, t, blocked, rng, seed)
@@ -867,7 +875,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         # Most tell what happened (battles.py), laid out where a whole field finds room beside the road.
         # (No room there: the other roads' far stretches in turn, before a scatter of bones nobody sees, or a field squeezed on
         # the map's rim - g2973, g3384.)
-        best, tries = None, 220 if rng.random() < .94 else 0
+        best, tries = None, 220
         for k in range(tries * min(8, len(others))):
             if best and k % tries >= 80:
                 break
@@ -881,15 +889,32 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             (rs, cs), d = t.window(kx, ky, 165)
             near = d < 165
             shut = float((blocked[rs, cs] | t.water[rs, cs] | (t.slope[rs, cs] > .4))[near].mean()) if near.any() else 1.0
-            if shut < (.18 if k < tries * 3 else .36) and (best is None or shut < best[0]) and all(math.dist((kx, ky), q[1:3]) > 420 for q in places):
-                best = (shut, kx, ky, math.atan2(p[1] - ky, p[0] - kx))
+            # (the smoothest of what is open: a cart or a heap doesn't stand on lumpy ground, and a third of them were dropped)
+            lumps = shut + .8 * float(t.slope[rs, cs][near].mean()) if near.any() else 1.0
+            if shut < (.18 if k < tries * 3 else .36) and (best is None or lumps < best[0]) and all(math.dist((kx, ky), q[1:3]) > 420 for q in places):
+                best = (lumps, kx, ky, math.atan2(p[1] - ky, p[0] - kx))
+        if best is None or best[0] > .3:
+            # No good ground by any road's far stretch: the openest, smoothest ground anywhere away from the bases
+            for n in range(1600):
+                if best and n == 500:
+                    break
+                kx, ky = rng.uniform(330, t.extent[0] - 330), rng.uniform(330, t.extent[1] - 330)
+                if t.start_dist[t.cell(kx, ky)] < (1000.0 if n < 500 else 850.0) or any(math.dist((kx, ky), q[1:3]) < (420 if n < 500 else 340) for q in places):
+                    continue
+                (rs, cs), d = t.window(kx, ky, 165)
+                near = d < 165
+                shut = float((blocked[rs, cs] | t.water[rs, cs] | (t.slope[rs, cs] > .4))[near].mean())
+                lumps = shut + .8 * float(t.slope[rs, cs][near].mean())
+                if shut < (.15 if n < 500 else .3) and (best is None or lumps < best[0]):
+                    best = (lumps, kx, ky, rng.random() * math.tau)
         if best:
             _, kx, ky, face = best
             fought[-1] = (kx, ky)
             name, pieces, _ = battles.field(rng, region, told)
-            if ruins.raise_(b, rng, lambda _: pieces, kx, ky, face + rng.choice((0.0, math.pi)), _installed, 'Battlefield', False, 5) >= 9:
+            if ruins.raise_(b, rng, lambda _: pieces, kx, ky, face + rng.choice((0.0, math.pi)), _installed, 'Battlefield', False, 5, nudge=45) >= 9:
                 told.append(name)
                 objectives.append((kx, ky, 180.0))          # nothing has grown over it: a wood stood on half of them
+                worn_spots.append((kx, ky, 165.0))          # ...and the turf is trodden to mud where they fought
                 report['battlefield'] += 1
                 places.append(('battlefield', kx, ky))
                 continue
@@ -978,6 +1003,7 @@ ELBOW = math.radians(17)
 SHORT_PIECE = 40
 ROAD_SCRAP = 180.0      # no stretch of paving shorter than this
 TRACK_STEEP = 1.0       # a road or trail decal stops where the ground is steeper than this
+ROAD_BY_YARD = 300.0    # a road that only clips a yard's edge, for no longer than this, runs on past it
 ROAD_BRIDGES, ROAD_LUMP = 100.0, 1.6     # ...but a lump or trickle this wide, no steeper than this, is paved over
 
 
@@ -1085,7 +1111,11 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     # bog was dropped whole, so a road's paving ended up to 115 short of its painted bed - and short scraps of it lay
     # between two gaps (seen on every paved map, 2026-12-24).
     # A lump or a trickle no wider than ROAD_BRIDGES is paved over: one steep cell broke the paving, a bite out of the
-    # road (25 of them on 18 of 200 surveyed maps, 2026-12-25). Never deep water, a bridge's place, a marsh or a yard.
+    # road (25 of them on 18 of 200 surveyed maps, 2026-12-25). Never deep water, a bridge's place, a marsh or a yard -
+    # but for a road that clips a yard's edge on its way past: it stopped and began again beside the base (g2248).
+    def past(gap):
+        d = [t.start_dist[t.cell(*q)] for q in gap]
+        return len(gap) * 10.0 <= ROAD_BY_YARD and max(d) < ROAD_YARD and min(d) > ROAD_YARD - 60
     def over(p):
         r = t.cell(*p)
         return not (t.deep[r] or t.start_dist[r] < ROAD_YARD or (skip is not None and skip[r]) or t.slope[r] > ROAD_LUMP
@@ -1094,7 +1124,7 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     for p in resample(line, 10.0):
         if open_(p):
             if gap and runs[-1]:
-                if len(gap) * 10.0 <= ROAD_BRIDGES and all(over(q) for q in gap):
+                if past(gap) or len(gap) * 10.0 <= ROAD_BRIDGES and all(over(q) for q in gap):
                     runs[-1] += gap
                 else:
                     runs.append([])

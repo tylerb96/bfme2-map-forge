@@ -242,7 +242,7 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     # Lopsided or unreachable: try again with derived seeds, more times when
     # the user asked for a balanced map, and keep the best attempt.
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
-    alt_seed = seed
+    alt_seed, sized = seed, result.sized
     for k in range(tries + (CUT_OFF_TRIES if balance_retry else 0)):
         if k >= tries and _joined(result):     # the further tries are only for bases still cut off from each other
             break
@@ -253,7 +253,8 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         _TRY[0] = k + 1
         alt, alt_score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests,
-                                        site_requests, sym, alt_seed, options)
+                                        site_requests, sym, alt_seed, options, start=sized)
+        sized = alt.sized
         if alt_score < score:
             result, score = alt, alt_score
     _TRY[0] = 0
@@ -337,29 +338,33 @@ def auto_camera(width, height):
 
 
 class _Resize(Exception):
-    """An Auto map's land came out too far from its target: make it again at this size scale."""
-    def __init__(self, scale):
+    """An Auto map's land came out too far from its target: make it again at this size scale. `grown`: because it was
+    too small for its farms or its water, not to fit its land."""
+    def __init__(self, scale, grown=False):
         super().__init__(scale)
-        self.scale = scale
+        self.scale, self.grown = scale, grown
 
 
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
-                   options):
+                   options, start=(SIZE_TO_LAND, False)):
     """One attempt at a map inside its own odds session: every weighted Auto
     draw goes through generation/odds.py, which applies the session's tilts
     (none yet) and logs the draws into result.odds. An Auto map whose
     playable land is far off its target is made once more at the size that
-    land says (_Resize), from the same seed."""
-    scale, settle = SIZE_TO_LAND, True
+    land says (_Resize), from the same seed. `start`: the size to begin at and whether it was grown to - a further
+    try begins where the last one ended, not at the first guess again."""
+    scale, grown = start
+    settle = not grown
     while True:
         try:
             with odds.session(_tilt_providers(options)) as session:
                 result, score = _attempt(drawn_polygon, player_count, teams, width, height, lair_requests,
-                                         site_requests, sym, seed, options, size_scale=scale, settle=settle)
+                                         site_requests, sym, seed, options, size_scale=scale, settle=settle, grown=grown)
             break
         except _Resize as again:
-            scale, settle = again.scale, False
+            scale, settle, grown = again.scale, False, grown or again.grown
     result.odds = session.log
+    result.sized = (scale, grown)
     return result, score
 
 
@@ -428,7 +433,7 @@ terrain.PROGRESS = _terrain_tick
 
 
 def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options,
-             size_scale=1.0, settle=False):
+             size_scale=1.0, settle=False, grown=False):
     """One attempt at a map, start to finish: region blend, size, bases,
     terrain (surface or underground), economy, lairs and sites, features,
     textures, life, weather and the output files' images. Returns the
@@ -724,9 +729,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if options.map_size == 'auto' and not width_given and size_scale < 1.0 and _water_short(t, options.water, land_kind):
             # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
             # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
-            again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+            again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
             if moves:
-                raise _Resize(again)
+                raise _Resize(again, grown=True)
             size_scale, settle = again, False
         if settle and options.map_size == 'auto' and not width_given:
             # Sized by its land: the first guess put right once by the land this map actually has (its water,
@@ -778,9 +783,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             and not width_given and size_scale < 1.0):
         # Sized by its land and a base came out short of its farms (a 4v4 coast: 4 of 6): the map grows a step and
         # is made again, up to its old size - a smaller map never costs a base its farm floor.
-        again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+        # One step, then straight to the old size: a map that was still short went up by 1.12 at a time, all its land made
+        # again at each (g3462: 591, 742, 831, 930, 1000 - 19 of its 36 minutes, 2026-12-25).
+        again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
         if moves:
-            raise _Resize(again)
+            raise _Resize(again, grown=True)
         size_scale = again
     if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
@@ -1495,8 +1502,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         sea = getattr(t, 'sea', None)
         has_sea = sea is not None and bool(np.asarray(sea).any())
         # Underground the game's own cave water: the pond's, mirroring a cave's dark roof, read as slabs of grey stone
-        # (engine pictures, 2026-12-24); this one is a murky green.
-        still = 'Wtr_MoatCave.W3D' if below else 'Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D'
+        # (engine pictures, 2026-12-24); this one is a murky green
+        # (but an ice cave's is clear: on blue stone the green lay like puddles of mud, g98 2026-12-25).
+        from companion.generation import cave_looks
+        still = cave_looks.WATER.get(getattr(t, 'cave_look', None), 'Wtr_MoatCave.W3D') if below else 'Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D'
         blank.water_plane(m, 'Water', L, uv_speed=.035, shader=still)
         if fall_areas:
             # the falls' streams and tarns: water areas of their own, at the lips' heights (falls.py)

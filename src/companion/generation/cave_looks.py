@@ -17,11 +17,12 @@ _DARK = ['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18', 'DarkRockGrey02']
 _ASH = ['MordorRockClump01', 'MordorRockClump05', 'MordorRockClump09', 'MordorRockClump16']
 
 
-def _look(floor, alt, lush, cliff, yard, light, tall, low, odds, near=None, far=None, bed='RocksMud05', track=None, extra=()):
+def _look(floor, alt, lush, cliff, yard, light, tall, low, odds, near=None, far=None, bed=None, track=None, extra=()):
     """`odds` (goblin, natural); `near`/`far`: regions it is several times likelier / hardly found under; `extra`: small
-    things of its own, [(names, chance a cluster holds them, how many)]."""
+    things of its own, [(names, chance a cluster holds them, how many)]. `bed`: under its water, else its second ground
+    (one brown mud lay under the pools of every cave, blue ice and grey stone too: visual survey, 2026-12-25)."""
     return dict(palette=dict(grass=floor, grass_alt=alt, grass_lush=lush, cliff=cliff, field=yard, litter=yard, dirt=alt,
-                             track=track or lush, shore=alt, bed=bed), light=light, tall=tall, low=low, odds=odds,
+                             track=track or lush, shore=alt, bed=bed or alt), light=light, tall=tall, low=low, odds=odds,
                 near=near or {}, far=far or (), extra=extra)
 
 
@@ -62,6 +63,9 @@ LOOKS = {
                   extra=((['Bones01', 'Bones04', 'Skeleton'], .4, (1, 3)),)),
     'grey': dict(palette={}, light=None, tall=_COLUMNS, low=_DARK, odds=(.0, .7), near={}, far=(), extra=()),
 }
+
+# A look's own water; the rest have the game's murky cave water
+WATER = {'ice': 'Wtr_Moat.W3D'}
 
 
 def choose(delving, weights, seed):

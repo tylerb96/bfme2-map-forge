@@ -2149,7 +2149,14 @@ def paint_labels(t, eco, seed):
     mid = fbm(px, py, scale=300, seed=seed + 980, octaves=3)
     fine = fbm(t.x, t.y, scale=80, seed=seed + 981, octaves=2)
     labels = np.full(t.z.shape, ri['grass'], np.int32)
-    labels[mid > .15] = ri['grass_alt']
+    if eco.textures[ri['grass_alt']] == 'DirtMordor06':
+        # A scorched cave: glowing cracks that wander and fork over part of its floor, thicker near its middle. Sheets of
+        # it were lakes of lava an army stood on, the texture's tiles plain to see (g123, visual survey 2026-12-25)
+        crack = np.abs(fbm(px, py, scale=330, seed=seed + 987, octaves=4))
+        heat = fbm(t.x, t.y, scale=900, seed=seed + 988, octaves=2)
+        labels[crack < .022 * np.clip(1 + 5 * heat, 0, 1.8)] = ri['grass_alt']
+    else:
+        labels[mid > .15] = ri['grass_alt']
     bare = getattr(t, 'delving', None) in ('goblin', 'natural')
     worn = fbm(t.x, t.y, scale=130, seed=seed + 983, octaves=4) if bare else None
     if bare:            # moss, ice and cracked ground creep out from the walls and thin into flecks: plain patches of it were blots

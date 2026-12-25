@@ -313,6 +313,9 @@ LEVEL_EDGE = 300.0     # ...from the map's edge
 LEVEL_ROCK = 160.0     # ...and from impassable rock
 
 
+CALM_REACH = 1500.0      # how far from a base the calmed fields take to leave its yard's height
+
+
 def _calm(t, seed):
     """Calm the open fields: the small and medium bumps of gentle open ground smoothed away toward a broad
     version of the land, so each level lies flat as on the real maps while the big shapes, rock, ridges,
@@ -345,6 +348,18 @@ def _calm(t, seed):
     # ground beside them and left a trench where the calming faded out (eye test 2026-12-01, eye_calmring.png).
     m = np.clip(w, .02, 1.0)
     broad = gaussian(t.z * m, sigma) / np.maximum(gaussian(m, sigma), 1e-6)
+    # ...meeting each base's yard at the yard's own height, back to the broad shape by CALM_REACH: pulled straight to it,
+    # the fields stood up to 50 above or below the yard, and a round bank ran all round every base (g198, g778; visual
+    # survey 2026-12-25)
+    near, lift = np.zeros(t.z.shape), np.zeros(t.z.shape)
+    for px, py in t.starts:
+        d = np.hypot(t.x - px, t.y - py)
+        fade = 1 - smoothstep(START_FLAT, CALM_REACH, d)
+        rim = (d > START_FLAT) & (d < START_FLAT + 250)
+        if rim.any():
+            lift += fade * float(np.median(t.z[d < START_FLAT * .8]) - broad[rim].mean())
+            near += fade
+    broad = broad + lift / np.maximum(near, 1.0)
     new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
         new = np.where(t.z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
@@ -2256,7 +2271,17 @@ def _marsh(t, seed, rng):
     # Kept off the bases by a wandering line, never nearer than before: a plain distance from each start drew the
     # marsh's edge as arcs of circles round them (open-lands review 2026-12-10, rohan_3v3_geo90)
     off_base = t.start_dist - 220 * np.clip(fbm(t.sx, t.sy, scale=420, seed=seed + 95, octaves=2) + .45, 0, 1.2)
-    mask = smoothstep(.12, .4, low * where * smoothstep(START_BLEND, START_BLEND + 500, off_base))
+    share = low * where * smoothstep(START_BLEND, START_BLEND + 500, off_base)
+    if t.sea.any():
+        # Where a marsh runs out into the sea it is a belt of fingers and islets along the shore, wide here and narrow
+        # there, and open water beyond: smooth, it cut the deep water off in straight sides and square corners (g24,
+        # g198, g1322), and let run it filled whole bays no ship could cross (g329; visual survey 2026-12-25)
+        ragged = fbm(t.sx, t.sy, scale=210, seed=seed + 96, octaves=3)
+        belt = 170 + 900 * fbm(t.sx, t.sy, scale=520, seed=seed + 97, octaves=2)
+        out = distance_to(~t.sea) * CELL
+        share = np.where(t.sea, (share + smoothstep(.03, .25, share) * (1 - smoothstep(.7, 1, share)) * 1.3 * ragged)
+                         * (1 - smoothstep(.4, 1, (out + 160 * ragged) / np.clip(belt, 60, 420))), share)
+    mask = smoothstep(.12, .4, share)
     pools = fbm(t.x, t.y, scale=rng.uniform(110, 170), seed=seed + 92, octaves=3)
     # Open meres in one stretch, reed beds with a few small pools in the next: one threshold drew the same fine lace
     # of islets over every marsh (MARSH_OPEN: how far the water's share swings)
@@ -2573,12 +2598,15 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     # The bases' keep-out, bent by noise (folded on a fair map): a plain
     # distance traces circular arcs into the lake's shore round every base.
     sd = (t.start_dist + 220 * fbm(t.sx, t.sy, scale=520, seed=seed + 4492, octaves=3))[::stride, ::stride]
-    edge = np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y))[::stride, ::stride]
+    edge = np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y))
+    # ...and the map's edge's: a lake that found the valley along the rim got a bank as straight as a canal's (g2711,
+    # visual survey 2026-12-25)
+    edge = (edge - 900 * np.clip(fbm(t.sx, t.sy, scale=480, seed=seed + 4493, octaves=3) + .2, 0, .45))[::stride, ::stride]
     # Hard limits a little inside the bases' keep-out, and a soft one beyond:
     # water grows ever more reluctant towards a base, so the shore doesn't
     # trace the keep-out circles (a lake pinched into a four-pointed star).
     banned = (sd < keep_from_bases - 200) | (edge < 350)
-    shy = 70 * (1 - smoothstep(keep_from_bases - 200, keep_from_bases + 700, sd)) +         25 * (1 - smoothstep(350, 900, edge))
+    shy = 70 * (1 - smoothstep(keep_from_bases - 200, keep_from_bases + 700, sd)) +         55 * (1 - smoothstep(350, 1100, edge))
     frame = getattr(t, 'frame', None)
     if frame is not None:
         banned |= frame[::stride, ::stride] > .02

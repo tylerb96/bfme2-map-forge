@@ -532,8 +532,10 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   keep, in the stone of its land; in dwarf country a fallen hall, a pillared road, a guard chamber or a ring of pillars. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
   court, among the old kings, over the stones of those who fell with it, in a planted grove or at the end of a way
   through an arch, often on a low rise. A battle leaves a broken line of stakes, wagons drawn up in a ring, wrecked
-  engines, a train caught on the road, a last stand, rows of graves with a sword over each, or a burnt camp - fresh, or
-  so old that only bones are left. A map doesn't use the same one twice while there are others.
+  engines, a train caught on the road, a last stand, rows of graves under swords and headstones, a burnt camp, a barred
+  road broken through, two hosts' standards face to face, a field of spikes or a copse burnt black - on trodden earth,
+  a great wreck and a standard among it, fresh or so old that only bones are left. A map doesn't use the same one twice
+  while there are others.
 - **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
   masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground
   like any other, so farms, a lair or an outpost may stand inside - a place worth holding. None on Mirror; on
