@@ -427,7 +427,24 @@ def _marsh(t, eco, labels, palette, varied, x, y, seed):
 # like a cow's hide in every view (north review 2026-12-11, erebor_1v1 beside EA's Grey Mountains and Ettenmoors).
 SNOW_THIN = (('SnowEttenmoors03', .55), ('DirtSnowType1', .45))
 SNOW_ROCK = 'RocksMediumType1Snow'
+SNOW_SCRAPS = ('SnowEttenmoors02', 'GrassLargeType1Snow')   # grass with the last scraps of snow on it: the outermost
+# ring, whichever is nearer the map's own grass in colour (without it the thinning snow, white itself, still met the
+# grass in a hard line: 11 of 663 maps in the visual review, 2026-12-25)
 SNOW_EDGE_SKIP = ('cliff', 'bed', 'shore', 'track', 'field')
+
+
+def _nearest_colour(like, names):
+    """Of the textures `names`, the one whose average colour is nearest `like`'s (None if there are none)."""
+    from mapworkshop.assets.library import GameAssets
+    shared = GameAssets.shared()
+
+    def mean(name):
+        f = shared.terrain_textures.get(name.lower())
+        return None if f is None else np.asarray(shared.image(f))[..., :3].reshape(-1, 3).mean(axis=0)
+    own = mean(like)
+    if own is None or not names:
+        return names[0] if names else None
+    return min(names, key=lambda n: float(np.abs(mean(n) - own).sum()))
 
 
 def _snow_edge(t, eco, labels, palette, varied, x, y, seed):
@@ -446,7 +463,9 @@ def _snow_edge(t, eco, labels, palette, varied, x, y, seed):
         return palette, varied
     cliff_last = palette[-1] == eco.textures[ri['cliff']]
     body = palette[:-1] if cliff_last else list(palette)
-    kit = [tex for tex, _ in thin] + ([rocky_tex] if rocky_tex else [])
+    scraps = _nearest_colour(eco.textures[ri['grass']], [s for s in SNOW_SCRAPS if s.lower() in installed]) \
+        if 'grass' in ri else None
+    kit = [tex for tex, _ in thin] + ([rocky_tex] if rocky_tex else []) + ([scraps] if scraps else [])
     new = [tex for tex in kit if tex not in palette]
     if len(palette) + len(new) > MAX_TEXTURES:
         return palette, varied
@@ -475,6 +494,11 @@ def _snow_edge(t, eco, labels, palette, varied, x, y, seed):
     if rocky_tex:
         assigned[rocky[band]] = out_palette.index(rocky_tex)
     out[band] = assigned
+    if scraps:
+        outer = ~snow & ~band & ~skip & ~rocky & (gaussian(snow.astype(float), 8) > .06 + .24 * ragged)
+        if rock_role is not None:
+            outer &= labels != rock_role
+        out[outer] = out_palette.index(scraps)
     if rocky_tex and rock_role is not None:
         # bare rock up by the snow is snow-dusted rock, in broken patches (black rock flecked with white blots read
         # as a cow's hide; EA's mountains carry the snow in their cracks)

@@ -2638,7 +2638,10 @@ function show(result) {
     badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
     badges.push(s.unreachable_farms ? ['warn', `${s.unreachable_farms} farm sites unreachable`] : ['ok', 'Every farm site reachable']);
     badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
-    if (s.territory_spread !== null && s.territory_spread !== undefined) {
+    if (s.income_spread !== null && s.income_spread !== undefined) {
+      const inc = Math.round(s.income_spread * 100);
+      badges.push(s.income_spread <= 0.15 ? ['ok', `Income within ${inc}%`] : ['warn', `Income off by ${inc}%`]);
+    } else if (s.territory_spread !== null && s.territory_spread !== undefined) {
       badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
     }
     const coreFarms = s.core_farms_per_base || [];

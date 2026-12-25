@@ -192,6 +192,9 @@ def _looks(a):
     return a + math.pi / 2
 
 
+BACKLESS = {'EreborWall01', 'BlueMtnWall01', 'BlueMtnWallDamage'}       # carved in front, open behind: one alone is a slab floating in the air
+
+
 def _wall(names, x, y, a, half=74.0):
     """A length of dwarf wall carved on both sides, as one that stands free must be: two of them back to back."""
     return [(names, x + half * math.cos(a) * s, y + half * math.sin(a) * s, _looks(a if s > 0 else a + math.pi), 1.0) for s in (1, -1)]
@@ -290,7 +293,20 @@ def raise_(b, rng, plan, x0, y0, face, installed, layer='Ruins', main=True, radi
     `main` piece (a monument's setting: monuments.py) each stands or not by itself. `nudge`: one that finds no ground is
     tried again up to this far off, turned another way (a battle's litter: a third of it was dropped on lumpy ground)."""
     ca, sa, stood = math.cos(face), math.sin(face), 0
-    for k, (names, px, py, turn, scale) in enumerate(plan(rng)):
+    pieces = list(plan(rng))
+    # A free-standing dwarf wall is two back to back (_wall): both or neither. Where water or a bank kept one of them out
+    # the other was a plate hanging over nothing (g1276, g718, visual survey 2026-12-25).
+    k = 0
+    while k < len(pieces) - 1:
+        if BACKLESS & set(pieces[k][0]) and pieces[k][0] == pieces[k + 1][0]:
+            if not all(b.fits(x0 + px * ca - py * sa, y0 + px * sa + py * ca, radius, .6) for _, px, py, *_ in pieces[k:k + 2]):
+                if k == 0 and main:
+                    return 0
+                pieces[k:k + 2] = []
+                continue
+            k += 1
+        k += 1
+    for k, (names, px, py, turn, scale) in enumerate(pieces):
         names = installed(names)
         if not names:
             if k == 0 and main:

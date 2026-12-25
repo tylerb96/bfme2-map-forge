@@ -308,8 +308,9 @@ keep the land natural but give everyone identical lairs.
   the land itself blends from mostly mirrored to wholly mirrored.
 - *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - at 60 the
   land is only about half drawn from a turned copy, and at 50 and below none of it is, so a
-  Balanced map is no ring of matching slices - and from about 55 up the map is kept fair by checks instead: the balance of
-  land between players is measured and a lopsided map is made again (up to three tries),
+  Balanced map is no ring of matching slices - and from about 55 up the map is kept fair by checks instead: what each side's land
+  can earn is measured by the game's own 1.09 rules (the opening's six farms, and the whole game's) and a lopsided map
+  is made again (up to four more tries, each judged a little less strictly than the last, so no map takes forever),
   and every share gets the same kinds of lairs and sites at similar distances.
 - *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
   give some players more ground), so a mirrored map (about 85 and up) gets a ring of mountains in the
@@ -394,7 +395,7 @@ players meet there, over ground worth holding.
 where the map has room (not two inns side by side), and different kinds keep some room between them too. Ports go wherever the lake shore is.
 
 Lowering the dials makes a map look more natural and play less evenly; the app only warns
-about uneven territory when you asked for a balanced map.
+about uneven income from the land when you asked for a balanced map.
 
 ---
 
@@ -650,7 +651,7 @@ The facts beside it:
   the plan).
 - **Playability** - every base can reach every other; every AI farm site is reachable;
   the ground round the bases takes buildings, by the game's own rule (level to within 10 under the
-  whole footprint, clear of cliffs, water and walls); how evenly the walkable territory is shared; each base's
+  whole footprint, clear of cliffs, water and walls); how evenly the land's income is shared; each base's
   core farm sites (within 1,500 of its fortress) - on Balanced and Mirror a map whose bases
   differ by more than two is made again and the more even one kept.
 - **AI farm sites per base** - the markers the computer players build farms on (stock maps

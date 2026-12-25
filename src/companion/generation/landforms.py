@@ -264,7 +264,9 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         if spots:
             # a smaller hill of a pair or set: a few even terraces on a small round read as stamped rings - so
             # one step or two, on a more ragged, lopsided outline
-            wob = 1 + .26 * fbm(sx, sy, scale=380, seed=seed + 1511, octaves=3)
+            # (the wobble's scale with the hill's: its wall stands at half the radius, and a small one was a clean drum, g433)
+            small = radius < 600
+            wob = np.clip(1 + (.8 if small else .26) * fbm(sx, sy, scale=radius * .7 if small else 380, seed=seed + 1511, octaves=3), .55, 1.6)
         u = np.clip(1 - r / (radius * wob), 0, 1)
         u = smoothstep(0, .75, u)                        # a flat summit over the last quarter
         z = calm(radius)
@@ -291,7 +293,9 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         reach = min(math.dist(s, p) for s in starts for p in (spots or [center]))
         radius = min(ex * rng.uniform(.17, .24) * shrink, reach * .58, moat_cap / 1.12)
         height = 60 + 60 * rough + rng.uniform(0, 25)
-        wob = 1 + .2 * fbm(sx, sy, scale=520, seed=seed + 1550, octaves=3)
+        # (the wobble's scale with the table's size, as the bowl's)
+        small = radius < 520
+        wob = np.clip(1 + (.8 if small else .2) * fbm(sx, sy, scale=radius * 1.4 if small else 520, seed=seed + 1550, octaves=3), .55, 1.6)
         z = calm(radius)
         edge = r / (radius * wob)
         table = 1 - smoothstep(.86, 1.0, edge)           # a cliff band at the rim
@@ -547,6 +551,10 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
                 # that widens and narrows, a talus skirt round the foot, a top that isn't a table
                 nx_, ny_ = (sx, sy) if look == kind else (x, y)
                 rr = rr * (1 + .22 * fbm(nx_, ny_, scale=max(50.0, size * .45), seed=seed + 1630 + k, octaves=2))
+                # ...and bays and shoulders: the noise alone left a clean round drum now and then (g433, visual survey)
+                lobe, th = random.Random(seed + 1633 + k), np.arctan2(w, u)
+                rr = rr * 1.12 / (1 + sum(lobe.uniform(lo, hi) * np.sin(n_ * th + lobe.uniform(0, math.tau))
+                                          for n_, lo, hi in ((2, .1, .2), (3, .1, .18), (5, .04, .09))))
                 lip = (.55 if look == 'butte' else .65) + .25 * np.clip(
                     fbm(nx_, ny_, scale=110, seed=seed + 1631 + k, octaves=2) + .5, 0, 1)
                 top = .9 + .1 * np.clip(fbm(nx_, ny_, scale=70, seed=seed + 1632 + k, octaves=2) * 2, -1, 1)

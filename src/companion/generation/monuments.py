@@ -16,12 +16,13 @@ STEP_R = 226.0          # the Weathertop steps are a sixth of a ring: from its m
 
 STONES = {
     # land -> (standing columns, lengths of wall, an arch, small kings)
-    'south': (['OsgiliathRuin12', 'OsgiliathRuin21', 'OsgiliathPillar02'], ['OsgiliathRuin05', 'OsgiliathRuin16', 'OsgiliathRuin20', 'OsgiliathRuin24'],
+    # (not OsgiliathPillar02: a stub lying at a slant. Nor WeathertopRuin02 for an arch: a stone table on legs)
+    'south': (['OsgiliathRuin12', 'OsgiliathRuin21'], ['OsgiliathRuin05', 'OsgiliathRuin16', 'OsgiliathRuin20', 'OsgiliathRuin24'],
               ['OsgiliathRuin08'], ['Statue01', 'Statue02', 'Statue03']),
     'elven': (['TombColumn01', 'TombColumn04', 'TombColumn03'], ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'HarlindonRuin12'],
-              ['WeathertopRuin02'], ['LothlorienStatue01', 'LothlorienStatue02']),
+              ['WeathertopRuin03'], ['LothlorienStatue01', 'LothlorienStatue02']),
     'watch': (['WeathertopColumn01', 'WeathertopColumn02'], ['GondorAmonHenW1', 'GondorAmonHenW3', 'GondorAmonHenW4', 'GondorAmonHenW5'],
-              ['WeathertopRuin02'], ['WeathertopStatue01', 'WeathertopStatue01', 'WeathertopStatue02']),
+              ['WeathertopRuin03'], ['WeathertopStatue01', 'WeathertopStatue01', 'WeathertopStatue02']),
 }
 LAND_STONE = {'gondor': 'south', 'dale': 'south', 'harad': 'south', 'rhun': 'south', 'isengard': 'watch', 'mordor': 'watch',
               'lothlorien': 'elven', 'mirkwood': 'elven', 'fangorn': 'elven', 'shire': 'elven', 'rivendell': 'elven'}
@@ -97,7 +98,7 @@ def grove(rng, stone, reach, trees=()):
 
 def arch_and_way(rng, stone, reach):
     """An arch, and columns from it up to him."""
-    rows = rng.choice((1, 2, 2))
+    rows = rng.choice((2, 2, 3))
     far, out = reach + 40 + 66 * rows, []
     out.append((stone[2], far, 0, _along(math.pi / 2), 1.7 if stone[2] == ['OsgiliathRuin08'] else 1.2))
     for i in range(rows):
@@ -106,14 +107,23 @@ def arch_and_way(rng, stone, reach):
 
 
 def four_corners(rng, stone, reach):
-    """A tall broken arch at each corner of a square, one of them gone."""
+    """A tall broken arch at each corner of a square behind him, a shrine with a bowl for fire at each before, one of
+    the four gone."""
     r, gone = reach + 40, rng.randrange(5)
-    return [(['WeathertopRuin03', 'WeathertopRuin02'], r * sx, r * sy, math.atan2(sy, sx) + math.pi, 1.0)
-            for k, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))) if k != gone]
+    return [(['WeathertopRuin01'] if sx > 0 else ['WeathertopRuin03'], r * sx, r * sy, math.atan2(sy, sx) + math.pi, 1.0)
+            for k, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))) if k != gone] + \
+        [(['Urn01', 'Urn02'], reach * .45 + 14, q * (reach * .5 + 12), 0, 1.7) for q in (-1, 1)]
+
+
+def fire_shrines(rng, stone, reach):
+    """Three shrines with bowls for fire, all looking in at him, and a pair of columns where one comes in between."""
+    r = reach + 74
+    out = [(['WeathertopRuin01'], r * math.cos(a), r * math.sin(a), a + math.pi, 1.1) for a in (TAU / 4, TAU / 2, -TAU / 4)]
+    return out + [(names, r * .92, q * 58, 0, 1.15) for q, names in zip((-1, 1), _spread(rng, stone[0], 2))]
 
 
 SETTINGS = [(stepped_ring, 1.1), (half_circle, 1.0), (walled_court, .8), (old_kings, .8), (barrow_stones, .8), (grove, 1.0),
-            (arch_and_way, .9), (four_corners, .6)]
+            (arch_and_way, .9), (four_corners, .6), (fire_shrines, .8)]
 
 
 BARE = ('mordor',)      # lands where nobody raised such things

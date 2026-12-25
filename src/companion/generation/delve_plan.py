@@ -532,6 +532,24 @@ def _outline_of(geom, step=40.0):
     return resample(pts, step)[:-1]
 
 
+def _cell(starts, i, whole):
+    """The ground nearer to base i than to any other: `whole` cut along the midline to each. (shapely's voronoi_diagram
+    lost a base's cell at some coordinates, so its team's cavern was dug without it and the fortress stood in solid
+    rock, 2026-12-25.)"""
+    from shapely.geometry import Polygon
+    x0, y0 = starts[i]
+    for j, (x1, y1) in enumerate(starts):
+        d = math.dist((x0, y0), (x1, y1))
+        if j == i or d < 1:
+            continue
+        ux, uy, far = (x1 - x0) / d, (y1 - y0) / d, 40000.0
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        near = [(mx - uy * far, my + ux * far), (mx + uy * far, my - ux * far),
+                (mx + uy * far - ux * far, my - ux * far - uy * far), (mx - uy * far - ux * far, my + ux * far - uy * far)]
+        whole = whole.intersection(Polygon(near))
+    return whole
+
+
 def team_caverns(chambers, tunnels, starts, groups, center, hall_r, planned, rng, extent, solid, great=0.0):
     """Each team of two or more holds one great cavern on its side (owner 2026-12-03: "for underground teams i would
     expect to see one big cavern on each side holding each team"), in place of a hall apiece: in a dwarf delving a
@@ -540,19 +558,14 @@ def team_caverns(chambers, tunnels, starts, groups, center, hall_r, planned, rng
     kept within its own side (the bases' Voronoi cells, a wall's half-width in from the line between enemies).
     Tunnels lying wholly inside a team's cavern (its own links between teammates) go. Returns the tunnel list (None
     for those taken out, so indices hold)."""
-    from shapely.geometry import LineString, Point, Polygon, MultiPoint
-    from shapely.ops import unary_union, voronoi_diagram
+    from shapely.geometry import LineString, Point, Polygon
+    from shapely.ops import unary_union
     multi = [g for g in groups if len(g) > 1]
     if not multi:
         return tunnels
     ex, ey = extent
     box = Polygon([(0, 0), (ex, 0), (ex, ey), (0, ey)])
-    cells = voronoi_diagram(MultiPoint(starts), envelope=box.buffer(2000))
-    cell_of = {}
-    for cell in cells.geoms:
-        for i, s in enumerate(starts):
-            if cell.contains(Point(s)):
-                cell_of[i] = cell
+    cell_of = [_cell(starts, i, box.buffer(2000)) for i in range(len(starts))]
     team_set = {i for g in multi for i in g}
     # the halls drawn for these bases go (and the pillars standing in them)
     keep = []
@@ -573,7 +586,7 @@ def team_caverns(chambers, tunnels, starts, groups, center, hall_r, planned, rng
         order = sorted(g, key=lambda i: math.remainder(ang[g.index(i)] - mean, math.tau))
         path = [starts[i] for i in order]
         r = hall_r * rng.uniform(.74, .82)
-        side = unary_union([cell_of[i] for i in g if i in cell_of]).buffer(-WALL * .7, join_style=2)
+        side = unary_union([cell_of[i].buffer(2.0) for i in g]).buffer(-2.0 - WALL * .7, join_style=2)
         if planned:
             shape = LineString(path).buffer(r, cap_style=3, join_style=2, mitre_limit=2.5)
             style = rng.choices(('nave', 'apse', 'piers'), weights=(.4, .3, .3))[0]

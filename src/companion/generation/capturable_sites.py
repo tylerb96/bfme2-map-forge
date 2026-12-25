@@ -45,6 +45,26 @@ ARMY_WAY = 5           # cells (50 units): the narrowest way a battalion still m
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
 
 
+def dry_spot(t, x, y, reach):
+    """(x, y) where it is dry ground with room for a building, else the nearest such spot within `reach`, else (None,
+    None). An islet drawn too low, or cut by a channel, had its signal fire and flag standing in the open sea, where
+    nobody can take it (3 of 931 surveyed maps, 2026-12-25)."""
+    from companion.generation.terrain import CELL, distance_to
+    (rs, cs), d = t.window(x, y, reach + 80.0)
+    wet = (t.water[rs, cs] | (t.z[rs, cs] <= t.water_level + 1)) if t.water_level is not None else t.water[rs, cs]
+    if not wet.any():
+        return x, y
+    room = distance_to(wet) * CELL
+    r, c = t.cell(x, y)
+    if room[r - rs.start, c - cs.start] >= 60:
+        return x, y
+    ok = (room >= min(100.0, float(room.max()))) & (room >= 60) & (d <= reach)
+    if not ok.any():
+        return None, None
+    k = np.unravel_index(np.argmin(np.where(ok, d, np.inf)), d.shape)
+    return float(t.x[rs, cs][k]), float(t.y[rs, cs][k])
+
+
 def walked(t, starts, ships=False):
     """The cells an army can walk to from the bases by a way at least ARMY_WAY cells wide, fords and the routes' own
     crossings (bridges come later) counted as walkable; None where no base stands on walkable ground.

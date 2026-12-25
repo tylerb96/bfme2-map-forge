@@ -447,7 +447,7 @@ def _attend(b, rng, x0, y0, face, beside, reach=88.0, layer='Monument'):
             if k not in gone:
                 stand(rng.choice(columns), x0 + rr * math.cos(a), y0 + rr * math.sin(a), 14, a)
     else:
-        big = None if beside in TOMB_COLUMNS else rng.uniform(1.7, 2.3)     # an urn is knee-high as it comes
+        big = rng.uniform(1.7, 2.3) if beside.startswith('Urn') else None     # an urn is knee-high as it comes
         for row in range(rng.choice((2, 2, 3, 3, 4))):
             for side in (-1, 1):
                 along, out = reach - 43 + 62 * row, max(58, reach * .66)
@@ -472,11 +472,8 @@ class _Builder:
         self.kinds[template] = self.kinds.get(template, 0) + 1
         return template if self.kinds[template] <= FEW else None
 
-    def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None, scale=None):
-        from mapworkshop.mapkit.blank import add_object
-        from mapworkshop.mapkit.variety import spot_random
-        if not template:
-            return False
+    def fits(self, x, y, radius=20.0, max_slope=.45):
+        """Whether something may stand here: dry, level enough, and clear of the rest."""
         t = self.t
         ex, ey = t.extent
         if not (80 < x < ex - 80 and 80 < y < ey - 80):
@@ -486,8 +483,14 @@ class _Builder:
             return False
         if any(math.hypot(x - a, y - b) < radius + rr for a, b, rr in self.placed[-60:]):
             return False
-        if (x, y) in self.occupied:
+        return (x, y) not in self.occupied
+
+    def put(self, template, x, y, layer, radius=20.0, angle=None, max_slope=.45, owner=None, scale=None):
+        from mapworkshop.mapkit.blank import add_object
+        from mapworkshop.mapkit.variety import spot_random
+        if not template or not self.fits(x, y, radius, max_slope):
             return False
+        t = self.t
         local = spot_random(self.seed, template, x, y)
         turn = local.random() * math.tau if angle is None else angle
         z = asset_rules.seat(t, template, x, y, turn, scale or 1.0)     # long ruins: sunk to the ground, never hanging
@@ -809,7 +812,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         middle = _pick(rng, [p for p in pieces if p not in urns] or _installed(OLD_STATUES) or pieces)
         size = rng.uniform(1.6, 2.0) if SLIGHT.match(middle) else rng.uniform(1.15, 1.5) if OBELISK.match(middle) else None
         # (its whole setting, no two alike on a map; columns and urns where the land has none or there is no room)
-        whole = monuments.plan(t, blocked, rng, x0, y0, region, middle, size, settings) if middle not in DENS and rng.random() < .88 else None
+        whole = monuments.plan(t, blocked, rng, x0, y0, region, middle, size, settings) if middle not in DENS and rng.random() < .96 else None
         face = whole[2] if whole else rng.random() * math.tau
         # The piece itself first: where it couldn't stand, its two urns were set out with nothing between them.
         if not any(b.put(middle, x0 + dx, y0 + dy, 'Monument', radius=30, angle=face, scale=size)
@@ -817,7 +820,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             continue
         x0, y0 = b.placed[0][:2]
         kept = [p for p in urns if p.startswith(('Urn', 'Easterling', 'Cocooned'))]
-        beside = _pick(rng, kept + _installed(['Urn01', 'Urn02'] if OBELISK.match(middle) or rng.random() < .3 else TOMB_COLUMNS) or pieces)
+        beside = _pick(rng, _installed(['SpikeTripod', 'MordorBanner'])) if region in monuments.BARE and not kept else \
+            _pick(rng, kept + _installed(['Urn01', 'Urn02'] if OBELISK.match(middle) or rng.random() < .3 else TOMB_COLUMNS) or pieces)
         if middle in DENS:              # nobody raised columns round a troll's den: what it has eaten lies about it
             for _ in range(rng.randint(4, 7)):
                 a, rr = rng.random() * math.tau, rng.uniform(125, 190)
@@ -1678,7 +1682,7 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     piece = rng.choice(main)
     size = 2.2 if SLIGHT.match(piece) else None
     whole = None
-    if rng.random() < .75:
+    if rng.random() < .9:
         t.flatten_pad(x, y, 170, 300)
         t.regrade()
         whole = monuments.plan(t, blocked, rng, x, y, region, piece, size)

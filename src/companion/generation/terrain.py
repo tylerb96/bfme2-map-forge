@@ -2495,7 +2495,8 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
             -((np.angle(np.exp(1j * (a_ - lr.uniform(0, math.tau))))) / .5) ** 2)
         d = np.hypot(u / e ** .5, v * e ** .5) / (radius * swell)
     # A small pond gets a more broken shore than a big lake (relative to its size).
-    detail = 1 + (.18 if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
+    # (A round one most of all: three of them close by were drawn circles still - g3008, visual survey 2026-12-25.)
+    detail = 1 + ((.45 if kind == 'round' else .18) if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
     return d / detail, kind
 
 

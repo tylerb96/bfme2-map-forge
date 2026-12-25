@@ -1458,7 +1458,11 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         sx_, sy_ = math.cos(spine_a), math.sin(spine_a)
         along_ = (x - center[0]) * sx_ + (y - center[1]) * sy_
         bend_ = 160 * fbm(x, y, scale=520, seed=seed + 977, octaves=2)       # living rock, not a ruled line
-        across_ = np.abs(-(x - center[0]) * sy_ + (y - center[1]) * sx_ - bend_)
+        # Midway between the two sides' bases, however far out each stands: ruled from the middle it ran through the yard
+        # of one that stood nearer or farther than the other (2026-12-25).
+        side_ = [np.min([np.hypot(x - starts[k_][0], y - starts[k_][1]) for k_ in range(n) if team_at[k_] == team_at[b_]],
+                        axis=0) for b_ in (i_, j_)]
+        across_ = np.abs((side_[0] - side_[1]) / 2 - .5 * bend_)
         cut_ = descent_cut if descent_cut is not None else great * 1.25 + DESCENT_SPINE_GAP
         open_mask &= ~((along_ > cut_) & (across_ < DESCENT_SPINE * (1 + .2 * rough)))
     # Nothing dug that no one can reach (owner 2026-12-03: "unreachable rooms"): floor cut off from every base is
@@ -1961,6 +1965,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
 LEVEL_PLANS = (('flat', .3), ('shelves', .35), ('terraces', .2), ('sunken', .15))
 LEVEL_RISE = (40.0, 70.0)       # one level's rise
 LEVEL_RAMP = (380.0, 550.0)     # a ramp's length (its steepest ~1.5x rise / length)
+YARD_LEVEL = 520.0              # a base's yard: one height, no ramp in it (room to build: pipeline.BUILD_NEAR, 450 and a building)
 LEVEL_KEEP = 150.0              # the floor keeps FLOOR this close to water, chasms, bridges and falls (then ramps)
 FORCE_LEVELS = None             # tests: this plan
 LEVEL_WORDS = dict(shelves='raised bases', terraces='terraces', sunken='sunken middle')   # the realm line
@@ -2015,9 +2020,18 @@ def floor_levels(x, y, starts, hall_r, expansion, battle_caves, center, great, k
     # last, the bases' halls: level out past their farm rings (their pads are levelled to the ground round them - on
     # a slope they cut steps into it), the ramps in the ways out
     flat_r = max(hall_r, FARM_RINGS[-1][1] + 120.0)
-    for (sx, sy), b in zip(starts, base_rise):
-        w = inside(sx, sy, flat_r)
-        lift = lift * (1 - w) + b * w
+    # Each yard on one level: halls side by side meet halfway (the last one laid ran its ramp into its neighbour's yard),
+    # and a yard near water is lowered as a whole, its ramp outside it (2026-12-25)
+    off = [np.hypot(x - sx, y - sy) for sx, sy in starts]
+    nearest = np.min(off, axis=0)
+    share = [1 - smoothstep(0, 300, d - nearest) for d in off]
+    rises = sum(k * b for k, b in zip(share, base_rise)) / np.maximum(sum(share), 1e-6)
+    w = np.max([inside(sx, sy, flat_r) for sx, sy in starts], axis=0)
+    lift = lift * (1 - w) + rises * w
+    for d in off:
+        yard = d < YARD_LEVEL
+        k = 1 - smoothstep(YARD_LEVEL, YARD_LEVEL + ramp, d)
+        held = np.minimum(held, held * (1 - k) + float(held[yard].min()) * k)
     return lift * held, plan
 
 

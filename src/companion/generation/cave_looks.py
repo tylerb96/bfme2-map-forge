@@ -26,12 +26,14 @@ def _look(floor, alt, lush, cliff, yard, light, tall, low, odds, near=None, far=
                 near=near or {}, far=far or (), extra=extra)
 
 
+# The floor's two wide grounds are calm ones; the boldly veined and blotched (DirtShelob01/04, DirtMordor16) printed a
+# herringbone over whole halls and are kept for the small third ground (visual survey, 2026-12-25)
 # light: (sun rgb + strength, fill, fog), as underground.LIGHT
 LOOKS = {
-    'limestone': _look('DirtShelob01', 'DirtShelob03', 'DirtShelob01a', 'CliffShelob02a', 'DirtShelob03',
+    'limestone': _look('DirtMediumType15', 'StoneShire01', 'DirtShelob01', 'CliffShelob02a', 'DirtMordor08',
                        ((.96, .9, .8, .68), (.16, .15, .13), (14, 13, 11)), _COLUMNS, _DARK, (.3, 1.2),
                        {'gondor': 2, 'rohan': 2, 'dale': 2, 'rivendell': 2, 'fornost': 2}, track='DirtShelob03'),
-    'drowned': _look('DirtShelob04b', 'DirtShelob01b', 'FangornDirt13a', 'CliffShelob02b', 'DirtShelob03b',
+    'drowned': _look('DirtMordor08', 'FangornDirt13a', 'DirtShelob04b', 'CliffShelob02b', 'DirtMediumType15',
                      ((.8, .84, .76, .62), (.11, .14, .12), (8, 12, 10)), _COLUMNS, _DARK, (.3, 1.0),
                      {'gondor': 2, 'isengard': 2, 'fornost': 2, 'rohan': 1.5}, ('harad', 'rhun', 'mordor'), track='DirtShelob03b',
                      extra=((['Fern01', 'GladdenFieldsShrub02'], .5, (2, 5)),)),
@@ -50,11 +52,11 @@ LOOKS = {
                    _DARK, (.25, .5), {'mirkwood': 5, 'fangorn': 7, 'lothlorien': 5, 'shire': 4, 'rivendell': 2},
                    ('mordor', 'harad', 'rhun', 'moria'), track='FangornDirt05a',
                    extra=((['PBFangornRoot01', 'PBFangornRoot02'], .8, (2, 5)), (['Fern01'], .4, (1, 4)))),
-    'rust': _look('DirtMordor16', 'DirtMirkWood04', 'DirtMordor03', 'CliffCaradhras07', 'DirtMirkWood04',
+    'rust': _look('DirtIronHills01', 'IthilienDirt04', 'DirtMordor16', 'CliffCaradhras07', 'IthilienDirt04',
                   ((.98, .84, .7, .68), (.17, .14, .11), (14, 10, 8)), _COLUMNS,
                   ['RockCaradhras01', 'RockCaradhras02', 'RockCaradhras04', 'DarkRockGrey05'], (.4, .8),
                   {'harad': 5, 'rhun': 4, 'rohan': 2, 'moria': 1.5}, ('shire', 'lothlorien')),
-    'spider': _look('DirtShelob04', 'DirtShelob01', 'DirtShelob03', 'CliffShelob05', 'DirtShelob03',
+    'spider': _look('StoneHarlindon06', 'DirtShelob03', 'DirtShelob04', 'CliffShelob05', 'StoneShire01',
                     ((.74, .76, .84, .6), (.13, .13, .17), (9, 9, 12)), _COLUMNS, _DARK, (.9, .4),
                     {'mirkwood': 4, 'mordor': 2, 'fangorn': 1.5},
                     extra=((['Bones01', 'Bones04', 'Skeleton', 'Cocooned02', 'Cocooned04'], .35, (1, 3)),)),

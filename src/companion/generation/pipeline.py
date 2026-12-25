@@ -117,7 +117,9 @@ COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs
 COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
 BUILD_NEAR = .85         # the share of the ground round a base that must take a building (the game's own rule)
-GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
+GOOD_ENOUGH = 0.15               # a map within 15% of equal shares is kept (roadmap fair bar)
+EASE = 0.05                      # ...and 5% more for each try that failed (owner 2026-12-25: "change it to be more relaxed on
+                                 # each failure. Map creation time should be kept as efficient as possible"): see _bar
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
@@ -225,6 +227,15 @@ def _joined(result):
     return bool(result.checks.get('by_sea')) or result.checks.get('starts_connected') is not False
 
 
+def _bar(result, failed):
+    """The score at which a map is kept after `failed` tries that weren't. Only fairness (land shares, core farms) eases,
+    .15, .20, .25...: a single way between two enemies, a narrow 1v1 front, a base cut off or without room to build
+    is as much a fault on the last try as on the first. Replayed over the stress test's 4,520 maps (by land share, as they were judged): 16% less time
+    on further tries, 83 -> 59 maps over five minutes, 90 maps kept less even, by .11 on average, none past .29."""
+    flow = result.checks.get('flow') or {}
+    return GOOD_ENOUGH + (0.0 if flow.get('single_ways') or flow.get('narrow_front') else EASE * failed)
+
+
 def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None, lair_requests=None,
              site_requests=None, fairness=60, seed=None, options=None, balance_retry=True, symmetry=None):
     """drawn_polygon: shapely Polygon in the schematic's [0,1] space. teams:
@@ -248,7 +259,8 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
             break
         # Clean, or fair within GOOD_ENOUGH (a balance fault only: badness = the spread): keep it, the first try too
         # (owner 2026-12-23). Chasing the last few percent on big sea maps cost up to four full forges (~2 minutes).
-        if score <= GOOD_ENOUGH:
+        # The bar eases with each try that failed (_bar), so the best so far may do after all.
+        if score <= _bar(result, k):
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         _TRY[0] = k + 1
@@ -1255,6 +1267,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         lair_kinds = [k for k, *_ in placed_lairs] or ['WargLair']
         lair_one = prng.choice(lair_kinds)
         for ix, iy, ir, what in islets:
+            ix, iy = capturable_sites.dry_spot(t, ix, iy, ir)
+            if ix is None:
+                continue                        # the islet never rose above the sea: no signal fire out on open water
             near = min(range(len(starts)), key=lambda j: math.dist((ix, iy), starts[j]))
             if what == 'expansion':
                 t.flatten_pad(ix, iy, ir * .55, ir * .8)               # room for a fortress and its first buildings
@@ -1632,8 +1647,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Two enemies who meet through one way only (flowmeasure.single_way, "Flow is critical"): a fault on any map, above
     # ground or below, so it is tried again and the try with the fewest kept. About 3 maps in 100, half of them
     # underground (stress test, 2026-12-24); until then it was measured here and never acted on.
+    # (A lone player's pocket keeps its one wide door, by design - terrain._second_ways has the same rule: counted, a
+    # 5 v 1 failed all five tries on what each was built to have, 2026-12-25.)
     from companion.generation import flowmeasure
-    single = sum(flowmeasure.single_way(pr) for pr in checks['flow'].get('pairs') or ())
+    team = () if below else ((t.form or {}).get('pocket') or {}).get('team') or ()
+    lone = set(team) if len(team) == 1 else set()
+    single = sum(flowmeasure.single_way(pr) and not (set(pr.get('pair') or ()) & lone) for pr in checks['flow'].get('pairs') or ())
     if single:
         score += .2 * min(single, 4)
         checks['flow']['single_ways'] = single
@@ -1831,29 +1850,29 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     per_head = bool(teams) and len(teams) >= 3 and len(set(teams)) > 1
     if (not teams or even_teams or per_head) and player_count > 1:
         try:
-            from mapworkshop.mapkit.checks import strategy
-            analysis, *_ = strategy.analyse(m)
-            shares = [p['territory_share'] for p in analysis['players']]
+            # Judged by what the land earns, not how much of it there is (fairness.py; owner 2026-12-25: "our balance
+            # metrics do more than just measure farm count and landmass"): the opening's farms, and the whole game's.
+            from companion.generation import fairness
+            worth = fairness.bases(m, starts, [k for k, size in enumerate(teams) for _ in range(size)] if teams else None)
+            shares = [w['land'] for w in worth]
             if even_teams:
                 # Teams are consecutive blocks of starts: each team's share against an equal one.
                 k = teams[0]
                 shares = [sum(shares[t * k:(t + 1) * k]) for t in range(len(teams))]
+            ideal = 1.0 / len(shares)
+            report['territory_spread'] = round(max(abs(s - ideal) for s in shares) / ideal, 3)   # shown, not judged
+            report['rush_distance'] = [w['nearest'] for w in worth]
+            report['income'] = worth
+            sides_worth = [fairness.by_side(worth, teams, key) for key in ('opening', 'whole')]
             if per_head:
-                blocks, k = [], 0
-                for size in teams:
-                    blocks.append(sum(shares[k:k + size]))
-                    k += size
                 # Only a side well short of its land counts (owner 2026-12-02: 'it's not all about territory ...
                 # having choke points is worth a lot'): a smaller but defensible share can play as well; under
                 # ~70% of the per-head share is a fault, scaled so it is retried like any other.
-                short = max(1 - b_ / (size / player_count) for b_, size in zip(blocks, teams))
+                short = max(1 - min(v) / max(1e-6, sum(v) / len(v)) for v in sides_worth)
                 spread = max(0.0, short - .30) / .30 * (BALANCED_TOLERANCE + .01) + (BALANCED_TOLERANCE if short > .30 else 0.0)
             else:
-                ideal = 1.0 / len(shares)
-                spread = max(abs(s - ideal) for s in shares) / ideal
-            report['territory_spread'] = round(spread, 3)
-            rush = [p.get('nearest_opponent') for p in analysis['players']]
-            report['rush_distance'] = rush
+                spread = max(fairness.spread(v) for v in sides_worth)
+            report['income_spread'] = round(spread, 3)
             # An uneven share is only a fault when a balanced map was asked for:
             # low terrain or fortress symmetry is meant to be uneven. Balanced maps
             # no longer copy the land between shares, so the bar is tighter: a
@@ -1861,8 +1880,8 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
             if balanced and spread > BALANCED_TOLERANCE:
                 badness += spread
             if spread > TERRITORY_IMBALANCE_TOLERANCE and balanced:
-                warnings.append(f'Walkable territory is up to {round(spread * 100)}% off an equal share for some '
-                                f'starts.')
+                warnings.append(f'The land around some bases earns up to {round(spread * 100)}% more or less than '
+                                f'the average.')
         except Exception:
             pass
     return report, badness

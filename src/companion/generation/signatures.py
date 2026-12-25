@@ -152,6 +152,18 @@ def _standing_stones(rng):
     return [('MordorRockClump10', -225, bend * 225 ** 2, rng.uniform(-.3, .3), 1.6)] + row + _scatter(rng, fallen, 3, 90, 230)
 
 
+# Osgiliath's columns: 'OsgiliathPillar01' lies on the ground and 'OsgiliathPillar02' leans, toppled. Set as posts they
+# all fell the same way (a ring of seven, g644, visual survey 2026-12-25)
+_POSTS, _TOPPLED = ['OsgiliathRuin12', 'OsgiliathRuin21'], ['OsgiliathPillar01', 'OsgiliathPillar02']
+
+
+def _column(rng, x, y, scale=1.3, down=.3):
+    """One column standing, or by chance down, each fallen its own way."""
+    if rng.random() < down:
+        return (_TOPPLED, x, y, rng.random() * TAU, scale)
+    return (_POSTS, x, y, rng.randrange(4) * math.pi / 2, scale)
+
+
 def _avenue(statues, end, fill):
     """Two rows of kings up to one more; a court of them in a half circle; or four riders at the corners of a crossway."""
     def make(rng):
@@ -162,11 +174,11 @@ def _avenue(statues, end, fill):
             return [('OsgiliathStatue04', -30, 0, 0, 1.7)] + \
                 [(king if i % 2 else rider, 185 * math.cos(a), 185 * math.sin(a), a + math.pi, 1.5)
                  for i, a in enumerate(math.pi / 2 + math.pi * (k + .5) / 7 for k in range(7)) if i not in gone] + \
-                [('OsgiliathPillar01', 160, s * 85, 0, 1.3) for s in (-1, 1)] + _scatter(rng, fill, 5, 200, 245)
+                [_column(rng, 160, s * 85, down=.2) for s in (-1, 1)] + _scatter(rng, fill, 5, 200, 245)
         if kind == 'crossway':
-            return [(['OsgiliathPillar01'], 0, 0, 0, 2.0)] + \
+            return [('OsgiliathStatue04', 0, 0, 0, 1.9)] + \
                 [(rider, sx * 125, sy * 125, math.atan2(sy, sx), 1.5) for sx in (-1, 1) for sy in (-1, 1)] + \
-                [('OsgiliathPillar02', 215 * math.cos(k * TAU / 4 + d), 215 * math.sin(k * TAU / 4 + d), 0, 1.3)
+                [_column(rng, 215 * math.cos(k * TAU / 4 + d), 215 * math.sin(k * TAU / 4 + d))
                  for k in range(4) for d in (-.24, .24) if rng.random() < .85] + _scatter(rng, fill, 5, 60, 240)
         out = [(end, -190, 0, 0, 1.35)]
         # (a statue stands across from its own like: one kind all the way, or turn about - drawn one by one they matched
@@ -351,7 +363,7 @@ def _broken_square(rng):
             [(['GondorAmonHenC1', 'GondorAmonHenC5'], sx * 155, sy * 155, 0, 1.4) for sx in (-1, 1) for sy in (-1, 1)] + low
     return [(['OsgiliathStatue01', 'OsgiliathStatue04'], 0, 0, 0, 1.7)] + \
         [(['OsgiliathRuin22', 'OsgiliathRuin09'], sx * 170, sy * 170, math.atan2(sy, sx), 1.0) for sx in (-1, 1) for sy in (-1, 1)] + \
-        _ring(['OsgiliathPillar01', 'OsgiliathPillar02'], 10, 125, .3, 0, tuple(rng.sample(range(10), 3)), 1.4) + \
+        [_column(rng, 125 * math.cos(.3 + k * TAU / 10), 125 * math.sin(.3 + k * TAU / 10)) for k in rng.sample(range(10), 8)] + \
         _scatter(rng, ['OsgiliathRubble01', 'OsgiliathRubble02'], 5, 80, 230)
 
 

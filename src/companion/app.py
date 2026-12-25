@@ -619,7 +619,8 @@ def _stats(result):
         f"(game limits 1,200 / 2,000), {veg.get('BoulderGroups', 0)} boulder groups",
         f"Playability: bases connected {'yes' if checks.get('starts_connected') else 'NO'}, "
         f"buildable near bases {round(checks.get('start_buildable', 0) * 100)}%"
-        + (f", territory balance within {round(checks['territory_spread'] * 100)}%" if 'territory_spread' in checks else ''),
+        + (f", income from the land within {round(checks['income_spread'] * 100)}%" if 'income_spread' in checks else
+           f", territory balance within {round(checks['territory_spread'] * 100)}%" if 'territory_spread' in checks else ''),
         f'Seed: {result.seed}' if result.seed is not None else 'Source: Custom map file (no embedded forge seed)',
     ]
     return lines
@@ -688,7 +689,8 @@ def _summary(result):
         trees=veg.get('tree_buffer', 0), shrubs=veg.get('shrub_buffer', 0),
         sounds=amb.get('sounds', 0), sound_bed=amb.get('stream'), crows=amb.get('crows', 0),
         connected=bool(checks.get('starts_connected')), buildable=checks.get('start_buildable', 0),
-        territory_spread=checks.get('territory_spread'), unreachable_farms=checks.get('farm_sites_unreachable', 0),
+        territory_spread=checks.get('territory_spread'), income_spread=checks.get('income_spread'),
+        unreachable_farms=checks.get('farm_sites_unreachable', 0),
         seed=result.seed,
     )
 

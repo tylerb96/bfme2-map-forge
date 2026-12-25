@@ -45,11 +45,15 @@ WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_wa
 # up to nothing on flat ground): a scene holding one goes only where rock or a steep rise stands within BACKED_REACH
 # of it (scene review 2026-12-09: 5 of 7 dwarven samples set them alone on open ground, local/scratch/review/scenes;
 # steps and niches in the second sample, review/scenes2; O-14's lone column). Elsewhere another scene is chosen.
-# Broken walls (BlueMtnWallDamage*) and rubble stay free: a ruin may stand anywhere.
+# Rubble stays free: a ruin may stand anywhere. (Broken walls did too, but they are as hollow behind as the whole ones:
+# seen from the back, a roof on two legs - g72, 2026-12-25.)
 BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'BlueMtnCol', 'EreborColumn01',
           'BlueMtnCorner2', 'EreborCorner01', 'EreborCorner02', 'BlueMtnNiche', 'EreborNiche01',
-          'BlueMtnStep', 'EreborStep'}
+          'BlueMtnStep', 'EreborStep', 'BlueMtnWallDamage', 'BlueMtnWallDamage2', 'BlueMtnWallDamage3'}
 BACKED_REACH = 150.0
+OPEN_BACK = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'BlueMtnWallDamage', 'BlueMtnWallDamage2',
+             'BlueMtnWallDamage3'}      # carved on their -y side, open on the other: the rock
+#                                     must stand behind them (one by a gully showed its back, a slab in the air: g72)
 DARK_STONE = re.compile(r'^(DolG|MinasMorgul|MMBMM|BaradDur|Morgul)', re.I)    # a dark lord's masonry
 DARK_MASONRY = .3       # how dark the land must be (scenes.darkness) for an evil scene built of it
 # A people's own buildings, and the regions they stand in: a scene holding one goes only where those regions make up
@@ -223,7 +227,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
     h, w = t.z.shape
     backdrop = []                   # rock or a steep rise near (BACKED), worked out the first time it's wanted
 
-    def backed(px, py):
+    def backed(px, py, back=None):
         if not backdrop:
             from companion.generation.terrain import CELL, distance_to
             steep = t.slope > .9
@@ -232,6 +236,9 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
             backdrop.append(distance_to(steep) * CELL < BACKED_REACH if steep.any() else np.zeros(t.z.shape, bool))
         if not backdrop[0][t.cell(px, py)]:
             return False
+        if back is not None:
+            bx, by = px + 120 * math.cos(back), py + 120 * math.sin(back)
+            return 0 < bx < ex and 0 < by < ey and float(t.z[t.cell(bx, by)] - t.z[t.cell(px, py)]) >= BACKED_RISE
         (rs, cs), d = t.window(px, py, BACKED_REACH)       # ...and it rises behind: a hillside, not a gully
         return float(t.z[rs, cs][d < BACKED_REACH].max()) - float(t.z[t.cell(px, py)]) >= BACKED_RISE
 
@@ -274,7 +281,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
                 continue
             if t.water[r, c] or t.slope[r, c] > .4 or abs(t.z[r, c] - z0) > 22:
                 return None
-            if tpl in BACKED and not backed(px, py):
+            if tpl in BACKED and not backed(px, py, a + turn + math.pi / 2 if tpl in OPEN_BACK else None):
                 return None
             if solid and (blocked[r, c] or t.corridor_dist[r, c] < CORRIDOR_HALF * .9):
                 return None
