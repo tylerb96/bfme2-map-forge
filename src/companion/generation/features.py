@@ -1388,8 +1388,14 @@ def _met_ends(lines):
                                                                 if k not in (i, j) for p in resample(ln, 20.0)):
                         continue
                     a, b = ([tuple(p) for p in resample(q, 10.0)] for q in (a, b))
-                    if min(len(a), len(b)) < 20:
+                    if min(len(a), len(b)) < 30:
                         continue
+                    # one road only if it goes straight on: two that come in side by side made a hairpin (g3141)
+                    into, on = (a[-8][0] - a[-26][0], a[-8][1] - a[-26][1]), (b[25][0] - b[7][0], b[25][1] - b[7][1])
+                    if into[0] * on[0] + into[1] * on[1] < .5 * math.hypot(*into) * math.hypot(*on):
+                        continue
+                    if any(math.dist(here, p) < 2 * ROAD_MEET for p in a[:-30] + b[30:]):
+                        continue                            # (a road of theirs goes by here: a junction, not an end)
                     lines[i] = a[:-5] + b[5:]               # (their last 50 each: past one another, or turned aside)
                     del lines[j]
                     joined = True

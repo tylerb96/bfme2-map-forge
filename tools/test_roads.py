@@ -137,7 +137,14 @@ def main():
     pieces, dry3 = drawn(None, pieces=True)
     check('with no ford near it is not drawn, or only its dry parts',
           far_ == [] and none == [] and dry2 and dry3 and len(pieces) == 2)
-    print(f'{13 - failed}/13 road and bridge tests passed')
+    from companion.generation.features import _met_ends
+    halves = [[(0, 0), (1000, 10)], [(2000, 0), (980, -10)]]
+    check('two halves that meet end to end are one road', len(_met_ends(halves)) == 1)
+    check('two roads that come in side by side stay two (no hairpin)',
+          len(_met_ends([[(0, 0), (1000, 200)], [(0, 400), (1000, 230)]])) == 2)
+    check('two roads that end where a third goes by stay as they are',
+          len(_met_ends(halves + [[(1000, -900), (1000, 900)]])) == 3)
+    print(f'{16 - failed}/16 road and bridge tests passed')
     return 1 if failed else 0
 
 
