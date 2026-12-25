@@ -328,6 +328,20 @@ def square(grid, x, y, mask, share=.5, floor=2, rock=2, tidy=True):
     return tiles[rows, cols], tiles
 
 
+def meet(grid, x, y, tiles, raw):
+    """Rough diggings (`raw`, a cell mask) where they meet the cut halls (`tiles`): a tile beside a hall is all floor or
+    all rock. Half dug, it left the hall's wall standing free with a strip of floor behind it (26 such places on
+    g2813, 2026-12-24)."""
+    near = np.zeros_like(tiles)
+    near[1:-1, 1:-1] = np.any([tiles[1 + dr:tiles.shape[0] - 1 + dr, 1 + dc:tiles.shape[1] - 1 + dc]
+                               for dr in (-1, 0, 1) for dc in (-1, 0, 1)], axis=0)
+    near &= ~tiles
+    rows, cols = grid.tiles_of(x, y)
+    dug = square(grid, x, y, raw, share=.42, tidy=False)[1]
+    dug = _blocks(dug & ~tiles, 2)           # (a lone dug tile was a hole in the wall's face, not a way into the digging)
+    return np.where(near[rows, cols], dug[rows, cols], raw)
+
+
 DAIS_HALF, DAIS_RISE = 260.0, 20.0
 
 

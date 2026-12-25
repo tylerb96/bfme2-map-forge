@@ -340,7 +340,14 @@ def _reroute(t, wall, A, B, centres, seed, zone=None):
         wall = wall | zone | t.deep
         slack = 0
         near = distance_to(zone) * T.CELL < 250        # (nor end on its bank: a road to nowhere)
-    cost = 1 + 12 * T._coarse(t, t.slope) + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall)
+    # (wandering like every other road, terrain._corridors: on slope alone they ran dead straight along the compass with
+    # corners at 45 degrees, seen 2026-12-24 on g261)
+    fair = getattr(t, 'fair', False) and len(t.starts) > 1
+    nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+    wander = T._coarse(t, fbm(nx, ny, scale=900, seed=seed + 81, octaves=3))
+    bends = T._coarse(t, fbm(nx, ny, scale=380, seed=seed + 84, octaves=2))
+    cost = (1 + 12 * T._coarse(t, t.slope) + 6.0 * (wander + 1) ** 2 + 2.5 * (bends + 1) ** 2
+            + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall))
     keep, redo = [], []
     for ln in t.corridors:
         if near is not None and (near[t.cell(*ln[0])] or near[t.cell(*ln[-1])]):
@@ -360,9 +367,12 @@ def _reroute(t, wall, A, B, centres, seed, zone=None):
             return None
         line = [T._from_coarse(t, r, c) for r, c in path]
         line = T.chaikin(line[::3] + [line[-1]], 3)
-        if (T._rasterize(t, [line], 1) & wall).sum() > slack:
+        def clear(ln):
+            return (T._rasterize(t, [ln], 1) & wall).sum() <= slack
+        if not clear(line):
             return None
-        return line
+        bent = T._wind(t, line, seed + 87)
+        return bent if clear(bent) else line
     made = []
     for a, b in redo:
         ln = route(a, b)

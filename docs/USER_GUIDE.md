@@ -520,6 +520,16 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   dressed ring round an altar, a rough ring, a horseshoe or a long row - so the same kind of place seldom looks the
   same twice. Each belongs to its own lands and stands clear of the roads, the bases and any other such place. They are scenery: nothing in them fights or can be captured. With both
   *Settlements* and *Ruins* at 0 there are none, unless **Signature places** is on *More*; *None* leaves them out.
+- **Villages and camps** are laid out in several ways: cottages round a green, strung along a bending lane, about a
+  farmyard or in two clusters; tents in a horseshoe, in two rows, round three sides of a yard, in one line, each few
+  men at their own fire, or in the lee of their wagons.
+- **Ruins, monuments and old battlefields** say what they were. A ruin may be a street of broken houses, a city gate, a
+  temple, an arcade, a bell tower's court, a shrine a tree has grown out of, a walled garden, an old watch or a black
+  keep, in the stone of its land. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
+  court, among the old kings, over the stones of those who fell with it, in a planted grove or at the end of a way
+  through an arch, often on a low rise. A battle leaves a broken line of stakes, wagons drawn up in a ring, wrecked
+  engines, a train caught on the road, a last stand, rows of graves with a sword over each, or a burnt camp - fresh, or
+  so old that only bones are left. A map doesn't use the same one twice while there are others.
 - **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
   masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground
   like any other, so farms, a lair or an outpost may stand inside - a place worth holding. None on Mirror; on

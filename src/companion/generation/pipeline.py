@@ -1365,7 +1365,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         feature_report['frame'] = getattr(t, 'frame_kind', None)
         feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.
-        mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
+        mark = features.landmark(m, t, shares, hard | field_mask, seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0
         if features.pass_ruins(m, t, shares, hard.copy(), seed):
             feature_report['pass_ruins'] = 1
@@ -1392,6 +1392,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                  want=options.signature, fields=field_mask)
         objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
         t.signature_places = [(x, y, r) for _, _, x, y, r in signs]
+        t.signature_places += [(x, y, 110.0) for k, x, y in places if k == 'monument']   # (a track ran through a ring of urns, g1348)
         if signs:
             feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]
 

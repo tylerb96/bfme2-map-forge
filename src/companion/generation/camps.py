@@ -46,6 +46,17 @@ LOOKS = {
 }
 
 
+# How the tents stand, and who pitches them so: `soldiers` have one kind of tent and at least that many.
+LAYOUTS = (('horseshoe', 3, 0), ('rows', 3, 5), ('square', 2, 6), ('line', 2, 3), ('fires', 2, 4), ('wagons', 4, 0))
+
+
+def layout(rng, look, n):
+    """One way for `n` tents of this look to stand."""
+    open_to = [(name, w) for name, w, least in LAYOUTS if n >= least
+               and not (look.get('mixed') and name in ('rows', 'square', 'line')) and (name != 'wagons' or look.get('carts'))]
+    return rng.choices([k for k, _ in open_to], weights=[w for _, w in open_to])[0]
+
+
 def pieces(looks):
     """Every piece these camps are made of, by use (tents, fences, fire, clutter), for the editor's lists."""
     def every(*uses):
@@ -59,8 +70,9 @@ def _size(template):
     return x1 - x0, y1 - y0
 
 
-def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp'):
-    """Set one camp down round its fire at (x0, y0), open toward `front`. `b` is the features builder; True if it stands."""
+def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp', plan=None):
+    """Set one camp down round its fire at (x0, y0), open toward `front`, its tents in one of LAYOUTS. `b` is the features
+    builder; True if it stands."""
     f = {k: _installed(v) for k, v in look.items() if isinstance(v, list)}
     if not f.get('tents'):
         return False
@@ -77,7 +89,7 @@ def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp'):
     fire = (x0, y0)
     b.put(rng.choice(_installed(['FireCampfire', 'FireCampfireNight'])), x0, y0, layer, radius=14)
 
-    # tents: a horseshoe round the fire, or two rows facing across a lane as soldiers pitch them
+    # tents
     kinds = f['tents'] if look.get('mixed') else [rng.choice(f['tents'])]
     n = rng.randint(*look['many'])
     wide = max(max(_size(k)) for k in kinds)
@@ -85,7 +97,42 @@ def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp'):
     chief = rng.choice(f['chief']) if f.get('chief') else None
     if chief:
         stood += put(chief, -125 - rng.uniform(0, 20), rng.uniform(-20, 20), spot(300, 0), radius=62)
-    if n >= 5 and not look.get('mixed') and rng.random() < .55:
+    plan = plan or layout(rng, look, n)
+    if plan == 'square':                        # three sides of a yard, the fourth open to the road
+        half = max(96.0, (wide + 10) * math.ceil(n / 3) / 2 + wide * .3) + rng.uniform(0, 10)
+        for k in range(n):
+            side, at = k % 3 - 1, k // 3
+            per = (n - k % 3 + 2) // 3
+            along = (at - (per - 1) / 2) * (wide + 10)
+            away, across = (along - 14, side * half) if side else (-half - 6, along)
+            stood += put(rng.choice(kinds), away, across, spot(away if side else 0, 0 if side else across), radius=wide * .48)
+    elif plan == 'line':                        # one row behind the fire, looking out, bowed a little
+        for k in range(n):
+            across = (k - (n - 1) / 2) * (wide + rng.uniform(5, 14))
+            away = -76 + across * across / 1500 + rng.uniform(-4, 4)
+            stood += put(rng.choice(kinds), away, across, spot(away + 200, across * .6), radius=wide * .48)
+    elif plan == 'fires':                       # each few men their own fire
+        for k in range(n):
+            group = k // 2
+            a = math.pi + (group - (n // 2 - 1) / 2) * 1.35
+            q = 0.0 if not group else 165.0
+            mid = (q * math.cos(a), q * math.sin(a)) if group else (0.0, 0.0)
+            if group and k % 2 == 0:
+                x, y = spot(*mid)
+                b.put(rng.choice(_installed(['FireCampfire', 'FireCampfireNight'])), x, y, layer, radius=12)
+                if f.get('seats'):
+                    put(rng.choice(f['seats']), mid[0] + 26, mid[1] + rng.uniform(-14, 14), spot(*mid), radius=6, opens=0.0)
+            turn = a + (.95 if k % 2 else -.95) if group else (1.25 if k % 2 else -1.25)
+            q = wide * .5 + 38
+            stood += put(kinds[k % len(kinds)], mid[0] + q * math.cos(turn), mid[1] + q * math.sin(turn), spot(*mid), radius=wide * .46)
+    elif plan == 'wagons':                      # the carts drawn up behind, tents in their lee
+        for k in range(rng.randint(4, 6)):
+            a = math.pi + (k - 2.2) * .5
+            put(rng.choice(f['carts']), 165 * math.cos(a), 165 * math.sin(a), fire, radius=24, opens=rng.uniform(-.25, .25))
+        for k in range(n):
+            a = math.pi + (k - (n - 1) / 2) * 1.05 + rng.uniform(-.1, .1)
+            stood += put(kinds[k % len(kinds)], 88 * math.cos(a), 88 * math.sin(a), fire, radius=wide * .46)
+    elif plan == 'rows':                        # facing across a lane, as soldiers pitch them
         gap, back = wide + rng.uniform(6, 16), rng.uniform(72, 92)
         per = (n + 1) // 2
         for row in (-1, 1):
@@ -93,7 +140,7 @@ def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp'):
                 away = 45 - k * gap + rng.uniform(-5, 5)
                 side = row * (back + rng.uniform(-6, 6))
                 stood += put(rng.choice(kinds), away, side, spot(away, 0), radius=wide * .48)
-    else:
+    else:                                       # a horseshoe round the fire
         r = max(82.0, n * (wide + 14) / 4.2) + rng.uniform(0, 14)
         for k in range(n):
             a = math.pi + (k - (n - 1) / 2) * 4.2 / max(n - 1, 2) + rng.uniform(-.1, .1)

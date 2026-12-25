@@ -311,8 +311,11 @@ def seat_bridges(z, x, y, bridges, gap, level, low, border, below=True):
             continue
         bar = (across < p['w'] + 20) & (along > j0) & (along < j1) & ~gap & ((z < h - 1) | speck)
         sides = ((along > lo - 60) & (along < j0)) | ((along > j1) & (along < hi + 60))
-        jetty = (across < p['w'] + 30) & gap & sides
-        bank = (across < p['w'] + 30) & sides & ((level & ~gap) | jetty)
+        # (all the way to the shore: they stopped 60 past the ramps, and over a wide lake a bridge stood in the
+        # water, joined to nothing at either end, g2813, 2026-12-24)
+        reach = ((along > min(lo - 60, p['g'][0] - 20)) & (along < j0)) | ((along > j1) & (along < max(hi + 60, p['g'][1] + 20)))
+        jetty = (across < p['w'] + 30) & gap & reach
+        bank = (across < p['w'] + 30) & sides & level & ~gap | jetty
         near = (across < p['w'] + 70) & (((along > lo - 100) & (along < j0)) | ((along > j1) & (along < hi + 100)))
         near &= level & ~gap & ~bank
         out = np.maximum(across - p['w'] - 30, 0) + np.maximum(np.maximum(lo - 60 - along, along - hi - 60), 0)
@@ -1400,7 +1403,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         raw_ = open_mask & (np.asarray(raw_img) > 0)
         margin_ = (x > 300) & (y > 300) & (x < ex - 300) & (y < ey - 300)
         squared, masonry['tiles'] = dwarf_halls.square(masonry['grid'], x, y, open_mask & margin_)
-        open_mask = squared | raw_
+        open_mask = squared | dwarf_halls.meet(masonry['grid'], x, y, masonry['tiles'], raw_)
     reached = flood(open_mask, seeds_)
     if reached.any():
         open_mask &= reached
@@ -2089,7 +2092,8 @@ def paint_labels(t, eco, seed):
         # the black of solid rock (a ragged black rim ran along every cave wall: visual survey, 2026-12-24)
         floor = _spread(np.where(t.rock, np.inf, t.z), np.minimum)
         labels[t.rock & (np.abs(t.z - np.where(np.isfinite(floor), floor, 1e9)) < WALL_FOOT)] = ri['cliff']
-    labels[t.slope > .8] = ri['cliff']
+    # (a step in the top of the rock, away from any floor, is no wall: bits of one hung in the black, g635, 2026-12-24)
+    labels[(t.slope > .8) & ~(t.rock & (distance_to(~t.rock) * CELL > 90))] = ri['cliff']
     labels[t.abyss & ((t.slope <= .8) | (t.z < FLOOR - DARK_BELOW))] = ri['snow']   # the abyss: black from part way down
     if t.water_level is not None:
         labels[t.z < t.water_level - .3] = ri['bed']

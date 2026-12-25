@@ -226,7 +226,7 @@ def _hue(name):
 BOLD_MARKS = frozenset("""
     DirtCaradhras01 DirtCaradhras03 DirtCaradhras04 DirtCaradhras05 DirtDeadMarshes10 DirtHarlindon02
     DirtHarlindon06 DirtMirkWood04 DirtMirkWood06 DirtMirkWood07 DirtMordor07 DirtRhun09 DirtShire03
-    GrassAmon_Hen04 GrassErebor03 GrassEregion06 GrassForlindon01 GrassForlindon03 GrassHarlindon04
+    GrassAmon_Hen04 GrassErebor03 GrassEregion06 GrassEttenmoors01 GrassEttenmoors02 GrassForlindon01 GrassForlindon03 GrassHarlindon04
     GrassIronHills03 GrassIronHills04 GrassIsengard06 GrassIsengard17 GrassMediumType47 GrassOldForest01
     GrassOldForest04 GrassOldForest05 GrassRivendell02 IthilienDirt10 IthilienDirt14 LothlorienGrass07a
     LothlorienGrass18 LothlorienGrass20 LothlorienGrass21 PelanorGrass06 RohanDirt02

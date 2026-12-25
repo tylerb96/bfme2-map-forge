@@ -1,0 +1,234 @@
+"""Ruins as places somebody built (from the visual survey, 2026-12-24: most were one broken piece with rubble strewn
+about it, the same three or four pieces to a land). Whole arrangements in several styles of stone, each drawn from the
+game's own pieces - a street, a gate, a temple, an arcade, a bell tower's court, a tree-grown shrine, a dark keep - so
+one says what stood there. features.build uses them for about half of a map's ruins; the rest are strewn as before.
+
+A design returns pieces (names, x, y, turn, scale) in its own frame, +x the way it faces; WALL marks a turn as the way
+the piece's long side runs (asset_rules.along)."""
+import math
+import random
+
+from companion.biomes import asset_rules
+
+WALL = 1000.0           # added to a turn: the piece's long side lies this way
+
+
+def _along(a):
+    return WALL + a
+
+
+def _strewn(rng, names, n, lo, hi):
+    out = []
+    for _ in range(n):
+        a, r = rng.random() * math.tau, rng.uniform(lo, hi)
+        out.append((names, r * math.cos(a), r * math.sin(a), rng.random() * math.tau, rng.uniform(.9, 1.2)))
+    return out
+
+
+# --- Osgiliath's stone: the old cities of the South --------------------------------------------------------------------
+_HOUSES = ['OsgiliathRuin01', 'OsgiliathRuin09', 'OsgiliathRuin10', 'OsgiliathRuin11', 'OsgiliathRuin13', 'OsgiliathRuin15']
+_ARCHES = ['OsgiliathRuin05', 'OsgiliathRuin16', 'OsgiliathRuin20', 'OsgiliathRuin24', 'OsgiliathRuin23']
+_STUBS = ['OsgiliathRuin12', 'OsgiliathRuin21', 'OsgiliathRuin06', 'OsgiliathRuin22']
+_CITY = ['OsgiliathRubble01', 'OsgiliathRubble02', 'OsgiliathRubble04', 'OsgiliathRuin22', 'OsgiliathPillar01']
+
+
+def _others(rng, names, n):
+    """`n` different ones of `names`, each on its own list (so the same broken house doesn't stand twice in a street)."""
+    return [[q] for q in rng.sample(names, min(n, len(names)))]
+
+
+def street(rng):
+    """Two rows of broken houses with the paving between them choked."""
+    houses, out = _others(rng, _HOUSES, 5), []
+    gap = rng.randrange(5)
+    for k, name in enumerate(houses):
+        side = 1 if k % 2 else -1
+        if k != gap:
+            out.append((name, -125 + 62 * k, side * rng.uniform(92, 108), side * -math.pi / 2, 1.0))
+        else:
+            out.append((['OsgiliathRuin02', 'OsgiliathRuin14'], -125 + 62 * k, side * 95, rng.random() * 6, 1.1))
+    out.append((['OsgiliathRuin08'], rng.choice((-1, 1)) * 175, 0, _along(math.pi / 2), 1.5))
+    return out + _strewn(rng, _CITY, 6, 20, 150)
+
+
+def gate(rng):
+    """A city gate with a stretch of the wall it stood in."""
+    towers = _others(rng, ['OsgiliathRuin11', 'OsgiliathRuin15', 'OsgiliathRuin13'], 2)
+    out = [(['OsgiliathRuin08'], 0, 0, _along(math.pi / 2), 1.9)]
+    for s, name in zip((-1, 1), towers):
+        out.append((name, 0, s * 88, 0, 1.0))
+        for k in range(rng.randint(1, 2)):
+            out.append((_ARCHES, rng.uniform(-6, 6), s * (158 + 72 * k), _along(math.pi / 2 + rng.uniform(-.1, .1)), 1.1))
+    return out + _strewn(rng, _CITY, 6, 50, 190)
+
+
+def temple(rng):
+    """A raised temple, the columns of its forecourt standing or down."""
+    down = rng.sample(range(6), rng.randint(1, 3))
+    out = [(['OsgiliathRuin01'], -80, 0, 0, 1.4)]
+    for i in range(6):
+        x, y = 30 + 65 * (i // 2), (1, -1)[i % 2] * 78
+        out.append((['OsgiliathPillar01', 'OsgiliathPillar02'] if i in down else ['OsgiliathRuin12', 'OsgiliathRuin21'], x, y,
+                    rng.random() * math.tau if i in down else 0, 1.1))
+    return out + [(['OsgiliathRuin07'], -150, rng.choice((-1, 1)) * 100, 0, 1.0)] + _strewn(rng, _CITY, 4, 60, 190)
+
+
+def arcade(rng):
+    """What is left of a long arcade, bending over the field."""
+    bend, out = rng.choice((-1, 1)) * rng.uniform(.12, .22), []
+    x, y, a = -190.0, 0.0, -2.5 * bend
+    for k in range(6):
+        if rng.random() < .82 or k in (0, 5):
+            out.append((_ARCHES if rng.random() < .8 else _STUBS, x, y, _along(a), 1.15))
+        x, y, a = x + 78 * math.cos(a), y + 78 * math.sin(a), a + bend
+    return [(n, px, py - 60 * (1 if bend > 0 else -1) * .5, t, s) for n, px, py, t, s in out] + _strewn(rng, _CITY, 5, 30, 170)
+
+
+def fallen_hall(rng):
+    """A hall whose gable came down whole beside its standing walls."""
+    s = rng.choice((-1, 1))
+    return [(['OsgiliathRuin03'], 40, s * 40, rng.random() * math.tau, 1.0), (['OsgiliathRuin15', 'OsgiliathRuin11'], -110, -s * 30, 0, 1.1),
+            (_ARCHES, -60, s * 130, _along(0), 1.1), (_ARCHES, 30, -s * 110, _along(0), 1.1),
+            (['OsgiliathRuin02'], 120, -s * 60, 0, 1.2)] + _strewn(rng, _CITY, 7, 60, 190)
+
+
+# --- the grey havens' and Arnor's elven stone (Harlindon) --------------------------------------------------------------
+_EWALL = ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'HarlindonRuin12']
+
+
+def bell_court(rng):
+    """A bell tower over a walled court, a well house in it."""
+    out = [(['HarlindonRuin05', 'HarlindonRuin14'], -120, 0, 0, 1.1), (['HarlindonRuin13'], 45, 0, 0, 1.3)]
+    for x, y, a in ((-20, 125, 0), (-20, -125, 0), (125, rng.choice((-1, 1)) * 75, math.pi / 2)):
+        out.append((_EWALL, x, y, _along(a), 1.0))
+    return out
+
+
+def tree_shrine(rng):
+    """A shrine a great tree has grown out of, its wall in pieces round it."""
+    n, start = 5, rng.random() * math.tau
+    out = [(['HarlindonRuin17', 'HarlindonRuin01'], 0, 0, rng.uniform(-.4, .4), 1.0)]
+    for k in rng.sample(range(n), 3):
+        a = start + k * math.tau / n
+        out.append((_EWALL, 185 * math.cos(a), 185 * math.sin(a), _along(a + math.pi / 2), 1.0))
+    return out
+
+
+def broken_turret(rng):
+    """A round tower with its head on the ground beside it."""
+    s = rng.choice((-1, 1))
+    return [(['HarlindonRuin16', 'HarlindonRuin18'], 0, 0, rng.uniform(-.5, .5), 1.2), (_EWALL, -70, s * 135, _along(.15 * s), 1.0),
+            (_EWALL, 95, -s * 130, _along(rng.uniform(-.2, .2)), 1.0), (['HarlindonRuin08', 'HarlindonRuin03'], -150, -s * 40, 0, 1.0)]
+
+
+def terrace(rng):
+    """A great terrace above the land, its walk still standing at one side."""
+    s = rng.choice((-1, 1))
+    return [(['HarlindonRuin06', 'HarlindonRuin04'], -30, 0, 0, 1.0), (_EWALL, 150, s * 70, _along(math.pi / 2), 1.0),
+            (['HarlindonRuin07', 'HarlindonRuin13'], 150, -s * 80, 0, 1.1)]
+
+
+def garden(rng):
+    """An old garden: a round dais or a well house, a half circle of wall about it."""
+    out = [(['HarlindonRuin07', 'HarlindonRuin13', 'HarlindonRuin19'], 0, 0, 0, 1.3)]
+    for k in range(4):
+        a = math.pi / 2 + (k + .5) * math.pi / 4
+        out.append((_EWALL, 165 * math.cos(a), 165 * math.sin(a), _along(a + math.pi / 2), 1.0))
+    return out + [(['HarlindonRuin02', 'HarlindonRuin14'], 130, rng.choice((-1, 1)) * 130, 0, 1.0)]
+
+
+# --- Amon Hen's mossy stone: the watches of the old kingdoms -----------------------------------------------------------
+_MOSS = ['GondorAmonHenR1', 'GondorAmonHenR2', 'GondorAmonHenR3', 'GondorAmonHenC5']
+_MWALL = ['GondorAmonHenW1', 'GondorAmonHenW3', 'GondorAmonHenW4', 'GondorAmonHenW5']
+
+
+def old_watch(rng):
+    """The stump of a watch tower with an arch or two of its yard."""
+    s = rng.choice((-1, 1))
+    return [(['GondorAmonHenB5', 'GondorAmonHenB3', 'GondorAmonHenB1', 'GondorAmonHenB4'], -70, 0, 0, 1.0),
+            (_MWALL, 60, s * 130, _along(0), 1.2), (_MWALL, 130, -s * 40, _along(math.pi / 2), 1.2),
+            (['GondorAmonHenC1'], 100, s * 60, 0, 1.3)] + _strewn(rng, _MOSS, 5, 90, 200)
+
+
+def ring_of_kings(rng):
+    """Stone kings before a curved wall, one of them fallen."""
+    fell, out = rng.randrange(4), []
+    for k in range(3):
+        a = math.pi + (k - 1) * .95
+        out.append((_MWALL, 165 * math.cos(a), 165 * math.sin(a), _along(a + math.pi / 2), 1.2))
+    for k in range(4):
+        a = math.pi + (k - 1.5) * .6
+        out.append((['GondorAmonHenS5'] if k == fell else ['GondorAmonHenS3', 'GondorAmonHenS4'], 105 * math.cos(a), 105 * math.sin(a),
+                    a + math.pi, 1.4))
+    return out + [(['GondorAmonHenS2', 'GondorAmonHenS1'], 25, 0, rng.uniform(-.5, .5), 1.4)] + _strewn(rng, _MOSS, 4, 60, 200)
+
+
+# --- Mordor's side of the mountains: Minas Morgul's outworks ------------------------------------------------------------
+_DARK = ['MinasMorgulRubble01', 'MinasMorgulRubble02']
+
+
+def dark_keep(rng):
+    """A watch post of the Enemy's, gutted: a tower and what stood round it."""
+    s = rng.choice((-1, 1))
+    return [(['MMBMMRuin4'], 0, 0, 0, 1.3), (['MMBMMRuin6', 'MMBMMRuin8'], -40, s * 115, math.pi / 2, 1.2),
+            (['MMBMMRuin3', 'MMBMMRuin5'], 90, -s * 80, rng.random() * 6, 1.2), (['MMBMMRuin1'], 110, s * 60, rng.random() * 6, 1.2)] \
+        + _strewn(rng, _DARK, 6, 50, 190)
+
+
+def dark_wall(rng):
+    """A length of black wall with its towers, going nowhere now."""
+    out = []
+    for k, names in enumerate((['MMBMMRuin1'], ['MMBMMRuin6'], ['MMBMMRuin8'], ['MMBMMRuin4', 'MMBMMRuin7'], ['MMBMMRuin3'])):
+        out.append((names, rng.uniform(-14, 14), -170 + 85 * k, _along(math.pi / 2), 1.2))
+    return out + _strewn(rng, _DARK, 7, 40, 190)
+
+
+_SOUTH = [(street, 1.0), (gate, .8), (temple, .9), (arcade, 1.0), (fallen_hall, .8)]
+_ELVEN = [(bell_court, 1.0), (tree_shrine, 1.0), (broken_turret, 1.0), (terrace, .7), (garden, .9)]
+_WATCH = [(old_watch, 1.0), (ring_of_kings, .7)]
+_BLACK = [(dark_keep, 1.0), (dark_wall, 1.0)]
+
+
+def _part(designs, k):
+    return [(d, w * k) for d, w in designs]
+
+
+STYLES = {
+    'gondor': _SOUTH + _WATCH, 'rohan': _part(_SOUTH, .6) + _WATCH, 'dale': _part(_SOUTH, .8) + _part(_WATCH, .5),
+    'neutral': _part(_SOUTH, .4) + _part(_ELVEN, .5) + _WATCH, 'harad': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)],
+    'rhun': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)], 'isengard': [(gate, .8), (arcade, 1.0), (fallen_hall, .8), (old_watch, .8)],
+    'fornost': _part(_ELVEN, .7) + _WATCH, 'shire': [(broken_turret, .8), (garden, 1.0), (old_watch, .8)],
+    'lothlorien': _ELVEN, 'rivendell': _ELVEN, 'mirkwood': [(tree_shrine, 1.2), (broken_turret, 1.0), (bell_court, .7), (garden, .8)],
+    'fangorn': [(tree_shrine, 1.4), (broken_turret, .8), (garden, .6)], 'mordor': _BLACK,
+}
+SHARE = .55             # of the ruins in a land with designs of its own
+
+
+def design(rng, region):
+    """A design for the land, or None where it has none (Moria's, Erebor's and the Ettenmoors' snowy pieces)."""
+    pool = STYLES.get(region)
+    return rng.choices([d for d, _ in pool], weights=[w for _, w in pool])[0] if pool else None
+
+
+def raise_(b, rng, plan, x0, y0, face, installed, layer='Ruins', main=True, radius=12):
+    """Stand `plan`'s pieces about (x0, y0), its front turned to `face`; its main piece, or nothing. Returns how many
+    stand. `b` is features._Builder, which keeps each off water, steep ground and whatever is there already. Without a
+    `main` piece (a monument's setting: monuments.py) each stands or not by itself."""
+    ca, sa, stood = math.cos(face), math.sin(face), 0
+    for k, (names, px, py, turn, scale) in enumerate(plan(rng)):
+        names = installed(names)
+        if not names:
+            if k == 0 and main:
+                return 0
+            continue
+        piece = rng.choice(names)
+        turn = asset_rules.along(piece, face + turn - WALL) if turn > WALL / 2 else face + turn
+        if k == 0 and main and asset_rules.wet_share(b.t, piece, x0 + px * ca - py * sa, y0 + px * sa + py * ca,
+                                            math.remainder(turn, math.tau), scale) > .02:
+            return 0                                # (a great hall stood with a corner in the lake, g1829, 2026-12-24)
+        ok = b.put(piece, x0 + px * ca - py * sa, y0 + px * sa + py * ca, layer, radius=radius, max_slope=.6,
+                   angle=math.remainder(turn, math.tau), scale=None if abs(scale - 1) < .02 else round(scale, 3))
+        if k == 0 and main and not ok:
+            return 0
+        stood += ok
+    return stood

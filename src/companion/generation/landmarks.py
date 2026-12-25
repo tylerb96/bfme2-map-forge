@@ -177,6 +177,8 @@ def place(m, t, weights, places, seed):
     rng = random.Random(seed + 8801)
     # what is already there keeps its room: buildings their footprint, small things a little
     taken = [(o['x'], o['y'], 90.0 if _structure(o['template']) else 30.0) for o in m.objects()]
+    # (and the whole of a signature place, not only its pieces: a tower stood in a ring of stones, g1829, 2026-12-24)
+    taken += [(x, y, r + 60.0) for x, y, r in getattr(t, 'signature_places', ())]
     present = {o['template'] for o in m.objects()}      # one of each: no second mill or tower beside a hamlet's own
     out = []
     for tier, odds in (('famous', FAMOUS_ODDS), ('regional', REGIONAL_ODDS)):
