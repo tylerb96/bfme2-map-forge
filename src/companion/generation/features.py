@@ -1599,6 +1599,9 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
             if len(line) < 3 or not all(walk[t.cell(*q)] for q in line):
                 continue                      # no trail to a place across deep water or a cliff
             spurs.append(line)
+            # the next place's path may join this one: three hamlets' paths ran side by side to one road, weaving
+            # over each other four times (g3318, 2026-12-25)
+            goals.update(terrain_module._to_coarse(t, *q) for q in line)
             if trail:
                 trail_n += _road_pairs(m, trail[0], line, t, f'Path{j + 1}', 'Trails', TRAIL_SEGMENT)
         if spurs:
@@ -1652,8 +1655,10 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     # centre only): the ground under its largest piece rises no more than asset_rules.LANDMARK_LEVEL across.
     big = max(main, key=lambda n: max(abs(v) for v in asset_rules.FOOTPRINT.get(n, (0, 0, 0, 0, 0))[:4]))
     best = None
-    for k in range(400):
-        rr = 0 if k == 0 else (k / 400) ** .5 * 650
+    for k in range(700):
+        if k == 400 and best and best[0] < .5:
+            break                               # (else further out: a base in the middle left a statue quite alone, g2126)
+        rr = 0 if k == 0 else (k / 400) ** .5 * 650 if k < 400 else rng.uniform(650, 1300)
         a = rng.random() * math.tau
         x, y = cx + rr * math.cos(a), cy + rr * math.sin(a)
         r, c = t.cell(x, y)

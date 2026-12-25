@@ -306,6 +306,8 @@ LEVEL_COUNTS = ((1, .3), (2, .45), (3, .2), (4, .05))      # official median 1.5
 LEVEL_STEPS = ((20, .2), (30, .3), (45, .25), (65, .17), (95, .08))   # official steps median 37, community 55; tall ones the exception
 # a rise you walk up anywhere, a steep (still walkable) bank, or a cliff line walked only where a ramp is cut
 LEVEL_BANKS = (('soft', .55), ('steep', .05), ('cliff', .4))   # owner 2026-12-02: buildable ground and smooth movement as on the designed maps (local/scratch/playcompare.py)   # broad steep banks paint as land; cliffs the exception
+LOW_CLIFF = 26.0       # a step lower than this is never a cliff: knee-high rock stops an army, and from above looks like a scrap of path (g776)
+LEAST_CLIFF = 40.0     # ...and one that is a cliff stands at least this high (official steps median 37): 30 still looked like a scrap (g2641)
 LEVEL_CLIFF = 1.3      # a cliff bank's slope (impassable: over texturing.IMPASSABLE_SLOPE)
 LEVEL_RAMP = .16       # the slope of a ramp where a road climbs a bank
 LEVEL_CLEAR = 220.0    # levels keep this far from water
@@ -435,6 +437,8 @@ def _levels(t, seed, no_cliffs=False):
             # (local/scratch/steep_stage.py: steps of 70-100 took steep ground from .09 to .26). A cliff with ramps
             # takes it, as on the designed maps - or a soft rise where no cliff may stand.
             tk = kind if not (kind == 'steep' and step >= 55) else ('soft' if no_cliffs else 'cliff')
+            if tk == 'cliff':
+                tk, step = ('soft', step) if step < LOW_CLIFF else ('cliff', max(step, LEAST_CLIFF))
             if tk == 'cliff':
                 cliff_tiers.append(tier)
             slope = {'soft': .13, 'steep': .36, 'cliff': LEVEL_CLIFF}[tk] * trng.uniform(.9, 1.05)
@@ -631,11 +635,13 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None):
+          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None, check=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
-    (mirror_strength(fairness)). Returns a refreshed Terrain."""
+    (mirror_strength(fairness)). `check(t)` is called once the land and its
+    water lie, before the slow finishing: it may raise to give this land up
+    (pipeline: a map of the wrong size). Returns a refreshed Terrain."""
     warnings = warnings if warnings is not None else []
     rng = random.Random(seed)
     H, W = height + 2 * border, width + 2 * border
@@ -1095,6 +1101,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     form['opened'] = open_worn_rock(t)
 
     _tick(0.82)
+    if check is not None:
+        check(t)
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
     # their own share and the bases stand on the regular ring.
@@ -3217,6 +3225,7 @@ def worn_from(t, dist, seed, yard=(.55, .8)):
 
 
 ROAD_JOIN = 200.0      # roads closer than this run "side by side" and share one (owner 2026-11-29)
+ROAD_DOUBLE = 12       # more points (40 apart) than this beside another road: a double track, not a turned copy of it
 ROAD_SLANT = 5         # a road joins another this many points (40 apart) along the way it goes, not square across
 
 
@@ -3239,6 +3248,16 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
         cur.append(i)
     if cur:
         groups.append(cur)
+
+    def beside(i, j):
+        return len(pts[j]) and int((((pts[i][:, None] - pts[j][None]) ** 2).sum(-1).min(1) < join * join).sum()) > ROAD_DOUBLE
+    apart = []                  # ...but two that run side by side are one road, however alike in length: a pair .6 apart
+    for g in groups:            # in length wound round each other six times between two bases (g3347, 2026-12-25)
+        own = []
+        for i in g:
+            (own.append(i) if not any(beside(i, j) for j in own) else apart.append((g[0], i)))
+        g[:] = own
+    groups = [q for g in groups for q in [g] + [[i] for first, i in apart if first == g[0]]]
     laid = np.zeros((0, 2))
     out = []
     for g, members in enumerate(groups):

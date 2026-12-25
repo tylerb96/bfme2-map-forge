@@ -84,6 +84,7 @@ def clear_paths(t, objs):
 FLAG_ROOM = 100.0       # the ground an army needs round a capture flag ...
 FLAG_OPEN = .9          # ... and how much of it must be open; EA's own flags: .87 at the least, nearly all above .95
 PORT_OPEN = .4          # (a port's flag has the shore beside it)
+FLAG_STEP = 8.0         # a flag this far above or below its building stands on another ledge (24 of 2,280 stood 16+ off)
 
 
 def open_flags(t, objs, starts):
@@ -115,6 +116,9 @@ def open_flags(t, objs, starts):
         return good / len(ring) if ground[t.cell(x, y)] and (x, y) not in solid else 0.0
     moved = 0
     sites = [o for o in objs if o['template'] in LINKED]
+
+    def step(x, y, site):
+        return abs(float(t.z[t.cell(x, y)]) - float(t.z[t.cell(site['x'], site['y'])]))
     for f in flags:
         near = min(sites, key=lambda o: math.dist((o['x'], o['y']), (f['x'], f['y'])), default=None)
         if near is None or math.dist((near['x'], near['y']), (f['x'], f['y'])) > 200:
@@ -132,6 +136,15 @@ def open_flags(t, objs, starts):
             if best[0] > 0:
                 break
         if now >= (PORT_OPEN if near['template'] == 'ShipWright' else FLAG_OPEN):
+            if near['template'] != 'ShipWright' and step(f['x'], f['y'], near) > FLAG_STEP:
+                # open, but over the edge of the ledge its building stands on: to the nearest open side on the level
+                for k in sorted(range(1, 24), key=lambda k: min(k, 24 - k)):
+                    x, y = (near['x'] + far * math.cos(a0 + k * math.tau / 24),
+                            near['y'] + far * math.sin(a0 + k * math.tau / 24))
+                    if 0 < x < ex and 0 < y < ey and step(x, y, near) <= FLAG_STEP / 2 and room(x, y, ground) >= FLAG_OPEN:
+                        f['x'], f['y'] = x, y
+                        moved += 1
+                        break
             continue
         if best[0] > now + .03:
             f['x'], f['y'] = near['x'] + best[3] * math.cos(best[4]), near['y'] + best[3] * math.sin(best[4])

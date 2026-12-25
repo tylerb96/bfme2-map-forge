@@ -2717,18 +2717,23 @@ def spider_webs(m, t, rng):
     from companion.biomes.ecology import _installed
     from mapworkshop.mapkit.blank import add_object
     low, tall = _installed(LOW_WEBS), _installed(WALL_WEBS)
+    prey = _installed([f'Cocooned0{k}' for k in range(1, 8)])
     made = 0
     for o in [o for o in m.objects() if o['template'] == 'SpiderLair']:
         a0 = rng.random() * math.tau
+        # (close in, over one side of it, with what it has caught: spread round the whole lair as far as 145 off they lay
+        # about the bare floor like dropped nets - visual survey, 2026-12-25)
         n = rng.randint(3, 5)
         for k in range(n if low else 0):
-            a, d = a0 + (k + rng.uniform(-.25, .25)) * math.tau / n, rng.uniform(75, WEB_REACH * .85)
+            a, d = a0 + (k + rng.uniform(-.3, .3)) * math.tau * .6 / n, rng.uniform(66, WEB_REACH * .68)
             px, py = o['x'] + d * math.cos(a), o['y'] + d * math.sin(a)
             r_, c_ = t.cell(px, py)
             if t.rock[r_, c_] or t.water[r_, c_] or t.slope[r_, c_] > .3 or t.corridor_dist[r_, c_] < 60:
                 continue
             add_object(m, rng.choice(low), px, py, angle=rng.random() * math.tau, layer='Webs')
             made += 1
+            if prey and k < 3 and rng.random() < .5:
+                add_object(m, rng.choice(prey), px + rng.uniform(-16, 16), py + rng.uniform(-16, 16), angle=rng.random() * math.tau, layer='Webs')
         for k in range(rng.randint(1, 2) if tall else 0):
             a = rng.random() * math.tau
             w_ = wall_spot(t, o['x'] + 90 * math.cos(a), o['y'] + 90 * math.sin(a), reach=110, gap=(8.0, 24.0))

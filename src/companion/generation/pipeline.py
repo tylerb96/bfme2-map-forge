@@ -728,7 +728,32 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             # Auto's own pick: a marsh between islands wades everywhere, and the ships the island map is
             # made for are no use (owner 2026-11-30, Echad Tinuen). The usual rivers and ponds instead.
             waterform = 'auto'
-        t = terrain.build(profile, eco, starts, width, height, border, seed,
+
+        def fits(t):
+            """Give this land up for one of the right size (_Resize), if its size is Auto's to choose."""
+            nonlocal size_scale, settle
+            if options.map_size != 'auto' or width_given:
+                return
+            if size_scale < 1.0 and _water_short(t, options.water, land_kind):
+                # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
+                # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
+                again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
+                if moves:
+                    raise _Resize(again, grown=True)
+                size_scale, settle = again, False
+            if settle:
+                # Sized by its land: the first guess put right once by the land this map actually has (its water,
+                # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
+                ratio = playable_land(t) / (land_target(player_count) * player_count)
+                if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
+                    again, moves = resized(size_scale * min(1.5, max(.6, ratio ** -.5)))
+                    if moves:
+                        raise _Resize(again)
+                    size_scale = again
+                settle = False
+        # Asked as soon as the land and water lie, 40% of the way through: over half of all first lands are given up
+        # here, and what is left to do hardly changes the ground there is (80 maps, 2026-12-25: 8 in 10 within 2.3%).
+        t = terrain.build(profile, eco, starts, width, height, border, seed, check=fits,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
@@ -738,22 +763,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50, dial=sym['terrain'],
                           links=layout_open, blocked=layout_blocked,
                           front=flow_kind if flow_kind not in ('classic', 'natural') else None)
-        if options.map_size == 'auto' and not width_given and size_scale < 1.0 and _water_short(t, options.water, land_kind):
-            # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
-            # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
-            again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
-            if moves:
-                raise _Resize(again, grown=True)
-            size_scale, settle = again, False
-        if settle and options.map_size == 'auto' and not width_given:
-            # Sized by its land: the first guess put right once by the land this map actually has (its water,
-            # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
-            ratio = playable_land(t) / (land_target(player_count) * player_count)
-            if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
-                again, moves = resized(size_scale * min(1.5, max(.6, ratio ** -.5)))
-                if moves:
-                    raise _Resize(again)
-                size_scale = again
+        fits(t)            # (the water once more, on the finished land)
 
     surface_falls, fall_areas, fall_streams = [], [], []
     if not below:
@@ -764,9 +774,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             fall_areas, fall_streams = falls_mod.carve(t, surface_falls)
             t.refresh()
 
+    from companion.generation import mountain_hold
     if not below:
         # A dwarf hall in a mountain of its own, open to the land (mountain_hold.py): underground on a surface map
-        from companion.generation import mountain_hold
         t.no_rock = options.rock == 'none'
         mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
                            mirrored=fold > 1 and mirror >= terrain.FOLD, want=options.signature)
@@ -840,6 +850,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
             return False
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
+            return False
+        if mountain_hold.in_gateway(t, x, y):
             return False
         (rs, cs), d = t.window(x, y, 110)
         under = t.z[rs, cs][d < 110]
