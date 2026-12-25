@@ -810,6 +810,35 @@ def _wander(a, b, rng, amount):
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
           variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None):
+    """A delving (_delve), and where two enemies would meet through one way only, the same delving again with a second
+    way dug (delve_plan.second_doors) - up to three rounds, for past one narrow
+    place there may be the next. The build with the fewest such pairs is kept, and its own warnings."""
+    from companion.generation import delve_plan
+    kw = dict(symmetric=symmetric, start_angle=start_angle, variant=variant, free=free, funnels=funnels, teams=teams,
+              hub=hub, layout=layout)
+    said = []
+    t = _delve(profile, eco, starts, width, height, border, seed, warnings=said, **kw)
+    pairs = delve_plan.ways(t, starts, teams)
+    count = delve_plan.single_ways(pairs, teams)
+    doors, last = [], t
+    for _ in range(3):
+        more = delve_plan.second_doors(last, pairs, starts, teams, last.great_hall[0], 90.0, seed, doors) if count else []
+        if not more:
+            break
+        doors = doors + more
+        said2 = []
+        last = _delve(profile, eco, starts, width, height, border, seed, warnings=said2, doors=doors, **kw)
+        pairs = delve_plan.ways(last, starts, teams)
+        left = delve_plan.single_ways(pairs, teams)
+        if left < count:
+            t, count, said = last, left, said2
+    if warnings is not None:
+        warnings.extend(said)
+    return t
+
+
+def _delve(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
+           variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None, doors=()):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -830,7 +859,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
     PLANNED[0] = delving == 'dwarf'
     try:
         t = _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
-                   free, funnels, rng, delving, teams, hub)
+                   free, funnels, rng, delving, teams, hub, doors)
         t.base_layout = layout
         return t
     finally:
@@ -838,7 +867,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
 
 
 def _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings, free,
-           funnels, rng, delving, teams=None, hub=None):
+           funnels, rng, delving, teams=None, hub=None, doors=()):
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
     x = (xx - border) * CELL
@@ -1298,6 +1327,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                                               branches)
     delve_plan.back_doors(tunnels, chambers, starts, groups)    # a team cavern's ways out not all from one corner
     tunnels[:] = [tn for tn in tunnels if tn is not None]
+    tunnels += [(line, max(270.0, tunnel_w)) for line in doors]          # (second doors: build)
     masonry = None
     if delving == 'dwarf':
         # A dwarf delving is laid out on the grid of the game's own masonry (dwarf_halls)
@@ -1464,7 +1494,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                         axis=0) for b_ in (i_, j_)]
         across_ = np.abs((side_[0] - side_[1]) / 2 - .5 * bend_)
         cut_ = descent_cut if descent_cut is not None else great * 1.25 + DESCENT_SPINE_GAP
-        open_mask &= ~((along_ > cut_) & (across_ < DESCENT_SPINE * (1 + .2 * rough)))
+        spine_wall = (along_ > cut_) & (across_ < DESCENT_SPINE * (1 + .2 * rough))
+        open_mask &= ~spine_wall
     # Nothing dug that no one can reach (owner 2026-12-03: "unreachable rooms"): floor cut off from every base is
     # left as rock.
     from companion.generation.fastflood import flood
@@ -1950,6 +1981,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.bridges = [o[6] for o in bridge_objects]           # ramp end to ramp end (the preview draws these)
     t.deck = deck
     t.great_hall = (center, great)
+    t.spine = spine_wall if descent_top else None       # the wall between a descent's two sides (second_doors)
     t.hall_styles = hall_styles
     t.colonnades = colonnades
     t.dwarrowdelf = dwarrowdelf

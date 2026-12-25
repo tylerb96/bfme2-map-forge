@@ -1338,7 +1338,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # and teams can 'conquest' and build in to make taking areas of the map valuable")
         placed_sites = placed_sites + capturable_sites.cavern_outposts(
             m, t, t.expansion, width, height, border, accept,
-            held=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6990)
+            held=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6990,
+            sides=None if sym['sites'] < MIRROR or (teams and len(set(teams)) > 1)
+            else [k for k, size in enumerate(teams or [1] * player_count) for _ in range(size)])
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
@@ -1685,6 +1687,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     from companion.generation import flowmeasure
     team = () if below else ((t.form or {}).get('pocket') or {}).get('team') or ()
     lone = set(team) if len(team) == 1 else set()
+    if below:
+        from companion.generation import delve_plan
+        lone = delve_plan.lone_bases(teams)
     single = sum(flowmeasure.single_way(pr) and not (set(pr.get('pair') or ()) & lone) for pr in checks['flow'].get('pairs') or ())
     if single:
         score += .2 * min(single, 4)

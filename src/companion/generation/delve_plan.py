@@ -702,3 +702,121 @@ def back_doors(out, chambers, starts, groups):
         to = min(targets, key=lambda p: math.dist(p, starts[base]))
         rng = random.Random(int(starts[base][0] * 7 + starts[base][1] * 13))
         out.append((_wander(starts[base], to, rng, 160.0), width))
+
+
+DOOR_CLEAR = 950.0      # a second door keeps this far from the way it is second to (DOORS_APART, middle to middle)
+DOOR_ROCK = 3000.0      # ...and is dug through at most this much rock
+DOOR_LONG = 3.0         # ...on a way round at most this much longer than the straight line
+
+
+def lone_bases(teams):
+    """A lone player facing bigger teams keeps one door: it's what makes their ground worth holding (the rule a lone
+    player's pocket has above ground, terrain._second_ways)."""
+    if not teams or len(set(teams)) < 2 or max(teams) < 3:
+        return set()
+    return {g[0] for g in team_groups(teams, sum(teams)) if len(g) == 1}
+
+
+def second_doors(t, pairs, starts, teams, center, wander, seed, dug=()):
+    """Two neighbouring enemies who meet through one way only (flowmeasure.single_way) get a second one, well clear of
+    the first: 162 of 1,092 such pairs underground had a single way in the 0.9.9.9 stress test, a gate or a tunnel mouth
+    both armies had to use. Read from the finished rock, because it's what is cut after the plan - a chasm across a
+    passage, a lake, a side room walled off - that leaves one way of the three planned (`pairs`: ways()). The cheapest way round goes
+    through rooms and passages already there and digs only what's missing; it never crosses water or the wall that
+    keeps a descent's sides apart. Where the bases stand on a turned pattern every share gets its copy.
+    Returns the lines to dig (underground.build plans the delving again with them), none where nothing is wrong."""
+    import random
+    from companion.generation import flowmeasure
+    from companion.generation.terrain import CELL
+    from companion.generation.underground import _wander
+    C = flowmeasure.FLOW
+    cost, water, k = flowmeasure.grids(t)
+    h, w = cost.shape
+    lone = lone_bases(teams)
+    cells = [(r / k, c / k) for r, c in (t.cell(px, py) for px, py in starts)]
+
+    def world(r, c):
+        return ((c + .5) * k - t.border) * CELL, ((r + .5) * k - t.border) * CELL
+    yy, xx = np.mgrid[0:h, 0:w]
+    rim = t.border / k
+    edge = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)) - rim
+    keep = getattr(t, 'spine', None)
+    wall = flowmeasure._pool(keep.astype(float), k) > .1 if keep is not None else np.zeros(cost.shape, bool)
+    rng = random.Random(seed + 9460 + len(dug))
+    new, cuts = [], []
+    for p in pairs:
+        i, j = p['pair']
+        if not flowmeasure.single_way(p) or not p.get('cut') or {i, j} & lone:
+            continue
+        way = [q for q in p['cut'] if cost[q] > .2]
+        mid = (sum(r for r, _ in way) / max(1, len(way)), sum(c for _, c in way) / max(1, len(way)))
+        if not way or any(math.dist(mid, m) * C < DOOR_CLEAR for m in cuts):
+            continue                                   # the same way in as a pair given its door already
+        cuts.append(mid)
+        shut = np.zeros(cost.shape, bool)
+        for r, c in way:                               # the way in, and all round it
+            shut |= np.hypot(yy - r, xx - c) * C < DOOR_CLEAR
+        for q in (i, j):
+            shut &= np.hypot(yy - cells[q][0], xx - cells[q][1]) * C > flowmeasure.YARD
+        rock = cost <= .75
+        step = np.where(rock, 5.0, 1.0)
+        for q in range(len(cells)):                    # not through another base's yard
+            if q not in (i, j):
+                step[np.hypot(yy - cells[q][0], xx - cells[q][1]) * C < 450] += 6.0
+        step[shut | wall | (rock & ((edge * C < 400) | (water > .3)))] = np.inf
+        path = _astar(step, *(tuple(int(v) for v in cells[q]) for q in (i, j)))
+        if path is None or len(path) * C > DOOR_LONG * math.dist(starts[i], starts[j]) + 1500:
+            continue
+        solid = [bool(rock[q]) for q in path]
+        if sum(solid) * C > DOOR_ROCK:
+            continue
+        e = 0
+        while e < len(path):                           # each stretch of rock on the way: a passage, floor to floor
+            f = e
+            while f < len(path) and solid[f]:
+                f += 1
+            if f > e:
+                pts = [world(*q) for q in [path[max(0, e - 2)]] + path[e:f][2:-2:5] + [path[min(len(path) - 1, f + 1)]]]
+                new.append(_wander(pts[0], pts[-1], rng, wander * .5) if len(pts) == 2 else _smooth(pts))
+            e = f + 1
+    out = []
+    for line in new:
+        for ang in _turns(starts, center):
+            ca, sa = math.cos(ang), math.sin(ang)
+            out.append([(center[0] + (px - center[0]) * ca - (py - center[1]) * sa,
+                         center[1] + (px - center[0]) * sa + (py - center[1]) * ca) for px, py in line])
+    return out
+
+
+def ways(t, starts, teams):
+    """The ways between neighbouring enemies in a finished delving (flowmeasure's pairs, each with its cut)."""
+    from companion.generation import flowmeasure
+    cost, water, k = flowmeasure.grids(t)
+    cells = [(r / k, c / k) for r, c in (t.cell(px, py) for px, py in starts)]
+    return flowmeasure.measure_grid(cost, water, cells, starts, flowmeasure.team_ids(len(starts), teams), keep_cut=True)
+
+
+def single_ways(pairs, teams):
+    """How many pairs of neighbouring enemies have one way only between them."""
+    from companion.generation import flowmeasure
+    lone = lone_bases(teams)
+    return sum(flowmeasure.single_way(p) and not set(p['pair']) & lone for p in pairs)
+
+
+def _smooth(pts):
+    from companion.generation.underground import chaikin
+    return chaikin(pts, 2)
+
+
+def _turns(starts, center):
+    """The turns about the middle that carry every base onto a base (0 always; more on a Mirror ring)."""
+    out = [0.0]
+    a0 = math.atan2(starts[0][1] - center[1], starts[0][0] - center[0])
+    for s in starts[1:]:
+        ang = math.atan2(s[1] - center[1], s[0] - center[0]) - a0
+        ca, sa = math.cos(ang), math.sin(ang)
+        if all(min(math.dist((center[0] + (x - center[0]) * ca - (y - center[1]) * sa,
+                              center[1] + (x - center[0]) * sa + (y - center[1]) * ca), q) for q in starts) < 40
+               for x, y in starts):
+            out.append(ang)
+    return out

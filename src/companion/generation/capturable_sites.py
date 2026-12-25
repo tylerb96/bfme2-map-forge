@@ -238,12 +238,20 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
     return placed
 
 
-def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=None):
+def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=None, sides=None):
     """An Outpost in each underground expansion cavern (underground.expansion_caverns) that holds no lair or site
-    yet - each one ground worth taking. Returns [(kind, x, y, base), ...]."""
+    yet - each one ground worth taking. `sides` (a Mirror map: each base's side): no side gets more than another - a
+    lair in one side's cavern gave the other an Outpost more (17 mirrored team maps of the 0.9.9.9 stress test).
+    Returns [(kind, x, y, base), ...]."""
     placed = []
+    each = None
+    if sides is not None:
+        free = [sides[i] for (c, r, i) in caverns if not any(math.dist(q, c) < r for q in held)]
+        each = min(free.count(s) for s in set(sides))
     for k, ((cx, cy), r, i) in enumerate(caverns):
         if any(math.dist((x, y), (cx, cy)) < r for x, y in list(held) + [(x, y) for _, x, y, _ in placed]):
+            continue
+        if each is not None and sum(sides[j] == sides[i] for *_, j in placed) >= each:
             continue
 
         def inside(x, y, _c=(cx, cy), _r=r):
