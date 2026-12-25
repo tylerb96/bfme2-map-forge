@@ -750,17 +750,38 @@ def unevenness(t, template, x, y, angle, scale=1.0):
 def seat(t, template, x, y, angle, scale=1.0):
     """The height offset (0 or below) that sits `template` on the ground at (x, y), turned by `angle`: sunk until its
     low side meets the ground when a corner would hang more than HANG_OK. None when the ground under it is too
-    uneven for that (the high side would be buried past BURY_SHARE of its height). Pieces not in FOOTPRINT: 0."""
+    uneven for that (the high side would be buried past BURY_SHARE of its height), or when a building's foot would
+    stand in the water. Pieces not in FOOTPRINT: 0."""
     g = _ground(t, template, x, y, angle, scale)
     if g is None:
         return 0.0
     centre, low, high = g
     height = FOOTPRINT[template][4] * scale
+    if height > 30 and not template.startswith('LB') and wet_share(t, template, x, y, angle, scale) > WET_FOOT:
+        return None
     if centre - low <= HANG_OK:
         return 0.0
     if high - low > max(BURY_MIN, BURY_SHARE * height):
         return None
     return -round(float(centre - low), 1)
+
+
+WET_FOOT = .15      # more of a building's foot than this in the water: it doesn't stand there (Lake-town's stilt houses may)
+
+
+def wet_share(t, template, x, y, angle, scale=1.0):
+    """How much of the ground under the piece's box is water, 0-1, for a piece whose centre is dry (one set in the water
+    is there on purpose). Iron keeps stood with a tower in the sea: only their centres were looked at (g149, g1306,
+    visual survey, 2026-12-24)."""
+    import math
+    box = FOOTPRINT.get(template)
+    if box is None or t.water is None or t.water[t.cell(x, y)]:
+        return 0.0
+    x0, y0, x1, y1 = (v * scale for v in box[:4])
+    ca, sa = math.cos(angle), math.sin(angle)
+    wet = [bool(t.water[t.cell(x + ca * u - sa * v, y + sa * u + ca * v)])
+           for u in (x0 + (x1 - x0) * k / 4 for k in range(5)) for v in (y0 + (y1 - y0) * k / 4 for k in range(5))]
+    return sum(wet) / len(wet)
 
 
 def along(template, direction):

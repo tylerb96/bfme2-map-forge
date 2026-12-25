@@ -71,7 +71,7 @@ ECOLOGIES = {
                       track='LothlorienDirt01', rock='LothlorienDirt08', snow=None, cliff='CliffLothlorien02'),
         canopy=[['TreeLothlorien08', 'TreeLothlorien09', 'TreeLothlorien10'], ['TreeLothlorien09', 'TreeLothlorien11', 'TreeLothlorien08']],
         margin_trees=['TreeHarlindon02', 'TreeForlindon01', 'TreeForlindon02', 'TreeForlindon03'],
-        feature_trees=['TreeLothlorien01', 'TreeLothlorien02', 'TreeLothlorien12'],
+        feature_trees=['TreeLothlorien01', 'TreeLothlorien02'],
         edge_shrubs=['ForlindonShrub01', 'ForlindonShrub02', 'ForlindonShrub03', 'OptBushLG04', 'OptBushLG05'],
         under_shrubs=['ElvenWoodFlowerGrassOpt', 'ForlindonShrub02', 'OptBushLG07'],
         ground_cover=['Fern01', 'PTFlower05', 'PTFlower09', 'Fern01'],
@@ -173,7 +173,8 @@ ECOLOGIES = {
         margin_trees=['TreeEvergreen03b'],
         edge_shrubs=['SnowyShrub04', 'SnowyShrub05', 'OptBushLG06'], under_shrubs=['SnowyShrub01'],
         ground_cover=[], meadow=['OptGrass09', 'OptBushLG07', 'SnowyShrub05'], riparian=_RIPARIAN,
-        rocks_large=['SnowyRock08', 'SnowyRock14', 'SnowyRock04', 'IronHillsRockyOutcropping04', 'IronHillsRockyOutcropping03'],
+        # (the Iron Hills' outcrops are lilac: beside brown turf they looked spilled there - six on one map, 2026-12-24)
+        rocks_large=['SnowyRock08', 'SnowyRock14', 'SnowyRock04'],
         rocks_small=['SnowyRock02', 'SnowyRock07', 'SnowyRock17', 'DarkRockGrey02'],
         deadwood=['TreeSnowyDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'Wolf'], remains=_REMAINS,
         forest_cover=0.1, tree_gap=(40.0, 80.0), rockiness=0.9, meadow_density=0.25, snowline=110.0),
@@ -210,18 +211,18 @@ ECOLOGIES = {
         critters=['Crow', 'Wolf'], remains=_REMAINS, forest_cover=.18, tree_gap=(44.0, 88.0), rockiness=.45,
         meadow_density=.6),
     'erebor': Ecology(
-        textures=dict(bed='RocksMud05', shore='DirtErebor01', grass='GrassErebor03', grass_alt='GrassErebor06',
-                      grass_lush='GrassIronHills02', litter='GrassIronHills06', dirt='DirtErebor01', track='DirtHarlindon02',
+        textures=dict(bed='RocksMud05', shore='IthilienDirt12', grass='GrassErebor03', grass_alt='GrassErebor06',
+                      grass_lush='GrassIronHills02', litter='GrassIronHills06', dirt='DirtHarlindon02', track='DirtHarlindon02',
                       rock='RockErebor01', snow='SnowCaradhras06', cliff='CliffErebor03'),
         canopy=[['TreeIronHills01', 'TreeIronHills03', 'TreeIronHills04'], ['TreeEvergreen01b', 'TreeEvergreen02b']],
         margin_trees=['TreeIronHills02', 'TreeIronHillsDead01'], edge_shrubs=['SnowyShrub04', 'OptBushLG06', 'EttenmoorsShrub01'],
         under_shrubs=['SnowyShrub05'], ground_cover=[], meadow=['OptGrass09', 'OptBushLG07', 'EttenmoorsShrub02'],
-        riparian=_RIPARIAN, rocks_large=['IronHillsRockyOutcropping04', 'IronHillsRockyOutcropping03'] + _GENERIC_ROCKS_LARGE[:3],
+        riparian=_RIPARIAN, rocks_large=['IronHillsRockyOutcropping04'] + _GENERIC_ROCKS_LARGE[:4],
         rocks_small=_GENERIC_ROCKS_SMALL, deadwood=['TreeIronHillsDeadLog01', 'TreeSpruceStump'], critters=['Crow', 'ElkMale'],
         remains=_REMAINS, forest_cover=.12, tree_gap=(40.0, 80.0), rockiness=.85, meadow_density=.35, snowline=210.0),
     'dale': Ecology(
         textures=dict(bed='RocksMud05', shore='IthilienDirt12', grass='GrassIronHills02', grass_alt='GrassHarlindon01',
-                      grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon10', track='DirtHarlindon02',
+                      grass_lush='GrassHarlindon06', litter='GrassHarlindon07', dirt='DirtHarlindon02', track='DirtHarlindon02',
                       rock='RockErebor01', snow=None, cliff='CliffIronHills10'),
         canopy=[['TreeIronHills01', 'TreeIronHills03'], _GENERIC_TREES_DECIDUOUS[:3]], margin_trees=['TreeIronHills04', 'PTree09_Med'],
         edge_shrubs=['OptBushLG06', 'OptBushLG07', 'ForlindonShrub01'], under_shrubs=['OptBushLG03'], ground_cover=['Fern01'],
@@ -259,7 +260,7 @@ _LIST_FIELDS = ('margin_trees', 'feature_trees', 'edge_shrubs', 'under_shrubs', 
 # survey, 2026-12-24). Only dead trees come into it from outside.
 DEAD_LANDS = {'mordor'}
 _LIFELESS = re.compile(r'Dead|Burnt|Charred|Rock|Bone|Skel|Stump|Mordor|Morgul', re.I)
-HOME_ONLY = {'TreeShire02', 'TreeLothlorien01', 'TreeLothlorien02', 'TreeLothlorien12', 'OldForestRock02', 'OldForestRock05', 'OldForestRock15'}
+HOME_ONLY = {'TreeShire02', 'TreeLothlorien01', 'TreeLothlorien02', 'OldForestRock02', 'OldForestRock05', 'OldForestRock15'}
 _NUMBER_FIELDS = ('forest_cover', 'rockiness', 'meadow_density', 'stream_bias')
 
 

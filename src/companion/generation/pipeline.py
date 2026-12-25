@@ -1260,6 +1260,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     placed_lairs = placed_lairs + [(kind, lx, ly, near)]
             else:
                 kind = site_one if fair_islets else prng.choices(kinds, weights=weights)[0]
+                if any(math.dist((ix, iy), (x, y)) < 1.5 * ir for _, x, y, *_ in placed_sites):
+                    continue                    # a site already took this islet: two would stand wall to wall
                 neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
                 placed_sites = placed_sites + [(kind, ix, iy, near)]
     # Special areas (generation/special_areas.py, roadmap 0.9.8-1): a signal fire to the high ground near it (below
@@ -1387,8 +1389,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         from companion.generation import signatures
         signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
                                  amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
-                                 want=options.signature)
+                                 want=options.signature, fields=field_mask)
         objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        t.signature_places = [(x, y, r) for _, _, x, y, r in signs]
         if signs:
             feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]
 

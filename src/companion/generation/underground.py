@@ -41,6 +41,8 @@ from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample,
 # 200-350 and are black at the bottom.
 FLOOR = 500.0
 WALL_HEIGHT = 70.0
+WALL_FOOT = 40.0      # rock this little above the floor beside it is a wall's foot, not solid rock
+SLIVER = 32.0        # rock nowhere this deep is no wall: dug away
 ABYSS_DEPTH = 300.0
 THIN_WATER = 60.0          # a bridge whose water doesn't reach this far past its sides, along most of it, spans a slot
 RIFT_DEPTH = 450.0         # a Dwarrowdelf's rift
@@ -1403,6 +1405,17 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     if reached.any():
         open_mask &= reached
 
+    # Rock too thin to stand as a wall is dug away: a sliver left between two ways rises only a step or two (the walls
+    # climb over 45, below) yet was painted as solid rock, so it lay on the floor like a black hole (g873, visual
+    # survey 2026-12-24). Walls the dwarves cut are thin on purpose and stay.
+    depth_into_rock = distance_to(open_mask) * CELL
+    heart = depth_into_rock >= SLIVER
+    if heart.any():
+        thin = ~open_mask & (distance_to(heart) * CELL > SLIVER + 5)
+        if delving == 'dwarf':
+            thin &= raw_near & (~squared if masonry else True)
+        open_mask |= thin
+
     # Heights: floor with a little texture, walls rising steeply to the rock mass.
     depth_into_rock = distance_to(open_mask) * CELL
     crown = fbm(x, y, scale=700, seed=seed + 940, octaves=3)
@@ -2033,7 +2046,13 @@ def palette(eco, kind=None, seed=0):
 def paint_labels(t, eco, seed):
     """Floor, paving, worn tunnel floors, rough rock, walls and the abyss."""
     ri = eco.role_index
-    mid = fbm(t.x, t.y, scale=300, seed=seed + 980, octaves=3)
+    px, py = t.x, t.y
+    if getattr(t, 'delving', None) != 'dwarf':
+        # A wild cave's floor changes in crooked patches: plain noise keeps to its grid, and left squares of dark ground
+        # with straight sides and corners, right only in a dwarf hall (visual survey, 2026-12-24).
+        px = t.x + 130 * fbm(t.x, t.y, scale=210, seed=seed + 984, octaves=3)
+        py = t.y + 130 * fbm(t.x, t.y, scale=210, seed=seed + 985, octaves=3)
+    mid = fbm(px, py, scale=300, seed=seed + 980, octaves=3)
     fine = fbm(t.x, t.y, scale=80, seed=seed + 981, octaves=2)
     labels = np.full(t.z.shape, ri['grass'], np.int32)
     labels[mid > .15] = ri['grass_alt']
@@ -2065,6 +2084,11 @@ def paint_labels(t, eco, seed):
             .75 + .1 * fine if worn is None else .45 + .4 * mid + .35 * worn)
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
     labels[t.rock] = ri['rock']
+    if not getattr(t, 'masonry', None):
+        # The foot of a rough wall rises gently for a step or two before it's steep enough to be cliff: bare rock, not
+        # the black of solid rock (a ragged black rim ran along every cave wall: visual survey, 2026-12-24)
+        floor = _spread(np.where(t.rock, np.inf, t.z), np.minimum)
+        labels[t.rock & (np.abs(t.z - np.where(np.isfinite(floor), floor, 1e9)) < WALL_FOOT)] = ri['cliff']
     labels[t.slope > .8] = ri['cliff']
     labels[t.abyss & ((t.slope <= .8) | (t.z < FLOOR - DARK_BELOW))] = ri['snow']   # the abyss: black from part way down
     if t.water_level is not None:
@@ -2149,20 +2173,23 @@ WALL_RISE = 25.0        # rock that stands this much above the lowest ground wit
 WALL_LOOK = 5           # (cells)
 
 
+def _spread(a, pick, steps=None):
+    """Each cell's `pick` (np.minimum, np.maximum) of the values within `steps` cells (WALL_LOOK)."""
+    for _ in range(steps or WALL_LOOK):
+        nxt = a.copy()
+        nxt[1:] = pick(nxt[1:], a[:-1]); nxt[:-1] = pick(nxt[:-1], a[1:])
+        nxt[:, 1:] = pick(nxt[:, 1:], a[:, :-1]); nxt[:, :-1] = pick(nxt[:, :-1], a[:, 1:])
+        a = nxt
+    return a
+
+
 def _raised_rock(t):
     """t.rock where the rock within WALL_LOOK cells rises at least WALL_RISE above the open floor within WALL_LOOK
     cells (a wall, a pillar) - not where it falls away below the floor (a chasm, the abyss). Kept on t."""
     raised = t.__dict__.get('_raised_rock')
     if raised is None:
-        def spread(a, pick):
-            for _ in range(WALL_LOOK):
-                nxt = a.copy()
-                nxt[1:] = pick(nxt[1:], a[:-1]); nxt[:-1] = pick(nxt[:-1], a[1:])
-                nxt[:, 1:] = pick(nxt[:, 1:], a[:, :-1]); nxt[:, :-1] = pick(nxt[:, :-1], a[:, 1:])
-                a = nxt
-            return a
-        rock_top = spread(np.where(t.rock, t.z, -np.inf), np.maximum)
-        floor = spread(np.where(t.rock, np.inf, t.z), np.minimum)
+        rock_top = _spread(np.where(t.rock, t.z, -np.inf), np.maximum)
+        floor = _spread(np.where(t.rock, np.inf, t.z), np.minimum)
         raised = t.rock & (rock_top > floor + WALL_RISE)
         t._raised_rock = raised
     return raised
@@ -2438,6 +2465,8 @@ def decorate(m, t, objectives, seed):
             a = rng.random() * math.tau
             put('tower', gx + great_r * .55 * math.cos(a), gy + great_r * .55 * math.sin(a), 'GoblinTower', radius=80)
 
+    if delving in ('goblin', 'natural'):
+        counts.update(cave_places(t, b, objectives, seed, delving))
     counts['webs'] = spider_webs(m, t, rng)
     # Fallen rock and rubble along the walls (fungus only if a kit ever has a real cave fungus).
     wall_band = (~t.rock) & (distance_to(t.rock) * CELL < 90) & (t.start_dist > 700) & (t.corridor_dist > 120)
@@ -2453,6 +2482,101 @@ def decorate(m, t, objectives, seed):
                 put('rubble', px, py, 'WallRubble', radius=25, max_slope=.9)
             elif choice < .78:
                 put('fungus', px, py, 'CaveFungus', radius=20, max_slope=.9)
+    return counts
+
+
+# kind -> odds by delving (goblin, natural)
+CAVE_PLACES = {'pillars': (.6, 1.3), 'beast': (.6, .9), 'diggings': (1.0, .7), 'lost camp': (.4, .8), 'graves': (.4, .5),
+               'warren': (1.4, .4)}
+PLACE_APART = 1000.0      # from one to the next
+PLACE_ROOM = 130.0        # the floor each needs, clear of the ways, rock, water, farms and sites
+
+
+def cave_places(t, b, objectives, seed, delving):
+    """Things to come across on the open floors between the rooms of a wild cave: a grove of stalagmites, a great beast's
+    bones, old diggings, a camp nobody came back to, forgotten graves, a goblin warren. Only the rooms' middles and the
+    walls' feet were dressed, and the caves were by far the barest maps of the visual survey (2.4 of 5 against 3.9 on
+    the surface, 2026-12-24). To the side of the ways and clear of bases, farms and sites; scenery only."""
+    from companion.biomes.ecology import _installed
+    from companion.generation import camps
+    from companion.generation.features import _ring_walk
+    rng = random.Random(seed + 9850)
+    shut = b.blocked | t.water | t.abyss | (t.corridor_dist < 70) | (t.slope > .35)
+    for x0, y0, r in objectives:
+        (rs, cs), d = t.window(x0, y0, max(r, 260.0))
+        shut[rs, cs] |= d < max(r, 260.0)
+    room = distance_to(shut) * CELL
+    rows, cols = np.nonzero((room > PLACE_ROOM) & (t.start_dist > 950))
+    if not len(rows):
+        return {}
+    deck, spots, counts = [], [], {}
+    odds = {k: w[0 if delving == 'goblin' else 1] for k, w in CAVE_PLACES.items()}
+    most = rng.randint(4, 6) + len(t.starts) // 2
+
+    def some(names):
+        names = _installed(names)
+        return rng.choice(names) if names else None
+
+    def strew(names, n, lo, hi, x, y, radius, scale=(1.0, 1.0)):
+        return sum(bool(b.put(some(names), x + d * math.cos(a), y + d * math.sin(a), 'CavePlace', radius=radius,
+                              scale=rng.uniform(*scale) if scale != (1.0, 1.0) else None))
+                   for a, d in ((rng.random() * math.tau, rng.uniform(lo, hi)) for _ in range(n)))
+
+    for k in rng.sample(range(len(rows)), min(len(rows), 500)):
+        if len(spots) >= most:
+            break
+        x, y = float(t.x[rows[k], cols[k]]), float(t.y[rows[k], cols[k]])
+        if any(math.dist((x, y), q) < PLACE_APART for q in spots):
+            continue
+        if not deck:                    # every kind comes up once, likelier ones sooner, before any comes twice
+            deck = sorted(odds, key=lambda n: rng.random() ** (1 / odds[n]))
+        kind = deck.pop()
+        size = min(1.35, float(room[rows[k], cols[k]]) / 150.0)
+        if kind == 'pillars':
+            ok = b.put(some(['RockColumn01', 'RockColumn03', 'RockColumn07']), x, y, 'CavePlace', radius=36,
+                       scale=rng.uniform(1.0, 1.35))
+            strew(['RockColumn01', 'RockColumn03', 'RockColumn07', 'RockColumn09'], rng.randint(9, 16), 70, 175 * size, x, y,
+                  31, (.35, .95))
+            strew(['DarkRockGrey05', 'DarkRockGrey16', 'DarkRockGrey18'], 5, 50, 190 * size, x, y, 14)
+        elif kind == 'beast':
+            ok = b.put(some(['DragonBones']), x, y, 'CavePlace', radius=60, scale=rng.uniform(1.3, 1.9))
+            strew(['GiantSkull01', 'GiantSkull02'], rng.randint(1, 3), 90, 170, x, y, 24, (1.6, 2.6))
+            strew(['Bones01', 'Bones02', 'Bones04', 'Bones07', 'Skeleton'], rng.randint(6, 10), 60, 190, x, y, 14)
+        elif kind == 'diggings':
+            works = ['IsengardScaffolding01', 'IsengardScaffolding03', 'IsengardScaffolding05', 'IsengardScaffolding08']
+            a = rng.random() * math.tau
+            ok = b.put(some(works), x, y, 'CavePlace', radius=34, angle=a)
+            for side in rng.sample((-1, 1), rng.randint(1, 2)):       # the works in one line, as along a seam
+                b.put(some(works), x + side * 85 * math.cos(a), y + side * 85 * math.sin(a), 'CavePlace', radius=34, angle=a)
+            strew(['DarkRockGrey05', 'DarkRockGrey16', 'BlueMtnRubble', 'BlueMtnRubble2'], 5, 50, 130, x, y, 16)
+            strew(['EreborCart01', 'EreborCart03'], rng.randint(1, 3), 70, 150, x, y, 22)
+            strew(['TimberPile01', 'Beams', 'LogBlock01'], rng.randint(3, 5), 50, 150, x, y, 14)
+            strew(['GenericTorch2'], rng.randint(1, 3), 60, 130, x, y, 12)
+        elif kind == 'lost camp':
+            front = min((k_ * math.tau / 12 for k_ in range(12)),
+                        key=lambda a: t.corridor_dist[t.cell(x + 160 * math.cos(a), y + 160 * math.sin(a))])
+            ok = camps.pitch(b, rng, rng.choice((camps.HUNTERS, camps.TRAVELLERS, camps.DWARVES)), x, y, front, _ring_walk,
+                             layer='CavePlace')
+            strew(['Skeleton', 'Bones04'], rng.randint(3, 6), 40, 150, x, y, 12)       # none of them left
+        elif kind == 'graves':
+            a = rng.random() * math.tau
+            ok = b.put(some(['HarlindonRuin08']), x, y, 'CavePlace', radius=36, angle=a)
+            for i in range(-1, 2):
+                for side in (-1, 1):
+                    if rng.random() < .85:
+                        along, out = i * 82, side * 95
+                        b.put(some(['TombColumn01', 'TombColumn03', 'TombColumn04']), x + along * math.cos(a) - out * math.sin(a),
+                              y + along * math.sin(a) + out * math.cos(a), 'CavePlace', radius=16, angle=a, scale=1.7)
+            strew(['Skeleton', 'Bones07', 'BlueMtnRubble'], 4, 60, 170, x, y, 14)
+        else:
+            front = rng.random() * math.tau
+            ok = camps.pitch(b, rng, camps.GOBLINS, x, y, front, _ring_walk, layer='CavePlace')
+            strew(['Bones01', 'Bones04', 'Skeleton'], rng.randint(3, 5), 60, 170, x, y, 12)
+            strew(['GenericTorch2'], 3, 90, 160, x, y, 12)
+        if ok:
+            spots.append((x, y))
+            counts[f'cave_{kind}'] = counts.get(f'cave_{kind}', 0) + 1
+    t.cave_places = spots
     return counts
 
 

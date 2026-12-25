@@ -1150,6 +1150,47 @@ def _walkable_roads(t, lines, walk, pieces=False):
     return out
 
 
+BRIDGE_REACH = 220.0    # a road that crosses the water within this of a bridge goes over the bridge
+BRIDGE_RUN_UP = 50.0    # and comes to it straight for this far
+
+
+def _over_bridges(t, lines, walk):
+    """Roads that cross where a bridge stands go over it, ramp to ramp. Tidying the roads could pull one aside to the
+    ford next to the bridge: its paving ran on into the river there, a stub beside the deck (g2597, 2026-12-24)."""
+    out = []
+    for line in lines:
+        for a, b in getattr(t, 'bridges', None) or ():
+            span = math.dist(a, b)
+            if span < 1:
+                continue
+            ux, uy = (b[0] - a[0]) / span, (b[1] - a[1]) / span
+            pts = resample(line, 10.0)
+            along = [(x - a[0]) * ux + (y - a[1]) * uy for x, y in pts]
+            side = [abs((y - a[1]) * ux - (x - a[0]) * uy) for x, y in pts]
+            near = [-BRIDGE_RUN_UP < u < span + BRIDGE_RUN_UP and v < BRIDGE_REACH for u, v in zip(along, side)]
+            k = 0
+            while k < len(pts):
+                if not near[k]:
+                    k += 1
+                    continue
+                e = k
+                while e < len(pts) and near[e]:
+                    e += 1
+                first, last = along[k], along[e - 1]
+                if k and e < len(pts) and min(first, last) < span * .15 and max(first, last) > span * .85:
+                    on, off, d = (a, b, 1) if first < last else (b, a, -1)
+                    before = (on[0] - d * ux * BRIDGE_RUN_UP, on[1] - d * uy * BRIDGE_RUN_UP)
+                    after = (off[0] + d * ux * BRIDGE_RUN_UP, off[1] + d * uy * BRIDGE_RUN_UP)
+                    i, j = max(k - 4, 0), min(e + 3, len(pts) - 1)
+                    way = chaikin([pts[i], before, on], 2) + chaikin([off, after, pts[j]], 2)
+                    if all(walk[t.cell(*q)] for q in resample(way, 10.0)):
+                        line = pts[:i] + way + pts[j + 1:]
+                    break
+                k = e
+        out.append(line)
+    return out
+
+
 def distance_to_blocked(walk):
     """Cells to the nearest ground no army can walk."""
     from mapworkshop.mapkit.relief import distance_to
@@ -1187,6 +1228,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
                             pieces=True)
     if use_road:
         lines = _eased(lines, lambda q: bool(walk[t.cell(*q)]))
+    lines = _over_bridges(t, lines, walk)
     t.paint_track = None
     t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
     if lines or mode == 'auto':
@@ -1229,6 +1271,9 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
         wander = fbm(nx[::S, ::S], ny[::S, ::S], scale=650, seed=seed + 761, octaves=2)
         cost = cost + 4.0 * (wander + 1) ** 2
+        # and round a signature place, not through it (a village's track ran through its ring of stones: g2147, 2026-12-24)
+        for sx, sy, reach in getattr(t, 'signature_places', ()):
+            cost = cost + 60.0 * (np.hypot(t.x[::S, ::S] - sx, t.y[::S, ::S] - sy) < reach * .95)
         route = (t.paint_track > .5)[::terrain_module.STRIDE, ::terrain_module.STRIDE]   # the drawn roads, not every route
         goals = set(map(tuple, np.argwhere(route)))
         spurs = []
@@ -1270,7 +1315,7 @@ LANDMARKS = {
     'rohan': (['OsgiliathStatue01'], ['OsgiliathRuin09', 'OsgiliathRubble01', 'Urn01']),
     'lothlorien': (['LothlorienStatue01', 'LothlorienStatue02'], ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11']),
     'mirkwood': (['DolGulTower2', 'DolGulTower'], ['HarlindonRuin09', 'HarlindonRuin10', 'Cocooned02']),
-    'fangorn': (['HarlindonRuin14', 'HarlindonRuin08'], ['HarlindonRuin09', 'HarlindonRuin11']),
+    'fangorn': (['HarlindonRuin14'], ['HarlindonRuin09', 'HarlindonRuin11']),
     'isengard': (['MBMMStatue1'], ['MinasMorgulRubble01', 'CartWreck', 'Skeleton']),
     'mordor': (['DolGulTower3', 'MBMMStatue1'], ['MinasMorgulRubble01', 'MinasMorgulRubble02', 'Skeleton', 'DragonBones']),
     'moria': (['DurinsTower01', 'SnowyStatue01'], ['DwarvishRuinSnow05', 'DwarvishRuinSnow07']),
@@ -1339,7 +1384,7 @@ def landmark(m, t, eco_shares, blocked, seed, objectives):
     if court:                                # its court's walls, meeting at the corners, not a length standing alone
         _fallen_house(rng, b, x, y, court, angle, room=rng.uniform(70, 110), layer='Landmark')
         accents = [q for q in accents if q not in court]
-    elif rng.random() < .85:                 # (a statue stood on a bare hilltop with nothing round it: survey, 2026-12-24)
+    if b.count < 4:                          # (where no wall found room too: a statue stood alone in a field, g2807)
         urns = [q for q in accents or () if q.startswith('Urn')]
         box = asset_rules.FOOTPRINT.get(piece, (-30, -30, 30, 30, 0))
         t.flatten_pad(x, y, 150, 270)

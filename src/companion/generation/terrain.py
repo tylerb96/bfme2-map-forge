@@ -1073,6 +1073,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             form['pocket']['causeways'] = fords
             t.refresh()
             t.rock &= t.z > t.water_level + 1.0
+    form['opened'] = open_worn_rock(t)
 
     _tick(0.82)
     # 5. Corridors --------------------------------------------------------------------
@@ -1163,6 +1164,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     form['sheer'] = lean_walls(t)
     _ease(t)
     t.refresh()
+    form['opened'] += open_worn_rock(t)
     return t
 
 
@@ -1176,6 +1178,37 @@ HEIGHT_SOFT = 90.0        # it rises at most this much more, ever more gently (a
 HEIGHT_REACH = 900.0
 CAP_SMOOTH = 220.0        # the lowering is smoothed over this (world units): broad, so the relief of the tops stays
 FRAME_DEEP = 450.0        # this far from the ground armies reach, a mountain may stand to FRAME_KNEE
+
+
+WORN = .6          # rock gentler than this, open to the ground the armies walk on, is no rock any more
+
+
+def open_worn_rock(t):
+    """Take the impassable mark off rock that no longer has a face. A river's or a lake's valley, or a road's pass, wears
+    a rock mass down to a gentle slope, but the ground stayed marked as rock: open hillside to the eye that no army
+    could cross (visual survey, 2026-12-24: over 400 of such edge on 47% of 360 maps, up to a fifth of the dry land).
+    Whatever can be walked onto from open ground without meeting a face is opened; rock behind a face stays shut, and
+    so do an uneven-teams pocket's wall and a lowered mountain's flanks (cap_heights). Returns the cells opened."""
+    rock = getattr(t, 'rock', None)
+    if rock is None or not rock.any():
+        return 0
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    kept = np.zeros(rock.shape, bool)
+    for name in ('hard', 'sealed'):
+        if getattr(t, name, None) is not None:
+            kept |= getattr(t, name)
+    way = np.where(rock, (t.slope < WORN) & ~kept, t.slope < texturing.IMPASSABLE_SLOPE)     # (over water too: islands)
+    seeds = [t.cell(x, y) for x, y in t.starts]
+    seeds = [rc for rc in seeds if way[rc]]
+    if not seeds:
+        return 0
+    left = rock & ~flood(way, seeds)
+    # (scraps left standing in the opened ground - a cell here and there a little steeper - go with it)
+    left &= kept | (gaussian(left.astype(float), 2) > .35)
+    opened = int((rock & ~left).sum())
+    t.rock = left
+    return opened
 
 
 def cap_heights(t):

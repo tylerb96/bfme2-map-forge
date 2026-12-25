@@ -514,10 +514,11 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   bones in a wasteland (a dragon's bones only in dragon country). A landmark stands on level ground, never half
   buried in a slope, and never twice on one map; a hamlet's water mill stands on its water, a couple to a map at most. The famous places are very rare - most maps of their region never see one.
 - **Signature places.** Most maps have one place you'd remember them by, some two, never two alike: an elven retreat,
-  a great mallorn, the Shire's party tree, a ring of standing stones, an avenue of kings, Arnor's fallen gate, a
+  a great mallorn, the Shire's party tree, old standing stones, an avenue of kings, Arnor's fallen gate, a
   broken aqueduct, a forest of stone pillars, a field of great beasts' bones, goblin towers, a tower of the enemy, a
-  broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Each belongs to its own lands and
-  stands clear of the roads and bases. They are scenery: nothing in them fights or can be captured. With both
+  broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Most come in several forms - the stones may be a
+  dressed ring round an altar, a rough ring, a horseshoe or a long row - so the same kind of place seldom looks the
+  same twice. Each belongs to its own lands and stands clear of the roads, the bases and any other such place. They are scenery: nothing in them fights or can be captured. With both
   *Settlements* and *Ruins* at 0 there are none, unless **Signature places** is on *More*; *None* leaves them out.
 - **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
   masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground

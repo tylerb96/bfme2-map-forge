@@ -518,6 +518,13 @@ def _rugs(m, t, grid):
             for a, b in zip(q, q[1:] + q[:1]):
                 segment('EreborRoad01', a, b, ANGLED)
 
+    def room(at, half=190.0):
+        """Open floor for a medallion there, clear of the inlaid squares and of other carpets."""
+        u, v = grid.uv(*at)
+        return free(at) and all(floor_at(grid.xy(u + du * half, v + dv * half)) and
+                                free(grid.xy(u + du * half, v + dv * half))
+                                for du, dv in ((-1, 0), (0, -1), (1, 0), (0, 1)))
+
     (cx, cy), great = t.great_hall
     squares = [(s, BASE_FIELD) for s in t.starts] + [((cx, cy), great * GREAT_FIELD)]
     for at, half in squares:
@@ -529,22 +536,49 @@ def _rugs(m, t, grid):
         u, v = grid.uv(*p)
         return all(max(abs(u - a), abs(v - b)) > half for (a, b), half in squares) and \
             all(math.dist(p, q) > 260 for q in laid)
-    for line in sorted(t.corridors, key=len):
-        if rng.random() < .4:
-            continue
+    # Carpets meet round a medallion where one fits, whether one of them turns there or several come together: each kept
+    # away from the other as from a stranger's carpet, and left a bare gap at every corner (g65, 2026-12-24).
+    lines, nodes = [line for line in sorted(t.corridors, key=len) if rng.random() >= .4], []
+    for line in lines:
+        for p in line:
+            if not any(math.dist(p, q) < 60 for q, _ in nodes):
+                met = sum(any(math.dist(p, q) < 60 for q in other) for other in lines)
+                nodes.append((p, (met > 1 or p not in (line[0], line[-1])) and room(p)
+                              and all(math.dist(p, q) > 420 for q, ringed in nodes if ringed)))
+    strips = []
+    ringed = lambda p: any(fits for q, fits in nodes if math.dist(p, q) < 60)     # noqa: E731
+    for line in lines:
+        mine = []
         for a, b in zip(line, line[1:]):
+            full = math.dist(a, b)
+            trim_a, trim_b = (215.0 if ringed(q) else 0.0 if q in (line[0], line[-1]) else RUG_HALF for q in (a, b))
+            if full < trim_a + trim_b + 300:
+                continue
+            at = lambda d: (a[0] + (b[0] - a[0]) * d / full, a[1] + (b[1] - a[1]) * d / full)    # noqa: E731
+
+            def clear(p):
+                u, v = grid.uv(*p)
+                return all(max(abs(u - x), abs(v - y)) > half for (x, y), half in squares) and not any(
+                    math.dist(p, q) < 260 and not any(math.dist(p, e) < 300 and math.dist(q, e) < 330 for e in (a, b))
+                    for q in laid)
             before = len(encoded)
-            lay('EreborRug01', a, b, ALPHA_JOIN, 300.0, free)
+            lay('EreborRug01', at(trim_a), at(full - trim_b), ALPHA_JOIN, 300.0, clear)
             if len(encoded) > before:
-                n = max(1, int(math.dist(a, b) / 100))
-                laid += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
+                n = max(1, int(full / 100))
+                mine += [at(full * k / n) for k in range(n + 1)]
+                strips += [at(trim_a + (full - trim_a - trim_b) * k / n) for k in range(n + 1)]
+        laid += mine
+    for p, fits in nodes:
+        if fits and 200 < min((math.dist(p, q) for q in strips), default=0) < 320:       # (none across another's carpet)
+            medallion(p)
     for at in t.masonry['halls']:
-        if free(at) and rng.random() < .6:
+        if rng.random() < .6 and room(at) and all(math.dist(at, q) > 200 for q in strips):
             medallion(at)
     m.chunk('ObjectsList').data += b''.join(encoded)
     return made
 
 
+RUG_HALF = 45.0      # a carpet's half width
 BASE_FIELD, GREAT_FIELD = 430.0, .55       # half the inlaid square round a base; the great hall's, a share of its size
 
 

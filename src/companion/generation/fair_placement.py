@@ -180,6 +180,12 @@ def kind_gap(placed, n, groups=None):
                                          for k in kinds))
 
 
+def crowding(placed, apart):
+    """How many pairs of one kind stand nearer each other than `apart`."""
+    return sum(1 for i, (k, x, y, _) in enumerate(placed) for k2, x2, y2, _ in placed[:i]
+               if k == k2 and math.dist((x, y), (x2, y2)) < apart)
+
+
 def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_fn, get_objects, set_objects,
                          clear_from_starts=400, seed=None, fairness=85, tolerance=None, attempts=None,
                          avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False):
@@ -205,11 +211,13 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         result_objects = list(get_objects())
         # Rank attempts by how many items they placed first, then by fairness:
         # an attempt that drops most of the items is trivially "even" and
-        # must never beat one that places them all.
-        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, spread)
+        # must never beat one that places them all. Then the fewest twins side by side: judged on evenness alone, three
+        # signal fires stood in one clump and a well spaced attempt was thrown away (g685, 2026-12-24).
+        crowd = crowding(placed, apart) if apart else 0
+        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, crowd, spread)
         if best is None or rank < best[3]:
             best = (placed, report, result_objects, rank)
-        if spread <= tolerance and len(placed) == len(items) and (fairness < 70 or rank[1] == 0):
+        if spread <= tolerance and len(placed) == len(items) and not crowd and (fairness < 70 or rank[1] == 0):
             return placed, report
     set_objects(best[2])
     return best[0], best[1]

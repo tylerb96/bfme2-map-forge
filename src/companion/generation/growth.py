@@ -29,6 +29,8 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm
 from mapworkshop.mapkit.relief import distance_to
 
+from companion.generation.fastflood import scraps
+
 CELL = 10.0
 SLOPES = {'soft': .13, 'steep': .5, 'cliff': 1.3}   # a soft rise stays buildable (< .2)     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
 SLOPES_NOW = dict(SLOPES)                             # what this map's walls use (grow: no cliffs at Rock: None)
@@ -47,6 +49,7 @@ LEAN = {
     'lothlorien': {'sink': 1.3, 'swells': 1.3, 'cells': .6}, 'harad': {'raise': 1.6, 'cells': 1.5, 'swells': 1.3},
     'rhun': {'step': 1.3, 'raise': 1.2},
 }
+SCRAP = 2500                   # cells: a table or bank smaller than this is a stray lump (it stood as a round stone stump or a ringed bowl: g258, 2026-12-24)
 STRIDE = 8                     # the coarse grid features are routed on (80 units)
 
 
@@ -264,16 +267,18 @@ def step(land):
         return None
     level = rng.choices(list(levels), weights=[s + 1e-9 for s in scores])[0]
     mask = land.gaussian((land.zb > level).astype(float), 14) > .5
+    mask &= ~scraps(mask, SCRAP)
+    mask |= scraps(~mask, SCRAP)
     if mask.all() or not mask.any() or max(scores) <= 0:
         return None
     sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
-    edge = np.abs(sd) < 25
-    rr, cc = np.nonzero(edge[::8, ::8])
+    line = np.abs(sd) < 25                                 # (named `edge` it hid the frame distance below: no step ever showed, 2026-12-24)
+    rr, cc = np.nonzero(line[::8, ::8])
     spots = [land.world(r * 8, c * 8) for r, c in zip(rr, cc)]
     kind = land.edge_kind()
     h = rng.triangular(25, 95, 40)        # mostly low, now and then a tall bluff (designed maps: steps ~37-55)
     fade = smoothstep(500, 1100, edge)                     # the bluff dies away toward the frame
-    return wall(sd, h, kind, ramps_at(land, spots, rng.randint(2, 5))) * fade,         dict(kind='step', edge=kind, height=round(h))
+    return wall(sd, h, kind, ramps_at(land, spots, rng.randint(3, 6))) * fade,         dict(kind='step', edge=kind, height=round(h))
 
 
 def trench(land):
@@ -397,11 +402,19 @@ def cells(land):
     h1, h2 = lv[order[0]], lv[order[1]]
     kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
     rise = np.maximum(np.abs(h2 - h1), 1)
-    width = 1.5 * rise / np.where((rise >= 55) & (kind == 'steep'), SLOPES_NOW['cliff'], SLOPES_NOW[kind])
+    soft = SLOPES_NOW[kind] <= SLOPES['soft']
+    wall_ = SLOPES['cliff'] if soft else np.where((rise >= 55) & (kind == 'steep'), SLOPES_NOW['cliff'], SLOPES_NOW[kind])
+    blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(1.5 * rise / wall_, 1))
+    sharp = h2 + (h1 - h2) * blend
+    # A soft edge, and the ramps up a wall, are the finished ground smoothed out, further for a taller step: away from a
+    # wall that changes nothing. (Ramps drawn by widening the wall's own band acted deep inside the tables too, and jumped
+    # where a third table came near: half-height stumps and stone-rimmed bowls about the open ground - g258, 2026-12-24.)
     g = fbm(land.x, land.y, scale=rng.uniform(380, 600), seed=land.seed + 9352, octaves=2)
-    width = width + (1.5 * rise / RAMP_SLOPE - width) * smoothstep(.27, .33, g)   # a short change, no half-steep smear
-    blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(width, 1))
-    return h2 + (h1 - h2) * blend, dict(kind='cells', count=n, edge=kind)
+    ramp = np.ones(g.shape) if soft else smoothstep(.2, .4, g)
+    tall = np.clip(land.gaussian(rise, 10) / st, 1, 3)
+    eased = [land.gaussian(sharp, .4 * k * st / RAMP_SLOPE / CELL) for k in (1, 2, 3)]
+    gentle = np.where(tall < 2, eased[0] + (eased[1] - eased[0]) * (tall - 1), eased[1] + (eased[2] - eased[1]) * (tall - 2))
+    return sharp + (gentle - sharp) * ramp, dict(kind='cells', count=n, edge=kind)
 
 
 def swells(land):

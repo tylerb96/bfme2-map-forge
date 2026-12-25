@@ -87,6 +87,26 @@ def light_rain():
         weather.PRESETS['snow'], particles=dict(weather.PRESETS['snow']['particles'], spacing=42, point=(3, 10)))
 
 
+SUN_KEEPS = .8            # how much of its own colour a Mordor sun keeps
+SHADE = (1.15, 1.05, 1.3)  # and the tint of the shade under it: a little cool
+
+
+def softer_suns():
+    """Mordor's red and yellow suns, less of a colour filter. The toolkit's light the shade in the sun's own colour
+    too, so a whole map came out one red-brown and nothing stood out (survey, 2026-12-24). The sun keeps most of its
+    colour and the shade goes cool. Violet is left alone: its shade is what makes it violet."""
+    from mapworkshop.mapkit import weather
+    for name in ('ember', 'copper', 'blood', 'sulphur'):
+        sun = weather.SUNS[name]
+        if sun.get('softened'):
+            continue
+        *rgb, strength = sun['light']
+        pale, dim = max(rgb) * .86, sum(sun['fill']) / 3
+        weather.SUNS[name] = dict(
+            sun, softened=True, fill=tuple(round(dim * c, 3) for c in SHADE),
+            light=tuple(round(c + (pale - c) * (1 - SUN_KEEPS), 3) for c in rgb) + (strength,))
+
+
 def full_light(m):
     """Switch on the game's overbright light. Its shaders double the light only when this value is above 1; the blank
     map the toolkit starts from has 1.0, so until 2026-12-24 every map was lit at half strength: a clear day here (.60
@@ -104,6 +124,7 @@ def apply(m, t, mood):
     light_rain()
     if mood.startswith('sun:'):
         sun = mood[4:]
+        softer_suns()
         weather.apply_weather(m, 'clear')
         weather.apply_sun_to_map(m, sun)
         sky = weather.SUNS[sun].get('sky')

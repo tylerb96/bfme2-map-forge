@@ -34,6 +34,10 @@ LOW_BANK = 22.0      # a steep bank lower than this is a bank, not a cliff: bare
 SNOWY_ROCK = re.compile(r'^(Rock|Stone)Caradhras', re.I)     # stone with snow lying on it
 
 
+BANK_STEEP = .66      # a bank gentler than this, with no cliff within NEAR_CLIFF cells, keeps its turf
+NEAR_CLIFF = 9
+
+
 def _faces(z):
     """How steep each cell of ground is, by its own four corners. (The slope at a point is taken across it: on a sharp
     crest the two sides cancel and a sheer cell reads as flat.)"""
@@ -123,7 +127,15 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     labels[beside & ~way & (mid > .08) & (slope < .5)] = ri['dirt']
     labels[way] = ri['track']
 
-    labels[slope > .42 + .1 * fine] = ri['rock']
+    # Bare rock belongs to a cliff: its foot, its shoulders. A low bank with no cliff near it is turf, with earth and a
+    # little stone showing through; painted wholly in the cliff's rock it lay in the grass as a dark sausage or horseshoe
+    # (Fornost and the Ettenmoors, seen on three of eight sheets 2026-12-24).
+    bank = slope > .42 + .1 * fine
+    lone = bank & (slope < BANK_STEEP) & (_around(slope > CLIFF_SLOPE, NEAR_CLIFF) < 8)
+    labels[bank & ~lone] = ri['rock']
+    bare = .7 * mid + .6 * fine + .8 * (slope - .5)
+    labels[lone & (bare > .16)] = ri['dirt']
+    labels[lone & (bare > .4)] = ri['rock']
     if eco.snowline is not None:
         # Snow lies on peaks and ridges (high AND standing above their
         # surroundings or steep), in broken patches - not as white sheets
@@ -256,6 +268,10 @@ def _variants(eco, labels, x, y, seed):
         options = sorted(((share, tex) for tex, share in COMPANIONS.get(base, {}).items()
                           if texture_kind(tex) in kinds and tex.lower() in installed and close(tex)
                           and (role in ('cliff', 'rock') or tex not in BOLD_MARKS or base in BOLD_MARKS)), reverse=True)
+        if role not in ('cliff', 'rock') and any(tex not in BOLD_MARKS for _, tex in options):
+            # (a region whose own ground is bold took bold companions too: Erebor's grass laid Forlindon's squiggle
+            # over whole meadows, 2026-12-24 - now only where there is nothing plainer)
+            options = [(share, tex) for share, tex in options if tex not in BOLD_MARKS]
         vein = next((tex for _, tex in options if odd(tex)), None) if role == 'cliff' and seam else None
         options = ([(0.0, vein)] if vein else []) + [(share, tex) for share, tex in options if not odd(tex)]
         picks = []
@@ -316,6 +332,11 @@ def _marsh(t, eco, labels, palette, varied, x, y, seed):
     if not ground.any():
         return palette, varied
     roles = np.isin(labels, [ri[r] for r in MARSH_ROLES if r in ri])
+    # ...and down to the water: a pool's own bank is a little too steep to count as marsh, and kept the region's
+    # shore, a pale outline drawn round every puddle (g1388, 2026-12-24)
+    if 'shore' in ri:
+        bank = (labels == ri['shore']) & (gaussian(ground.astype(float), 2) > .12)
+        ground = ground | (bank if eco.snowline is None else bank & (t.z < eco.snowline - 40))
     where = ground & roles
     if where.sum() < 400:
         return palette, varied
