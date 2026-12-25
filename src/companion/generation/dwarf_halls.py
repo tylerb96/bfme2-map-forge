@@ -484,6 +484,7 @@ def _rugs(m, t, grid):
     from mapworkshop.mapkit.roads import ALPHA_JOIN, ANGLED, END, START
     rng = random.Random(t.masonry['seed'] + 9955)
     made, encoded = 0, []
+    t.rugs = []              # the carpets as laid [(from, to)]: nothing is strewn on them (underground.decorate)
 
     def floor_at(p):
         spots = [t.cell(p[0] + dx, p[1] + dy) for dx, dy in ((0, 0), (32, 0), (-32, 0), (0, 32), (0, -32))]
@@ -514,6 +515,8 @@ def _rugs(m, t, grid):
                 e += 1
             if ok[k] and math.dist(pts[k], pts[e]) >= least:
                 segment(name, pts[k], pts[e], option)
+                if name == 'EreborRug01':
+                    t.rugs.append((pts[k], pts[e]))
             k = e + 1
 
     def border(at, half):

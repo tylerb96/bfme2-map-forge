@@ -2513,6 +2513,11 @@ def decorate(m, t, objectives, seed):
             if _installed(['Amb_FireMoria1']):
                 add_object(m, 'Amb_FireMoria1', px, py, layer='AbyssFire')
         counts['AbyssFire'] = len(lit)
+    # The carpets stay clear from here on: rubble, carts and barricades lay on them (21 of 61 maps, 2026-12-25)
+    for a_, b_ in getattr(t, 'rugs', None) or ():
+        for p_ in resample([a_, b_], 30.0):
+            (rs, cs), d = t.window(*p_, 70)
+            blocked[rs, cs] |= d < 70
     # Arches where tunnels meet halls; torches along tunnels.
     for line in () if halls else t.corridors:            # (masoned halls have theirs on the walls: furnish)
         pts = resample(line, 90.0)

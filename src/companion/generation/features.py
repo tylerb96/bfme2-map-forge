@@ -936,7 +936,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             (rs, cs), d = t.window(kx, ky, 90)
             near = d < 90
             if near.any():
-                crowd = .3 if any(math.dist((kx, ky), q[1:3]) < 330 for q in places) else 0.0     # (carts lay against a ruin's wall: g589)
+                beside = min((math.dist((kx, ky), q[1:3]) for q in places), default=9e9)
+                crowd = 1.0 if beside < 220 else .3 if beside < 330 else 0.0     # (carts against a ruin's wall: g589; bones round a statue: g2729)
                 spots.append((crowd + float((blocked[rs, cs] | t.water[rs, cs] | (t.slope[rs, cs] > .45))[near].mean()), kx, ky))
         knots = []
         for shut, kx, ky in sorted(spots):
