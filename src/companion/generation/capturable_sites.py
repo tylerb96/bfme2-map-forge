@@ -255,7 +255,7 @@ def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=
             continue
 
         def inside(x, y, _c=(cx, cy), _r=r):
-            return math.dist((x, y), _c) < _r * .6 and accept(x, y)
+            return math.dist((x, y), _c) < _r * (.6 if sides is None else .3) and accept(x, y)     # (Mirror: twins stay twins)
         here, _ = place_sites_fair_retrying(
             m, [(cx, cy)], {'Outpost': 1}, width, height, border, rivers=(),
             lair_positions=list(held) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 43 * k,

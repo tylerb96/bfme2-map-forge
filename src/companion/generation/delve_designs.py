@@ -57,6 +57,7 @@ class Plan:
         self.rows, self.inlay = [], []          # lines of great columns; gold lines let into the floor
         self.lift = np.zeros(self.x.shape)      # how far the floor stands over the lowest
         self.raw = np.zeros(self.x.shape, bool)      # the part of the floor still being dug: rough rock, no masonry
+        self.fold = None          # a Mirror map's sides: whatever one gets, each gets (open_ground)
         self.digs = []            # the galleries' middles there (a mine's tracks run down them)
 
     # --- a mason's shapes ---
@@ -97,8 +98,15 @@ class Plan:
 
     def alike(self):
         """The ways of turning the drawing over that leave it as it was."""
-        return [s for s in (lambda a: a[::-1], lambda a: a[:, ::-1], lambda a: a[::-1, ::-1])
-                if (s(self.f) == self.f).mean() > .985]
+        return [s for s, _ in self._turns()]
+
+    def _turns(self):
+        """alike(), each with what it does to a point."""
+        E = self.E
+        every = ((lambda a: a[::-1], lambda z: (z[0], E - z[1])), (lambda a: a[:, ::-1], lambda z: (E - z[0], z[1])),
+                 (lambda a: a[::-1, ::-1], lambda z: (E - z[0], E - z[1])),
+                 (lambda a: np.rot90(a, 1), lambda z: (z[1], E - z[0])), (lambda a: np.rot90(a, 3), lambda z: (E - z[1], z[0])))
+        return [(s, f) for s, f in every if (s(self.f) == self.f).mean() > .985]
 
     def dig(self, rng, exact=False):
         """A mine still being worked beside the finished halls (owner 2026-12-25: "Doesn't always have to be all perfect"):
@@ -159,9 +167,7 @@ class Plan:
         for s in turns:
             new = new | s(new)
         if turns:                                              # (the other side's the same: tracks and rooms too)
-            E = self.E
-            flips = [f for f, s in ((lambda z: (z[0], E - z[1]), lambda q_: q_[::-1]), (lambda z: (E - z[0], z[1]), lambda q_: q_[:, ::-1]),
-                                    (lambda z: (E - z[0], E - z[1]), lambda q_: q_[::-1, ::-1])) if (s(self.f) == self.f).mean() > .985]
+            flips = [f for _, f in self._turns()]
             self.digs += [[f(z) for z in line] for f in flips for line in digs]
             self.rooms += [(*f(r_[:2]), *r_[2:]) for f in flips for r_ in rooms]
         self.raw |= new & ~self.f
@@ -416,15 +422,27 @@ class Plan:
         room = distance_to(~self._crossable()) * R
         far = np.min([np.hypot(self.x - u, self.y - v) for u, v in self.starts], axis=0)
         room = np.where(far > 1350, room, 0)
-        out = []
-        while len(out) < most:
+        out, twins = [], []
+        if self.fold:
+            turns = [f for _, f in self._turns()]
+            home = lambda z: min(range(len(self.starts)), key=lambda i: math.dist(z, self.starts[i]))        # noqa: E731
+            fits = [f for f in turns if all(math.dist(f(z), self.starts[home(f(z))]) < 160 and home(f(z)) != i
+                                            for i, z in enumerate(self.starts))]
+            side = len(self.starts) // self.fold
+            fits = [f for f in fits if all(home(f(z)) // side != i // side for i, z in enumerate(self.starts))]
+            twins = fits[-3:] if self.fold == 4 else fits[:1]
+        while len(out) + len(twins) < most:
             r, c = np.unravel_index(int(np.argmax(room)), room.shape)
             wide = float(room[r, c])
             if wide < 330:
                 break
-            at = (float(self.x[r, c]), float(self.y[r, c]))
-            out.append((at, min(wide, 750.0), min(range(len(self.starts)), key=lambda i: math.dist(at, self.starts[i]))))
-            room = np.where(np.hypot(self.x - at[0], self.y - at[1]) > 1300, room, 0)
+            here = (float(self.x[r, c]), float(self.y[r, c]))
+            every = [here] + [f(here) for f in twins]
+            apart = min([math.dist(a, b) for i, a in enumerate(every) for b in every[:i]] or [1e9])
+            for at in every:
+                if apart > 1100:                 # (ground on the line between the sides is no one's)
+                    out.append((at, min(wide, 750.0), min(range(len(self.starts)), key=lambda i: math.dist(at, self.starts[i]))))
+                room = np.where(np.hypot(self.x - at[0], self.y - at[1]) > (1300 if apart > 1100 else 500), room, 0)
         return out
 
 
@@ -942,26 +960,63 @@ def allowed(dial):
     return float(np.interp(dial, (10, 40, 60, 85, 100), (.9, .6, .3, .16, .1)))
 
 
+def folds(n, sides):
+    """How many equal sides a Mirror map has, where a square drawing can be the same for each: 2, 4, or None."""
+    k = len(sides) if sides else n
+    return k if k in (2, 4) and (not sides or len(set(sides)) == 1) else None
+
+
 def twinned(p, rng, n, sides):
-    """A cave for a Mirror map of two sides: one half of it kept, the other the same turned half round."""
-    a, c = rng.uniform(0, math.tau), p.E / 2
-    half = (p.x - c) * math.cos(a) + (p.y - c) * math.sin(a) > 0
-    p.f = np.where(half, p.f, p.f[::-1, ::-1])
+    """A drawing for a Mirror map of two or four sides: one side's share of it kept, the others the same turned round. (A
+    mason's share is cut along the grid.)"""
+    k, c = folds(n, sides), p.E / 2
+    step = 4 // k
+    a = rng.randrange(4) * math.pi / 2 if p.kind == 'dwarf' else rng.uniform(0, math.tau)
+    if p.kind != 'dwarf':                        # (the seam between the shares wanders as it goes out: no ruled line)
+        out = np.hypot(p.x - c, p.y - c)
+        a = a + .3 * np.sin(out / rng.uniform(330, 520) + rng.uniform(0, 6)) + .22 * np.sin(out / rng.uniform(150, 240))
+    way = (np.arctan2(p.y - c, p.x - c) - a) % math.tau
+    mine = way < math.tau / k
+
+    def round_(m):
+        return np.any([np.rot90(m & mine, step * j) for j in range(k)], axis=0)
+
+    def spin(z, j):
+        for _ in range(step * j):
+            z = (z[1], p.E - z[0])
+        return z
+    p.raw = round_(p.raw)
+    p.f = round_(p.f)
+    p.raw &= p.f
+    if p.lift.any():
+        p.lift = np.mean([np.rot90(p.lift, step * j) for j in range(k)], axis=0)
+    p.rows, p.inlay = ([(spin(u, j), spin(v, j)) for u, v in lines for j in range(k)] for lines in (p.rows, p.inlay))
     from companion.generation.terrain import distance_to
     room = distance_to(~p.f) * R
-    deep_in = (p.x - c) * math.cos(a) + (p.y - c) * math.sin(a) > FOES_APART.get(n, 1850.0) * .5
     pts = [(float(p.x[i, j]), float(p.y[i, j])) for i in range(6, p.f.shape[0] - 6, 4) for j in range(6, p.f.shape[1] - 6, 4)
-           if deep_in[i, j] and room[i, j] > 420 and p.edge()[i, j] > 1050]
-    k = n // 2
-    if len(pts) < k:
+           if mine[i, j] and room[i, j] > 420 and p.edge()[i, j] > 1050]
+    each, far = n // k, FOES_APART.get(n, 1850.0)
+    if len(pts) < each:
         return False
-    best = max((rng.sample(pts, k) for _ in range(300)),
-               key=lambda s: min([math.dist(s[i], s[j]) for i in range(k) for j in range(i)] or [0]) if k > 1
-               else math.dist(s[0], (c, c)))
-    p.starts = best + [(p.E - u, p.E - v) for u, v in best]
+
+    def worth(at):
+        foes = min(math.dist(u, spin(v, j)) for u in at for v in at for j in range(1, k))
+        mates = min([math.dist(u, v) for i, u in enumerate(at) for v in at[:i]] or [1e9])
+        return min(foes / far, mates / (MATES_APART * 1.05), 1.25)
+    best = max((rng.sample(pts, each) for _ in range(300)), key=worth)
+    p.starts = [spin(z, j) for j in range(k) for z in best]
     for u, v in p.starts:
-        p.f |= np.hypot(p.x - u, p.y - v) < 760
-    p.f |= p.f[::-1, ::-1]
+        if p.kind == 'dwarf':
+            p.box(u, v, 1600)
+        else:
+            p.f |= np.hypot(p.x - u, p.y - v) < 760
+    if p.kind == 'dwarf':
+        for u, v in p.starts:
+            p.raw &= np.maximum(np.abs(p.x - u), np.abs(p.y - v)) > 800
+            here = np.maximum(np.abs(p.x - u), np.abs(p.y - v)) < 700
+            if np.ptp(p.lift[here]) > 6:             # (its yard would lie across a slope)
+                p.lift = np.zeros_like(p.lift)
+    p.f = np.any([np.rot90(p.f, step * j) for j in range(k)], axis=0)
 
 
 def fault(p, n, sides, dial=60):
@@ -1011,16 +1066,16 @@ def turned(p, k):
 
 
 def choose(delving, n, sides, extent, seed, exact=False, dial=60):
-    """The delving's floor, drawn whole, or None (a rectangle, a Mirror map of three sides or more, nothing that plays in
+    """The delving's floor, drawn whole, or None (a rectangle, a Mirror map of any but two or four equal sides, nothing that plays in
     two dozen drawings, or the dice). `dial`: the bases' symmetry. Own dice (seed + 9870)."""
     rng = random.Random(seed + 9870)
     if abs(extent[0] - extent[1]) > 1 or (rng.random() > CHANCE and not FORCE):
         return None
     menu = [(f, w) for f, w in PLANS[delving] if not FORCE or f.__name__ == FORCE]
+    fold = folds(n, sides) if exact else None
     if exact:
-        two = (sides and len(sides) == 2 and sides[0] == sides[1]) or (not sides and n == 2)
-        menu = [(f, w) for f, w in menu if f.__name__ in EVEN or delving != 'dwarf'] if two else \
-            [(f, w) for f, w in menu if f is wards and n == 4]
+        # the same for every side: what is so already, or one side's share turned round (twinned); three, five sides: none
+        menu = [(f, w) for f, w in menu if fold and (fold == 2 or f not in (chasm, coil, crescent))]     # (four of these make a wheel)
     failed = {}
     for k in range(24 if n < 7 or sides else 12):       # (a crowd of eight, each alone: few drawings hold them, and each is slow to try)
         menu = [(f, w) for f, w in menu if failed.get(f, 0) < (5 if len(menu) < 3 else 3)]     # (a drawing that won't fit: others)
@@ -1028,10 +1083,21 @@ def choose(delving, n, sides, extent, seed, exact=False, dial=60):
             return None
         f = rng.choices([f for f, _ in menu], weights=[w for _, w in menu])[0]
         p = Plan(float(extent[0]))
+        p.kind, p.fold = delving, fold
+        even = f.__name__ in EVEN if fold == 2 else f is wards and n == 4
         if f(p, random.Random(seed + 9871 + 17 * k), n, sides) is False or (
-                delving != 'dwarf' and exact and twinned(p, rng, n, sides) is False):
+                exact and not even and twinned(p, rng, n, sides) is False):
             failed[f] = failed.get(f, 0) + 1
             continue
+        if exact and even:
+            # each side's bases in the order the first's are in, turned round: what places lairs and sites goes by it
+            each, turn = n // fold, lambda z: (z[1], p.E - z[0])                                    # noqa: E731
+            seats = [list(p.starts[:each])]
+            for _ in range(fold - 1):
+                seats.append([turn(z) if fold == 4 else turn(turn(z)) for z in seats[-1]])
+            seats = [z for s in seats for z in s]
+            if all(min(math.dist(z, o) for o in p.starts) < 160 for z in seats):
+                p.starts = seats
         if delving == 'dwarf':
             p.tidy()
             work = random.Random(seed + 9873 + 17 * k)
