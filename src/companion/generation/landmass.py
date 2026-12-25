@@ -1042,7 +1042,11 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         return []
     # A sea often meets the land in a bank (the bases' raised ground runs out
     # to it): a guaranteed port may stand on one, cut down to a landing.
-    spots = shore_spots(t, bank=30.0, steep=.6)
+    from companion.generation.terrain import LANDING_RISE, landing_rise
+
+    def with_rise(at):
+        return [(*s, float(r)) for s, r in zip(at, landing_rise(t, at))] if at else []
+    spots, tall = with_rise(shore_spots(t, bank=30.0, steep=.6)), None
     if not spots:
         return []
     owners = owners_of(starts, teams) if kind in ('islands', 'island_chain') else [[i] for i in range(len(starts))]
@@ -1063,7 +1067,7 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         for group in owners:
             mine_ = lambda p: min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) in group   # noqa: E731
             if not any(mine_((x, y)) and 650 < min(math.dist((x, y), starts[i]) for i in group) < 3200
-                       and harbours.useful(x, y, a) for x, y, a in spots):
+                       and harbours.useful(x, y, a) for x, y, a, _ in spots):
                 return []
     for k, group in enumerate(owners):
         bases = [starts[i] for i in group]
@@ -1080,13 +1084,13 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         # First by the base and well clear of its farms; if its whole shore is farmed or built on
         # (a lake nearby pushes the farm rings out), a little farther out and closer in between -
         # a base is left without a port only when its shore truly has no room.
-        tall = None
         for reach, farm_gap, gap, high in ((2600, PAD_CLEAR + 80, 350, False), (3200, PAD_CLEAR + 10, 250, False),
                                            (3200, PAD_CLEAR + 10, 250, True)):
             if high:
                 # Its whole shore stands high (cliffs, a raised landform): a deeper landing is cut.
-                tall = tall or shore_spots(t, bank=75.0, steep=.95)
-            for x, y, angle in (tall if high else spots):
+                if tall is None:
+                    tall = with_rise(shore_spots(t, bank=75.0, steep=.95))
+            for x, y, angle, rise in (tall if high else spots):
                 if not land[t.cell(x, y)]:
                     continue
                 d = near((x, y))
@@ -1098,7 +1102,8 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
                     continue
                 if any(math.dist((x, y), q) < harbours_.PORT_APART for q in ports_at):
                     continue                # ports spread along the water, not three in a row on one beach
-                score = abs(d - 1200)                                              # by the base, not in its yard
+                # by the base, not in its yard; and not in a cleft: the cut below clears a bank, not a cliff
+                score = abs(d - 1200) + 12 * max(0.0, rise - LANDING_RISE)
                 worth = harbours.useful(x, y, angle)
                 if not needed and not worth:
                     continue                # land joins the bases: a port only where a fleet goes somewhere

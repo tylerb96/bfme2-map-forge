@@ -131,11 +131,17 @@ def _candidates_near(width, height, border, clear_from_starts, local_band, spaci
     return candidates_fn
 
 
+# A lair looks for a spot this far from the others of its kind, and .8 of it from the rest, where there is one. Each base
+# spread only its own, so neighbours' lairs met: four or more within 600 of each other on 61 of 705 maps (visual survey,
+# 2026-12-25). Nests (plan_clusters) are bunched on purpose and grow afterwards.
+LAIR_ELBOW = 900.0
+
+
 def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_from_starts=400,
                                spacing=100, local_band=900, seed=None, fairness=85, tolerance=None, attempts=None,
-                               accept=None, groups=None):
+                               accept=None, groups=None, others=()):
     """Lairs placed fairly, retried until the fairness dial's tolerance is
-    met - see fair_placement.place_fair_retrying()."""
+    met - see fair_placement.place_fair_retrying(). others: lairs placed already, given elbow room too."""
     guardrails.check_templates_exist([t for t, c in counts.items() if c > 0])
     items = [t for t, c in counts.items() for _ in range(c)]
     candidates_fn = _candidates_near(width, height, border, clear_from_starts, local_band, spacing, accept)
@@ -144,7 +150,7 @@ def place_lairs_fair_retrying(m, starts, counts, width, height, border, clear_fr
         place_fn=lambda template, x, y: creep_lair(m, template, x, y, angle=0.0),
         min_separation_fn=min_separation, get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        groups=groups, own=True)
+        groups=groups, own=True, apart=LAIR_ELBOW, twins=False, avoid_points=others)
 
 
 fairness_report = fair_placement.fairness_report

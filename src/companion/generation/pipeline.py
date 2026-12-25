@@ -930,7 +930,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     break
                 more, _ = lairs.place_lairs_fair_retrying(
                     m, [starts[i]], mine, width, height, border, seed=seed + 59 * i, fairness=100,
-                    clear_from_starts=lair_clear, local_band=band,
+                    clear_from_starts=lair_clear, local_band=band, others=[(q[1], q[2]) for q in placed_lairs],
                     accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y) and min(
                         range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i
                     and all(math.dist((x, y), h) > 400 for h in _have))           # never on a lair already placed
@@ -968,7 +968,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             more, _ = lairs.place_lairs_fair_retrying(
                 m, starts, spare, width, height, border, seed=seed + 61, fairness=sym['lairs'],
                 accept=lambda x, y: accept(x, y) and all(math.dist((x, y), h) > 400 for h in have),
-                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of)
+                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of, others=have)
             placed_lairs = placed_lairs + list(more)
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
@@ -1050,6 +1050,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # and bars).
     sea_spots = [] if below else landmass.shore_spots(t)
     shore = [] if below else (lake_spots + sea_spots if asked_ports else terrain.useful_ports(t, lake_spots + sea_spots, starts))
+    shore = terrain.open_landings(t, shore)
     # Ports are rolled at random only where there's a real lake (tarns at the
     # end of a stream are too small); an explicit request may use any shore.
     big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \

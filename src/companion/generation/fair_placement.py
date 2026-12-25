@@ -188,14 +188,15 @@ def crowding(placed, apart):
 
 def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_fn, get_objects, set_objects,
                          clear_from_starts=400, seed=None, fairness=85, tolerance=None, attempts=None,
-                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False):
+                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False, twins=True):
     """place_fair(), retried with perturbed seeds until the fairness dial's
     tolerance is met, keeping the fairest attempt seen as a fallback - never
     a hard error with nothing placed. tolerance/attempts default to
     tolerance_for(fairness)/attempts_for(fairness); pass them explicitly to
     override the dial's mapping. get_objects/set_objects: the map's own
     objects()/set_objects(), used to roll back a rejected attempt before the
-    next trial (a trial's placements must not leak into the next attempt)."""
+    next trial (a trial's placements must not leak into the next attempt).
+    twins: whether two of one kind nearer than `apart` are worth another try (sites) or not (lairs)."""
     tolerance = tolerance_for(fairness) if tolerance is None else tolerance
     attempts = attempts_for(fairness) if attempts is None else attempts
     base_seed = seed if seed is not None else random.randrange(2**31)
@@ -213,7 +214,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         # an attempt that drops most of the items is trivially "even" and
         # must never beat one that places them all. Then the fewest twins side by side: judged on evenness alone, three
         # signal fires stood in one clump and a well spaced attempt was thrown away (g685, 2026-12-24).
-        crowd = crowding(placed, apart) if apart else 0
+        crowd = crowding(placed, apart) if apart and twins else 0
         rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, crowd, spread)
         if best is None or rank < best[3]:
             best = (placed, report, result_objects, rank)

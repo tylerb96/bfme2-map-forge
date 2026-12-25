@@ -3324,6 +3324,34 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
 
 
 
+LANDING_RISE = 25.0      # ground this far above the water inside a shipyard stands through its walls or roof
+LANDING_REACH = 1200.0   # a cramped landing is kept only where no open one lies this near
+
+
+def landing_rise(t, spots):
+    """How far the highest ground inside a shipyard standing at each spot (x, y, angle facing the water) rises above the
+    water. A spot was judged by the one cell under the yard's middle: 78 of 817 yards had rock over 30 high inside their
+    walls, 15 were sunk in a cliff (visual survey, 2026-12-25)."""
+    x, y, a = (np.array([s[k] for s in spots], float)[:, None] for k in range(3))
+    u, v = (g.ravel()[None, :] for g in np.meshgrid(np.arange(-95.0, 61.0, 15.0), np.arange(-50.0, 51.0, 12.5)))
+    r0, c0 = t.cell(0.0, 0.0)
+    rows = np.clip(np.round((y + u * np.sin(a) + v * np.cos(a)) / CELL).astype(int) + r0, 0, t.z.shape[0] - 1)
+    cols = np.clip(np.round((x + u * np.cos(a) - v * np.sin(a)) / CELL).astype(int) + c0, 0, t.z.shape[1] - 1)
+    return t.z[rows, cols].max(axis=1) - t.water_level
+
+
+def open_landings(t, spots):
+    """The spots with room for the whole yard, and a cramped one only where no open one lies within LANDING_REACH."""
+    if not spots or t.water_level is None:
+        return list(spots)
+    clear = landing_rise(t, spots) <= LANDING_RISE
+    if clear.all() or not clear.any():
+        return list(spots)
+    at = np.array([s[:2] for s in spots], float)
+    return [s for s, ok, p in zip(spots, clear, at)
+            if ok or np.hypot(*(at[clear] - p).T).min() > LANDING_REACH]
+
+
 def useful_ports(t, spots, starts):
     """The port spots worth a ShipWright: where a fleet can take an army somewhere a march can't match (harbours.py -
     not by the size of the water). Owner 2026-11-30: "useless ports that go to tiny bodies of water that have no room
