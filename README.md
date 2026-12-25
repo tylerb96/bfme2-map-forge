@@ -116,6 +116,7 @@ own module with a docstring explaining the why:
 | Finishing | `generation/finish.py`, `biomes/asset_rules.py`, `biomes/rock_shapes.py` | after every placer, each object checked against its kind's rule on the final ground: rocks settled into their slopes (shapes measured from the game's models), turned or moved where they'd hang, else removed |
 | Caves' characters | `generation/cave_looks.py` | what a wild cave is made of (limestone, drowned, ice, ember-lit, roots, rust, a spider's lair...): its ground, walls, light and stones, likelier where the land above suits it |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
+| Underground, drawn whole | `generation/delve_designs.py`, `dwarf_halls.py` | Whole floor plans for dwarf halls, mines and caves; the masonry, paving and mine workings that dress them |
 | Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
 
 The web UI is `src/companion/web/` (plain HTML/CSS/JS: `app.js` the rooms, `blueprint.js` the War

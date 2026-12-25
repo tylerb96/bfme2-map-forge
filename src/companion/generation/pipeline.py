@@ -618,9 +618,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                   dial=sym['bases'], want=want_team)
         if team_layout in ('camps', 'mixed') and fold > 1:
             fold, mirror = 1, 0.0           # (not turned copies of each other: the land isn't copied between them)
-    ug_layout, ug_hub = None, None
+    ug_layout, ug_hub, ug_plan = None, None, None
     if below:
         # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
+        from companion.generation import delve_designs
+        ug_plan = delve_designs.choose(underground.choose_kind(getattr(profile, 'weights', None), seed), player_count, teams,
+                                       (ex, ey), seed, exact=sym['bases'] >= MIRROR, dial=sym['bases']) if options.cave == 'auto' else None
         ug_layout, starts, ug_hub = underground.base_layout(starts, center, min(ex, ey) * underground.start_radius(seed),
                                                             teams, start_angle, (ex, ey), seed, sym['bases'] >= MIRROR)
     # Free-for-all layouts beyond the ring (layouts.py; owner 2026-12-01: "I don't love the idea of using a ring for
@@ -706,11 +709,14 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # (0 when mirrored; ~.15 Balanced, ~.5 Natural, 1 Wild).
         mirror_t = terrain.mirror_strength(sym['terrain'])
         delve_free = float(np.clip((terrain.FOLD - mirror_t) / terrain.FOLD, 0, 1)) ** 2
+        if ug_plan is not None:          # the delving drawn whole: its bases stand where the drawing has them
+            starts, ug_layout, ug_hub = [tuple(p) for p in ug_plan.starts], ug_plan.name, None
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
-                              funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout)
-        eco = underground.palette(eco, getattr(t, 'delving', None), seed, getattr(t, 'cave_look', None))
+                              funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout, plan=ug_plan)
+        eco = underground.palette(eco, getattr(t, 'delving', None), seed, getattr(t, 'cave_look', None),
+                                  ore=getattr(t, 'raw', None) is not None)
     else:
         # a team pattern other than the arcs (team_layouts) leans away from the shapes built round the middle; below
         # Balanced the arcs a little too (owner 2026-12-10: team maps all "a central feature")

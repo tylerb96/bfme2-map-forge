@@ -34,6 +34,7 @@ from mapworkshop.mapkit.earth import fbm, gradient_noise
 from mapworkshop.mapkit.relief import distance_to
 
 from companion.generation import cave_looks, odds
+from companion.generation import delve_designs
 from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
 # The floor stands well above the lowest height a map holds (0) so the abyss can go deep: at 100 every abyss was cut off
@@ -96,6 +97,7 @@ DELVING_REGION = {'erebor': (3, .3, .5), 'moria': (1.2, 1.4, .4), 'dale': (1.5, 
                   'rhun': (.3, .8, .8), 'harad': (.2, .6, 1), 'gondor': (.6, .3, .9), 'rohan': (.5, .4, 1)}
 RAW_KINDS = ('mine', 'pit', 'grotto', 'cave')       # chambers left rough even in a dwarf delving (where they mine)
 PLANNED = [False]                                   # set while a dwarf delving is carved (_blob, _wander read it)
+DRAWN = [False]      # ...and True for one drawn whole (delve_designs)
 PLANNED_CENTER = [(0.0, 0.0)]
 
 
@@ -472,7 +474,8 @@ BASE_MATE_GAP = 1050.0       # teammates' (they share one cavern)
 BASE_MARGIN = 1100.0         # a base's farm rings inside the map
 FORCE_BASES = None           # tests: this pattern when it applies
 BASE_LAYOUT_WORDS = dict(front='front lines', staggered='staggered bases', arc='bases in an arc',
-                         wheel='two-depth ring', keeps='corner keeps', descent='descent')   # the realm line
+                         wheel='two-depth ring', keeps='corner keeps', descent='descent',   # the realm line
+                         **delve_designs.WORDS)
 
 
 def _front_starts(center, radius, teams, up, rng):
@@ -774,6 +777,8 @@ def _blob(center, radius, rng, wobble=.22, points=28, raw=False):
     """An irregular closed outline (a chamber's wall line) - in a dwarf delving a planned room instead: an octagon
     for a hall, a square for a smaller room, turned square to the map's middle (raw: a mine or pit, left rough)."""
     phase = rng.uniform(0, 100)
+    if DRAWN[0]:                # (a delving drawn whole throws these rooms away: no time spent on their walls)
+        return [(center[0] + radius * math.cos(math.tau * k / 8), center[1] + radius * math.sin(math.tau * k / 8)) for k in range(8)]
     if PLANNED[0] and not raw:
         sides = 8 if radius > 520 else 4
         turn = math.atan2(PLANNED_CENTER[0][1] - center[1], PLANNED_CENTER[0][0] - center[0]) + math.pi / sides
@@ -793,6 +798,8 @@ def _blob(center, radius, rng, wobble=.22, points=28, raw=False):
 
 def _wander(a, b, rng, amount):
     """A tunnel from a to b that wanders sideways like an old mine road (a dwarf gallery runs nearly straight)."""
+    if DRAWN[0]:
+        return [a, b]
     if PLANNED[0]:
         amount *= .1
     pts = resample([a, b], 60.0)
@@ -809,13 +816,14 @@ def _wander(a, b, rng, amount):
 
 
 def build(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-          variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None):
+          variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None,
+          plan=None):
     """A delving (_delve), and where two enemies would meet through one way only, the same delving again with a second
     way dug (delve_plan.second_doors) - up to three rounds, for past one narrow
     place there may be the next. The build with the fewest such pairs is kept, and its own warnings."""
     from companion.generation import delve_plan
     kw = dict(symmetric=symmetric, start_angle=start_angle, variant=variant, free=free, funnels=funnels, teams=teams,
-              hub=hub, layout=layout)
+              hub=hub, layout=layout, plan=plan)
     said = []
     t = _delve(profile, eco, starts, width, height, border, seed, warnings=said, **kw)
     pairs = delve_plan.ways(t, starts, teams)
@@ -838,7 +846,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetric=True, sta
 
 
 def _delve(profile, eco, starts, width, height, border, seed, symmetric=True, start_angle=-math.pi / 2,
-           variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None, doors=()):
+           variant='auto', warnings=None, free=0.0, funnels=False, teams=None, hub=None, layout=None, doors=(),
+           plan=None):
     """A delving: solid rock with halls and tunnels carved out of it.
 
     In order: a layout by chance (ring, crossroads, veins, caverns, city -
@@ -856,18 +865,18 @@ def _delve(profile, eco, starts, width, height, border, seed, symmetric=True, st
     for every base made the delvings look stamped at every setting."""
     rng = random.Random(seed + 900)
     delving = choose_kind(getattr(profile, 'weights', None), seed)
-    PLANNED[0] = delving == 'dwarf'
+    PLANNED[0], DRAWN[0] = delving == 'dwarf', plan is not None
     try:
         t = _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings,
-                   free, funnels, rng, delving, teams, hub, doors)
+                   free, funnels, rng, delving, teams, hub, doors, plan)
         t.base_layout = layout
         return t
     finally:
-        PLANNED[0] = False
+        PLANNED[0] = DRAWN[0] = False
 
 
 def _build(profile, eco, starts, width, height, border, seed, symmetric, start_angle, variant, warnings, free,
-           funnels, rng, delving, teams=None, hub=None, doors=()):
+           funnels, rng, delving, teams=None, hub=None, doors=(), plan=None):
     H, W = height + 2 * border, width + 2 * border
     yy, xx = np.indices((H, W))
     x = (xx - border) * CELL
@@ -875,7 +884,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     ex, ey = width * CELL, height * CELL
     center = (ex / 2, ey / 2) if hub is None else tuple(hub)
     n = len(starts)
-    form = choose_form(seed, teams)
+    form = choose_form(seed, teams) if plan is None else None
     if form == 'descent':
         # the sides stand along the top: the middle of the delving (its hub - great hall, lake, battle ground) lies
         # below them, and every way runs down to it
@@ -885,6 +894,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         r_s = sum(math.dist(p, center) for p in starts) / n
         center = (center[0] - mx_ / L_ * r_s * .42, center[1] - my_ / L_ * r_s * .42)
     PLANNED_CENTER[0] = center
+    if plan is not None:
+        variant = 'abyss' if plan.deep is not None else 'halls'
     if variant == 'auto':
         # The lake less often (owner 2026-12-01: "reducing just how many of them have a central lake/pond"):
         # 25% -> 15%, the plain halls more.
@@ -1303,48 +1314,71 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     prng = random.Random(seed + 9400)
     groups = delve_plan.team_groups(teams, n)
     team_of = {i: g for g, members in enumerate(groups) for i in members}
-    # a team's bases share one great cavern on its side (owner 2026-12-03); bases alone get their own halls
-    tunnels[:] = delve_plan.team_caverns(chambers, tunnels, starts, groups, center, hall_r, delving == 'dwarf', prng,
-                                         (ex, ey), solid, great)
-    widths = delve_plan.squeeze_halls(chambers, starts, center, hall_r, (ex, ey), team_of)
-    delve_plan.alcoves(chambers, starts, center, widths, hall_r, (ex, ey), _blob, prng, team_of)
-    chambers[:], dropped, moves = delve_plan.fit_rooms(chambers, starts, widths, (ex, ey), prng, mirrored=symmetric)
-    tunnels[:] = delve_plan.drop_dead_ends(tunnels, chambers, dropped)          # a room not dug: no tunnel to it
-    tunnels[:] = delve_plan.follow_moves(tunnels, moves)                        # a room moved: its tunnel follows
-    expansion_from = len(tunnels)
-    expansion = expansion_caverns(chambers, tunnels, starts, center, hall_r, (ex, ey), seed, symmetric, tunnel_w, wander,
-                                  free)
-    expansion_to = len(tunnels)
-    if not symmetric and delving != 'dwarf':
-        routable = [k for k in list(range(layout_from)) + ring_links + list(range(layout_end, len(tunnels)))
-                    if tunnels[k] is not None and tunnels[k][1] != 150.0
-                    and math.dist(tunnels[k][0][0], tunnels[k][0][-1]) > 1]
-        # the ways between neighbours (ring links, the battle caverns' passages) stay their own ways: two lanes, not one
-        distinct = set(ring_links) | set(range(battle_from, battle_to)) | set(range(expansion_from, expansion_to))
-        branches = {k for k in routable if (k < layout_from and math.dist(tunnels[k][0][-1], center) > 60)
-                    or side_from <= k < battle_from}
-        tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct,
-                                              branches)
-    delve_plan.back_doors(tunnels, chambers, starts, groups)    # a team cavern's ways out not all from one corner
+    if plan is None:
+        # a team's bases share one great cavern on its side (owner 2026-12-03); bases alone get their own halls
+        tunnels[:] = delve_plan.team_caverns(chambers, tunnels, starts, groups, center, hall_r, delving == 'dwarf', prng,
+                                             (ex, ey), solid, great)
+        widths = delve_plan.squeeze_halls(chambers, starts, center, hall_r, (ex, ey), team_of)
+        delve_plan.alcoves(chambers, starts, center, widths, hall_r, (ex, ey), _blob, prng, team_of)
+        chambers[:], dropped, moves = delve_plan.fit_rooms(chambers, starts, widths, (ex, ey), prng, mirrored=symmetric)
+        tunnels[:] = delve_plan.drop_dead_ends(tunnels, chambers, dropped)          # a room not dug: no tunnel to it
+        tunnels[:] = delve_plan.follow_moves(tunnels, moves)                        # a room moved: its tunnel follows
+        expansion_from = len(tunnels)
+        expansion = expansion_caverns(chambers, tunnels, starts, center, hall_r, (ex, ey), seed, symmetric, tunnel_w, wander,
+                                      free)
+        expansion_to = len(tunnels)
+        if not symmetric and delving != 'dwarf':
+            routable = [k for k in list(range(layout_from)) + ring_links + list(range(layout_end, len(tunnels)))
+                        if tunnels[k] is not None and tunnels[k][1] != 150.0
+                        and math.dist(tunnels[k][0][0], tunnels[k][0][-1]) > 1]
+            # the ways between neighbours (ring links, the battle caverns' passages) stay their own ways: two lanes, not one
+            distinct = set(ring_links) | set(range(battle_from, battle_to)) | set(range(expansion_from, expansion_to))
+            branches = {k for k in routable if (k < layout_from and math.dist(tunnels[k][0][-1], center) > 60)
+                        or side_from <= k < battle_from}
+            tunnels[:] = delve_plan.route_tunnels(tunnels, routable, chambers, (ex, ey), delving == 'dwarf', prng, distinct,
+                                                  branches)
+        delve_plan.back_doors(tunnels, chambers, starts, groups)    # a team cavern's ways out not all from one corner
     tunnels[:] = [tn for tn in tunnels if tn is not None]
+    if plan is not None:
+        # Drawn whole (delve_designs): the rooms and tunnels planned above give way to the drawing. What reads them later
+        # (halls' dressing, tracks, expansion caverns) gets the bases' own ground, the ways between and the widest floor.
+        chambers[:], tunnels[:], battle_caves, solid[:] = [], [], [], []
+        descent_top, descent_cut = None, None
+        great = max(plan.great, 1.0)
+        hall_r = min(hall_r, 860.0)
+        chambers += [([(sx + 700 * math.cos(k * math.pi / 4 + math.pi / 8), sy + 700 * math.sin(k * math.pi / 4 + math.pi / 8))
+                       for k in range(8)], 'start') for sx, sy in starts]
+        tunnels += [(line, 300.0) for line in plan.routes(teams)]
+        expansion = plan.open_ground(6 if n > 4 else 4)
+        chambers += [([(u - w / 2, v - h / 2), (u + w / 2, v - h / 2), (u + w / 2, v + h / 2), (u - w / 2, v + h / 2)], kind)
+                     for u, v, w, h, kind in plan.rooms]
     tunnels += [(line, max(270.0, tunnel_w)) for line in doors]          # (second doors: build)
     masonry = None
     if delving == 'dwarf':
         # A dwarf delving is laid out on the grid of the game's own masonry (dwarf_halls)
         from companion.generation import dwarf_halls
-        theta = dwarf_halls.orientation(starts, teams, center, seed)
-        grid_, tiles_, tunnels[:], shrines_, halls_ = dwarf_halls.plan(chambers, tunnels, starts, center, (ex, ey),
-                                                                       theta, seed, tunnel_w)
+        if plan is not None:
+            theta = 0.0
+            grid_, tiles_, shrines_, halls_ = dwarf_halls.drawn(plan, doors, (ex, ey), seed)
+        else:
+            theta = dwarf_halls.orientation(starts, teams, center, seed)
+            grid_, tiles_, tunnels[:], shrines_, halls_ = dwarf_halls.plan(chambers, tunnels, starts, center, (ex, ey),
+                                                                           theta, seed, tunnel_w)
         masonry = dict(grid=grid_, tiles=tiles_, shrines=shrines_, halls=halls_, theta=theta, seed=seed,
                        set=random.Random(seed + 9953).choices(('erebor', 'blue'), weights=(.65, .35))[0])
 
     # --- Carve --------------------------------------------------------------------------------
     img = Image.new('L', (W, H), 0)
+    if plan is not None:
+        img = Image.fromarray((plan.floor_at(x, y) * 255).astype(np.uint8))
     if masonry:
         rows_, cols_ = masonry['grid'].tiles_of(x, y)
-        img = Image.fromarray((masonry['tiles'][rows_, cols_] * 255).astype(np.uint8))
+        img = masonry['tiles'][rows_, cols_]
+        if plan is not None:
+            img = img | plan.raw_at(x, y)
+        img = Image.fromarray((img * 255).astype(np.uint8))
     draw = ImageDraw.Draw(img)
-    for outline, kind in chambers:
+    for outline, kind in chambers if plan is None else ():
         if masonry and kind not in dwarf_halls.RAW:
             continue
         draw.polygon([(px / CELL + border, py / CELL + border) for px, py in outline], fill=255)
@@ -1352,10 +1386,13 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     cdraw = ImageDraw.Draw(centre_img)
     for line, w in tunnels:
         pts = [(px / CELL + border, py / CELL + border) for px, py in line]
-        draw.line(pts, fill=255, width=max(3, int(w / CELL)), joint='curve')
+        if plan is None or line in doors:
+            draw.line(pts, fill=255, width=max(3, int(w / CELL)), joint='curve')
         cdraw.line(pts, fill=255, width=1)
     chasm_img = Image.new('L', (W, H), 0)
     colonnades = []     # rows of great columns (decorate): Dwarrowdelf's, along a rift's lips
+    if plan is not None:
+        colonnades += plan.rows
     if variant == 'rift':
         # One rift across the whole delving, along the line between the two sides: a string of rough caverns along
         # its lips and the chasm down their middle, longer than they are so it can't be walked round.
@@ -1408,7 +1445,9 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                 draw.polygon([(px / CELL + border, py / CELL + border) for px, py in cavern], fill=255)
         for crack in _crack(mid, heading, length, breadth, rrng)[:1]:
             cdraw2.polygon([(px / CELL + border, py / CELL + border) for px, py in crack], fill=255)
-    if variant == 'abyss':
+    if plan is not None and plan.deep is not None:
+        chasm_img = Image.fromarray((plan.deep_at(x, y) * 255).astype(np.uint8))
+    if variant == 'abyss' and plan is None:
         cdraw2 = ImageDraw.Draw(chasm_img)
         shape_seed = seed + 955
         srng = random.Random(shape_seed)
@@ -1455,6 +1494,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         for outline, kind in chambers:
             if kind in RAW_KINDS:
                 rdraw.polygon([(px / CELL + border, py / CELL + border) for px, py in outline], fill=255)
+        if plan is not None:
+            raw_img = Image.fromarray(((plan.raw_at(x, y) & ~masonry['tiles'][rows_, cols_]) * 255).astype(np.uint8))
         raw_near = distance_to(np.asarray(raw_img) > 0) * CELL < 120
         amp = np.where(raw_near, 55.0, 8.0)
     signed = np.where(open_mask, to_rock, -to_open) + amp * rough
@@ -1503,8 +1544,11 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     if masonry:
         # whole tiles again after what was cut since; the raw diggings keep their rough rock
         raw_ = open_mask & (np.asarray(raw_img) > 0)
+        if plan is not None:                 # (the noise roughens the digging's edge past its outline)
+            raw_ = open_mask & ~masonry['tiles'][rows_, cols_] & (distance_to(np.asarray(raw_img) > 0) * CELL < 90)
         margin_ = (x > 300) & (y > 300) & (x < ex - 300) & (y < ey - 300)
-        squared, masonry['tiles'] = dwarf_halls.square(masonry['grid'], x, y, open_mask & margin_)
+        squared, masonry['tiles'] = dwarf_halls.square(masonry['grid'], x, y,
+                                                             open_mask & margin_ & (True if plan is None else ~raw_))
         open_mask = squared | dwarf_halls.meet(masonry['grid'], x, y, masonry['tiles'], raw_)
     reached = flood(open_mask, seeds_)
     if reached.any():
@@ -1562,6 +1606,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
         per_share = dict(city=1.0, crossroads=1.0, ring=1.0, veins=.6, caverns=.25).get(arch, .6)
         if variant == 'rift' and delving == 'dwarf':
             per_share = 0.0          # over a dwarf rift only thin spans of living rock, as at Khazad-dum: no built bridges
+        if plan is not None:
+            per_share = 2.0          # a drawn chasm's crossings are few already: each a bridge where one seats
         from collections import deque
         seen = np.zeros(crossing.shape, bool)
         candidates = []
@@ -1950,7 +1996,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
 
     # Floor levels and ramps (floor_levels): the floor and its walls lifted together
     keep_ = deck | ((z < water_level + 1) if water_level is not None else np.zeros(z.shape, bool))
-    lift_, level_plan = floor_levels(x, y, starts, hall_r, expansion, battle_caves, center, great, keep_, falls, seed,
+    lift_, level_plan = (plan.lift_at(x, y), 'flat') if plan is not None else floor_levels(x, y, starts, hall_r, expansion, battle_caves, center, great, keep_, falls, seed,
                                      fair=not own or free < .3, form=form)
     z = z + lift_
     if masonry and variant == 'halls' and great > 520 and random.Random(seed + 9954).random() < .75:
@@ -1981,6 +2027,8 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     t.bridges = [o[6] for o in bridge_objects]           # ramp end to ramp end (the preview draws these)
     t.deck = deck
     t.great_hall = (center, great)
+    t.plan = plan
+    t.raw = ~rock & ~masonry['tiles'][rows_, cols_] if masonry and plan is not None and plan.raw.any() else None
     t.spine = spine_wall if descent_top else None       # the wall between a descent's two sides (second_doors)
     t.hall_styles = hall_styles
     t.colonnades = colonnades
@@ -2148,7 +2196,7 @@ UNDERGROUND_PALETTE = dict(bed='RocksMud05', shore='RocksMud05', grass='RockMord
 KIND_PALETTE = {
     # worked stone: Erebor floors, rugs on the paved ways, Erebor walls
     'dwarf': dict(bed='RocksMud05', shore='StoneErebor02', grass='StoneErebor05', grass_alt='StoneErebor08',
-                  grass_lush='StoneErebor10', litter='StoneErebor12', field='StoneErebor12', dirt='DirtErebor01',
+                  grass_lush='StoneErebor10', litter='StoneErebor12', field='StoneErebor12', dirt='DirtIronHills01',
                   track='RugErebor01', rock='ParkingLotType1a', snow='ParkingLotType1a', cliff='CliffErebor03'),
     # filth and black rock: Mordor dirt and mud, Morgul rock
     'goblin': dict(bed='RocksMordorMud02', shore='RocksMordorMud01', grass='DirtMordor03', grass_alt='RocksMordorMud01',
@@ -2167,13 +2215,15 @@ KIND_PALETTE = {
 SCORCHED_ODDS = .15
 
 
-def palette(eco, kind=None, seed=0, look=None):
+def palette(eco, kind=None, seed=0, look=None, ore=False):
     """Swap the resolved ecology's terrain palette for the delving's own stone (KIND_PALETTE, and a wild cave's `look`:
-    cave_looks.LOOKS)."""
+    cave_looks.LOOKS). `ore`: a mine is being worked there (dwarf_halls._ore)."""
     from companion.biomes import ecology as ecology_module
     names, index = [], {}
     pal = dict(UNDERGROUND_PALETTE)
     pal.update(KIND_PALETTE.get(kind, {}))
+    if ore:
+        pal['shore'] = 'DirtErebor01'            # (halls drawn whole hold no water: the role is free)
     if kind == 'goblin' and random.Random(seed + 9417).random() < SCORCHED_ODDS:
         pal['grass_alt'] = 'DirtMordor06'
     if look in cave_looks.LOOKS and cave_looks.LOOKS[look]['palette']:
@@ -2247,13 +2297,25 @@ def paint_labels(t, eco, seed):
             .75 + .1 * fine if worn is None else .45 + .4 * mid + .35 * worn)
     labels[hall & ~t.rock] = ri['litter']                       # the paved great hall
     labels[t.rock] = ri['rock']
+    capped = np.zeros(t.rock.shape, bool)
+    if getattr(t, 'plan', None) is not None and getattr(t, 'masonry', None):
+        # The tops of piers and of walls standing free in the floor are stone, cut or rough as they are: black, they were
+        # open boxes (2026-12-25). Whatever hangs together with the mass of the rock is lost in the dark with it.
+        from companion.generation.fastflood import flood
+        thick = np.argwhere(distance_to(~t.rock) * CELL > 260)
+        thin = t.rock & ~flood(t.rock, [tuple(int(v) for v in p) for p in thick])
+        cut = distance_to(t.masonry['tiles'][t.masonry['grid'].tiles_of(t.x, t.y)]) <= distance_to(
+            t.raw) if getattr(t, 'raw', None) is not None else np.ones(t.rock.shape, bool)
+        capped = thin & cut
+        labels[capped] = ri['grass_alt']
+        labels[thin & ~cut] = ri['bed']
     if not getattr(t, 'masonry', None):
         # The foot of a rough wall rises gently for a step or two before it's steep enough to be cliff: bare rock, not
         # the black of solid rock (a ragged black rim ran along every cave wall: visual survey, 2026-12-24)
         floor = _spread(np.where(t.rock, np.inf, t.z), np.minimum)
         labels[t.rock & (np.abs(t.z - np.where(np.isfinite(floor), floor, 1e9)) < WALL_FOOT)] = ri['cliff']
     # (a step in the top of the rock, away from any floor, is no wall: bits of one hung in the black, g635, 2026-12-24)
-    labels[(t.slope > .8) & ~(t.rock & (distance_to(~t.rock) * CELL > 90))] = ri['cliff']
+    labels[(t.slope > .8) & ~capped & ~(t.rock & (distance_to(~t.rock) * CELL > 90))] = ri['cliff']
     labels[t.abyss & ((t.slope <= .8) | (t.z < FLOOR - DARK_BELOW))] = ri['snow']   # the abyss: black from part way down
     if t.water_level is not None:
         labels[t.z < t.water_level - .3] = ri['bed']
@@ -2484,6 +2546,8 @@ def decorate(m, t, objectives, seed):
         off = (rr - (rows - 1) / 2) * (row_gap or rng.uniform(380, 520))
         for k in range(-9, 10):
             px, py = cx + ux * k * spacing + vx * off, cy + uy * k * spacing + vy * off
+            if getattr(t, 'raw', None) is not None and t.raw[t.cell(px, py)]:
+                continue                      # (no finished column where they still dig)
             if math.hypot(px - cx, py - cy) < great * .8 and t.corridor_dist[t.cell(px, py)] > (55 if col_scale else 70):
                 put('columns', px, py, 'GreatHallColumns', radius=45 if col_scale else 30, angle=axis,
                     scale=col_scale and fit_scale(kit['columns'][0], col_scale * stout))
@@ -2500,6 +2564,8 @@ def decorate(m, t, objectives, seed):
                 if not (100 < px < ex_ - 100 and 100 < py < ey_ - 100):
                     continue
                 r_, c_ = t.cell(px, py)
+                if getattr(t, 'raw', None) is not None and t.raw[r_, c_]:
+                    continue
                 if wall_d[r_, c_] < 150 or t.start_dist[r_, c_] < 950 or t.corridor_dist[r_, c_] < 55 or t.abyss[r_, c_]:
                     continue
                 put('columns', px, py, 'GreatHallColumns', radius=45, angle=axis,
@@ -2508,8 +2574,10 @@ def decorate(m, t, objectives, seed):
     for a_, b_ in getattr(t, 'colonnades', []):
         for px, py in resample([a_, b_], rng.uniform(250, 280)):
             r_, c_ = t.cell(px, py)
-            if t.abyss[r_, c_] or t.rock[r_, c_] or t.corridor_dist[r_, c_] < 150:
+            if t.abyss[r_, c_] or t.rock[r_, c_] or t.corridor_dist[r_, c_] < (150 if t.plan is None else 90):
                 continue
+            if t.plan is not None and (t.start_dist[r_, c_] < 920 or (t.raw is not None and t.raw[r_, c_]) or any(t.rock[t.cell(px + dx, py + dy)] for dx, dy in ((90, 0), (-90, 0), (0, 90), (0, -90)))):
+                continue                      # (clear of the towns, and of the walls and piers)
             put('columns', px, py, 'Colonnade', radius=45, angle=math.atan2(b_[1] - a_[1], b_[0] - a_[0]),
                 scale=fit_scale(kit['columns'][0], (col_scale or 2.2) * stout) if kit.get('columns') else None)
     # Fire far below (dwarf and goblin delvings): lava pouring off the abyss's lip down its side wall, and its roar.
@@ -2570,6 +2638,8 @@ def decorate(m, t, objectives, seed):
                             put('torches', px - math.sin(heading) * side * back, py + math.cos(heading) * side * back,
                                 'Torches', radius=40)
                             break
+    if halls and t.raw is not None:
+        counts['mine'] = dwarf_halls.workings(m, t, b, seed)
     # Remarkable rooms (owner 2026-12-03: "wonder when you stumble across something remarkable"): now and then one side
     # room, the most out-of-the-way, holds something - a hoard, a tomb, an old forge, a spider's den - and on a big
     # map, rarely, a second. Chosen from the remote rooms by chance; no lines are drawn to them.
@@ -2583,7 +2653,8 @@ def decorate(m, t, objectives, seed):
         cx2 = sum(p[0] for p in outline) / len(outline)
         cy2 = sum(p[1] for p in outline) / len(outline)
         rad = sum(math.dist(p, (cx2, cy2)) for p in outline) / len(outline)
-        mix = dict(guard=['furniture', 'remains', 'rubble', 'torches'], mine=['mine', 'mine', 'rubble', 'torches'],
+        mix = dict(forge=['mine', 'mine', 'furniture', 'torches'], store=['furniture', 'furniture', 'rubble', 'torches'],
+                   guard=['furniture', 'remains', 'rubble', 'torches'], mine=['mine', 'mine', 'rubble', 'torches'],
                    tomb=['ruins', 'remains', 'ruins', 'rubble'], pit=['remains', 'remains', 'rocks', 'rubble'],
                    grotto=['rocks', 'rocks', 'rubble', 'remains'])[kind]
         for _ in range(rng.randint(8, 16)):
@@ -2805,6 +2876,8 @@ def remarkable_rooms(m, t, b, rng, seed):
     n = 1 if pick.random() < .55 else 0
     if n and sum(1 for _, k in t.chambers if k == 'start') >= 6 and pick.random() < .3:
         n = 2
+    if getattr(t, 'plan', None) is not None and t.plan.rooms:
+        n = pick.choice((1, 2, 2, 3))          # (halls drawn whole have many chambers: more than one is worth finding)
     if not n:
         return {}
     rooms = []

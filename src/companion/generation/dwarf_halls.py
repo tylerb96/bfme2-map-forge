@@ -284,7 +284,14 @@ def plan(chambers, tunnels, starts, center, extent, theta, seed, main_w):
                 near = (slice(max(0, r - 2), r + k + 2), slice(max(0, c - 2), c + k + 2))
                 if tiles[near].all() and not way[r:r + k, c:c + k].any():
                     tiles[r:r + k, c:c + k] = False
-    # Shrines: small square chambers let into the halls' walls, a few to a hall, where the rock behind is thick enough.
+    shrines = _shrines(grid, tiles, halls, inside, rng, theta)
+    middles = [grid.middle(*(float(k.mean()) for k in np.nonzero(room))) for room, kind in halls
+               if kind not in ('start', 'great') and room.any()]
+    return grid, tiles, lines, shrines, middles
+
+
+def _shrines(grid, tiles, halls, inside, rng, theta):
+    """Shrines: small square chambers let into the halls' walls, a few to a hall, where the rock behind is thick enough."""
     shrines = []
     for room, kind in halls:
         want = rng.choice((1, 2, 2, 3)) if kind in ('start', 'great') else rng.choice((0, 1, 1))
@@ -311,9 +318,32 @@ def plan(chambers, tunnels, starts, center, extent, theta, seed, main_w):
             mr, mc = (rr[0] + rr[1]) / 2, (cc[0] + cc[1]) / 2
             shrines.append((grid.middle(mr, mc), math.atan2(dr, dc) + theta))
             want -= 1
-    middles = [grid.middle(*(float(k.mean()) for k in np.nonzero(room))) for room, kind in halls
-               if kind not in ('start', 'great') and room.any()]
-    return grid, tiles, lines, shrines, middles
+    return shrines
+
+
+def drawn(plan, doors, extent, seed):
+    """A delving drawn whole (delve_designs) on the grid: (grid, open tiles, shrines, halls' middles). `doors`: second ways
+    to cut (delve_plan.second_doors), square to the halls."""
+    rng = random.Random(seed + 9951)
+    at = round(extent[0] / 2 / TILE) * TILE
+    grid = Grid(extent, (at, at), 0.0)
+    c, r = np.meshgrid(np.arange(grid.n), np.arange(grid.n))
+    X, Y = grid.xy((c - grid.n // 2 + .5) * TILE, (r - grid.n // 2 + .5) * TILE)
+    k = plan.f.shape[0]
+    cell = extent[0] / k
+    i, j = np.floor(Y / cell).astype(int), np.floor(X / cell).astype(int)
+    inside = (X > 360) & (Y > 360) & (X < extent[0] - 360) & (Y < extent[1] - 360)
+    tiles = inside & (plan.f & ~plan.raw)[np.clip(i, 0, k - 1), np.clip(j, 0, k - 1)]
+    for line in doors:
+        ta, tb = grid.tile(*line[0]), grid.tile(*line[-1])
+        path = _route(np.where(inside, np.where(tiles, .8, 1.6), np.inf), ta, tb) if ta != tb else None
+        for r_, c_ in path or ():
+            tiles[max(0, r_ - 1):r_ + 2, max(0, c_ - 1):c_ + 2] = True
+    tiles = clean(tiles & inside)
+    halls = [(tiles & (np.hypot(X - u, Y - v) < 1100), 'start') for u, v in plan.starts]
+    halls += [(tiles & (np.hypot(X - u, Y - v) < w), 'hall') for (u, v), w, _ in plan.open_ground(5)]
+    shrines = _shrines(grid, tiles, halls, inside, rng, 0.0)
+    return grid, tiles, shrines, [at_ for at_, _, _ in plan.open_ground(5)]
 
 
 def square(grid, x, y, mask, share=.5, floor=2, rock=2, tidy=True):
@@ -433,6 +463,10 @@ def furnish(m, t, objectives, seed):
     for p, h in t.masonry['shrines']:
         if t.rock[cell(p)] or wet(p) or not clear(p, 60):
             continue
+        if getattr(t, 'raw', None) is not None:
+            (rs, cs), d = t.window(*p, 260)
+            if (t.raw[rs, cs] & (d < 260)).any():              # (dug into since: a working face, no shrine)
+                continue
         kind = rng.choices(('statue', 'hoard', 'armoury', 'store', 'workshop'), weights=(.35, .15, .2, .2, .1))[0]
         side = h + math.pi / 2
         if statues:
@@ -490,6 +524,8 @@ def _rugs(m, t, grid):
         spots = [t.cell(p[0] + dx, p[1] + dy) for dx, dy in ((0, 0), (32, 0), (-32, 0), (0, 32), (0, -32))]
         laid = getattr(t, 'floor', None)          # a hold in the open: its own paving only (a carpet ran out of the
         if laid is not None and not all(laid[q] for q in spots):      # gate onto the grass, seen 2026-12-24)
+            return False
+        if getattr(t, 'raw', None) is not None and any(t.raw[q] for q in spots):       # (none laid where they still dig)
             return False
         return not any(t.rock[q] or (t.water is not None and t.water[q]) for q in spots)      # (never up a wall)
 
@@ -553,6 +589,11 @@ def _rugs(m, t, grid):
         u, v = grid.uv(*p)
         return all(max(abs(u - a), abs(v - b)) > half for (a, b), half in squares) and \
             all(math.dist(p, q) > 260 for q in laid)
+    if getattr(t, 'plan', None) is not None:
+        # gold lines let into the floor the length of a hall, where the plan draws them, broken for the squares
+        for a, b in t.plan.inlay:
+            lay('EreborRoad01', a, b, ANGLED, 200.0, lambda p: all(
+                max(abs(grid.uv(*p)[0] - x), abs(grid.uv(*p)[1] - y)) > half + 40 for (x, y), half in squares))
     # Carpets meet round a medallion where one fits, whether one of them turns there or several come together: each kept
     # away from the other as from a stranger's carpet, and left a bare gap at every corner (g65, 2026-12-24).
     lines, nodes = [line for line in sorted(t.corridors, key=len) if rng.random() >= .4], []
@@ -606,14 +647,133 @@ def floor_paint(t, labels, ri, great):
     grid = t.masonry['grid']
     rows, cols = grid.tiles_of(t.x, t.y)
     labels[:] = ri['grass']
-    labels[distance_to(t.rock) * 10.0 < 130] = ri['grass_lush']
-    labels[((rows // 6) + (cols // 6)) % 2 == 0] = np.where(
-        labels[((rows // 6) + (cols // 6)) % 2 == 0] == ri['grass'], ri['grass_alt'],
-        labels[((rows // 6) + (cols // 6)) % 2 == 0])
+    wall_ = distance_to(t.rock) * 10.0
+    labels[wall_ < 130] = ri['grass_lush']
+    if getattr(t, 'plan', None) is not None:
+        # paved as the hall is built: a course along every wall and round every pier, a band of darker stone inside it,
+        # and the field beyond laid in great squares by single courses
+        near = [_spread(~t.masonry['tiles'], k)[rows, cols] for k in (1, 2, 3)]          # (square round every corner)
+        labels[near[0]] = ri['grass_lush']
+        labels[near[2] & ~near[1]] = ri['grass_alt']
+        labels[((rows % 8 == 0) | (cols % 8 == 0)) & ~near[2]] = ri['grass_alt']
+        labels[(rows % 8 == 0) & (cols % 8 == 0) & ~near[2]] = ri['grass_lush']
+    else:
+        _checker(labels, rows, cols, ri)
     u, v = grid.uv(t.x, t.y)
     for s in t.starts:
         us, vs = grid.uv(*s)
         labels[np.maximum(np.abs(u - us), np.abs(v - vs)) < BASE_FIELD] = ri['field']
     uc, vc = grid.uv(*great[0])
     labels[np.maximum(np.abs(u - uc), np.abs(v - vc)) < great[1] * GREAT_FIELD] = ri['litter']
+    if getattr(t, 'raw', None) is not None:
+        # where they still dig: broken ground, the paving giving out in ragged courses at its edge
+        from mapworkshop.mapkit.earth import fbm
+        seed = t.masonry['seed']
+        patch = fbm(t.x, t.y, scale=260, seed=seed + 9956, octaves=4)
+        labels[t.raw] = np.where(patch[t.raw] > .2, ri['bed'], ri['dirt'])
+        labels[t.raw & (_ore(t) > 0)] = ri['shore']        # (the ore's own colour: underground.palette)
+        frayed = (distance_to(t.raw) * 10.0 < 60 + 420 * np.clip(patch, 0, 1)) & ~t.rock & ~t.raw
+        labels[frayed] = ri['dirt']
     return labels
+
+
+def _ore(t):
+    """Above 0 where ore stains the ground: streaks at the foot of the rough walls, in a few places."""
+    from mapworkshop.mapkit.earth import fbm
+    from mapworkshop.mapkit.relief import distance_to
+    seed = t.masonry['seed']
+    where = fbm(t.x, t.y, scale=900, seed=seed + 9958, octaves=2)
+    vein = fbm(t.x, t.y, scale=150, seed=seed + 9959, octaves=4)
+    return where + .9 * vein - .12 - distance_to(t.rock) * 10.0 / 420
+
+
+def workings(m, t, b, seed):
+    """A mine still being worked (delve_designs: raw floor): track down its galleries with carts on it, ore in the walls
+    and what it's won with beside it, timber along the sides, cut stone stacked where the halls begin."""
+    from companion.biomes.ecology import _installed
+    from companion.generation.terrain import chaikin, resample
+    from companion.generation.underground import wall_spot
+    from mapworkshop.mapkit.blank import add_object
+    from mapworkshop.mapkit.relief import distance_to
+    rng = random.Random(seed + 9957)
+    some = lambda *names: rng.choice(_installed(list(names)) or [None])                      # noqa: E731
+    made = 0
+
+    def put(name, x, y, layer, radius=16, angle=None):
+        nonlocal made
+        if name and b.put(name, x, y, layer, radius=radius, angle=angle, max_slope=.9):
+            made += 1
+            return True
+        return False
+    raw = lambda x, y: bool(t.raw[t.cell(x, y)])                                             # noqa: E731
+    room = distance_to(t.rock) * 10.0
+    # Track: straight lengths end to end, a cart or two standing on each run.
+    lines = t.plan.digs or [line for line in t.corridors if any(raw(*p) for p in line)]
+    track, carts = some('EreborPropTrack'), ('EreborCart01', 'EreborCart02', 'EreborCart03')
+    laid = []
+    for line in lines:
+        pts = resample(chaikin(line, 2) if len(line) > 2 else line, 100.0)
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            h = math.atan2(y1 - y0, x1 - x0)
+            for x, y in [((x0 + x1) / 2, (y0 + y1) / 2)]:
+                if not track or not raw(x, y) or b.blocked[t.cell(x, y)] or room[t.cell(x, y)] < 70 or t.start_dist[t.cell(x, y)] < 700 or \
+                        any(math.dist((x, y), z) < 92 for z in laid):
+                    continue
+                add_object(m, track, x, y, angle=h - math.pi / 2, layer='MineTrack')
+                laid.append((x, y))
+                made += 1
+                if rng.random() < .16:
+                    add_object(m, some(*carts), x, y, angle=h - math.pi / 2, layer='MineTrack', z=4.0)
+    for x, y in laid:
+        (rs, cs), d = t.window(x, y, 40)
+        b.blocked[rs, cs] |= d < 40
+    # The face: seams of ore along the walls, each with its scaffold, timber and spoil.
+    ys, xs = np.nonzero(t.raw & (room > 25) & (room < 75) & (t.start_dist > 760))
+    seams, order = [], list(range(len(ys)))
+    rng.shuffle(order)
+    ore = _ore(t)
+    order.sort(key=lambda k: ore[ys[k], xs[k]] < 0)              # (the stained places first)
+    for k in order[:4000]:
+        x, y = float(t.x[ys[k], xs[k]]), float(t.y[ys[k], xs[k]])
+        if any(math.dist((x, y), z) < 620 for z in seams):
+            continue
+        w = wall_spot(t, x, y, reach=110, gap=(12.0, 40.0))
+        if not w:
+            continue
+        seams.append((x, y))
+        px, py, h = w
+        side = h + math.pi / 2
+        spot = lambda s, d: (px + s * math.cos(side) + d * math.cos(h), py + s * math.sin(side) + d * math.sin(h))    # noqa: E731
+        kind = rng.choices(('ore', 'scaffold', 'timber'), weights=(.8, .12, .08) if ore[ys[k], xs[k]] > 0 else (.15, .45, .4))[0]
+        if kind == 'ore':
+            for s in (-55, 0, 55):
+                put('EreborGold01', *spot(s + rng.uniform(-12, 12), rng.uniform(0, 24)), 'MineFace', 14, rng.random() * math.tau)
+            put(some('MoriaHammerA', 'MoriaHammerB', 'MoriaBucketA'), *spot(rng.uniform(-60, 60), 62), 'MineFace', 8)
+        elif kind == 'scaffold':
+            put(some('IsengardScaffolding01', 'IsengardScaffolding03', 'IsengardScaffolding05'), *spot(0, 26), 'MineFace', 30, side)
+            put(some('EreborWheel', 'EreborWheel2'), *spot(rng.choice((-130, 130)), 60), 'MineFace', 50, side) if rng.random() < .35 else None
+        for _ in range(rng.randint(2, 4)):
+            put(some('TimberPile01', 'Beams', 'WoodBeams02', 'LogBlock01', 'BlueMtnRubble', 'BlueMtnRubble2', 'DarkRockGrey05', 'DarkRockGrey16'),
+                *spot(rng.uniform(-130, 130), rng.uniform(25, 95)), 'MineFace', 18)
+        put(some('GenericTorch2', 'EreborTorch'), *spot(rng.choice((-80, 80)), 40), 'Torches', 14)
+    # Cut stone and the mason's bench where the finished floor begins.
+    near = t.raw & (distance_to(t.masonry['tiles'][t.masonry['grid'].tiles_of(t.x, t.y)] & ~t.rock) * 10.0 < 170) & (room > 90) & (t.start_dist > 760)
+    ys, xs = np.nonzero(near)
+    benches, order = [], list(range(len(ys)))
+    rng.shuffle(order)
+    for k in order[:1500]:
+        x, y = float(t.x[ys[k], xs[k]]), float(t.y[ys[k], xs[k]])
+        if len(benches) >= 8 or any(math.dist((x, y), z) < 900 for z in benches) or any(math.dist((x, y), z) < 110 for z in laid):
+            continue
+        if put('EreborCutter01', x, y, 'MineFace', 30, rng.randrange(4) * math.pi / 2):
+            benches.append((x, y))
+            for _ in range(3):
+                a = rng.random() * math.tau
+                put(some('BlueMtnRubble', 'BlueMtnRubble2', 'TimberPile01', 'EreborCart03'), x + 75 * math.cos(a), y + 75 * math.sin(a), 'MineFace', 18)
+    return made
+
+
+def _checker(labels, rows, cols, ri):
+    labels[((rows // 6) + (cols // 6)) % 2 == 0] = np.where(
+        labels[((rows // 6) + (cols // 6)) % 2 == 0] == ri['grass'], ri['grass_alt'],
+        labels[((rows // 6) + (cols // 6)) % 2 == 0])
