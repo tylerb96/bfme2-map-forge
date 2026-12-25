@@ -87,7 +87,24 @@ def _great_mallorn(rng):
 
 
 def _party_tree(rng):
-    """The Shire's party field: a great tree, strings of lanterns, tents, laden tables, and on some nights a bonfire."""
+    """The Shire's party field: a great tree, strings of lanterns, tents, laden tables, and on some nights a bonfire. Or
+    the dance, a ring of lanterns about the fire with the tree to one side; or the long table laid up to the tree."""
+    kind = rng.choices(('field', 'dance', 'long table'), weights=(.45, .3, .25))[0]
+    s = rng.choice((-1, 1))
+    if kind == 'dance':
+        ring = [('ShireParty02', 45 + 115 * math.cos(a), 115 * math.sin(a), a + math.pi / 2, 1.15) for a in (.6 + k * TAU / 7 for k in range(6))]
+        return [('TreeShire04', -150, -s * 40, rng.random() * TAU, 1.4), ('ShirePyre', 45, 0, 0, 1.5)] + ring + \
+            [('ShireTent', x, y, math.atan2(-y, 45 - x), 1.0) for x, y in ((-60, s * 195), (45, s * 215), (150, s * 180))] + \
+            [q for k in range(3) for q in (('Table01', -40 + k * 62, -s * 190, 0, 1.5),
+                                           (['ShireFood01', 'Barrel', 'Bench02'], -16 + k * 62, -s * 178, rng.uniform(-.4, .4), 1.3))] + \
+            _ring(['Shiresign01'], 1, 235)
+    if kind == 'long table':
+        return [('TreeShire04', -140, 0, rng.random() * TAU, 1.5)] + \
+            [q for k in range(5) for q in (('Table01', -30 + k * 50, 0, 0, 1.5),
+                                           (['Bench02'], -30 + k * 50, 24, 0, 1.3), (['Bench02', 'ShireFood01'], -30 + k * 50, -24, 0, 1.3))] + \
+            [('ShireParty02', -10 + k * 105, q * 82, 0, 1.15) for k in range(3) for q in (-1, 1)] + \
+            [('ShireTent', 60 + rng.uniform(-15, 15), s * 185, -s * math.pi / 2, 1.0), ('ShireTent', -60, -s * 190, s * math.pi / 2, 1.0)] + \
+            [('ShirePyre', 165, -s * 165, 0, 1.4)] + _ring(['Barrel', 'ShireParty01'], 3, 215, rng.random() * TAU)
     out = [('TreeShire04', 0, 0, rng.random() * TAU, 1.3)]
     turn = rng.random() * TAU
     out += [('ShireParty02', 118 * math.cos(a), 118 * math.sin(a), a + math.pi / 2, 1.15)
@@ -136,7 +153,21 @@ def _standing_stones(rng):
 
 
 def _avenue(statues, end, fill):
+    """Two rows of kings up to one more; a court of them in a half circle; or four riders at the corners of a crossway."""
     def make(rng):
+        kind = rng.choices(('rows', 'court', 'crossway'), weights=(.45, .3, .25))[0]
+        rider, king = statues[0], statues[1]
+        if kind == 'court':
+            gone = rng.sample(range(7), rng.randint(0, 2))
+            return [('OsgiliathStatue04', -30, 0, 0, 1.7)] + \
+                [(king if i % 2 else rider, 185 * math.cos(a), 185 * math.sin(a), a + math.pi, 1.5)
+                 for i, a in enumerate(math.pi / 2 + math.pi * (k + .5) / 7 for k in range(7)) if i not in gone] + \
+                [('OsgiliathPillar01', 160, s * 85, 0, 1.3) for s in (-1, 1)] + _scatter(rng, fill, 5, 200, 245)
+        if kind == 'crossway':
+            return [(['OsgiliathPillar01'], 0, 0, 0, 2.0)] + \
+                [(rider, sx * 125, sy * 125, math.atan2(sy, sx), 1.5) for sx in (-1, 1) for sy in (-1, 1)] + \
+                [('OsgiliathPillar02', 215 * math.cos(k * TAU / 4 + d), 215 * math.sin(k * TAU / 4 + d), 0, 1.3)
+                 for k in range(4) for d in (-.24, .24) if rng.random() < .85] + _scatter(rng, fill, 5, 60, 240)
         out = [(end, -190, 0, 0, 1.35)]
         # (a statue stands across from its own like: one kind all the way, or turn about - drawn one by one they matched
         # nothing, visual survey 2026-12-24)
@@ -200,15 +231,44 @@ def _fallen_gate(rng):
 
 
 def _aqueduct(rng):
-    """A line of an old aqueduct striding over the land, a span or two lost."""
-    lost = rng.randrange(1, 3)
-    # (every span has a covered spout at its far end: the first is turned round, so spouts stand only at the line's ends)
-    return [('MoriaAquaduct01', 0, 258 * (k - 1), math.pi if k == 0 else 0, .95) for k in range(3) if k != lost or rng.random() < .4] + \
+    """A line of an old aqueduct striding over the land, a span or two lost; or its last span, with the walls of the
+    baths it once fed at its foot."""
+    if rng.random() < .4:
+        s = rng.choice((-1, 1))
+        return [('MoriaAquaduct01', -70, s * 105, math.pi if s < 0 else 0, .95), ('HarlindonRuin08', 60, -s * 120, 0, 1.0)] + \
+            [(['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11'], x, -s * y, turn, 1.0)
+             for x, y, turn in ((-60, 130, 0), (60, 235, math.pi / 2), (180, 130, 0))] + \
+            [('OsgiliathPillar01', 60 + sx * 62, -s * 120 + sy * 62, 0, 1.2) for sx in (-1, 1) for sy in (-1, 1) if rng.random() < .8] + \
+            _scatter(rng, ['OsgiliathRubble01', 'OsgiliathRubble02'], 4, 120, 250)
+    # (Every span has a covered spout at its far end: turned back to back, spouts stand only at the line's two ends - a third
+    # span put one in the middle, g2922. So two spans joined, or two with one fallen out between them.)
+    apart = rng.choice((129, 129, 200))
+    return [('MoriaAquaduct01', 0, s * apart, math.pi if s < 0 else 0, .95) for s in (-1, 1)] + \
+        ([(['OsgiliathRubble01', 'OsgiliathRubble02', 'HarlindonRuin09'], rng.uniform(-25, 25), y, rng.random() * TAU, 1.2) for y in (-45, 0, 45)]
+         if apart > 150 else []) + \
         _scatter(rng, ['HarlindonRuin09', 'OsgiliathRubble01', 'OsgiliathRubble02'], 5, 60, 230)
 
 
 def _stone_forest(rng):
-    """Pillars of wind-cut rock, crowded like a wood."""
+    """Pillars of wind-cut rock: crowded like a wood; a ring of them round one giant; a long spine dwindling away; or two
+    giants like the posts of a gate, with their litter."""
+    rock = ['RockColumn01', 'RockColumn03', 'RockColumn05', 'RockColumn07', 'RockColumn09']
+    kind = rng.choices(('wood', 'court', 'spine', 'gate'), weights=(.4, .2, .22, .18))[0]
+    if kind == 'court':
+        return [(rock, 0, 0, rng.random() * TAU, 2.9)] + \
+            [(rock, r * math.cos(a), r * math.sin(a), rng.random() * TAU, rng.uniform(.8, 1.5))
+             for a, r in ((k * TAU / 11 + rng.uniform(-.16, .16), rng.uniform(165, 215)) for k in range(11)) if rng.random() < .85] + \
+            _scatter(rng, rock, 4, 85, 125, (.3, .55))
+    if kind == 'spine':
+        bend = rng.choice((-1, 1)) * rng.uniform(.0008, .002)
+        line = [(-235 + 52 * k + rng.uniform(-10, 10), 2.7 - .23 * k) for k in range(10)]
+        return [(rock, x, bend * x * x - bend * 18000 + rng.uniform(-16, 16), rng.random() * TAU, s * rng.uniform(.85, 1.12)) for x, s in line] + \
+            [(rock, x + rng.uniform(-20, 20), bend * x * x - bend * 18000 + rng.choice((-1, 1)) * rng.uniform(60, 95), rng.random() * TAU,
+              rng.uniform(.35, .7)) for x, _ in line[::2]]
+    if kind == 'gate':
+        return [(rock, 0, s * 95, rng.random() * TAU, rng.uniform(2.5, 3.1)) for s in (-1, 1)] + \
+            [(rock, rng.uniform(-50, 50), s * rng.uniform(165, 235), rng.random() * TAU, rng.uniform(.9, 1.6)) for s in (-1, 1) for _ in range(2)] + \
+            _scatter(rng, rock, 7, 150, 240, (.35, .8))
     out = []
     for _ in range(60):
         a, r = rng.random() * TAU, 235 * rng.random() ** .5
@@ -297,7 +357,30 @@ def _broken_square(rng):
 
 def _dwarf_road(rng):
     """The dwarves' waymark: a tower at the head of two rows of their carved columns, banners and torches between. (The
-    rows were robed tall men, no dwarf among them; the one dwarf statue the game has strengthens troops near it.)"""
+    rows were robed tall men, no dwarf among them; the one dwarf statue the game has strengthens troops near it.)
+    Or the pillars of a hall long open to the sky, the tower at its head; or a ring of them about the tower, where the
+    lords met; or a road camp: the tower, and the carts and dressed stone of a work never finished."""
+    kind = rng.choices(('road', 'hall', 'moot', 'works'), weights=(.35, .25, .2, .2))[0]
+    if kind == 'hall':
+        down = rng.sample(range(12), rng.randint(2, 4))
+        return [(['Erebortower', 'DurinsTower01'], -190, 0, 0, 1.2)] + \
+            [('EreborColumn01', -85 + 95 * (i // 4), (-160, -65, 65, 160)[i % 4], 0, .55) if i not in down else
+             (['BlueMtnRubble2', 'BlueMtnRubble'], -85 + 95 * (i // 4), (-160, -65, 65, 160)[i % 4], rng.random() * TAU, 1.2) for i in range(12)] + \
+            [('GenericTorch2', 175, s * 65, 0, 1.0) for s in (-1, 1)] + [('EreborBanner', -130, s * 65, 0, 1.0) for s in (-1, 1)]
+    if kind == 'moot':
+        gone = rng.randrange(1, 8)
+        return [(['Erebortower', 'DurinsTower01'], 0, 0, 0, 1.3)] + \
+            [('EreborColumn01', 165 * math.cos(a), 165 * math.sin(a), a, .55) if k != gone else
+             ('BlueMtnRubble2', 165 * math.cos(a), 165 * math.sin(a), a, 1.2) for k, a in enumerate(TAU / 16 + q * TAU / 8 for q in range(8))] + \
+            _ring(['EreborBanner'], 4, 100, TAU / 8, math.pi) + _ring(['GenericTorch2'], 4, 215, 0)
+    if kind == 'works':
+        s = rng.choice((-1, 1))
+        return [(['DurinsTower01', 'Erebortower'], -110, s * 60, 0, 1.2)] + \
+            [('EreborColumn01', 20 + k * 95, s * 60, 0, .6) for k in range(2)] + \
+            [(['EreborCart01', 'EreborCart03'], 40 + k * 70, -s * (60 + 14 * k), rng.uniform(-.4, .4), 1.0) for k in range(2)] + \
+            [(['BlueMtnRubble2', 'BlueMtnRubble'], x, -s * y, rng.random() * TAU, 1.3) for x, y in ((-60, 90), (-10, 150), (150, 150))] + \
+            [('Tent01', x, -s * 190, s * math.pi / 2, 1.0) for x in (30, 115)] + [('FireCampfire', 75, -s * 130, 0, 1.0)] + \
+            [('EreborBanner', 185, s * 105, 0, 1.0), ('GenericTorch2', -30, -s * 20, 0, 1.0)]
     fallen = rng.sample(range(6), rng.randint(0, 2))
     return [(['Erebortower', 'DurinsTower01'], -130, 0, 0, 1.3)] + \
         [('EreborColumn01', -20 + 100 * (i // 2), (1, -1)[i % 2] * 80, 0, .6) if i not in fallen else

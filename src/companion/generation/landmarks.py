@@ -32,7 +32,7 @@ LANDMARKS = [
     ('LBBoatRepairShack', 'regional', {'dale': 1.0, 'gondor': .3}, 'shore', 90),
     ('TowerHills_TowerA', 'regional', {'shire': .5, 'fornost': 1.0, 'ettenmoors': .6, 'neutral': .3}, 'rise', 90),
     ('TowerHills_TowerC', 'regional', {'shire': .5, 'fornost': 1.0, 'ettenmoors': .6}, 'rise', 90),
-    ('DragonsEntrance', 'regional', {'erebor': 1.0, 'moria': .5, 'ettenmoors': .4}, 'cliff', 160),
+    ('DragonsEntrance', 'regional', {'erebor': 1.0, 'moria': .5, 'ettenmoors': .4}, 'cliff', 240),
     ('ElvenShipWreck01', 'regional', {'lothlorien': .5, 'gondor': .6, 'harad': .4, 'neutral': .5, 'fornost': .5}, 'sea_shore', 120),
     ('ElvenShipWreck02', 'regional', {'lothlorien': .5, 'gondor': .6, 'harad': .4, 'neutral': .5, 'fornost': .5}, 'sea_shore', 120),
     ('CatapultWreck01', 'regional', {'gondor': 1.0, 'rohan': .7, 'mordor': .7, 'isengard': .7, 'neutral': .4}, 'battlefield', 70),
@@ -171,6 +171,21 @@ def _facing(kind, t, x, y):
     return math.atan2(ey / 2 - y, ex / 2 - x)
 
 
+def _backed(t, x, y, face, rise=65.0):
+    """High ground stands behind it, as wide as it is, and open ground before it: a dragon's lair is an open shell, and on a
+    knoll no bigger than itself one saw into its back (g1330, 2026-12-25)."""
+    for d in (190, 300):
+        for a in (-.4, 0.0, .4):
+            q = t.cell(x + d * math.cos(face + a), y + d * math.sin(face + a))
+            if t.slope[q] > .6 or t.water[q]:
+                return False
+    z0, high = float(t.z[t.cell(x, y)]), 0
+    for d in (150, 230, 310):
+        for a in (-.55, 0.0, .55):
+            high += float(t.z[t.cell(x - d * math.cos(face + a), y - d * math.sin(face + a))]) > z0 + rise
+    return high >= 6
+
+
 def place(m, t, weights, places, seed):
     """Roll for a famous and a regional landmark; place each only where its kind of spot is found. Returns
     [(template, tier, x, y)] - for the report and the map's description."""
@@ -200,6 +215,8 @@ def place(m, t, weights, places, seed):
             # on level ground under its whole footprint (a probe of 48 maps, 2026-12-08: dragon bones across a slope
             # rising 88 from end to end - the slope was read at the centre only), sat on its low side
             def level(x_, y_, tpl=tpl, kind=kind):
+                if kind == 'cliff' and not _backed(t, x_, y_, _facing(kind, t, x_, y_)):
+                    return False
                 return asset_rules.unevenness(t, tpl, x_, y_, _facing(kind, t, x_, y_)) <= asset_rules.LANDMARK_LEVEL
             spot = _spot(kind, t, places, rng, taken, radius, level)
             if spot is None:

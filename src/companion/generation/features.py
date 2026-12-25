@@ -601,7 +601,9 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
                       key=lambda sp: free(sp) / len(sp))
         if formal and free(planned) < 3:            # no room to build to a plan: as cottages stand, then
             planned = _loose_spots(rng, n_houses, x0, y0)
-        for hx, hy, face in planned:
+        # (Short of four, more are fitted in round those standing: a hamlet by a river's bend was two houses, g3405.)
+        more = (sp for go in range(4) for sp in (planned if go == 0 else _loose_spots(rng, n_houses, x0, y0) if b.count < 4 else ()))
+        for hx, hy, face in more:
             if b.count >= n_houses:
                 break
             # a kind not built here yet; once all are, one its two nearest neighbours aren't
@@ -831,14 +833,18 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         # The old fight was on the most contested stretch of a road: the part
         # furthest from every base (between two neighbours, or the middle).
         # Two old battles don't share a field: try the roads in turn.
-        pts = None
+        pts, others = None, []
         for line in rng.sample(t.corridors, len(t.corridors)):
             along = [(p, float(t.start_dist[t.cell(*p)])) for p in resample(line, 50.0)]
             far = max((d for _, d in along), default=0.0)
             cand = [p for p, d in along if d >= max(1000.0, min(1500.0, far * .85))]
             if cand and all(math.dist(cand[len(cand) // 2], q) > 900 for q in fought):
-                pts = cand
-                break
+                others.append(cand)
+        pts = others[0] if others else None
+        for line in rng.sample(t.corridors, len(t.corridors)) if pts else ():       # (then anywhere on a road well away from the bases)
+            others.append([p for p in resample(line, 50.0) if float(t.start_dist[t.cell(*p)]) >= 1000.0
+                           and all(math.dist(p, q) > 900 for q in fought)])
+        others = [o for o in others if o]
         if not pts:
             continue
         cx, cy = pts[len(pts) // 2]
@@ -848,21 +854,27 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         # thinning outwards. One story to a field: fought days ago, or so long ago only bones and rust are left. (Three
         # carts and a skeleton over 800 by 500 of grass were nothing to see - 18 of 120 surveyed maps, 2026-12-24.)
         # Most tell what happened (battles.py), laid out where a whole field finds room beside the road.
-        best = None
-        for k in range(220 if rng.random() < .88 else 0):
-            if k >= 80 and best:
+        # (No room there: the other roads' far stretches in turn, before a scatter of bones nobody sees, or a field squeezed on
+        # the map's rim - g2973, g3384.)
+        best, tries = None, 220 if rng.random() < .94 else 0
+        for k in range(tries * min(8, len(others))):
+            if best and k % tries >= 80:
                 break
-            reach = 6 + k // 10                 # (the middle of the stretch first, then further along it)
-            p = pts[min(len(pts) - 1, max(0, len(pts) // 2 + rng.randint(-reach, reach)))]
-            a, rr = rng.random() * math.tau, rng.uniform(170, 420)
+            line = others[k // tries] if k < tries * 3 else others[-1 - (k // tries - 3) % len(others)]
+            reach = 6 + k % tries * len(line) // 300                    # (the middle of the stretch first, then further along)
+            p = line[min(len(line) - 1, max(0, len(line) // 2 + rng.randint(-reach, reach)))]
+            a, rr = rng.random() * math.tau, rng.uniform(170, 420 if k < tries * 3 else 620)
             kx, ky = p[0] + rr * math.cos(a), p[1] + rr * math.sin(a)
+            if not (330 < kx < float(t.x[0, -1]) - t.border * CELL - 330 and 330 < ky < float(t.y[-1, 0]) - t.border * CELL - 330):
+                continue
             (rs, cs), d = t.window(kx, ky, 165)
             near = d < 165
             shut = float((blocked[rs, cs] | t.water[rs, cs] | (t.slope[rs, cs] > .4))[near].mean()) if near.any() else 1.0
-            if shut < .18 and (best is None or shut < best[0]) and all(math.dist((kx, ky), q[1:3]) > 420 for q in places):
+            if shut < (.18 if k < tries * 3 else .36) and (best is None or shut < best[0]) and all(math.dist((kx, ky), q[1:3]) > 420 for q in places):
                 best = (shut, kx, ky, math.atan2(p[1] - ky, p[0] - kx))
         if best:
             _, kx, ky, face = best
+            fought[-1] = (kx, ky)
             name, pieces, _ = battles.field(rng, region, told)
             if ruins.raise_(b, rng, lambda _: pieces, kx, ky, face + rng.choice((0.0, math.pi)), _installed, 'Battlefield', False, 5) >= 9:
                 told.append(name)
@@ -903,9 +915,10 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
                     break
                 a, rr = rng.random() * math.tau, 32 + abs(rng.gauss(0, 42))
                 laid += b.put(_pick(rng, fallen), kx + rr * math.cos(a), ky + rr * math.sin(a), 'Battlefield', radius=8, max_slope=.5)
-        if b.count:
+        # (a field that only half fitted, and no room for the scatter either: what stands of it is the place - it crashed here)
+        if b.count and (knots or best):
             report['battlefield'] += 1
-            places.append(('battlefield', *knots[0]))
+            places.append(('battlefield', *(knots[0] if knots else best[1:3])))
     report['places'] = places
     return report, anchors
 

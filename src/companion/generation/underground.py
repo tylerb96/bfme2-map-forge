@@ -2063,10 +2063,15 @@ def paint_labels(t, eco, seed):
     fine = fbm(t.x, t.y, scale=80, seed=seed + 981, octaves=2)
     labels = np.full(t.z.shape, ri['grass'], np.int32)
     labels[mid > .15] = ri['grass_alt']
-    labels[(mid < -.25) & (fine > 0)] = ri['grass_lush']
-    labels[(t.track > .35 + .1 * fine)] = ri['track']
     bare = getattr(t, 'delving', None) in ('goblin', 'natural')
     worn = fbm(t.x, t.y, scale=130, seed=seed + 983, octaves=4) if bare else None
+    if bare:            # moss, ice and cracked ground creep out from the walls and thin into flecks: plain patches of it were blots
+        damp = .5 - smoothstep(20, 240, distance_to(t.rock | t.water) * CELL)
+        fleck = fbm(t.x + 4000, t.y, scale=48, seed=seed + 986, octaves=2)
+        labels[.5 * damp - .7 * mid + .8 * worn + .9 * fleck > .4] = ri['grass_lush']
+    else:
+        labels[(mid < -.25) & (fine > 0)] = ri['grass_lush']
+    labels[(t.track > .35 + .1 * fine)] = ri['track']
     for k_, (sx_, sy_) in enumerate(t.starts):                  # paved yards round each fortress, each its own
         yard = (getattr(t, 'yards', None) or [430.0] * len(t.starts))[k_]
         (rs, cs), d = t.window(sx_, sy_, yard + 160)

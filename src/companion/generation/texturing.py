@@ -69,7 +69,10 @@ def _relief(z, cells=4):
 def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
     """Bare, trampled ground round a base, a site or a lair. Not a disc (eye review 2026-12-09: every base and lair
     stood on a round dirt patch, a stamp): each patch leans and stretches its own way (from where it is - no dice), its
-    outline is warped broadly and it thins out in patches towards its edge."""
+    outline is warped broadly and it thins out in patches towards its edge. A base's is the widest and in every player's
+    eye: bent that far it was a star or an arrowhead (visual survey, 2026-12-25), so it keeps nearer its shape, and its
+    rim breaks up into flecks of earth in thin turf."""
+    base = radius > 200
     (rs, cs), d = t.window(px, py, radius * 1.9)
     xs, ys = t.x[rs, cs], t.y[rs, cs]
     h = (math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1.0
@@ -80,11 +83,18 @@ def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
     scale = max(60.0, radius * 1.3)
     wx = fbm(xs, ys, scale=scale, seed=seed + 41, octaves=2)
     wy = fbm(xs + 700, ys - 300, scale=scale, seed=seed + 42, octaves=2)
-    dd = np.hypot(u + .7 * radius * wx, v + .7 * radius * wy) / radius
+    bend = (.38 if base else .7) * radius
+    dd = np.hypot(u + bend * wx, v + bend * wy) / radius
     f = fine[rs, cs]
-    score = 1.0 - dd + .55 * f + .3 * mid[rs, cs]
     flat = slope[rs, cs] < .5
     sub = labels[rs, cs]
+    if base:
+        fleck = fbm(xs - 5000, ys, scale=46, seed=seed + 47, octaves=2)
+        score = 1.0 - dd + .4 * f + .12 * mid[rs, cs]
+        sub[(score > -.02) & (score + 1.1 * fleck > .06) & flat] = ri['grass_alt']
+        sub[(score + .95 * fleck > .36) & (score > .1) & flat] = ri['dirt']
+        return
+    score = 1.0 - dd + .55 * f + .3 * mid[rs, cs]
     sub[(score > .25) & flat] = ri['dirt']
     sub[(score > 0) & (score <= .25) & (f > 0) & flat] = ri['grass_alt']
 
