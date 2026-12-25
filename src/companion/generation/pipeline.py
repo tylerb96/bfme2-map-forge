@@ -646,6 +646,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             starts = laid
             fold, mirror = 1, 0.0
     got = team_layout if teams else layout_kind
+    if (want_team and teams and not below and got != want_team and land_kind not in ('islands', 'island_chain')
+            and want_team in team_layouts.fits(teams, land_kind)):
+        # A pattern this line-up can take, on a map too small for it: an Auto map grows, before any land is made.
+        again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+        if moves:
+            raise _Resize(again, grown=True)
     if want and not below and got != (want_team if teams else want_ffa):
         # said plainly, never refused (the player's choices are honoured as far as they fit)
         why = ('it is a free-for-all layout and this is a team game' if teams and want_ffa else
@@ -654,8 +660,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                f'it doesn\'t fit {player_count} players' if not teams and want_ffa in ('grid', 'dice', 'stagger', 'free')
                and player_count < (3 if want_ffa == 'free' else 4) else
                "it doesn't fit these teams on this land" if teams else "it doesn't fit this map")
+        used = LAYOUT_WORDS.get(got or 'ring', got)
         warnings.append(f"The {LAYOUT_WORDS.get(want_team or want_ffa, want)} base layout was not used - {why}; "
-                        f"the bases stand in a {LAYOUT_WORDS.get(got or 'ring', got)} layout instead.")
+                        f"the bases stand in {'an' if used[:1] in 'aeiou' else 'a'} {used} layout instead.")
     elif want and below:
         warnings.append('Base layout applies on the surface; an underground map lays its halls out its own way.')
     symmetric = not teams
@@ -893,7 +900,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not mirrored_lairs:
         # Fair dial: the same kinds of lair for every base (fair_placement.even_kinds).
         before_even = dict(lair_counts)
-        lair_counts = fair_placement.even_kinds(lair_counts, typed, player_count, sym['lairs'], seed + 6950, teams)
+        lair_counts = fair_placement.even_kinds(lair_counts, typed, player_count, sym['lairs'], seed + 6950, teams,
+                                                most=options.max_lairs)
         evened = lair_counts != before_even
     # Now and then a nest of lairs, by chance (lairs.clusters): its extra
     # lairs come out of the map's count. Not when the player typed counts.
@@ -915,7 +923,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # the rest squeezed in off the mirror.
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
-            clear_from_starts=lair_clear, local_band=1500, exact=bool(typed))
+            clear_from_starts=lair_clear, local_band=1500, exact=bool(typed), most=None if typed else options.max_lairs)
     elif layout_kind != 'ring' and sym['lairs'] >= BALANCED and player_count > 1:
         # A free-for-all pattern (layouts.py): each base its own share of the lairs, on its own ground (the fair
         # placer's wedges round the middle don't fit a grid or a dice: a warg lair 1,050 from one base, 1,595 from
@@ -1377,6 +1385,20 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     worn = [(x, y, 270.0) for x, y in starts] + [(x, y, 85.0) for _, x, y, *_ in placed_lairs + placed_sites]
     if not below:
         objectives += mountain_hold.circles(t)          # (no hamlet or ruin on its slopes; the woods come later)
+
+    # The places the map is remembered by (signatures.py). By chance they take the room the villages and scenes leave;
+    # asked for (More), they choose first: a full Moria map, 1.2% of it free by then, had none (settings check, 2026-12-25).
+    def sign_places(shares, fields):
+        from companion.generation import signatures
+        return signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
+                                amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
+                                want=options.signature, fields=fields)
+    signs_first = options.signature == 'more' and not below
+    signs = sign_places(features.plan_counts(profile.weights, 1.0)[1], None) if signs_first else []
+    objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+    if signs_first and not signs:
+        warnings.append('No signature place found room on this map, though you asked for more of them. A larger map size '
+                        'or fewer lairs and sites leaves more open ground.')
     hard, soft = vegetation.masks(t, farms, objectives, builds=True)
     field_mask = np.zeros(t.z.shape, bool)
     area_factor = (width * height) / (500.0 * 500.0)
@@ -1420,12 +1442,10 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if t.hold:
             feature_report['hold'] = sum(mountain_hold.furnish(m, t, seed).values())
 
-        # The place the map is remembered by (signatures.py); before the scenes' leftovers and the woods
-        from companion.generation import signatures
-        signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
-                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
-                                 want=options.signature, fields=field_mask)
-        objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        # (before the scenes' leftovers and the woods)
+        if not signs_first:
+            signs = sign_places(shares, field_mask)
+            objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
         t.signature_places = [(x, y, r) for _, _, x, y, r in signs]
         t.signature_places += [(x, y, 110.0) for k, x, y in places if k == 'monument']   # (a track ran through a ring of urns, g1348)
         if signs:

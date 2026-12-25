@@ -75,7 +75,7 @@ def _make(job):
         mirror=_rotation_score(t, players if not teams else len(teams)),
         starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0), **water_facts,
         walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
-        cliff=_cliff_share(r), rock=r.features.get('rock'), ini=r.ini,
+        cliff=_cliff_share(r), cliff_inside=_cliff_share(r, 40), rock=r.features.get('rock'), ini=r.ini,
         rock_mirror=_rock_mirror(t, players if not teams else len(teams)),
         sea_mirror=_mask_mirror(t, getattr(t, 'sea', None), players if not teams else len(teams)),
         landmass=r.features.get('landmass'), sea=float(getattr(t, 'sea', np.zeros(1, bool)).mean()),
@@ -89,7 +89,9 @@ def _make(job):
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
-        same_kinds=_same_kinds(r, teams), warnings=list(r.warnings))
+        same_kinds=_same_kinds(r, teams), warnings=list(r.warnings),
+        leaned=sum('geography' in str(d) for d in r.odds),
+        bare=_digest(t, r, without='ExpansionLocatorTemplate'))
 
 
 def _tally(items):
@@ -99,11 +101,13 @@ def _tally(items):
     return out
 
 
-def _digest(t, r):
-    """A fingerprint of the map: its heights and every object's type and place."""
+def _digest(t, r, without=None):
+    """A fingerprint of the map: its heights and every object's type and place (but those of the template `without`)."""
     import hashlib
     h = hashlib.sha256(t.z.round(2).tobytes())
     for o in r.map.objects():
+        if o['template'] == without:
+            continue
         h.update(f"{o['template']}{o['x']:.1f}{o['y']:.1f}".encode())
     return h.hexdigest()
 
@@ -199,10 +203,12 @@ def _mask_mirror(t, rock, n):
     return min(scores) if scores else None
 
 
-def _cliff_share(r):
-    """Share of the map the game's walk grid marks as cliff (impassable terrain)."""
+def _cliff_share(r, inset=0):
+    """Share of the map the game's walk grid marks as cliff (impassable terrain); `inset`: leaving out that many cells
+    along the edge, where every map's rim rises."""
     from mapworkshop.mapkit import pathing
-    return float((pathing.terrain_grid(r.map) == 2).mean())
+    g = pathing.terrain_grid(r.map)
+    return float((g[inset:g.shape[0] - inset, inset:g.shape[1] - inset] == 2).mean())
 
 
 def _camera(m):
@@ -326,9 +332,11 @@ CHECKS = [
     ('settlements & ruins: each slider only moves its own features, never down',
      [job(f's{v}', settlements=v) for v in (0, 100, 200, 300)] + [job(f'r{v}', ruins=v) for v in (0, 300)],
      lambda m: _sliders(m)),
-    ('signature places: More gives at least as many, None gives neither them nor a mountain hold',
-     [job(f'sig-{v}-{k}', spot=s, seed=4100 + k, signature=v, realm='surface') for v in ('auto', 'more', 'none')
-      for k, s in enumerate(('rohan', 'moria'))],
+    ('signature places: More gives one for sure or says why not, None gives neither them nor a mountain hold',
+     [job(f'sig-{v}-{k}', spot=s, seed=4100 + k, signature=v, realm='surface') for v in ('auto', 'more')
+      for k, s in enumerate(('rohan', 'moria', 'shire', 'mordor', 'mirkwood'))]
+     + [job(f'sig-none-{k}', spot=s, seed=4100 + k, signature='none', realm='surface')
+        for k, s in enumerate(('rohan', 'moria'))],
      lambda m: _signature(m)),
     ('relief: changes roughness, not the landform',
      [job(f'relief-{v}', relief=v) for v in ('flat', 'rolling', 'hilly', 'mountainous')],
@@ -508,6 +516,21 @@ CHECKS = [
           fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)]
      + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=60, seed=520 + i, nests=2) for i in range(2)],
      lambda m: _nests(m)),
+    ('most lairs: Auto never makes more than that, typed counts are not capped',
+     [job(f'cap-{n}-{f}', players=6, fairness=f, seed=610 + n, max_lairs=n) for n, f in ((0, 60), (3, 10), (3, 60), (8, 60), (3, 100))]
+     + [job('cap-free', players=6, fairness=60, seed=618, max_lairs=40),
+        job('cap-typed', players=4, fairness=60, seed=619, max_lairs=2, lair_requests=dict(WargLair=5))],
+     lambda m: next((f"{k}: {v['lairs']} lairs" for k, v in m.items()
+                     if k.split('-')[1].isdigit() and v['lairs'] > int(k.split('-')[1])), None)
+     or (f"typed 5, got {m['cap-typed']['lair_kinds']}" if m['cap-typed']['lair_kinds'].get('WargLair', 0) < 5 else None)
+     or (None if m['cap-free']['lairs'] > m['cap-3-60']['lairs'] else 'a cap of 40 gives no more lairs than a cap of 3')),
+    ('most nests: Auto never makes more than that',
+     [job('nestcap', players=2, seed=1)], lambda m: _nest_cap()),
+    ('geography: at 0 the spot leans on no draw, higher leans harder',
+     [job(f'geo-{v}', spot='mordor', geography=v, seed=640) for v in (0, 50, 100)], lambda m: _geography(m)),
+    ('fortress sites for the computer players: none when off, the map itself the same',
+     [job(f'ai-{v}-2', players=2, seed=652, ai_expansion=v == 'on') for v in ('on', 'off')],
+     lambda m: _fortress_sites(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
       job('play-mirk', spot='mirkwood')],
@@ -567,6 +590,42 @@ def _nests(m):
     return None if with_nest <= 8 else f'nests on {with_nest} of 16 maps'
 
 
+def _nest_cap():
+    """plan_clusters over 1,500 seeds (the draw itself; a nest is on one map in five, too rare to look for on maps)."""
+    from companion.generation import lairs
+    most = {}
+    for cap in (0, 1, 2, 4):
+        most[cap] = max(lairs.plan_clusters(dict(WargLair=14, SpiderLair=10), s, 1, max_nests=cap)[0] for s in range(1500))
+    return None if most[0] == 0 and most[1] == 1 and most[2] == 2 and most[4] > 2 else f'most nests by cap: {most}'
+
+
+def _geography(m):
+    """Dial 0 tilts nothing; at every spot the leaning grows with the dial."""
+    from companion.generation import geo_odds
+    if m['geo-0']['leaned']:
+        return f"the spot leaned on {m['geo-0']['leaned']} draws at 0"
+    if not m['geo-100']['leaned']:
+        return 'the spot leaned on no draw at 100'
+    kinds = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
+
+    def pull(point, dial):
+        tilt = geo_odds.provider(point, dial)
+        return max((abs(math.log(v)) for v in (tilt('land_kind', kinds) or {}).values()), default=0.0) if tilt else 0.0
+    for name, point in SPOTS.items():
+        by = [pull(point, d) for d in (0, 30, 60, 100)]
+        if by[0] or not by[1] < by[3]:
+            return f'{name}: the leaning at 0, 30, 60 and 100 is {[round(b, 2) for b in by]}'
+    return None
+
+
+def _fortress_sites(m):
+    marks = {k: v['templates'].get('ExpansionLocatorTemplate', 0) for k, v in m.items()}
+    if any(n for k, n in marks.items() if '-off-' in k):
+        return f'marked when off: {marks}'
+    # (on, few maps have a spot clear enough: 8% of 334 on 2026-12-25. Known, and left so: owner 2026-12-17)
+    return None if m['ai-on-2']['bare'] == m['ai-off-2']['bare'] else 'the setting changed the rest of the map'
+
+
 def _regions(m):
     """Every pair of regions differs in what stands on the map (trees, rocks,
     creatures): at most 45% of the object types in common (measured 12-26%)."""
@@ -590,7 +649,8 @@ def _varied(m):
             return f'{n}p varied: territory spread {b["spread"]}'
         if min(b['farms']) < 6:
             return f'{n}p varied: farms {b["farms"]}'
-        if b['walk_spread'] > max(.04, a['walk_spread'] + .03):
+        # (fairness goes by income, not land: owner 2026-12-25. This only catches a share that lost real ground.)
+        if b['walk_spread'] > max(.08, a['walk_spread'] + .06):
             return f'{n}p varied: walkable land per base differs by {b["walk_spread"]:.3f} (mirrored {a["walk_spread"]:.3f})'
         if not b['mirror'] < a['mirror']:
             return f'{n}p varied is no less alike than mirrored ({b["mirror"]:.3f} vs {a["mirror"]:.3f})'
@@ -600,8 +660,8 @@ def _varied(m):
 def _rock(m):
     for k in range(3):
         none, some, lots = (m[f'rock-{v}-{k}'] for v in ('none', 'some', 'lots'))
-        if none['cliff'] > .03:
-            return f'rock none still has {none["cliff"]:.1%} cliff'
+        if none['cliff_inside'] > .03:         # (the rim at the map's edge isn't rock in play: 6.6% on a small map, 2026-12-25)
+            return f'rock none still has {none["cliff_inside"]:.1%} cliff inside the rim'
         if some['cliff'] < none['cliff'] + .01 or lots['cliff'] < none['cliff'] + .01:
             return f'rock some/lots add no cliff: {none["cliff"]:.3f} {some["cliff"]:.3f} {lots["cliff"]:.3f} ({some["rock"]}, {lots["rock"]})'
     for key, r in m.items():
@@ -782,8 +842,12 @@ def _signature(m):
     for k in (0, 1):
         if n[f'sig-none-{k}'] or holds[f'sig-none-{k}']:
             return f'None left {n[f"sig-none-{k}"]} places, hold {holds[f"sig-none-{k}"]}'
-    more, auto = sum(n[f'sig-more-{k}'] for k in (0, 1)), sum(n[f'sig-auto-{k}'] for k in (0, 1))
-    return None if more >= max(auto, 2) else f'More gave {more} places on two maps, Auto {auto}'
+    for k in range(5):
+        if not n[f'sig-more-{k}'] and not any('signature place' in w for w in m[f'sig-more-{k}']['warnings']):
+            return f'More gave map {k} no place and said nothing'
+    # (over five regions: how many on one map is a roll of the dice either way)
+    more, auto = sum(n[f'sig-more-{k}'] for k in range(5)), sum(n[f'sig-auto-{k}'] for k in range(5))
+    return None if more >= 5 and more > auto else f'More gave {more} places on five maps, Auto {auto}'
 
 
 def _fair_kinds(m):

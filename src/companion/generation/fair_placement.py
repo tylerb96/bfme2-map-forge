@@ -225,7 +225,7 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
 
 
 def place_mirrored(items, starts, center, frames, base_candidates, accept, place_fn, min_separation_fn,
-                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False, apart=0.0):
+                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False, apart=0.0, most=None):
     """Perfect symmetry (the dial at 100): every share of the map gets the same
     items in the same places relative to its base. `frames` holds one
     (origin, heading) per share - a base and its direction to the middle;
@@ -239,6 +239,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     item is left over and the middle is free, and is otherwise left out (a
     lair or site for some bases but not others would not be symmetric).
     apart: as in place_fair - spots with that elbow room are looked for first, any that fit after.
+    most: whole orbits are never rounded up past this many items.
     Returns (placed, report, left_out)."""
     rng = random.Random(seed)
     cx, cy = center
@@ -256,6 +257,8 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
         n_orbits = int(whole)
     else:
         n_orbits = max(1, int(whole) + (rng.random() < frac)) if total else 0
+        if most is not None:
+            n_orbits = min(n_orbits, int(most) // order)
     want = dict(counts)
     orbits = []
     for _ in range(n_orbits):
@@ -341,13 +344,15 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     return placed, fairness_report(starts, placed), left_out
 
 
-def even_kinds(counts, fixed, shares, dial, seed, teams=None):
+def even_kinds(counts, fixed, shares, dial, seed, teams=None, most=None):
     """Auto counts by kind rounded to whole sets - one of each kind per share -
     with a chance of dial/100 + .25 from 55 up (Balanced 60: 85% of maps; Mirror 90: all; Natural, Wild: never),
     so at a fair dial every base can have the same kinds. The total stays
     within half a set of the budget; kinds keep their shares of it, largest
     first. Counts in `fixed` (typed by the player) and ports are left as they
-    are. Own random stream. Returns the new counts (or the same dict)."""
+    are. `most`: never rounded up past it (3 lairs at most came out as 6, one for each of six bases: settings check,
+    2026-12-25); where it hasn't one for every share, the counts stay as drawn. Own random stream. Returns the new
+    counts (or the same dict)."""
     import random as _random
     rng = _random.Random(seed)
     auto = {k: v for k, v in counts.items() if k not in fixed and k != 'ShipWright' and v > 0}
@@ -357,6 +362,10 @@ def even_kinds(counts, fixed, shares, dial, seed, teams=None):
     if dial < 55 or shares < 2 or total < shares * .5 or rng.random() >= min(1.0, dial / 100.0 + .25):   # Natural/Wild stay mixed
         return counts
     sets = max(1, round(total / shares))
+    if most is not None:
+        sets = min(sets, max(0, int(most) - sum(counts.get(k, 0) for k in fixed)) // shares)
+        if sets < 1:
+            return counts
     share = {k: v * sets / total for k, v in auto.items()}
     got = {k: int(share[k]) for k in auto}
     order = sorted(auto, key=lambda k: (-(share[k] - got[k]), -auto[k], rng.random()))

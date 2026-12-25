@@ -547,6 +547,7 @@ def _home_trees(plan, weights):
 
 APART = 700.0      # open land kept between one signature place and the next
 ALONE = 300.0      # and, where it can be, between one and any other building, ruin or tower
+NEARER = .65          # ...and a place the player asked for may stand this share of the usual distance from lairs and sites
 HOME_LAND = .3        # a signature place's own regions make up at least this much of the land, where any kind's do
 
 
@@ -592,6 +593,11 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto', field
             # (g516, 2026-12-24).
             spot = _best_spot(t, ground, reach, clear + built, rng, want, pieces) \
                 or _best_spot(t, ground, reach, clear, rng, want, pieces)
+            if spot is None and want == 'more':
+                # Asked for, on a full map: nearer the lairs and sites (their circles, 190-300, are mostly elbow room),
+                # never nearer a base (700) or another such place.
+                near = [(a, b, r * NEARER if 110.0 < r < 400.0 else r) for a, b, r in taken]
+                spot = _best_spot(t, ground, reach, near + [(q[2], q[3], q[4] + APART) for q in made], rng, want, pieces)
             if spot is None:
                 continue
             x, y, room, face = spot
