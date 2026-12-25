@@ -18,10 +18,11 @@ import numpy as np
 from mapworkshop.mapkit.blank import set_materials, terrain_cell_sizes
 from mapworkshop.mapkit.earth import fbm
 
-from companion.generation.terrain import CELL, gaussian
+from companion.generation.terrain import CELL, gaussian, smoothstep
 
 CLIFF_SLOPE = .8
 IMPASSABLE_SLOPE = .95
+SNOW_SCRAP = 90        # snow with less white than this many cells in the 17 x 17 round it is not laid
 SNOW_DEEP = 120.0     # this far above the snowline a broad rise lies white too, flat or not (below it only rims, peaks, slopes)
 
 
@@ -52,6 +53,22 @@ def _around(mask, cells=4):
     n = np.pad(mask.astype(np.int32), cells + 1).cumsum(0).cumsum(1)
     k = 2 * cells + 1
     return (n[k:, k:] - n[:-k, k:] - n[k:, :-k] + n[:-k, :-k])[:mask.shape[0], :mask.shape[1]]
+
+
+def army_ground(t):
+    """The cells an army can cross, as the game counts them: shut are deep water, rock, ground too steep and every cell
+    beside those two, and the border round the map. (A pass one cell wide, or the way round a wall's end through the
+    border, joined two bases that no army could march between: g77, a duel - visual survey 2026-12-25.)"""
+    shut = t.slope >= IMPASSABLE_SLOPE
+    if getattr(t, 'rock', None) is not None:
+        shut = shut | t.rock
+    ground = (_around(shut, 1) == 0) & ~t.deep
+    if getattr(t, 'deck', None) is not None:
+        ground |= t.deck                    # crossed on the bridge (underground.seat_bridges)
+    b = t.border
+    inside = np.zeros_like(ground)
+    inside[b:ground.shape[0] - b, b:ground.shape[1] - b] = True
+    return ground & inside
 
 
 def _relief(z, cells=4):
@@ -89,10 +106,13 @@ def _wear(labels, t, ri, px, py, radius, fine, mid, slope, seed):
     flat = slope[rs, cs] < .5
     sub = labels[rs, cs]
     if base:
-        fleck = fbm(xs - 5000, ys, scale=46, seed=seed + 47, octaves=2)
-        score = 1.0 - dd + .4 * f + .12 * mid[rs, cs]
-        sub[(score > -.02) & (score + 1.1 * fleck > .06) & flat] = ri['grass_alt']
-        sub[(score + .95 * fleck > .36) & (score > .1) & flat] = ri['dirt']
+        fleck = fbm(xs - 5000, ys, scale=46, seed=seed + 47, octaves=2) * smoothstep(.45, .85, dd)    # (its heart is whole)
+        score = 1.0 - dd + .4 * f * smoothstep(.2, .7, dd) + .12 * mid[rs, cs]
+        earth = (score + .7 * fleck > .3) & flat
+        earth |= flat & (dd < 1.0) & (_around(earth, 2) >= 15)       # no holes in it, and no crumbs off it
+        earth &= _around(earth, 2) >= 9
+        sub[(score + .8 * fleck > .06) & ~earth & flat] = ri['grass_alt']
+        sub[earth] = ri['dirt']
         return
     score = 1.0 - dd + .55 * f + .3 * mid[rs, cs]
     sub[(score > .25) & flat] = ri['dirt']
@@ -175,7 +195,9 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
         crest = z - gaussian(z, 5)
         line = eco.snowline + 30 * mid
         peak = (slope > .2) | (crest > 2.5) | ((prominence > 6) & (z > line + SNOW_DEEP))
-        labels[(z > line) & (slope < .75) & peak & (mid > -.35)] = ri['snow']
+        white = (z > line) & (slope < .75) & peak & (mid > -.35)
+        # ...and no lone white scraps on green ground (g3103; visual survey 2026-12-25)
+        labels[white & (_around(white, 8) >= SNOW_SCRAP)] = ri['snow']
 
     if t.water_level is not None:
         labels[(t.water_dist < 24 + 16 * fine) & (slope < .65)] = ri['shore']
@@ -407,7 +429,7 @@ def _snow_edge(t, eco, labels, palette, varied, x, y, seed):
     if eco.snowline is None or 'snow' not in ri:
         return palette, varied
     snow = labels == ri['snow']
-    if snow.sum() < 200:
+    if not snow.any():
         return palette, varied
     installed = GameAssets.shared().terrain_textures
     thin = [(tex, w) for tex, w in SNOW_THIN if tex.lower() in installed]

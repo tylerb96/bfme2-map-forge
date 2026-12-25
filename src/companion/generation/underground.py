@@ -162,6 +162,73 @@ def _causeway(x, y, a, b, seed, cut=False):
     return _segment_dist(wx, wy, a, b) < BRIDGE_HALF + 6 + 50 * fbm(x, y, scale=95, seed=seed + 9873, octaves=2)
 
 
+REJOIN_WAY = 5          # cells: the narrowest way that counts as joined (a battalion's)
+REJOIN_LEAST = 150      # cells: a scrap of floor smaller than this is left alone
+
+
+def _over_gap(part, reached, floor, most=220, piece=9):
+    """The shortest way over `floor` from `part` to `reached`, as cells about `piece` apart ([]: none within `most`)."""
+    step = np.zeros(floor.shape, int)
+    front = part & floor
+    step[front] = 1
+    for n in range(2, most):
+        p = np.pad(front, 1)
+        front = (p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]) & floor & (step == 0)
+        if not front.any():
+            return []
+        step[front] = n
+        met = front & reached
+        if met.any():
+            r, c = (int(v) for v in np.argwhere(met)[0])
+            path = [(r, c)]
+            while step[r, c] > 1:
+                near = [(step[rr, cc], rr, cc) for rr in range(max(r - 1, 0), min(r + 2, step.shape[0]))
+                        for cc in range(max(c - 1, 0), min(c + 2, step.shape[1])) if 0 < step[rr, cc] < step[r, c]]
+                _, r, c = min(near)
+                path.append((r, c))
+            straight = np.linspace(path[0], path[-1], len(path) + 1).round().astype(int)
+            if floor[straight[:, 0], straight[:, 1]].all():
+                return [path[0], path[-1]]
+            return path[:-1:piece] + [path[-1]]
+    return []
+
+
+def _rejoin(x, y, floor, gap, deck, starts, border, seed, cut=False):
+    """The causeways that join every cavern a chasm or lake cut off from the bases: `floor` is the ground dug before it,
+    `gap` what it took. The crossings are planned where a tunnel meets it, and a cavern whose whole mouth it ate got
+    none (two caverns with six lairs and outposts behind a chasm, g2687; visual survey 2026-12-25)."""
+    from companion.generation.fastflood import flood
+    from companion.generation.texturing import _around
+    half = REJOIN_WAY // 2
+    spine = np.zeros(floor.shape, bool)
+    skip = np.zeros(floor.shape, bool)
+    seeds = [(int(round(py / CELL)) + border, int(round(px / CELL)) + border) for px, py in starts]
+    for _ in range(16):
+        wide = _around(~((floor & ~gap) | deck | spine), half) == 0
+        reached = flood(wide, seeds)
+        rest = wide & ~reached & ~skip
+        if not reached.any() or not rest.any():
+            break
+        r0, c0 = np.argwhere(rest)[0]
+        part = flood(wide, [(int(r0), int(c0))])
+        path = []
+        if part.sum() >= REJOIN_LEAST:                  # well off the walls where there is room (the game shuts the
+            path = (_over_gap(part, reached, floor & (_around(~floor, REJOIN_WAY) == 0) | part | reached)
+                    or _over_gap(part, reached, floor))         # cells beside a cliff)
+        way = np.zeros(floor.shape, bool)
+        for (r, c), (r1, c1) in zip(path, path[1:]):
+            a, b = (float(x[r, c]), float(y[r, c])), (float(x[r1, c1]), float(y[r1, c1]))
+            way |= _segment_dist(x, y, a, b) < BRIDGE_HALF * .8
+        way &= floor
+        if len(path) == 2:
+            way |= _causeway(x, y, a, b, seed, cut=cut) & floor
+        if not (way & gap & ~spine).any():
+            skip |= part
+            continue
+        spine |= way
+    return spine
+
+
 def _at(z, p, border):
     return float(z[int(round(p[1] / CELL)) + border, int(round(p[0] / CELL)) + border])
 
@@ -1566,6 +1633,16 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             spine &= distance_to(deck) * CELL > 40          # never into a bridge's span
         z = np.where(spine & abyss, FLOOR + 2.5, z)
         abyss &= ~spine & ~filled
+        more_ = _rejoin(x, y, open_mask, abyss, deck, starts, border, seed, cut=bool(masonry)) & ~deck
+        spine |= more_
+        z = np.where(more_ & abyss, FLOOR + 2.5, z)
+        abyss &= ~more_
+        # A scrap of chasm too thin to look down into is floor: it lay there as a black dash (g2687, 2026-12-25)
+        scrap = abyss & (distance_to(distance_to(~abyss) > 4) > 4.5)
+        if deck.any():
+            scrap &= distance_to(deck) * CELL > 60
+        z = np.where(scrap, FLOOR + 2.5, z)
+        abyss &= ~scrap
         # Falls into the dark: a few thin streams pour off the chasms' lips,
         # away from the bridges and the halls, at least 550 apart. Each hangs
         # on the side wall from the lip and ends FALL_INTO_DARK down, where the
@@ -1720,6 +1797,10 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                 if deck.any():
                     stray &= distance_to(deck) * CELL > 60
                 z = np.where(stray, np.maximum(z, FLOOR + 2.5), z)
+        more_ = _rejoin(x, y, open_mask, lake, deck, starts, border, seed, cut=bool(masonry)) & ~deck
+        spine |= more_
+        z = np.where(more_ & lake, np.maximum(z, FLOOR + 2.5), z)
+        lake &= ~more_
         bridge_keep = deck | spine                          # no inlet through a bridge, its banks or a causeway
         for o in bridge_objects:
             for e in o[6]:
@@ -1794,6 +1875,7 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
     if grottos:
         if water_level is None:
             water_level = FLOOR - 1.0         # the floor stands above it everywhere (see z above)
+        pools_ = np.zeros(z.shape, bool)
         for outline in grottos:
             gx_ = sum(p[0] for p in outline) / len(outline)
             gy_ = sum(p[1] for p in outline) / len(outline)
@@ -1809,11 +1891,16 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
             pool = (dpool < 1) & open_mask & (tunnel_core > 95) & (start_dist > hall_r + 80)
             pbed = _bed(water_level, np.clip(1 - dpool, 0, 1) * rad * .62, 13.0, shelf=16.0, drop=30.0)
             z = np.where(pool, np.minimum(z, pbed), z)
+            pools_ |= pool
             fall = _inlet(z, open_mask, tunnel_core, (px_, py_), away, 20.0, rad * 1.6, water_level, x, y, border,
                           ('WaterfallC02', 'WaterfallC01', 'WaterfallC04'))
             if fall:
                 z, f = fall
                 falls.append(f)
+        # (a pool across the chamber's only doorway shut it: a cave troll nobody could reach, g2966, 2026-12-25)
+        shut_ = pools_ | (z < water_level) | abyss
+        more_ = _rejoin(x, y, open_mask, shut_, deck, starts, border, seed + 1, cut=bool(masonry)) & ~deck & pools_
+        z = np.where(more_, np.maximum(z, FLOOR + 2.5), z)
 
     # Floor levels and ramps (floor_levels): the floor and its walls lifted together
     keep_ = deck | ((z < water_level + 1) if water_level is not None else np.zeros(z.shape, bool))

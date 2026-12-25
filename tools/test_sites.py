@@ -29,7 +29,22 @@ def main():
         check('a negative count is refused', False)
     except ValueError:
         check('a negative count is refused', True)
-    print(f'{4 - failed}/4 site count tests passed')
+    # An army's way, as the game counts it: a wall across the land, with a gap `gap` cells wide or none.
+    import types
+    import numpy as np
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+
+    def joined(gap, border=6):
+        slope = np.zeros((60, 60))
+        slope[29:31, border:60 - border] = 2.0          # right across the map, but not through the border round it
+        slope[29:31, 30:30 + gap] = 0
+        t = types.SimpleNamespace(slope=slope, deep=np.zeros((60, 60), bool), border=border)
+        return bool(flood(texturing.army_ground(t), [(10, 30)])[50, 30])
+    check('no way round the end of a wall through the border', not joined(0))
+    check('no way through a gap one or two cells wide (the game shuts the cells beside a cliff)', not joined(1) and not joined(2))
+    check('a way through a gap five cells wide', joined(5))
+    print(f'{7 - failed}/7 site count and reach tests passed')
     return 1 if failed else 0
 
 

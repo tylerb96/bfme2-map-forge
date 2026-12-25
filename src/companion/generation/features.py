@@ -593,9 +593,18 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         stood = []               # [(house, x, y)] (owner 2026-12-02 and 12-24: no identical buildings side by side)
         formal = any(FORMAL_HOUSES.match(h) for h in houses)
 
+        def one_place(hx, hy):
+            # no stream or gully between a house and the middle of its village (g781, g1651; visual survey 2026-12-25)
+            steps = max(int(math.dist((x0, y0), (hx, hy)) / 10), 1)
+            for k in range(steps + 1):
+                q = t.cell(x0 + (hx - x0) * k / steps, y0 + (hy - y0) * k / steps)
+                if t.water[q] or t.slope[q] > .8:
+                    return False
+            return True
+
         def free(sp):
             return sum(1 for hx, hy, _ in sp if 80 < hx < t.extent[0] - 80 and 80 < hy < t.extent[1] - 80
-                       and not blocked[t.cell(hx, hy)] and t.slope[t.cell(hx, hy)] <= .45 and not t.water[t.cell(hx, hy)])
+                       and not blocked[t.cell(hx, hy)] and t.slope[t.cell(hx, hy)] <= .45 and not t.water[t.cell(hx, hy)] and one_place(hx, hy))
         # a few plans tried (each its own layout, turn and size); the one with the most spots free is built
         planned = max(((_formal_spots if formal else _loose_spots)(rng, n_houses, x0, y0) for _ in range(4)),
                       key=lambda sp: free(sp) / len(sp))
@@ -606,6 +615,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         for hx, hy, face in more:
             if b.count >= n_houses:
                 break
+            if not (80 < hx < t.extent[0] - 80 and 80 < hy < t.extent[1] - 80) or not one_place(hx, hy):
+                continue
             # a kind not built here yet; once all are, one its two nearest neighbours aren't
             # (its nearest, where the land has but two or three kinds: fen villages stopped at one hut). A mill, a tower: one to a village.
             built = {h for h, *_ in stood}
@@ -967,6 +978,7 @@ ELBOW = math.radians(17)
 SHORT_PIECE = 40
 ROAD_SCRAP = 180.0      # no stretch of paving shorter than this
 TRACK_STEEP = 1.0       # a road or trail decal stops where the ground is steeper than this
+ROAD_BRIDGES, ROAD_LUMP = 100.0, 1.6     # ...but a lump or trickle this wide, no steeper than this, is paved over
 
 
 def _bend(p, n):
@@ -1072,12 +1084,24 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
     # The open stretches first, then each cut into segments: cut first, a segment with one foot in a base's yard or a
     # bog was dropped whole, so a road's paving ended up to 115 short of its painted bed - and short scraps of it lay
     # between two gaps (seen on every paved map, 2026-12-24).
-    runs = [[]]
+    # A lump or a trickle no wider than ROAD_BRIDGES is paved over: one steep cell broke the paving, a bite out of the
+    # road (25 of them on 18 of 200 surveyed maps, 2026-12-25). Never deep water, a bridge's place, a marsh or a yard.
+    def over(p):
+        r = t.cell(*p)
+        return not (t.deep[r] or t.start_dist[r] < ROAD_YARD or (skip is not None and skip[r]) or t.slope[r] > ROAD_LUMP
+                    or any(math.dist(p, a) + math.dist(p, b) < math.dist(a, b) + 40 for a, b in getattr(t, 'bridges', None) or ()))
+    runs, gap = [[]], []
     for p in resample(line, 10.0):
         if open_(p):
+            if gap and runs[-1]:
+                if len(gap) * 10.0 <= ROAD_BRIDGES and all(over(q) for q in gap):
+                    runs[-1] += gap
+                else:
+                    runs.append([])
+            gap = []
             runs[-1].append(p)
-        elif runs[-1]:
-            runs.append([])
+        else:
+            gap.append(p)
     encoded = []
     k = 0
     # Bends are cut at an angle and a road's ends fade out, as EA's maps mark them (610 of their 1,074 bends, 106 of 282
@@ -1343,6 +1367,88 @@ def _over_bridges(t, lines, walk):
     return out
 
 
+ROAD_ON = 1300.0        # a road that stops in a field runs on to a base or a road this near by open ground
+
+
+ROAD_MEET = 75.0       # two road ends this close, and no third road there, are one road
+
+
+def _met_ends(lines):
+    """Roads that meet end to end made one: the turned halves of a fair map's road each ran a little past the middle and
+    stopped beside the other, a notch in the paving (g161; visual survey 2026-12-25)."""
+    lines = [[tuple(p) for p in ln] for ln in lines]
+    joined = True
+    while joined:
+        joined = False
+        for i in range(len(lines)):
+            for j in range(i + 1, len(lines)):
+                for a, b in ((lines[i], lines[j]), (lines[i][::-1], lines[j]), (lines[i], lines[j][::-1]), (lines[i][::-1], lines[j][::-1])):
+                    here = a[-1]
+                    if math.dist(here, b[0]) > ROAD_MEET or any(math.dist(here, p) < 2 * ROAD_MEET for k, ln in enumerate(lines)
+                                                                if k not in (i, j) for p in resample(ln, 20.0)):
+                        continue
+                    a, b = ([tuple(p) for p in resample(q, 10.0)] for q in (a, b))
+                    if min(len(a), len(b)) < 20:
+                        continue
+                    lines[i] = a[:-5] + b[5:]               # (their last 50 each: past one another, or turned aside)
+                    del lines[j]
+                    joined = True
+                    break
+                if joined:
+                    break
+            if joined:
+                break
+    return lines
+
+
+def _no_loose_ends(t, lines, walk):
+    """No road that just stops in a field (1 map in 20 had one: a route whose way was blocked further on, drawn as far
+    as it was dry; visual survey 2026-12-25). It runs on to the nearest base or other road by open ground, or is cut
+    back to where it left another road. A base, another road, a waterside, a marsh or the map's edge ends a road."""
+    from mapworkshop.mapkit.relief import distance_to
+    S = terrain_module.STRIDE
+    wet = distance_to(t.water) * CELL if t.water is not None and t.water.any() else np.full(t.z.shape, 1e6)
+    ex, ey = t.extent
+    pts = [np.asarray(resample(ln, 10.0), float) for ln in lines]
+
+    def off(p, i):
+        """How far `p` is from every other road."""
+        return min((float(np.hypot(*(q - p).T).min()) for j, q in enumerate(pts) if j != i and len(q)), default=1e9)
+
+    def loose(p, i):
+        r = t.cell(*p)
+        return (t.start_dist[r] > ROAD_YARD + 60 and wet[r] > 220 and off(p, i) > 2 * ROAD_HALF
+                and min(p[0], p[1], ex - p[0], ey - p[1]) > 150)
+    cost = None
+    for i in range(len(pts)):
+        for end in (-1, 0):
+            if len(pts[i]) < 2 or not loose(pts[i][end], i):
+                continue
+            if cost is None:
+                room = distance_to_blocked(walk)[::S, ::S]
+                dy, dx = np.gradient(t.z[::S, ::S], CELL * S)
+                cost = (1 + 8 * np.hypot(dx, dy) + 1.5 * t.water[::S, ::S] + 3 * (room < S * 1.5)
+                        + np.where(room > S * .5, 0.0, 1e6))
+            p = pts[i][end]
+            own = pts[i][: -12] if end == -1 else pts[i][12:]
+            goals = {terrain_module._to_coarse(t, *q) for j, ln in enumerate(pts) if j != i for q in ln[::S]
+                     if math.dist(q, p) < ROAD_ON and (not len(own) or np.hypot(*(own - q).T).min() > 250)}
+            goals |= {terrain_module._to_coarse(t, *s) for s in t.starts
+                      if math.dist(s, p) < ROAD_ON and (not len(own) or np.hypot(*(own - np.asarray(s)).T).min() > 250)}
+            path = astar(cost, terrain_module._to_coarse(t, *p), goals) if goals else []
+            if len(path) > 2 and len(path) * S * CELL < 1.6 * ROAD_ON:
+                way = chaikin([tuple(p)] + [terrain_module._from_coarse(t, r, c) for r, c in path[1:]][::2]
+                              + [terrain_module._from_coarse(t, *path[-1])], 3)
+                way = np.asarray(resample(way, 10.0), float)
+                if all(walk[t.cell(*q)] or t.start_dist[t.cell(*q)] < ROAD_YARD for q in way):
+                    pts[i] = np.concatenate([pts[i], way[1:]] if end == -1 else [way[:0:-1], pts[i]])
+                    continue
+            order = range(len(pts[i]) - 1, -1, -1) if end == -1 else range(len(pts[i]))
+            k = next((k for k in order if not loose(pts[i][k], i)), None)
+            pts[i] = pts[i][:0] if k is None else pts[i][:k + 1] if end == -1 else pts[i][k:]
+    return [[tuple(q) for q in p] for p in pts if len(p) > 12]
+
+
 def distance_to_blocked(walk):
     """Cells to the nearest ground no army can walk."""
     from mapworkshop.mapkit.relief import distance_to
@@ -1381,6 +1487,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     # (trodden paths too: they turned in hard corners where paved roads no longer did, g935, g1126)
     lines = _eased(lines, lambda q: bool(walk[t.cell(*q)]))
     lines = _over_bridges(t, lines, walk)
+    lines = _no_loose_ends(t, _met_ends(lines), walk & ~_standing(m, t, half + 8))
     t.paint_track = None
     t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
     if lines or mode == 'auto':
@@ -1426,6 +1533,8 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
         # and round a signature place, not through it (a village's track ran through its ring of stones: g2147, 2026-12-24)
         for sx, sy, reach in getattr(t, 'signature_places', ()):
             cost = cost + 60.0 * (np.hypot(t.x[::S, ::S] - sx, t.y[::S, ::S] - sy) < reach * .95)
+        # nor through anything else that stands (a path ran between a monument's stone tables: g900, 2026-12-25)
+        cost = cost + 40.0 * _standing(m, t, 24)[::S, ::S]
         route = (t.paint_track > .5)[::terrain_module.STRIDE, ::terrain_module.STRIDE]   # the drawn roads, not every route
         goals = set(map(tuple, np.argwhere(route)))
         spurs = []

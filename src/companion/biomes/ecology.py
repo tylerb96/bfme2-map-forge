@@ -166,8 +166,8 @@ ECOLOGIES = {
     'moria': Ecology(
         # (worn ground is bare earth: DirtCaradhras04's snow patches tiled into camouflage round camps and houses;
         # shores and forest floors too: DirtCaradhras03 lay as scraps of snow by the water, down in a green valley)
-        textures=dict(bed='RocksMud05', shore='DirtCaradhras01', grass='GrassEregion07', grass_alt='GrassIsengard03',
-                      grass_lush='GrassEregion07', litter='DirtCaradhras05', dirt='DirtCaradhras01',
+        textures=dict(bed='RocksMud05', shore='DirtCaradhras01', grass='GrassEregion08', grass_alt='GrassIsengard03',
+                      grass_lush='GrassIsengard08', litter='DirtCaradhras05', dirt='DirtCaradhras01',
                       track='DirtCaradhras01', rock='RockCaradhras04', snow='SnowCaradhras06', cliff='CliffCaradhras03'),
         canopy=[['TreeEvergreen01b', 'TreeEvergreen02b', 'TreeEvergreen01c']],
         margin_trees=['TreeEvergreen03b'],
@@ -231,7 +231,7 @@ ECOLOGIES = {
         tree_gap=(44.0, 86.0), rockiness=.35, meadow_density=.6, stream_bias=.1),
     'ettenmoors': Ecology(
         textures=dict(bed='RocksMud05', shore='DirtEttenmoors02', grass='GrassDeadMarshes01', grass_alt='GrassBrownLands08',
-                      grass_lush='GrassEttenmoors03', litter='DirtEttenmoors01', dirt='DirtEttenmoors02', track='DirtEttenmoors03',
+                      grass_lush='GrassIsengard08', litter='DirtEttenmoors02', dirt='DirtEttenmoors01', track='DirtDeadMarshes03',
                       rock='RockEttenmoors01', snow='SnowEttenmoors01', cliff='CliffEttenmoors01'),
         canopy=[['TreeEttenmoors01', 'TreeEttenmoors02', 'TreeEttenmoors03'], ['TreeSnowySpruce01', 'TreeSnowySpruce02']],
         margin_trees=['TreeSnowyDead05', 'TreeEttenmoors02'], edge_shrubs=['EttenmoorsShrub02', 'EttenmoorsShrub01', 'SnowyShrub05'],

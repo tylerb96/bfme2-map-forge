@@ -34,7 +34,11 @@ def main():
     own = [ln for g, ln in out if g == 1]
     check('a road that runs beside and then parts keeps only its own course, joined to the road (a Y)',
           own and all(min(math.dist(p, q) for q in long_) > 150 for p in own[0][1:]) and
-          min(math.dist(own[0][0], q) for q in long_) < 1.0)
+          abs(own[0][0][1]) < 1.0 and 0 <= own[0][0][0] <= 3000)          # (on the long road, which runs along y = 0)
+    over = [(x, x - 1500.0) for x in range(700, 2301, 100)]         # crosses the long one at 1500
+    own = [ln for g, ln in terrain.merge_parallel([long_, over]) if g == 1]
+    check('a road that crosses another meets it at one point, near where they cross (no side step)',
+          len(own) == 2 and math.dist(own[0][-1], own[1][0]) < 1.0 and abs(own[0][-1][0] - 1500) < 60)
     far = [(x, 900.0) for x in range(0, 2001, 100)]
     out = terrain.merge_parallel([long_, far])
     check('roads far apart both stay whole', abs(lengths(out) - lengths([(0, long_), (1, far)])) < 50)
@@ -133,7 +137,7 @@ def main():
     pieces, dry3 = drawn(None, pieces=True)
     check('with no ford near it is not drawn, or only its dry parts',
           far_ == [] and none == [] and dry2 and dry3 and len(pieces) == 2)
-    print(f'{12 - failed}/12 road and bridge tests passed')
+    print(f'{13 - failed}/13 road and bridge tests passed')
     return 1 if failed else 0
 
 

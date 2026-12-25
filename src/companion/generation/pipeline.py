@@ -806,7 +806,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Objectives: lairs and capturable sites, on usable ground only --------------------------
     farm_points = [(x, y) for x, y, _ in farms]
 
-    walked = None if below or land_kind in ISLAND_OUTPOST_KINDS else capturable_sites.walked(t, starts)
+    walked = None if below else capturable_sites.walked(t, starts, ships=land_kind in ISLAND_OUTPOST_KINDS)
 
     def accept(x, y):
         if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):
@@ -1775,11 +1775,7 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     territory balance. Returns (report, badness) - badness 0 is a clean map."""
     badness = 0.0
     report = {}
-    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
-    if getattr(t, 'rock', None) is not None:
-        walk &= ~t.rock                   # the impassable rock is flagged so in the map (texturing._commit)
-    if getattr(t, 'deck', None) is not None:
-        walk |= t.deck                    # crossed on the bridge (underground.seat_bridges)
+    walk = texturing.army_ground(t)
     from companion.generation.fastflood import flood
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
@@ -1791,6 +1787,7 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
         # can walk to a port of its own to build transport ships (owner's rule).
         def has_port(x, y):
             land = reached if reached[t.cell(x, y)] else flood(walk, [t.cell(x, y)])
+            land = texturing._around(land, 3) > 0                    # (a port's middle may lie beside a steep bank)
             return any(land[t.cell(px, py)] and math.dist((px, py), (x, y)) < 2600 for px, py in ports)
         by_sea = all(has_port(x, y) for x, y in starts)
     report['by_sea'] = by_sea

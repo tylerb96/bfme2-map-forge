@@ -19,6 +19,8 @@ then reported as placed fewer than requested, not a hard error.
 import math
 import random
 
+import numpy as np
+
 from mapworkshop.mapkit.sites import FLAG, LINKED, flag_position, neutral_site, shipwright
 
 from companion.biomes import asset_rules
@@ -39,19 +41,41 @@ SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag dist
 # keep them 600+ apart bar a pair or two in ~150 maps; ours had a pair under 600 on 31 of 92 review maps
 # (2026-12-10). Preferred, not required - a crowded map still gets all its sites.
 SAME_KIND_APART = 600.0
+ARMY_WAY = 5           # cells (50 units): the narrowest way a battalion still marches through
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
 
 
-def walked(t, starts):
-    """The cells an army can walk to from the bases, fords and the routes' own crossings (bridges come later) counted
-    as walkable; None where no base stands on walkable ground."""
+def walked(t, starts, ships=False):
+    """The cells an army can walk to from the bases by a way at least ARMY_WAY cells wide, fords and the routes' own
+    crossings (bridges come later) counted as walkable; None where no base stands on walkable ground.
+    (A thread one cell wide up a mountain's flank counted, and so did a planned route through rock: an inn on a peak,
+    outposts and lairs shut in behind a ridge - 20 things on 11 of 553 surveyed maps, 2026-12-25.) `ships`: over open
+    water too (an island map: a corner with neither path nor beach still held a lair, g1850)."""
     from companion.generation import texturing
     from companion.generation.fastflood import flood
     walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
     if getattr(t, 'rock', None) is not None:
         walk &= ~t.rock
-    reached = flood(walk | (t.corridor_dist < 40), [t.cell(x, y) for x, y in starts])
-    return reached if reached.any() else None
+    walk |= (t.corridor_dist < 40) & (t.deep | t.water)
+    if ships:
+        walk |= t.deep
+    inside = np.zeros_like(walk)              # (not round the end of a wall through the border, where nobody can go: g1850)
+    b = t.border
+    inside[b:walk.shape[0] - b, b:walk.shape[1] - b] = True
+    walk &= inside
+    half = ARMY_WAY // 2
+    wide = texturing._around(~walk, half) == 0
+    seeds = []
+    for x, y in starts:                       # (from the open ground nearest each base's middle)
+        (rs, cs), d = t.window(x, y, 200)
+        d = np.where(wide[rs, cs], d, np.inf)
+        if np.isfinite(d).any():
+            r, c = np.unravel_index(np.argmin(d), d.shape)
+            seeds.append((rs.start + int(r), cs.start + int(c)))
+    if not seeds:
+        return None
+    reached = flood(wide, seeds)
+    return walk & ~t.deep & (texturing._around(reached, half) > 0)
 
 
 def without_sites(objs, gone):

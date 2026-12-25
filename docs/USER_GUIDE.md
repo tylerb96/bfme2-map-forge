@@ -529,7 +529,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   men at their own fire, or in the lee of their wagons.
 - **Ruins, monuments and old battlefields** say what they were. A ruin may be a street of broken houses, a city gate, a
   temple, an arcade, a bell tower's court, a shrine a tree has grown out of, a walled garden, an old watch or a black
-  keep, in the stone of its land. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
+  keep, in the stone of its land; in dwarf country a fallen hall, a pillared road, a guard chamber or a ring of pillars. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
   court, among the old kings, over the stones of those who fell with it, in a planted grove or at the end of a way
   through an arch, often on a low rise. A battle leaves a broken line of stakes, wagons drawn up in a ring, wrecked
   engines, a train caught on the road, a last stand, rows of graves with a sword over each, or a burnt camp - fresh, or

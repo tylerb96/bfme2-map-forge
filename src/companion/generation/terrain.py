@@ -590,7 +590,11 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
         rim_hgt = rim_hgt * .3
     if frame == 'cliffs':
         # a sheer wall at the very edge (impassable, like the mountains it stands for), the plains up to its foot
-        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .28, 260.0)) ** .5
+        # (its foot wanders in and out: at one distance from the border all round it boxed the map in with four
+        # ruler-straight walls - 6 of 240 surveyed maps, 2026-12-25)
+        wander = 700 * fbm(sx, sy, scale=900, seed=seed + 33, octaves=2) + 280 * fbm(sx, sy, scale=260, seed=seed + 34, octaves=2)
+        foot = np.clip(np.maximum(rim_width * .28, 260.0) + wander, 110.0, 520.0)
+        rim = smoothstep(0, 1, 1 - edge / foot) ** .5
         rim_hgt = rim_hgt * 1.15
     else:
         rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
@@ -3184,6 +3188,7 @@ def worn_from(t, dist, seed, yard=(.55, .8)):
 
 
 ROAD_JOIN = 200.0      # roads closer than this run "side by side" and share one (owner 2026-11-29)
+ROAD_SLANT = 5         # a road joins another this many points (40 apart) along the way it goes, not square across
 
 
 def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
@@ -3219,6 +3224,21 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
                 near = np.sqrt(d2[np.arange(len(p)), near_at]) < join
             else:
                 near_at, near = np.zeros(len(p), int), np.zeros(len(p), bool)
+            # where the stretches beside a laid road begin and end: a road slants in along its own way, and one that
+            # only crosses meets it where they cross (straight across at the nearest point made side steps and square
+            # corners: g161, g2572, g109; visual survey 2026-12-25)
+            first, last = np.arange(len(p)), np.arange(len(p))
+            for j in range(1, len(p)):
+                if near[j] and near[j - 1]:
+                    first[j] = first[j - 1]
+            for j in range(len(p) - 2, -1, -1):
+                if near[j] and near[j + 1]:
+                    last[j] = last[j + 1]
+
+            def slant(j, way):
+                if last[j] - first[j] <= 3 * ROAD_SLANT and first[j] > 0 and last[j] < len(p) - 1:
+                    return tuple(laid[near_at[(first[j] + last[j]) // 2]])          # crossing: both halves to one point
+                return tuple(laid[near_at[j + way * int(min(ROAD_SLANT, last[j] - first[j]))]])
             k = 0
             while k < len(p):
                 if near[k]:
@@ -3231,13 +3251,13 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
                 if (k - a) * step < stub and (a > 0 or k < len(p)):
                     continue
                 if a > 0:
-                    run.insert(0, tuple(laid[near_at[a - 1]]))
+                    run.insert(0, slant(a - 1, -1))
                 if k < len(p):
-                    run.append(tuple(laid[near_at[k]]))
+                    run.append(slant(k, 1))
                 new.append(run)
         out += [(g, ln) for ln in new]
         if new:
-            laid = np.concatenate([laid] + [np.asarray(ln, float) for ln in new])
+            laid = np.concatenate([laid] + [np.asarray(resample(ln, step), float) for ln in new])
     return out
 
 

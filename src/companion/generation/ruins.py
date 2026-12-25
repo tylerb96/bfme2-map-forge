@@ -183,6 +183,78 @@ def dark_wall(rng):
     return out + _strewn(rng, _DARK, 7, 40, 190)
 
 
+# --- Dwarf masonry: Moria's gate road, the Lonely Mountain's outer works ------------------------------------------------
+_DSCRAP = ['BlueMtnRubble', 'BlueMtnRubble2']
+
+
+def _looks(a):
+    """The turn that points a dwarf wall's carved face along `a` (it is carved on one side, its -y)."""
+    return a + math.pi / 2
+
+
+def _wall(names, x, y, a, half=74.0):
+    """A length of dwarf wall carved on both sides, as one that stands free must be: two of them back to back."""
+    return [(names, x + half * math.cos(a) * s, y + half * math.sin(a) * s, _looks(a if s > 0 else a + math.pi), 1.0) for s in (1, -1)]
+
+
+def _dwarf(rng, erebor=.35):
+    """(whole walls, broken walls, whole pillars, broken pillars) in the blue or the golden stone."""
+    if rng.random() < erebor:
+        return ['EreborWall01'], ['EreborWall01'], ['EreborColumn01'], ['BlueMtnColD']
+    return ['BlueMtnWall01'], ['BlueMtnWallDamage'], ['BlueMtnCol'], ['BlueMtnColD']
+
+
+def _pillar(rng, post, stump, down, x, y):
+    """A pillar, or with chance `down` its stump with the shaft beside it."""
+    fell = rng.random() < down
+    return (stump if fell else post, x, y, rng.random() * math.tau if fell else 0, .7 if fell else .55)
+
+
+def dwarf_hall(rng):
+    """The end wall of a hall and the two rows of pillars that held its roof."""
+    whole, broken, post, stump = _dwarf(rng)
+    out = _wall(broken, -190, 0, 0) + _wall(whole, -190, 100, 0) + _wall(whole, -190, -100, 0)
+    for k in range(3):
+        for s in (-1, 1):
+            if rng.random() < .85:
+                out.append(_pillar(rng, post, stump, .45, -80 + 105 * k, s * 95))
+    out += [(['BlueMtnRubble'], -190 + 40 * d, s * 165, rng.random() * 6, 1.8) for s in (-1, 1) for d in (-1, 1)]
+    return out + [(['BlueMtnStep'], 215, 0, _looks(0), 1.0)] + _strewn(rng, _DSCRAP, 7, 40, 210)
+
+
+def dwarf_road(rng):
+    """Pillars two by two along a road that was: the way up to a gate."""
+    _, _, post, stump = _dwarf(rng)
+    out = []
+    for k in range(5):
+        for s in (-1, 1):
+            if (k, s) == (0, 1) or rng.random() < .8:
+                out.append(_pillar(rng, post, stump, .35, -210 + 105 * k, s * 62))
+    return out + _strewn(rng, _DSCRAP, 6, 40, 220)
+
+
+def dwarf_chamber(rng):
+    """Three sides of a guard chamber, its door wall gone."""
+    whole, broken, post, stump = _dwarf(rng)
+    out = _wall(whole, -150, 50, 0) + _wall(broken, -150, -50, 0)
+    for s in (-1, 1):
+        out += _wall(whole, -40, s * 160, math.pi / 2)
+        out.append(_pillar(rng, post, stump, .4, 50, s * 160))
+    return out + [(['TombColumn01', 'TombColumn04'], -20, 0, 0, 2.0)] + _strewn(rng, _DSCRAP, 7, 40, 190)
+
+
+def dwarf_ring(rng):
+    """A round of carved pillars where the seven houses met, one of them down."""
+    _, _, post, stump = _dwarf(rng)
+    fell, start = rng.randrange(7), rng.random()
+    out = []
+    for k in range(7):
+        a = start + k * math.tau / 7
+        out.append(_pillar(rng, post, stump, float(k == fell), 150 * math.cos(a), 150 * math.sin(a)))
+    return out + [(['TombColumn01', 'TombColumn04'], 0, 0, 0, 2.6)] + _strewn(rng, _DSCRAP, 5, 60, 200)
+
+
+_DWARF = [(dwarf_hall, 1.0), (dwarf_road, .9), (dwarf_chamber, 1.0), (dwarf_ring, .7)]
 _SOUTH = [(street, 1.0), (gate, .8), (temple, .9), (arcade, 1.0), (fallen_hall, .8)]
 _ELVEN = [(bell_court, 1.0), (tree_shrine, 1.0), (broken_turret, 1.0), (terrace, .7), (garden, .9)]
 _WATCH = [(old_watch, 1.0), (ring_of_kings, .7)]
@@ -194,18 +266,19 @@ def _part(designs, k):
 
 
 STYLES = {
-    'gondor': _SOUTH + _WATCH, 'rohan': _part(_SOUTH, .6) + _WATCH, 'dale': _part(_SOUTH, .8) + _part(_WATCH, .5),
+    'gondor': _SOUTH + _WATCH, 'rohan': _part(_SOUTH, .6) + _WATCH, 'dale': _part(_SOUTH, .8) + _part(_WATCH, .5) + _part(_DWARF, .3),
     'neutral': _part(_SOUTH, .4) + _part(_ELVEN, .5) + _WATCH, 'harad': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)],
     'rhun': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)], 'isengard': [(gate, .8), (arcade, 1.0), (fallen_hall, .8), (old_watch, .8)],
     'fornost': _part(_ELVEN, .7) + _WATCH, 'shire': [(broken_turret, .8), (garden, 1.0), (old_watch, .8)],
     'lothlorien': _ELVEN, 'rivendell': _ELVEN, 'mirkwood': [(tree_shrine, 1.2), (broken_turret, 1.0), (bell_court, .7), (garden, .8)],
     'fangorn': [(tree_shrine, 1.4), (broken_turret, .8), (garden, .6)], 'mordor': _BLACK,
+    'moria': _DWARF, 'erebor': _DWARF, 'ettenmoors': _WATCH + _part([(broken_turret, 1.0), (bell_court, .8)], .6),
 }
 SHARE = .55             # of the ruins in a land with designs of its own
 
 
 def design(rng, region):
-    """A design for the land, or None where it has none (Moria's, Erebor's and the Ettenmoors' snowy pieces)."""
+    """A design for the land, or None where it has none."""
     pool = STYLES.get(region)
     return rng.choices([d for d, _ in pool], weights=[w for _, w in pool])[0] if pool else None
 
