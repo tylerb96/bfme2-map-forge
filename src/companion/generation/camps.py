@@ -50,11 +50,11 @@ LOOKS = {
 LAYOUTS = (('horseshoe', 3, 0), ('rows', 3, 5), ('square', 2, 6), ('line', 2, 3), ('fires', 2, 4), ('wagons', 4, 0))
 
 
-def layout(rng, look, n):
-    """One way for `n` tents of this look to stand."""
+def layout(rng, look, n, used=()):
+    """One way for `n` tents of this look to stand; one the map has `used` already, seldom (g2920 had the same row twice)."""
     open_to = [(name, w) for name, w, least in LAYOUTS if n >= least
                and not (look.get('mixed') and name in ('rows', 'square', 'line')) and (name != 'wagons' or look.get('carts'))]
-    return rng.choices([k for k, _ in open_to], weights=[w for _, w in open_to])[0]
+    return rng.choices([k for k, _ in open_to], weights=[w * (.15 if k in used else 1.0) for k, w in open_to])[0]
 
 
 def pieces(looks):
@@ -70,9 +70,9 @@ def _size(template):
     return x1 - x0, y1 - y0
 
 
-def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp', plan=None):
+def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp', plan=None, used=None):
     """Set one camp down round its fire at (x0, y0), open toward `front`, its tents in one of LAYOUTS. `b` is the features
-    builder; True if it stands."""
+    builder; `used` the layouts the map's camps have so far (added to). True if it stands."""
     f = {k: _installed(v) for k, v in look.items() if isinstance(v, list)}
     if not f.get('tents'):
         return False
@@ -97,7 +97,9 @@ def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp', plan=None):
     chief = rng.choice(f['chief']) if f.get('chief') else None
     if chief:
         stood += put(chief, -125 - rng.uniform(0, 20), rng.uniform(-20, 20), spot(300, 0), radius=62)
-    plan = plan or layout(rng, look, n)
+    plan = plan or layout(rng, look, n, used or ())
+    if used is not None:
+        used.append(plan)
     if plan == 'square':                        # three sides of a yard, the fourth open to the road
         half = max(96.0, (wide + 10) * math.ceil(n / 3) / 2 + wide * .3) + rng.uniform(0, 10)
         for k in range(n):
@@ -106,10 +108,13 @@ def pitch(b, rng, look, x0, y0, front, ring_walk, layer='Camp', plan=None):
             along = (at - (per - 1) / 2) * (wide + 10)
             away, across = (along - 14, side * half) if side else (-half - 6, along)
             stood += put(rng.choice(kinds), away, across, spot(away if side else 0, 0 if side else across), radius=wide * .48)
-    elif plan == 'line':                        # one row behind the fire, looking out, bowed a little
+    elif plan == 'line':                        # one row behind the fire, looking out, bowed round it, none quite in line
+        # (pitched wall to wall and dead straight they read as a fence of huts: six of 900 surveyed maps, 2026-12-25)
         for k in range(n):
-            across = (k - (n - 1) / 2) * (wide + rng.uniform(5, 14))
-            away = -76 + across * across / 1500 + rng.uniform(-4, 4)
+            first = n if n <= 5 else (n + 1) // 2           # (six or more in two ranks, the second in the first's gaps)
+            rank, at, of = (0, k, first) if k < first else (1, k - first, n - first)
+            across = (at - (of - 1) / 2) * (wide + 22) + rng.uniform(-8, 8)
+            away = -82 + across * across / 620 - rank * (wide + 26) + rng.uniform(-11, 11)
             stood += put(rng.choice(kinds), away, across, spot(away + 200, across * .6), radius=wide * .48)
     elif plan == 'fires':                       # each few men their own fire
         for k in range(n):

@@ -1304,7 +1304,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not below and placed_sites:
         from companion.generation import special_areas
         placed_sites, special_report = special_areas.place(m, t, placed_sites, starts, accept, seed,
-                                                           move=sym['sites'] < BALANCED)
+                                                           move=sym['sites'] < BALANCED, lairs=placed_lairs)
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to

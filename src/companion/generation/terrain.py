@@ -281,6 +281,7 @@ class Terrain:
         reach = d - ((blend - flat) * .5 + flat * .15) * np.clip(shape, -1, 1) * smoothstep(flat * .7, flat, d)
         wgt = 1 - smoothstep(flat, blend, reach)
         wgt = wgt * (1 - .3 * smoothstep(flat * .75, flat * 1.1, d) * (shape * .5 + .5))
+        brim = None
         if self.water_level is not None:
             target = max(target, self.water_level + 2.0)
             # Never fill water the blend reaches: a pad near a stream would
@@ -290,11 +291,18 @@ class Terrain:
             if wet.any():
                 near_water = distance_to(wet) * CELL
                 wgt = wgt * smoothstep(0, 60, near_water) * ~wet
+                # ...and ground it raises comes down to the water as a bank: a hamlet's pad 70 above a marsh pool left
+                # the pool at the bottom of a round well (g1412, 2026-12-25). The pad's own middle stays level.
+                brim = self.water_level + 4.0 + PAD_BANK * near_water + 400.0 * (1 - smoothstep(flat * .6, flat, d))
         # ...nor cut a waterfall's banks away (falls.py): a lair's pad beside a high tarn left its water hanging
         falls = getattr(self, 'fall_clear', None)
         if falls is not None and falls[rs, cs].any():
             wgt = wgt * smoothstep(0, 60, distance_to(falls[rs, cs]) * CELL) * ~falls[rs, cs]
-        self.z[rs, cs] = patch * (1 - wgt) + target * wgt
+        new = patch * (1 - wgt) + target * wgt
+        self.z[rs, cs] = new if brim is None else np.where(new > patch, np.maximum(patch, np.minimum(new, brim)), new)
+
+
+PAD_BANK = .45         # the steepest bank a raised pad makes above water within its reach (walkable, under IMPASSABLE_SLOPE)
 
 
 CALM_STYLES = (('rolling', .1), ('calm', .35), ('still', .55))   # owner 2026-12-01: bold lines carry the map, not a blanket of bumps
@@ -315,6 +323,7 @@ LEVEL_EDGE = 300.0     # ...from the map's edge
 LEVEL_ROCK = 160.0     # ...and from impassable rock
 
 
+CALM_BANK = .2           # the steepest the raised fields rise from a pool or stream
 CALM_REACH = 1500.0      # how far from a base the calmed fields take to leave its yard's height
 
 
@@ -335,7 +344,8 @@ def _calm(t, seed):
     keep = smoothstep(START_FLAT, START_FLAT + 250, t.start_dist)      # a base's plateau is level already; roads follow
     if t.water_level is not None:
         wet_now = t.z < t.water_level                       # the water as it is now: the last pools too (a pool half-filled)
-        keep = keep * smoothstep(80, 160, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
+        to_water = distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6)
+        keep = keep * smoothstep(80, 160, to_water)
     w = strength * gentle * keep
     # Faded out with a wobble toward rock and the mountain frame: a plain cut-off ran parallel to the map's
     # edge and left a straight crease 700 long (knobs' natural shapes, 2026-12-01).
@@ -365,6 +375,9 @@ def _calm(t, seed):
     new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
         new = np.where(t.z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
+        # ...and ground raised near water rises from it gently: the fields filled up round a marsh's pools and left
+        # each at the bottom of a round well (three in a row in a village, g1307, 2026-12-25)
+        new = np.where(new > t.z, np.maximum(t.z, np.minimum(new, t.water_level + 3.0 + CALM_BANK * to_water)), new)
     t.z = new
     t.refresh()
     return dict(style=style)

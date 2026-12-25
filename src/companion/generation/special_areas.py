@@ -55,13 +55,15 @@ def _ring(t, rng, ruins, x, y, pieces=6):
     return out
 
 
-def place(m, t, placed_sites, starts, accept, seed, move=True):
+def place(m, t, placed_sites, starts, accept, seed, move=True, lairs=()):
     """Signal fires to nearby high ground (move=True: below Balanced); outposts on rises get a broken ring of hold
     walls. Returns (placed_sites, report)."""
     rng = random.Random(seed + 8901)
     lift = _lift(t)
     report = dict(beacons_moved=0, holds=0)
     others = [(k, x, y) for k, x, y, *_ in placed_sites]      # kept in step as fires move: two once took one hilltop
+    # (and clear of the lairs: 11 of 400 surveyed maps had a moved fire at a lair's door, one inside it, 2026-12-25)
+    dens = [(k, x, y) for k, x, y, *_ in lairs]
     out = []
     for at, site in enumerate(placed_sites):
         kind, x, y = site[0], site[1], site[2]
@@ -81,7 +83,7 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
                     if min(range(len(starts)), key=lambda j: math.dist((nx_, ny_), starts[j])) != home:
                         continue
                     if any(math.dist((nx_, ny_), (ox, oy)) < (SAME_KIND_APART if ok == kind else 300)
-                           for i, (ok, ox, oy) in enumerate(others) if i != at) or not accept(nx_, ny_):
+                           for i, (ok, ox, oy) in enumerate(others + dens) if i != at) or not accept(nx_, ny_):
                         continue
                     if best is None or lift[r, c] > best[0]:
                         best = (float(lift[r, c]), nx_, ny_)

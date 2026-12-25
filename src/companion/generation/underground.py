@@ -1849,16 +1849,27 @@ def _build(profile, eco, starts, width, height, border, seed, symmetric, start_a
                         run = 0
                 if wall is not None:
                     along = (x - center[0]) * ca + (y - center[1]) * sa
-                    across = np.abs(-(x - center[0]) * sa + (y - center[1]) * ca)
+                    across = -(x - center[0]) * sa + (y - center[1]) * ca
                     if inlet_half is None:
-                        inlet_half = 60 + 12 * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
-                    arm = (along > lake_r * .6) & (along < wall + 6) & (across < inlet_half) & (start_dist > hall_r + 150)
+                        inlet_half = 60 + (12 if masonry else 22) * fbm(x, y, scale=90, seed=seed + 971, octaves=2)
+                        inlet_bend = 0.0 if masonry else 95 * fbm(x, y, scale=420, seed=seed + 972, octaves=2)
+                    if masonry:                   # cut by dwarves: a straight channel
+                        inside = inlet_half - np.abs(across)
+                    else:                         # worn by water: it wanders, and opens out into the lake (a strip 120
+                        # wide with ruler-straight banks lay across a natural cave's floor: g434, 2026-12-25)
+                        s_ = np.clip((wall - along) / max(wall - lake_r * .95, 120.0), 0, 1)
+                        inside = inlet_half + 95 * s_ ** 1.4 - np.abs(across - inlet_bend * np.minimum(s_ * 2.2, 1))
+                    reach_ = (along > lake_r * .6) & (along < wall + 6) & (start_dist > hall_r + 150)
+                    arm = reach_ & (inside > 0) & (bool(masonry) | (tunnel_core > 95))
                     if not (arm & open_mask & bridge_keep).any():
                         break
                     wall = None                   # it would cut a bridge or its banks: the next direction
             if wall is None:
                 continue
-            z = np.where(arm & open_mask, np.minimum(z, water_level - 9.0), z)
+            z = np.where(arm & open_mask, np.minimum(z, water_level - (9.0 if masonry else 9.0 * np.clip(inside / 20, .35, 1))), z)
+            if not masonry:                       # its banks come down to the water
+                bank = reach_ & open_mask & (inside <= 0) & (inside > -50) & (tunnel_core > 95) & ~bridge_keep
+                z = np.where(bank, np.minimum(z, water_level + 1.5 - inside * .4), z)
             # The fall's foot: the inlet's end, where its water meets the wall
             # (stepping back from the wall until the ground is under water).
             foot = None

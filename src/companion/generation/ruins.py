@@ -222,7 +222,9 @@ def dwarf_hall(rng):
             if rng.random() < .85:
                 out.append(_pillar(rng, post, stump, .45, -80 + 105 * k, s * 95))
     out += [(['BlueMtnRubble'], -190 + 40 * d, s * 165, rng.random() * 6, 1.8) for s in (-1, 1) for d in (-1, 1)]
-    return out + [(['BlueMtnStep'], 215, 0, _looks(0), 1.0)] + _strewn(rng, _DSCRAP, 7, 40, 210)
+    # The steps up to the end wall, where a lord's seat stood. (They marked the hall's front, 400 off: with a few pillars
+    # missing between they lay in the grass alone, leading nowhere - g562, 2026-12-25.)
+    return out + [(['BlueMtnStep'], -108, 0, _looks(0), 1.0)] + _strewn(rng, _DSCRAP, 7, 40, 210)
 
 
 def dwarf_road(rng):

@@ -690,6 +690,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         report.setdefault('houses', 0)
         report['houses'] += houses_placed
 
+    pitched = []                    # the layouts used so far
     for _ in range(counts.get('camp', 0)):
         chosen = kit_for('camp')
         if not chosen:
@@ -708,7 +709,7 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         # its open side to the nearest road, or whichever way the ground lies
         ways = [k * math.tau / 16 + rng.uniform(-.1, .1) for k in range(16)]
         front = min(ways, key=lambda a: corridor[t.cell(x0 + 200 * math.cos(a), y0 + 200 * math.sin(a))])
-        stands = camps.pitch(b, rng, look, x0, y0, front, _ring_walk)
+        stands = camps.pitch(b, rng, look, x0, y0, front, _ring_walk, used=pitched)
         if stands:
             worn_spots.append((x0, y0, 150.0))
             objectives.append((x0, y0, 230.0))
@@ -1269,7 +1270,8 @@ def _open_ground(t):
 
 ROAD_HALF = 26.0        # half the width of the roads the kits use (43-52, the game's roads.ini). Its 95-100 wide stone roads
 #                         stepped like stairs on every slope: a strip of road lies at the highest ground under it.
-STANDS_BIG = 30.0       # a piece at least this wide both ways is one a road goes round
+STANDS_BIG = 30.0       # a piece at least this wide both ways is one a road goes round...
+STANDS_LONG = 50.0      # ...and so is a length of wall, however thin (a road ran into a tower's old wall: g3000)
 LAIR_WIDE = 55.0        # lairs and capturable buildings with no measured footprint
 
 
@@ -1284,7 +1286,7 @@ def _standing(m, t, room):
         if o.get('flags') or (box is None and 'Lair' not in o['template']):
             continue
         x0, y0, x1, y1 = box[:4] if box else (-LAIR_WIDE, -LAIR_WIDE, LAIR_WIDE, LAIR_WIDE)
-        if min(x1 - x0, y1 - y0) < STANDS_BIG:
+        if min(x1 - x0, y1 - y0) < STANDS_BIG and max(x1 - x0, y1 - y0) < STANDS_LONG:
             continue
         ca, sa = math.cos(o.get('angle') or 0.0), math.sin(o.get('angle') or 0.0)
         reach = int((math.hypot(max(-x0, x1), max(-y0, y1)) + room) / CELL) + 1
