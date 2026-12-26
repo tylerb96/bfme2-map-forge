@@ -337,7 +337,11 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
         pool = sorted((p for p in mine if (p[1], p[2]) not in used), key=rank, reverse=True)
         if sides:
             pool.sort(key=side_load)                    # stable: the most contested first within a side
-        for anchor in pool if required else pool[:4]:
+        # A nest asked for that finds no room at its size is made smaller, down to two lairs together, before it is given
+        # up (4 asked for came out 1.8 on average, settings check 2026-12-26).
+        steps = [(p, extra_n, 150) for p in pool] + [(p, k, 60) for k in range(extra_n - 1, 0, -1) for p in pool] \
+            if required else [(p, extra_n, 60) for p in pool[:4]]
+        for anchor, extra_n, tries in steps:
             kind = anchor[0]
             if frames:
                 # the same lair in every share: the placed one of its kind nearest its turned copy
@@ -351,7 +355,7 @@ def clusters(m, starts, placed, n, extra, seed, accept=None, affinity=None, fram
             else:
                 copies = [((anchor[1], anchor[2]), 0.0)]
             done = False
-            for _try in range(150 if required else 60):
+            for _try in range(tries):
                 offs = []
                 for _k in range(extra_n):
                     r_, th = rng.uniform(*CLUSTER_GAP), rng.uniform(0, 2 * math.pi)

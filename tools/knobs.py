@@ -88,11 +88,17 @@ def _make(job):
         templates=_tally(o['template'] for o in r.map.objects()),
         digest=_digest(t, r), seed=r.seed,
         natural=_natural(t, fairness, players, teams), arc=_arc(t),
+        across=_across(t, teams) if opts.get('landmass') == 'island_chain' else None,
         lair_spots=[(k, x, y) for k, x, y, *_ in r.placed_lairs],
         site_spots=[(k, x, y) for k, x, y, *_ in r.placed_sites if k != 'ShipWright'],
         same_kinds=_same_kinds(r, teams), warnings=list(r.warnings),
         leaned=sum('geography' in str(d) for d in r.odds),
         bare=_digest(t, r, without='ExpansionLocatorTemplate'))
+
+
+def _across(t, teams):
+    from companion.generation import flowmeasure
+    return flowmeasure.across(t, t.starts, teams)[0]
 
 
 def _tally(items):
@@ -345,8 +351,14 @@ CHECKS = [
      [job(f'relief-{v}', relief=v) for v in ('flat', 'rolling', 'hilly', 'mountainous')],
      lambda m: ('landform changed: ' + str({k: v['landform'] for k, v in m.items()}))
      if len({v['landform'] for v in m.values()}) > 1 else
-     (None if m['relief-flat']['zstd'] < m['relief-rolling']['zstd'] < m['relief-hilly']['zstd'] < m['relief-mountainous']['zstd']
-      else 'roughness not rising: ' + str({k: round(v['zstd']) for k, v in m.items()}))),
+     (None if all(m[f'relief-{b}']['zstd'] > 1.05 * m[f'relief-{a}']['zstd']
+                  for a, b in (('flat', 'rolling'), ('rolling', 'hilly'), ('hilly', 'mountainous')))
+      else 'roughness not rising clearly: ' + str({k: round(v['zstd']) for k, v in m.items()}))),
+    ('island chain: a free-for-all reaches across it, not only the next island',
+     [job(f'chain-{n}-{f}', players=n, fairness=f, seed=5000, landmass='island_chain') for n, f in
+      ((4, 60), (4, 90), (5, 40), (6, 60), (8, 60), (8, 10))],
+     lambda m: (lambda a: None if min(a.values()) >= .7 and sum(a.values()) / len(a) >= .93 else f'pairs joined: {a}')(
+         {k: v['across'] for k, v in m.items() if v['across'] is not None})),
     ('landform: every choice is honoured',
      [job(f'lf-{lf}', landform=lf) for lf in ('basin', 'ridges', 'terraces', 'canyon', 'vales', 'dunes', 'drumlins',
                                                 'badlands', 'highground')],
@@ -517,7 +529,8 @@ CHECKS = [
     ('lair nests: rare by chance, made when required; never within a guard of a base',
      [job(f'nest-{i}', spot=('rohan', 'mirkwood', 'shire', 'mordor')[i % 4], players=(2, 3, 4, 6)[i % 4],
           fairness=(60, 85, 100)[i % 3], seed=500 + i) for i in range(16)]
-     + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=60, seed=520 + i, nests=2) for i in range(2)],
+     + [job(f'nestreq-{i}', players=(2, 4)[i], fairness=60, seed=520 + i, nests=2) for i in range(2)]
+     + [job(f'neststep-{n}-{i}', players=4, fairness=60, seed=530 + i, nests=n) for n in (0, 2, 4) for i in range(2)],
      lambda m: _nests(m)),
     ('most lairs: Auto never makes more than that, typed counts are not capped',
      [job(f'cap-{n}-{f}', players=6, fairness=f, seed=610 + n, max_lairs=n) for n, f in ((0, 60), (3, 10), (3, 60), (8, 60), (3, 100))]
@@ -532,7 +545,8 @@ CHECKS = [
     ('geography: at 0 the spot leans on no draw, higher leans harder',
      [job(f'geo-{v}', spot='mordor', geography=v, seed=640) for v in (0, 50, 100)], lambda m: _geography(m)),
     ('fortress sites for the computer players: none when off, the map itself the same',
-     [job(f'ai-{v}-2', players=2, seed=652, ai_expansion=v == 'on') for v in ('on', 'off')],
+     [job(f'ai-{v}-2', players=2, seed=652, ai_expansion=v == 'on') for v in ('on', 'off')]
+     + [job(f'ai-on-{n}-{k}', players=n, seed=660 + k, landmass='continent') for k, n in enumerate((2, 4, 4, 6))],
      lambda m: _fortress_sites(m)),
     ('playability: connected, farms, lairs',
      [job('play-2', players=2), job('play-8', players=8), job('play-3v1', teams=[3, 1]), job('play-3v3', players=6, teams=[3, 3]),
@@ -576,9 +590,14 @@ def _counts(m):
 def _nests(m):
     from companion.generation import lairs
     with_nest = 0
+    step = [sum(m[f'neststep-{n}-{i}']['lairs'] for i in range(2)) for n in (0, 2, 4)]
+    if not step[0] < step[1] < step[2]:
+        return f'0, 2 and 4 nests asked for give {step} lairs'
     for key, r in m.items():
         spots = r['lair_spots']
         nested = any(math.dist((a[1], a[2]), (b[1], b[2])) < 400 for i, a in enumerate(spots) for b in spots[i + 1:])
+        if key.startswith('neststep'):
+            continue
         if key.startswith('nestreq'):
             if not nested:
                 return f'{key}: nests were required but none was made'
@@ -625,7 +644,8 @@ def _fortress_sites(m):
     marks = {k: v['templates'].get('ExpansionLocatorTemplate', 0) for k, v in m.items()}
     if any(n for k, n in marks.items() if '-off-' in k):
         return f'marked when off: {marks}'
-    # (on, few maps have a spot clear enough: 8% of 334 on 2026-12-25. Known, and left so: owner 2026-12-17)
+    if not any(n for k, n in marks.items() if '-on-' in k):
+        return f'no map got a site: {marks}'
     return None if m['ai-on-2']['bare'] == m['ai-off-2']['bare'] else 'the setting changed the rest of the map'
 
 
@@ -671,6 +691,8 @@ def _rock(m):
             return f'rock none still has {none["cliff_inside"]:.1%} cliff inside the rim'
         if some['cliff'] < none['cliff'] + .01 or lots['cliff'] < none['cliff'] + .01:
             return f'rock some/lots add no cliff: {none["cliff"]:.3f} {some["cliff"]:.3f} {lots["cliff"]:.3f} ({some["rock"]}, {lots["rock"]})'
+        if lots['cliff'] < some['cliff'] + .01:       # (Lots gave no more than Some until 2026-12-26)
+            return f'rock lots is hardly more than some: {some["cliff"]:.3f} {lots["cliff"]:.3f} ({some["rock"]}, {lots["rock"]})'
     for key, r in m.items():
         if not r['connected']:
             return f'{key}: bases cut off'
@@ -1107,6 +1129,11 @@ def _sliders(m):
     order = [group(m[f's{v}'], living) for v in (0, 100, 200, 300)]
     if order != sorted(order) or order[0] != 0:
         return f'settlements planned {order}'
+    if order[2] < 1.6 * order[1] or order[3] < 2.4 * order[1]:
+        return f'settlements at 200% and 300% are not two and three times 100%: planned {order}'
+    stood = [sum(m[f's{v}']['features'].get(k, 0) for k in living) for v in (100, 200, 300)]
+    if stood[2] <= stood[0]:
+        return f'settlements at 300% stood no more than at 100%: {stood}'
     if len({group(m[f's{v}'], ruins) for v in (0, 100, 200, 300)}) > 1:
         return 'the Settlements slider changed the ruins'
     if group(m['r0'], ruins) != 0 or m['r0']['features'].get('landmark'):

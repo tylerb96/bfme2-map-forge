@@ -852,6 +852,7 @@ def main():
                 page.wait_for_function("() => !document.querySelector('#ed-busy-dot').offsetParent", timeout=25000)
 
             def img_click_xy(u, v):
+                page.wait_for_function("() => document.querySelector('#view-preview').naturalWidth", timeout=25000)   # an edit reloads the picture
                 return page.evaluate('''([u, v]) => {
                     const frame = document.querySelector('#viewer-frame').getBoundingClientRect();
                     const img = document.querySelector('#view-preview');
@@ -890,6 +891,18 @@ def main():
                     }
                     return picked.length ? picked : [[0.30, 0.30]];
                 })''', count)
+
+            # While an edit reloads the picture, a map that isn't square must keep its shape, or clicks land beside their spot.
+            shape = page.evaluate('''() => {
+                const img = document.querySelector('#view-preview');
+                const as = (w, h) => { for (const [k, v] of [['naturalWidth', w], ['naturalHeight', h]]) Object.defineProperty(img, k, { value: v, configurable: true }); return planImgBox(); };
+                const out = [as(900, 600), as(0, 0)];
+                delete img.naturalWidth; delete img.naturalHeight;
+                planImgBox();
+                return out;
+            }''')
+            check('a click while the picture reloads after an edit lands where the map is, square or not',
+                  shape[0] == shape[1] and shape[0]['h'] < shape[0]['w'], str(shape))
 
             # TAB 1: Objects & AI — border guard, 2-Way Mirror Inn, Lair, SignalFire, Select + Q/E rotate, Refit AI Farms
             page.click('#editor-workbench button[data-tool="add_obj"][data-tpl="Outpost"]')

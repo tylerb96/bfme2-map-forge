@@ -653,7 +653,13 @@ MASSIF_KINDS = {            # kind: weight when the amount is left to the map
     'spurs+outcrops': .12,
     'crown+spurs': .06,
 }
-MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.85, 1.15)}
+MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.95, 1.2)}
+# Lots is Some and more: a second kind of rock beside the first, and never less than MASSIF_LEAST of the open ground. By
+# the amount alone Lots came out with no more rock than Some (2.8% of the map against 3.0%, 6 line-ups, 2026-12-26): one
+# kind of shape, a little broader, on ground the bases and roads had already taken.
+MASSIF_MORE = {'spurs': 'outcrops', 'outcrops': 'spurs', 'crown': 'spurs', 'divide': 'outcrops', 'rim': 'spurs'}
+MASSIF_LEAST = {'some': .13, 'lots': .42}
+MASSIF_SWELL = 260.0        # the outlines swell at most this much to reach it
 ROCK_NEAR = 650.0           # the rock's least distance from a fortress (its buildings reach ~500)
 ROCK_LEAN = 500.0           # and how much further it stands, varying round the base
 
@@ -712,6 +718,8 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     amount = rng.uniform(lo, hi)
     if kind == 'none':
         return none
+    if choice == 'lots' and kind in MASSIF_MORE:
+        kind = f'{kind}+{MASSIF_MORE[kind]}'
     fair = mirror >= FOLD and fold > 1
     gaps = _gap_angles(starts, center, fold, start_angle, fair, team_ids)
     if not fair:
@@ -875,12 +883,17 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     # lairs). Over that, the thinnest rock goes first.
     inside = (x > 0) & (y > 0) & (x < ex) & (y < ey)
     free = inside & (start_dist > near + 300)
-    cap = {'some': .35, 'lots': .6}.get(choice, .45) * float(free.sum())
+    cap = {'some': .22, 'lots': .6}.get(choice, .45) * float(free.sum())
     thr = 30.0
     if float(((field > thr) & inside).sum()) > cap:
         vals = field[inside & (field > thr)]
         thr = float(np.quantile(vals, 1 - cap / len(vals)))
         field = field - (thr - 30.0)
+    elif choice in MASSIF_LEAST and free.any():
+        most = field[free]
+        short = 30.0 - float(np.quantile(most, 1 - MASSIF_LEAST[choice]))
+        if short > 0:
+            field = field + min(short, MASSIF_SWELL) * (keep > .5)
     # Every outline broken at a short scale too: the longer wobbles alone still left stretches ruled straight for 700+
     # (natural.py: rock straight edges, 8 in 60 maps - roadmap P1.T3)
     field = field + 40 * fbm(nx, ny, scale=90.0, seed=seed + 5120, octaves=2)
