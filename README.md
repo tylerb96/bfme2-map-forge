@@ -2,7 +2,7 @@
 
 A procedural skirmish-map generator for **The Battle for Middle-earth II**. Pick a spot
 on a map of Middle-earth, choose players and a few options, and it builds a complete,
-installable skirmish map in about 10–40 seconds: terrain, rivers and lakes, forests,
+installable skirmish map in about 10–30 seconds: terrain, rivers and lakes, forests,
 hamlets, ruins, roads, lairs, capturable sites, weather, ambient sound, an
 official-style lobby minimap, and the AI farm markers the computer players need.
 
@@ -15,7 +15,7 @@ from your install when the app runs (or a simple drawn schematic if the game can
 ## Download
 
 **[Download the latest release](https://github.com/tylerb96/bfme2-map-forge/releases/latest)** -
-take `BFME2MapForge-<version>-Setup.exe` (for example `BFME2MapForge-0.9.5-Setup.exe`) from the release's *Assets*, run it, and launch
+take `BFME2MapForge-<version>-Setup.exe` (for example `BFME2MapForge-1.0.0-Setup.exe`) from the release's *Assets*, run it, and launch
 **BFME2 Map Forge**. No coding, Python or Git needed. Windows may say "Windows protected
 your PC" because the app isn't code-signed: click *More info*, then *Run anyway*. It
 installs for your Windows user only (no admin rights) and needs BFME2 installed on the
@@ -67,11 +67,11 @@ local\winvenv\Scripts\python tools\build_kernels.py  # optional: maps in about 4
 local\winvenv\Scripts\python run.py            # the app in its own window (--browser: in a tab; --no-browser: serve only)
 local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
-local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~5 min)
+local\winvenv\Scripts\python tools\knobs.py    # check every setting has its effect (~15 min)
 local\winvenv\Scripts\python tools\gui_test.py # click through the interface in Edge (pip install playwright once)
 local\winvenv\Scripts\python tools\test_studio_editor.py  # the map editor's tools on throwaway maps
 local\winvenv\Scripts\python tools\test_maps.py           # the Map Library in a throwaway folder
-local\winvenv\Scripts\python tools\suite.py    # all of the above side by side and the unit tests (~35 min)
+local\winvenv\Scripts\python tools\suite.py    # all of the above side by side and the unit tests (~20 min)
 local\winvenv\Scripts\python tools\test_assets.py  # every template the generator names draws from the game's files
 local\winvenv\Scripts\python tools\stress.py 200   # many random maps through every hard playability check
 local\winvenv\Scripts\python tools\variety.py 150  # how varied Auto maps are (--save / --compare before and after)
