@@ -47,7 +47,8 @@ def place(m, t, starts, seed, passes=()):
     # Ground cover - grass, footprints, shrubs, flowers, bones, road pieces, small debris - doesn't stand in
     # a building's way; trees are counted on their own (a tree or two is fine).
     cover = re.compile(r'(?i)grass|footprint|ftprint|shrub|flower|weed|fern|debris|leaves|pebble|bush|decal|scorch|road|bones'
-                       r'|^(duck|egret|chicken|sheep|goat|cow|pig|deer|elk|horse|crow|butterfl|fish|wolf|boar|rabbit)|ambient|sound')
+                       r'|^(duck|egret|chicken|sheep|goat|cow|pig|deer|elk|horse|crow|butterfl|fish|wolf|boar|rabbit|bear|bat)|ambient|sound'
+                       r'|waypoint|emitter')
     objs = [o for o in m.objects() if not cover.search(o['template'])]
     tree = re.compile(r'(?i)tree')
     objects = np.array([(o['x'], o['y']) for o in objs if not tree.search(o['template'])] or [(-1e9, -1e9)], float)

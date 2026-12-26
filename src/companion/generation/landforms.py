@@ -658,8 +658,8 @@ MASSIF_AMOUNT = {'none': None, 'some': (.4, .65), 'lots': (.95, 1.2)}
 # the amount alone Lots came out with no more rock than Some (2.8% of the map against 3.0%, 6 line-ups, 2026-12-26): one
 # kind of shape, a little broader, on ground the bases and roads had already taken.
 MASSIF_MORE = {'spurs': 'outcrops', 'outcrops': 'spurs', 'crown': 'spurs', 'divide': 'outcrops', 'rim': 'spurs'}
-MASSIF_LEAST = {'some': .10, 'lots': .30}
-MASSIF_SWELL = 170.0        # the outlines swell at most this much to reach it
+MASSIF_LEAST = {'some': .13, 'lots': .42}
+MASSIF_SWELL = 260.0        # the outlines swell at most this much to reach it
 ROCK_NEAR = 650.0           # the rock's least distance from a fortress (its buildings reach ~500)
 ROCK_LEAN = 500.0           # and how much further it stands, varying round the base
 
@@ -883,7 +883,7 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
     # lairs). Over that, the thinnest rock goes first.
     inside = (x > 0) & (y > 0) & (x < ex) & (y < ey)
     free = inside & (start_dist > near + 300)
-    cap = {'some': .35, 'lots': .6}.get(choice, .45) * float(free.sum())
+    cap = {'some': .22, 'lots': .6}.get(choice, .45) * float(free.sum())
     thr = 30.0
     if float(((field > thr) & inside).sum()) > cap:
         vals = field[inside & (field > thr)]

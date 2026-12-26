@@ -949,6 +949,10 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     elif waterform in ('pools', 'marsh', 'lake', 'lakes'):
         river_count = min(river_count, 1)
     central = form.get('central_lake') and hs.water_frequency > .15
+    lake_at = form.get('center', center)
+    if central and not form.get('spots') and any(math.dist(lake_at, h[:2]) < h[2] + form.get('lake_radius', 0)
+                                                 for h in (form.get('landmass') or {}).get('hearts') or ()):
+        central = False         # a basin's lake drowned the island chain's heart: a flower-shaped rim with nothing on it
     extra_lakes = [e for e in form.get('extras', []) if e.get('central_lake')] if hs.water_frequency > .15 else []
     if central:
         river_count = min(river_count, 1)
@@ -1060,7 +1064,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                     # Rivers & lakes promises lakes: smaller ones, else one in the middle.
                     made = _wedge_ponds(t, wseed + 7, rng, center, start_angle, n, small=True)
                     if not made and not rise and not any(lk.get('central') for lk in t.lakes):
-                        _sym_lake(t, wseed + 9, rng, center, min(ex, ey) * .075, n, central=True)
+                        isle = min([h[2] * .4 for h in (form.get('landmass') or {}).get('hearts') or ()] or [1e9])
+                        _sym_lake(t, wseed + 9, rng, center, min(min(ex, ey) * .075, isle), n, central=True)
             else:
                 for k in range(rng.randint(2, 3) if waterform == 'lakes' else 1):
                     # By chance a lake sits on a river's course (the river

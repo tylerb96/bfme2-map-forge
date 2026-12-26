@@ -738,6 +738,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                          'islands': 'an islands map - the sea between the islands',
                          'island_chain': 'an island chain - the sea between the islands'}[land_kind]
                 warnings.append(f'A great lake would fill the middle of {where} - it has smaller lakes instead.')
+        if waterform == 'lakes' and options.water == 'auto' and land_kind == 'island_chain' and mirror >= terrain.FOLD \
+                and len(teams or [1] * player_count) >= 3:
+            # The isle in the middle (landmass._hearts) is what a fair chain's players fight over: with no room for a lake
+            # in every share, the one in the middle drowned it. Picked by the player, the lake is made, smaller.
+            waterform = 'auto'
         if waterform == 'marsh' and options.water == 'auto' and land_kind in ('islands', 'island_chain'):
             # Auto's own pick: a marsh between islands wades everywhere, and the ships the island map is
             # made for are no use (owner 2026-11-30, Echad Tinuen). The usual rivers and ponds instead.
@@ -1288,7 +1293,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Islets (landmass._islets), each reached by ship (or a sandbar), holding what it drew: a capturable site, a
     # lair, a nest of lairs, or level ground to build another fortress on - the same on every islet of a fair map.
     islets = [] if below else (((getattr(t, 'form', None) or {}).get('landmass') or {}).get('islets') or [])
-    if islets:
+    # An island chain's hearts (landmass._hearts) hold one too, unless a site or a lair already took the ground.
+    taken = [(x, y) for _, x, y, *_ in placed_sites + placed_lairs]
+    hearts = [] if below else [
+        q for q in ((getattr(t, 'form', None) or {}).get('landmass') or {}).get('heart_prizes') or []
+        if all(math.dist(q[:2], p) > q[2] + 150 for p in taken)]
+    if islets or hearts:
         from mapworkshop.mapkit.sites import neutral_site
         prng = random.Random(seed + 6990)
         fair_islets = ((t.form or {}).get('landmass') or {}).get('islets_fair')
@@ -1296,7 +1306,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         site_one = odds.draw('islet_prize', kinds, weights, prng)
         lair_kinds = [k for k, *_ in placed_lairs] or ['WargLair']
         lair_one = prng.choice(lair_kinds)
-        for ix, iy, ir, what in islets:
+        for ix, iy, ir, what in list(islets) + hearts:
             ix, iy = capturable_sites.dry_spot(t, ix, iy, ir)
             if ix is None:
                 continue                        # the islet never rose above the sea: no signal fire out on open water

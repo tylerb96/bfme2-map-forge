@@ -72,12 +72,6 @@ GREAT_LAKE_CLASH = ('isthmus', 'bay', 'islands', 'island_chain')
 ONE_V_ONE = {'island_chain': .4, 'inland_sea': .45, 'island_realm': .7}
 
 
-# A free-for-all of this many on an island chain can't be crossed: the sandbars run round the ring of islands, so each
-# player reaches only the next one. 65 of 78 such maps fell under half of `flowmeasure.across`, against 7 of about 590
-# on every other land kind (stress test, 2026-12-24). Not drawn by itself there; still made when asked for.
-CHAIN_FFA = 4
-
-
 def choose(option, seed, water='auto', players=None, teams=None, regions=None, dial=0):
     """The land against the sea. `regions`: how much of each region the spot is, `dial` the Geography setting."""
     if option and option != 'auto':
@@ -86,8 +80,6 @@ def choose(option, seed, water='auto', players=None, teams=None, regions=None, d
     weights = region_odds.land(AUTO_WEIGHTS, regions or {}, dial)
     if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
         weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
-    if not any(n > 1 for n in teams or ()) and (players or 0) >= CHAIN_FFA:
-        weights.pop('island_chain', None)
     if water in ('lake', 'lakes'):
         # The player asked for a lake (or lakes): an inland sea on top would
         # be two water systems fighting - one shape that is neither.
@@ -482,6 +474,11 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             water &= ~((np.hypot(wx - ix, wy - iy) < ir * (1 + .25 * coast)) & (distance_to(land) * cell > gap))
         info['islets'] = [(round(ix), round(iy), round(ir), k) for ix, iy, ir, k in islets]
         info['islets_fair'] = bool(fair)
+    if hearts:                                  # what each heart holds, as an islet does (HEART_PRIZES)
+        prng = random.Random(seed + 6420)
+        info['heart_prizes'] = [(round(h['x']), round(h['y']), round(min(h['r'], 560.0)), k) for h in hearts for k in
+                                [prng.choices([k for k, _ in HEART_PRIZES], weights=[w for _, w in HEART_PRIZES])[0]]]
+        info['islets_fair'] = bool(fair)
     bars = np.zeros(x.shape, bool)
     if kind == 'island_chain':
         # Sandbars: between each island and the next round the map, a shallow
@@ -552,6 +549,7 @@ HEART_LEAST = 260.0      # a heart's smallest radius: room for a site and a figh
 HEART_MOST = 1050.0
 HEART_DOOR = 1150.0      # a bar to a heart keeps this far from every other island's bases
 HEARTS_APART = 1700.0    # two hearts with this much sea between, or less, are joined (_spits reach out along a long bar)
+HEART_PRIZES = (('site', .55), ('lair', .15), ('nest', .15), ('expansion', .15))      # (what stands on a heart, chance)
 HEART_KINDS = (('isle', .4, 0.0), ('lagoon', .3, 520.0), ('stones', .3, 430.0))     # (kind, chance, least radius)
 
 
@@ -666,6 +664,11 @@ def _heart_land(x, y, nx, ny, heart, center, shares, fair, seed):
     # (A fair map's folded noise repeats round the middle: broad and soft there, or the isle is a paper snowflake.)
     wob = fbm(nx, ny, scale=max(260.0, r * 1.2) if fair else max(150.0, r * .7), seed=seed + 6411, octaves=2 if fair else 3)
     fine = fbm(nx + 1900, ny - 800, scale=max(90.0, r * .3), seed=seed + 6412, octaves=2) * (.4 if fair else 1)
+    if fair and heart['kind'] == 'isle':
+        # The one isle everybody shares needn't be a turned copy of itself: with folded shores it was a drawn circle or a
+        # snowflake, with six and seven players (2026-12-26). Coves and capes of its own, small enough to favour no one.
+        wob = .3 * wob + .75 * fbm(x, y, scale=max(240.0, r * .8), seed=seed + 6413, octaves=3)
+        fine = .3 * fine + .6 * fbm(x, y, scale=max(100.0, r * .28), seed=seed + 6414, octaves=2)
     dx, dy = x - hx, y - hy
     if not fair:                                # an oval, turned any way
         turn, squeeze = rng.uniform(0, math.pi), rng.uniform(1.0, 1.45)
