@@ -3254,7 +3254,9 @@ def worn_from(t, dist, seed, yard=(.55, .8)):
     grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
     gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
     worn = 1 - smoothstep(10, 34 + 14 * grain, dist)
-    worn *= np.clip(1.05 + gaps, .35, 1.0)
+    # (it narrows where it is less used, never stops: painted by strength, a band broke off square and began again
+    # further on - g1676, 2026-12-26)
+    worn *= np.clip(1.05 + gaps, .6, 1.0)
     worn *= smoothstep(START_FLAT * yard[0], START_FLAT * yard[1], t.start_dist) * .7 + .3
     return worn
 

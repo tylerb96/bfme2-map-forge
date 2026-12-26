@@ -174,6 +174,11 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     track = getattr(t, 'paint_track', None)
     track = track if track is not None else t.track if t.track is not None else np.zeros(z.shape)
     way = (track > .4 + .1 * fine) & (slope < .5)
+    # ...as far as a base's own bare yard, not on across it (Rohan's dark track ended as a stub in every pale yard)
+    if not getattr(t, 'below', False) and ri['dirt'] != ri['track']:
+        yard = way & (gaussian((labels == ri['dirt']).astype(float), 4) > .3) & (t.start_dist < YARD_REACH)
+        labels[yard] = ri['dirt']
+        way &= ~yard
     # Its trodden verge, one cell wide along some stretches: taken from the path's own strength it was narrower than a
     # cell and broke into pale dots, beads along every road (seen close up, 2026-12-24).
     beside = np.zeros(way.shape, bool)
@@ -214,6 +219,13 @@ def paint(m, t, eco, forest, worn_spots, seed, field_mask=None, labels=None):
     if getattr(t, 'rock', None) is not None and not getattr(t, 'below', False):
         sealed = getattr(t, 'sealed', None)     # (steep ground the height cap eased, kept impassable: drawn as it is)
         labels[t.rock if sealed is None else t.rock & ~sealed] = ri['rock']   # impassable rock (landforms.massifs): bare
+        if eco.textures[ri['rock']].lower().find('dirt') >= 0:
+            # Where a land's "rock" is earth, a hill's flat top was one bare brown slab on green country (the Shire, g2615,
+            # 2026-12-26): turf grows on it in patches, and its rim stays bare
+            top = t.rock & (_around(~t.rock, 2) == 0) & (slope < .35) & (mid + .5 * fine > -.12)
+            if sealed is not None:
+                top &= ~sealed
+            labels[top] = np.where(broad[top] + .45 * mid[top] > .16, ri['grass_alt'], ri['grass'])
     labels[slope > CLIFF_SLOPE] = ri['cliff']
     steep = slope > CLIFF_SLOPE
     low = steep & ((_relief(z) < LOW_BANK) | (_around(steep) < SCRAP))
@@ -251,6 +263,7 @@ ROLE_KINDS = dict(grass=('grass',), grass_alt=('grass',), grass_lush=('grass',),
 MAX_TEXTURES = 36      # official maps: median 31, up to 94
 MAX_CELLS = 900        # texture cells (official: median 700, up to 1,500)
 VARIANT_SHARE = .45    # of a role's ground, laid in its companions
+YARD_REACH = 420.0     # a base's worn ground lies within this of it
 ROCK_HUE = .22         # a cliff's or rock's companions are at most this far from its own colour (_hue)
 SEAM_ODDS = .22        # ...but now and then a map's cliffs carry a seam of another colour, like an ore vein (owner
 SEAM_SHARE = .13       # 2026-12-24, of orange rock in Gondor: "kinda cool like it was an ore deposit"): this much of them
