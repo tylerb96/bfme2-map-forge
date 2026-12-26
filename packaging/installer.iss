@@ -8,7 +8,7 @@
 ; (%USERPROFILE%\.bfme2-companion, %LOCALAPPDATA%\BFME2MapCompanion) and are kept.
 #define AppName "BFME2 Map Forge"
 #define AppExe "BFME2MapForge.exe"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 ; The game engine view's engine (packaging\engine_archive.py writes it): EngineId, EngineHash, EngineUrl,
 ; EngineZip, EngineZipHash, EngineZipSize. Without it the installer has no engine choice.
 #if FileExists(AddBackslash(SourcePath) + "..\dist\engine.iss")
