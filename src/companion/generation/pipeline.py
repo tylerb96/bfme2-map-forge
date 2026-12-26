@@ -860,7 +860,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if walked is not None and not walked[r, c]:
             return False                       # land no army can walk to (a signal fire past an uncrossable river)
         rock = getattr(t, 'rock', None)
-        near = 15 if getattr(t, 'masonry', None) else 9          # (a dwarf hall's wall pieces stand out from the rock)
+        # (a dwarf hall's wall pieces stand up to 100 out from the rock: at 150 an outpost was pressed into a pier's
+        # corner - g428, 2026-12-26)
+        near = 20 if getattr(t, 'masonry', None) else 9
         if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
             return False
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
