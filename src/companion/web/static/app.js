@@ -2210,11 +2210,17 @@ function renderIntel(result) {
 }
 
 // Interactive Tactical Plan Overlay Canvas (Ruler + Player Fortress Spotlight)
+let planImgShape = null;   // the shown map's picture: its project and width / height
 function planImgBox() {
   const frame = $('viewer-frame').getBoundingClientRect();
   const img = $('view-preview');
-  if (!frame.width || !img.naturalWidth || !img.naturalHeight) return { x: 0, y: 0, w: frame.width, h: frame.height };
-  const imgR = img.naturalWidth / img.naturalHeight;
+  // An edit reloads the picture, and it has no size until it arrives: the same map keeps its shape meanwhile,
+  // or a click made then would land beside its spot on any map that isn't square.
+  const loaded = img.naturalWidth && img.naturalHeight;
+  if (loaded) planImgShape = { id: current?.project_id, r: img.naturalWidth / img.naturalHeight };
+  const known = loaded || (planImgShape && planImgShape.id === current?.project_id);
+  if (!frame.width || !known) return { x: 0, y: 0, w: frame.width, h: frame.height };
+  const imgR = planImgShape.r;
   const frmR = frame.width / frame.height;
   let w = frame.width, h = frame.height, x = 0, y = 0;
   if (imgR > frmR) { h = frame.width / imgR; y = (frame.height - h) / 2; }
