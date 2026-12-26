@@ -2705,6 +2705,12 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     if pad[0] > 0 or pad[1] > 0:
         full = np.pad(full, ((0, max(pad[0], 0)), (0, max(pad[1], 0))))
     full = gaussian(full.astype(float), 2.5) > .5
+    # Coves and spits along it: on even ground the shore still ran in ruler-straight sides from corner to corner
+    # (g1554, a cut gem of a lake - visual survey 2026-12-26). Folded like the rises, so a fair map's lake stays fair.
+    if full.any():
+        fray = 200 * fbm(t.sx, t.sy, scale=330, seed=seed + 4494, octaves=2) + 90 * fbm(t.sx, t.sy, scale=140, seed=seed + 4495, octaves=2)
+        frayed = gaussian(((distance_to(full) - distance_to(~full)) * CELL < fray).astype(float), 2.5) > .5
+        full = frayed & (t.start_dist > keep_from_bases - 300) & ((frame < .02) if frame is not None else True)
     from companion.generation.fastflood import flood
     full = flood(full, [(r0 * stride, c0 * stride)]) if full[r0 * stride, c0 * stride] else full
     if not full.any():
