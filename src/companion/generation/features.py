@@ -1054,7 +1054,9 @@ def _fields(t, rng, x0, y0, blocked, field_mask, b, kit):
 # Roads and trails ------------------------------------------------------------------------------
 
 ROAD_SEGMENT, TRAIL_SEGMENT = 115.0, 60.0
-ROAD_YARD = START_FLAT * .64      # a road's pieces stop this near a base, where its painted bed does (terrain.worn_from)
+# A road's pieces stop this near a base, on its bare earth, where its painted bed does (terrain.worn_from): at .64 they
+# broke off a few steps short of a yard whose edge comes in there (g374, g2849, g3499; visual survey 2026-12-26).
+ROAD_YARD = START_FLAT * .455
 SHARP_BEND = math.radians(65)
 ELBOW = math.radians(17)
 SHORT_PIECE = 40

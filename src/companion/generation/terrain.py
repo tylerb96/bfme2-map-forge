@@ -278,6 +278,12 @@ class Terrain:
         falls = getattr(self, 'fall_clear', None)
         if falls is not None and falls[rs, cs].any():
             wgt = wgt * smoothstep(0, 60, distance_to(falls[rs, cs]) * CELL) * ~falls[rs, cs]
+        # ...nor eat into the rock behind a dwarf hall's walls: a farm's pad by a great pier left a pit in its top, the
+        # wall standing round it (g2232, 2026-12-26). The masonry meets rock at its full height.
+        hold = getattr(self, 'hold', None)
+        solid = self.rock if getattr(self, 'masonry', None) else hold['mount'] if hold else None
+        if solid is not None:
+            wgt = wgt * ~solid[rs, cs]
         new = patch * (1 - wgt) + target * wgt
         self.z[rs, cs] = new if brim is None else np.where(new > patch, np.maximum(patch, np.minimum(new, brim)), new)
 
@@ -2807,6 +2813,10 @@ def _moat(t, seed, rng, center, foot):
     for px, py in t.starts:
         a = math.atan2(py - cy, px - cx)
         arc = np.minimum(arc, np.abs(np.angle(np.exp(1j * (ang - a)))) * r)
+    # ...its sides wander, and it widens to each shore: cut straight across, every reach of the ring ended square, a
+    # row of tiled basins (g1625, visual survey 2026-12-26). Never narrower than it was.
+    ragged = fbm(t.sx, t.sy, scale=130, seed=seed + 4425, octaves=2)
+    arc = arc - 70 * np.clip(d, 0, 1.2) ** 2 - 45 * np.clip(ragged, 0, 1)
     road = 1 - smoothstep(70, 150, arc)
     causeway = np.maximum(carved, L + 2.5)
     t.z = np.where(d < 1.6, carved * (1 - road) + causeway * road, carved)
