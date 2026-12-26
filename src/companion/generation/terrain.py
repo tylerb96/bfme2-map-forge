@@ -1190,6 +1190,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
     form['sheer'] = lean_walls(t)
     _ease(t)
     t.refresh()
+    form['filled'] = _fill_road_ponds(t)
     form['opened'] += open_worn_rock(t)
     return t
 
@@ -1204,6 +1205,41 @@ HEIGHT_SOFT = 90.0        # it rises at most this much more, ever more gently (a
 HEIGHT_REACH = 900.0
 CAP_SMOOTH = 220.0        # the lowering is smoothed over this (world units): broad, so the relief of the tops stays
 FRAME_DEEP = 450.0        # this far from the ground armies reach, a mountain may stand to FRAME_KNEE
+
+
+ROAD_POND = 1500         # cells: a pond larger than this is a lake, and a road goes round it (features._round_pools)
+
+
+def _fill_road_ponds(t):
+    """Fill the chance ponds the routes run through: a low spot under the water line, with no river or lake to it, that
+    a road then waded through on open ground (g688, 2026-12-25). Its floor comes up to just above the water; planned
+    lakes, pools, tarns and marshes are left. Returns how many were filled."""
+    from companion.generation.fastflood import flood
+    if t.water_level is None or getattr(t, 'marsh', False) or not t.corridors:
+        return 0
+    wet = np.asarray(t.z < t.water_level)
+    seen, fill = np.zeros(wet.shape, bool), np.zeros(wet.shape, bool)
+    river = distance_to(_rasterize(t, [v['line'] for v in t.rivers])) * CELL if t.rivers else None
+    n = 0
+    for r, c in np.argwhere(wet & (t.corridor_dist < CELL * 1.5)):
+        if seen[r, c]:
+            continue
+        pond = np.asarray(flood(wet, [(int(r), int(c))]), bool)
+        seen |= pond
+        rows, cols = np.nonzero(pond)
+        edge = rows.min() == 0 or cols.min() == 0 or rows.max() == wet.shape[0] - 1 or cols.max() == wet.shape[1] - 1
+        if len(rows) > ROAD_POND or edge or (river is not None and float(river[pond].min()) < 60) or any(
+                float(np.hypot(t.x[pond] - lk['center'][0], t.y[pond] - lk['center'][1]).min()) < lk['radius'] + 100
+                for lk in t.lakes):
+            continue
+        fill |= pond
+        n += 1
+    if n:
+        near = smoothstep(0, 1, np.clip(gaussian(fill.astype(float), 4) * 2, 0, 1))
+        raised = np.where(fill, t.water_level + 2.5, t.z)
+        t.z = np.where(near > 0, np.maximum(t.z, raised + (np.maximum(gaussian(raised, 4), t.water_level + 2.5) - raised) * near), t.z)
+        t.refresh()
+    return n
 
 
 WORN = .6          # rock gentler than this, open to the ground the armies walk on, is no rock any more

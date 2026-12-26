@@ -1363,6 +1363,33 @@ def _walkable_roads(t, lines, walk, pieces=False):
     return out
 
 
+POOL_SHORE = 45.0       # a road going round a pond keeps this far from its shore
+
+
+def _round_pools(t, lines, walk):
+    """A road that wades through a pond, or cuts the end of a lake, goes round it where the way round is short: it was
+    walkable, but looked a mistake (g688, g726, 2026-12-25). A river's ford, a strait with no short way round, and a
+    marsh's puddles stay as they are. Returns the roads and the still water they now keep out of (None: they don't)."""
+    if not lines or t.water_level is None or getattr(t, 'marsh', False):
+        return lines, None
+    from mapworkshop.mapkit.relief import distance_to
+    still = np.asarray(t.water, bool).copy()
+    for river in t.rivers:
+        half = int(river['width'] / 2 / CELL) + 6
+        for p in resample(river['line'], 20.0):
+            r, c = t.cell(*p)
+            still[max(0, r - half):r + half + 1, max(0, c - half):c + half + 1] = False
+    dry, out = None, []
+    for line in lines:
+        if any(still[t.cell(*p)] for p in resample(line, 10.0)):
+            dry = walk & (distance_to(still) * CELL > POOL_SHORE) if dry is None else dry
+            fixed = _walkable_roads(t, [line], dry)
+            if fixed and math.dist(fixed[0][0], line[0]) < CELL and math.dist(fixed[0][-1], line[-1]) < CELL:
+                line = fixed[0]
+        out.append(line)
+    return out, still if dry is not None and not any(still[t.cell(*p)] for ln in out for p in resample(ln, 10.0)) else None
+
+
 BRIDGE_REACH = 220.0    # a road that crosses the water within this of a bridge goes over the bridge
 BRIDGE_RUN_UP = 50.0    # and comes to it straight for this far
 
@@ -1523,12 +1550,14 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     road_n = trail_n = 0
     walk = _open_ground(t)
     lines = _walkable_roads(t, _roads_by_land(t, t.corridors, civil, mode, seed), walk, pieces=mode != 'auto')
+    lines, pools = _round_pools(t, lines, walk)
     # (checked again once merged: the short links that join two roads are new ground, and a road others joined stays)
     half = ROAD_HALF if use_road else 12
     lines = _walkable_roads(t, [ln for _, ln in terrain_module.merge_parallel(lines)], walk & ~_standing(m, t, half + 8),
                             pieces=True)
     # (trodden paths too: they turned in hard corners where paved roads no longer did, g935, g1126)
-    lines = _eased(lines, lambda q: bool(walk[t.cell(*q)]))
+    open_ = walk if pools is None else walk & ~pools
+    lines = _eased(lines, lambda q: bool(open_[t.cell(*q)]))
     lines = _over_bridges(t, lines, walk)
     lines = _no_loose_ends(t, _met_ends(lines), walk & ~_standing(m, t, half + 8))
     t.paint_track = None
