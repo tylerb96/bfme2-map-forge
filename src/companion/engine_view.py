@@ -223,7 +223,7 @@ def _battle_data(gen, project_dir, map_path, starts, sides, farms, extent, count
         first = random.randrange(len(battle_data.FACTIONS))
         autos = [battle_data.FACTIONS[(first + i) % len(battle_data.FACTIONS)] for i in range(count)]
         waiting, going, logs = list(range(count)), [], []
-        room = max(1, min(count, (os.cpu_count() or 4) // 4))
+        room = max(1, min(count, (os.cpu_count() or 2) // 2))          # (a battle keeps one core busy)
         _fight['step'] = 'the armies are fighting'
         while (waiting or going) and not stopped():
             while waiting and len(going) < room and (not going or (free_gb() or 0) > BATTLE_MEMORY * (1 + sum(

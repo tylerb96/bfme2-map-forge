@@ -97,28 +97,8 @@ def gaussian(a, sigma):
     offsets = np.arange(-radius, radius + 1)
     weights = np.exp(-.5 * (offsets / sigma) ** 2)
     weights /= weights.sum()
-    result = a.astype(float)
-    from companion.generation.fastnoise import blocks
-    for axis in (0, 1):
-        pad = [(0, 0), (0, 0)]
-        pad[axis] = (radius, radius)
-        padded = np.pad(result, pad, mode='edge')
-        out = np.zeros_like(result)
-
-        def run(span, axis=axis, padded=padded, out=out):
-            # One block of rows (for the blur across) or of columns (for the
-            # blur down): the same sums, in the same order, on fewer cells.
-            a_, b_ = span
-            for i, wgt in enumerate(weights):
-                sl = [slice(None), slice(None)]
-                sl[axis] = slice(i, i + result.shape[axis])
-                sl[1 - axis] = slice(a_, b_)
-                part = [slice(None), slice(None)]
-                part[1 - axis] = slice(a_, b_)
-                out[tuple(part)] += padded[tuple(sl)] * wgt
-        blocks(run, result.shape[1 - axis], 64)
-        result = out
-    return result
+    from companion.generation.fastnoise import blur
+    return blur(a, weights, radius)
 
 
 def chaikin(points, rounds):

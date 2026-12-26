@@ -34,6 +34,7 @@ var money_at := 0.0
 var started := 0
 var built := {}                        # building id -> [template, owner, x, y]
 var held := {}                         # site id -> owner
+var idle := {}                         # id of a thing no player holds and no one can take -> when to look at it again
 var units := {}                        # unit id -> [owner, x, y, since when it stood there, told, template]
 func say(d: Dictionary) -> void:
 	out.store_line(JSON.stringify(d))
@@ -66,7 +67,7 @@ func _initialize() -> void:
 			if s[k] is float: s[k] = int(s[k])
 	var p: Dictionary = world.prepare_new_game(msg)
 	if not p.ok: return fail("prepare", p.get("errors", []))
-	var r: Dictionary = world.start_new_game({"logic_thread": false, "max_frames_per_advance": 50})
+	var r: Dictionary = world.start_new_game({"logic_thread": false, "max_frames_per_advance": 200})
 	if not r.ok: return fail("start", r.get("errors", []))
 	root.add_child(world)
 	world.set_auto_advance(false)
@@ -74,7 +75,7 @@ func _initialize() -> void:
 	say({"loaded": started})
 func _process(_d: float) -> bool:
 	if world == null: return true
-	world.advance(1.0)
+	world.advance(EVERY)                   # (one long step: every step also brings a picture up to date that no one sees)
 	var t := now()
 	if t < next: return false
 	next = t + EVERY
@@ -93,6 +94,7 @@ func look(t: float) -> void:
 	var here := {}
 	var up := {}
 	for id in world.get_object_ids():
+		if idle.get(id, 0.0) > t: continue
 		var o: Dictionary = world.get_object(id)
 		if not o.get("ok", false) or o.get("destroyed", false): continue
 		var who := String(o.get("owner", ""))
@@ -100,7 +102,9 @@ func look(t: float) -> void:
 		if kind in SITES and held.get(id, "?") != who:
 			held[id] = who
 			say({"t": t, "site": kind, "id": id, "owner": who, "x": o.x, "y": o.y})
-		if not who.begins_with("Player_"): continue
+		if not who.begins_with("Player_"):
+			if not kind in SITES: idle[id] = t + 60.0
+			continue
 		if o.get("structure", false):
 			if kind in SITES or kind == "CaptureFlag": continue
 			up[id] = 1
