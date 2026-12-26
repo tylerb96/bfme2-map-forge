@@ -1554,7 +1554,8 @@ def _met_ends(lines):
 def _no_loose_ends(t, lines, walk):
     """No road that just stops in a field (1 map in 20 had one: a route whose way was blocked further on, drawn as far
     as it was dry; visual survey 2026-12-25). It runs on to the nearest base or other road by open ground, or is cut
-    back to where it left another road. A base, another road, a waterside, a marsh or the map's edge ends a road."""
+    back to where it left another road. A base, another road, a ford (a waterside with a road's end on its far side: a
+    pool under a crag is no ford, g1992), a marsh or the map's edge ends a road."""
     from mapworkshop.mapkit.relief import distance_to
     S = terrain_module.STRIDE
     wet = distance_to(t.water) * CELL if t.water is not None and t.water.any() else np.full(t.z.shape, 1e6)
@@ -1565,9 +1566,13 @@ def _no_loose_ends(t, lines, walk):
         """How far `p` is from every other road."""
         return min((float(np.hypot(*(q - p).T).min()) for j, q in enumerate(pts) if j != i and len(q)), default=1e9)
 
+    def fords(p, i):
+        return wet[t.cell(*p)] <= 220 and any(math.dist(p, q[e]) < FORD_REACH and wet[t.cell(*q[e])] <= 220
+                                              for j, q in enumerate(pts) if j != i and len(q) for e in (0, -1))
+
     def loose(p, i):
         r = t.cell(*p)
-        return (t.start_dist[r] > ROAD_YARD + 60 and wet[r] > 220 and off(p, i) > 2 * ROAD_HALF
+        return (t.start_dist[r] > ROAD_YARD + 60 and not fords(p, i) and off(p, i) > 2 * ROAD_HALF
                 and min(p[0], p[1], ex - p[0], ey - p[1]) > 150)
     cost = None
     for i in range(len(pts)):
@@ -1633,6 +1638,7 @@ MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a mar
 
 
 ROAD_TOUCH = 70.0       # a road or path ending this near another runs on into it
+FORD_REACH = 1100.0     # two road ends at the water within this of each other are the two sides of a ford
 SPUR_CLEAR = 400.0      # a spur trail starts outside the pieces of its place within this of the place's centre
 
 

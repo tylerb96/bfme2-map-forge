@@ -245,9 +245,13 @@ def _fallen_gate(rng):
 def _aqueduct(rng):
     """A line of an old aqueduct striding over the land, a span or two lost; or its last span, with the walls of the
     baths it once fed at its foot."""
+    # (Under each spout the stump of the tower it ran into: the ends hung in the air as blocks, g2838, g1918, 2026-12-26.)
+    def tower(x, y):
+        name, scale = rng.choice((('HarlindonRuin05', 1.1), ('OsgiliathRuin21b', 1.4)))
+        return (name, x, y, 0 if y > 0 else math.pi, scale)
     if rng.random() < .4:
         s = rng.choice((-1, 1))
-        return [('MoriaAquaduct01', -70, s * 105, math.pi if s < 0 else 0, .95), ('HarlindonRuin08', 60, -s * 120, 0, 1.0)] + \
+        return [('MoriaAquaduct01', -70, s * 105, math.pi if s < 0 else 0, .95), tower(-70, s * 217), ('HarlindonRuin08', 60, -s * 120, 0, 1.0)] + \
             [(['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11'], x, -s * y, turn, 1.0)
              for x, y, turn in ((-60, 130, 0), (60, 235, math.pi / 2), (180, 130, 0))] + \
             [('OsgiliathPillar01', 60 + sx * 62, -s * 120 + sy * 62, 0, 1.2) for sx in (-1, 1) for sy in (-1, 1) if rng.random() < .8] + \
@@ -256,6 +260,7 @@ def _aqueduct(rng):
     # span put one in the middle, g2922. So two spans joined, or two with one fallen out between them.)
     apart = rng.choice((129, 129, 200))
     return [('MoriaAquaduct01', 0, s * apart, math.pi if s < 0 else 0, .95) for s in (-1, 1)] + \
+        [tower(0, s * (apart + 112)) for s in (-1, 1)] + \
         ([(['OsgiliathRubble01', 'OsgiliathRubble02', 'HarlindonRuin09'], rng.uniform(-25, 25), y, rng.random() * TAU, 1.2) for y in (-45, 0, 45)]
          if apart > 150 else []) + \
         _scatter(rng, ['HarlindonRuin09', 'OsgiliathRubble01', 'OsgiliathRubble02'], 5, 60, 230)

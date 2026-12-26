@@ -993,7 +993,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             if moat is not None:
                 inner_min, mid_water = moat - 40.0, True
             elif rise:
-                inner_min, mid_water = form['radius'] * (1.15 if form['form'] == 'plateau' else 1.05), False
+                inner_min, mid_water = form['radius'] * (1.32 if form['form'] == 'plateau' else 1.1), False
             else:
                 inner_min, mid_water = 0.0, bool(central or great)
             if landmass in ('isthmus', 'bay') and not mid_water:
@@ -2803,9 +2803,11 @@ def _moat(t, seed, rng, center, foot):
     if inner < foot * .45 or width_ < 150:
         return None
     r = np.hypot(t.x - cx, t.y - cy)
-    wob = 1 + .07 * fbm(t.sx, t.sy, scale=520, seed=seed + 4420, octaves=2)
     mid, half = (inner + outer) / 2, width_ / 2
-    d = np.abs(r - mid * wob) / half
+    # (its line wanders and its width swells and narrows: at a seventh of this it was drawn with compasses, g29, 2026-12-26)
+    wob = np.clip(1 + .5 * fbm(t.sx, t.sy, scale=max(300.0, mid * .7), seed=seed + 4420, octaves=2), .88, 1.1)
+    swell = np.clip(1 + 1.1 * fbm(t.sx, t.sy, scale=max(260.0, mid * .5), seed=seed + 4422, octaves=2), .72, 1.45)
+    d = np.abs(r - mid * wob) / (half * swell)
     depth = rng.uniform(11, 16)
     bed = _bed(L, np.clip(1 - d, 0, 1) * half, depth, shelf=24.0, drop=min(55.0, half * .45))
     bank = L + 1.0 + np.maximum(d - 1, 0) * half * .35
@@ -2827,7 +2829,7 @@ def _moat(t, seed, rng, center, foot):
     causeway = np.maximum(carved, L + 2.5)
     t.z = np.where(d < 1.6, carved * (1 - road) + causeway * road, carved)
     t.lakes.append(dict(center=(cx, cy), radius=outer, scan_from=mid, shape='moat', central=False, moat=True))
-    return outer
+    return mid + half * .55          # (the rivers run in to here: the shore lies further in at some places than others)
 
 
 def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.0, mid_water=False, streams=False,

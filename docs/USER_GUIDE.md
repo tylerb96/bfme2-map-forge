@@ -560,7 +560,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 
 | Water setting | What you get |
 |---|---|
-| *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad more often than not. |
+| *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad far more often than elsewhere (about two maps in five there). |
 | *None* | A dry map. |
 | *Streams* | Shallow streams you can wade anywhere. |
 | *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. Where a river parts two enemies there is a second way over - another ford down the river, or a road far round - so one crossing never decides the game. |

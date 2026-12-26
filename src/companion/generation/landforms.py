@@ -234,11 +234,17 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         zone = (1 - smoothstep(radius * .9, radius * 1.5, r)) * keep
         return level + (z - level) * (1 - amount * zone)
 
+    def ragged(radius, salt):
+        # A single middle shape's outline: noise as big as the shape itself, or it's a circle (rims strayed 2-4% from one: the
+        # round hill of g354, 2026-12-26). In a great lake's ring it stays tighter, to leave the water its room.
+        amount = .25 if moat else .55
+        return np.clip(1 + amount * fbm(sx, sy, scale=max(260.0, radius * .75), seed=seed + salt, octaves=3), .7, 1.12 if moat else 1.28)
+
     moat_cap = (min(math.dist(s, center) for s in starts) - start_blend * .9 - 30) if moat else 1e9
     if form == 'hill':
         radius = min(ex * rng.uniform(.15, .2) * shrink, moat_cap)
         height = 95 + 80 * rough + rng.uniform(0, 30)
-        wob = 1 + .14 * fbm(sx, sy, scale=600, seed=seed + 1510, octaves=2)
+        wob = ragged(radius, 1510)
         if spots:
             # a smaller hill of a pair or set: a few even terraces on a small round read as stamped rings - so
             # one step or two, on a more ragged, lopsided outline
@@ -258,8 +264,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         radius = ex * rng.uniform(.2, .26) * shrink
         depth = 45 + 45 * rough
         # (the wobble's scale with the bowl's size: at 700 a small one - a pair's, an extra - stayed a circle)
-        wob = 1 + (.18 if spots is None else .26) * fbm(sx, sy, scale=min(700.0, max(220.0, radius * 1.1)), seed=seed + 1520,
-                                                        octaves=2)
+        wob = 1 + .26 * fbm(sx, sy, scale=min(700.0, max(220.0, radius * 1.1)), seed=seed + 1520, octaves=2) if spots \
+            else ragged(radius, 1520)
         bowl = 1 - smoothstep(radius * .35, radius, r * wob)
         # Flatten the bowl floor towards one level so a lake reads as a lake.
         floor = level - depth
@@ -273,7 +279,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         height = 60 + 60 * rough + rng.uniform(0, 25)
         # (the wobble's scale with the table's size, as the bowl's)
         small = radius < 520
-        wob = np.clip(1 + (.8 if small else .2) * fbm(sx, sy, scale=radius * 1.4 if small else 520, seed=seed + 1550, octaves=3), .55, 1.6)
+        wob = np.clip(1 + (.8 if small else .2) * fbm(sx, sy, scale=radius * 1.4 if small else 520, seed=seed + 1550, octaves=3), .55, 1.6) \
+            if spots else ragged(radius, 1550)
         z = calm(radius)
         edge = r / (radius * wob)
         table = 1 - smoothstep(.86, 1.0, edge)           # a cliff band at the rim
@@ -304,8 +311,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         wall = 70 + 60 * rough + rng.uniform(0, 25)
         width = radius * rng.uniform(.13, .2)
         z = calm(radius * 1.15, .75)
-        wob = 1 + (.08 if spots is None else .2) * fbm(sx, sy, scale=min(500.0, max(200.0, radius * .9)), seed=seed + 1580,
-                                                       octaves=2)
+        wob = 1 + .2 * fbm(sx, sy, scale=min(500.0, max(200.0, radius * .9)), seed=seed + 1580, octaves=2) if spots \
+            else ragged(radius, 1580)
         ring = np.exp(-((r - radius * wob) / width) ** 2)
         # A breach facing every base (fair), so each can march in.
         ox, oy = (cx, cy) if near_x is None else (near_x, near_y)     # each crater of a pair or set its own middle
