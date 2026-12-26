@@ -1377,7 +1377,7 @@
     const code = gridCodeAt(u, v);
     if (code === '4') return { ok: false, reason: 'Too close to map border' };
     if (code === '3') return { ok: false, reason: edState?.below ? 'Blocked: cavern rock / chasm' : 'Blocked: impassable cliff / rock' };
-    const isShoreAsset = tpl === 'LB_LightHouse' || tpl === 'LBBoatRepairShack' || tpl === 'ElvenShipWreck01' || tpl === 'ShireMill' || kind === 'dock';
+    const isShoreAsset = tpl === 'LB_LightHouse' || tpl === 'LBBoatRepairShack' || tpl === 'ElvenShipwreck01' || tpl === 'ShireMill' || kind === 'dock';
     if (!isShoreAsset && (code === '2' || code === '5')) {
       return { ok: false, reason: 'Blocked: water or shoreline' };
     }

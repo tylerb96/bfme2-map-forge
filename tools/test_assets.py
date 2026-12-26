@@ -1,7 +1,9 @@
 """Asset audit (roadmap P1.O2): every template the generator names - in its code and data - must be drawable from the
 game's own files: its model loads and every texture it asks for is there. One that isn't (a magenta flag, a wheel
 with no model) must be listed in asset_rules.BROKEN, which keeps it out of every pool. Particle proxies (p_* models,
-drawn by their particle systems) and locators aren't drawn as models and pass. Without the game's files: skipped."""
+drawn by their particle systems) and locators aren't drawn as models and pass. And every name is spelt with the game's
+own capitals: its lookup is case sensitive, so 'LavaFall01' for 'Lavafall01' is simply not there in the game (two
+such names stood in the generator until 2026-12-25). Without the game's files: skipped."""
 import re
 import sys
 from pathlib import Path
@@ -26,6 +28,13 @@ def named_templates(templates):
                 continue
             words |= set(re.findall(r"['\"]([A-Za-z][A-Za-z0-9_]{3,})['\"]", p.read_text(encoding='utf-8', errors='replace')))
     return sorted(w for w in words if w.lower() in templates)
+
+
+def misspelt(names, templates):
+    """{name: the game's spelling} of the names whose capitals differ from the game's (words of the code that only
+    look like one, all small letters or a plain capitalised word, aside)."""
+    return {n: templates[n.lower()]['name'] for n in names
+            if re.search(r'[A-Z0-9]', n[1:]) and templates[n.lower()].get('name', n) != n}
 
 
 def model_texture(A, name):
@@ -74,12 +83,16 @@ def main():
     unlisted = {n: why for n, why in faults.items() if n not in BROKEN}
     for n, why in unlisted.items():
         print(f'  - {n}: {why} (add it to asset_rules.BROKEN, or drop it from its pool)')
+    wrong = misspelt(names, templates)
+    for n, right in wrong.items():
+        print(f'  - {n}: the game spells it {right}')
+    print(f"{'ok  ' if not wrong else 'FAIL'} every template named has the game's own capitals")
     mended = sorted(n for n in BROKEN if n in names and n not in faults)
     if mended:
         print(f'note: listed as broken but drawable now: {", ".join(mended)}')
     print(f"{'ok  ' if not unlisted else 'FAIL'} every template named is drawable or listed as broken")
     print(f'{len(names)} templates named, {len(faults)} not drawable, {len(unlisted)} of them unlisted')
-    return 1 if unlisted else 0
+    return 1 if unlisted or wrong else 0
 
 
 if __name__ == '__main__':

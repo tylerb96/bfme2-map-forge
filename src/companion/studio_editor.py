@@ -72,7 +72,7 @@ SINGLE_ASSET_LIBRARY = [
     {'template': 'ShireMaggotsFarm', 'label': "Farmer Maggot's Farm", 'category': 'Landmarks'},
     {'template': 'ShireLongbottomFarm', 'label': 'Longbottom Farm', 'category': 'Landmarks'},
     {'template': 'DragonsEntrance', 'label': "Dragon's Cavern Entrance", 'category': 'Landmarks'},
-    {'template': 'ElvenShipWreck01', 'label': 'Elven Shipwreck', 'category': 'Landmarks'},
+    {'template': 'ElvenShipwreck01', 'label': 'Elven Shipwreck', 'category': 'Landmarks'},
     {'template': 'CatapultWreck01', 'label': 'Catapult Wreckage', 'category': 'Battlefield'},
     {'template': 'DragonBones', 'label': 'Great Dragon Bones', 'category': 'Battlefield'},
     {'template': 'GiantSkull01', 'label': 'Giant Skull', 'category': 'Battlefield'},
@@ -2776,7 +2776,7 @@ def _validate_placement(sess: EditorSession, kind: str, template: str,
     foot_r = {'base': 180.0, 'farm': 95.0, 'site': 85.0, 'lair': 85.0, 'scene': max(80.0, radius * 0.65)}.get(kind, 45.0)
 
     # Shore landmarks/docks are allowed near water
-    is_shore_asset = template in ('LB_LightHouse', 'LBBoatRepairShack', 'ElvenShipWreck01', 'ElvenShipWreck02', 'ShireMill') or kind == 'dock'
+    is_shore_asset = template in ('LB_LightHouse', 'LBBoatRepairShack', 'ElvenShipwreck01', 'ElvenShipwreck02', 'ShireMill') or kind == 'dock'
     if is_shore_asset:
         min_water = 0.0
 

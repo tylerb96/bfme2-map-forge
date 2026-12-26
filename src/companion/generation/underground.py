@@ -2383,7 +2383,7 @@ FALL_UPSTREAM = math.pi / 2   # their upstream side (the lip) is the model's +y
 # Community Moria maps scale their columns 0.4-0.6 for the same reason.
 TALL = {'EreborColumn01': 227.0, 'BlueMtnCol': 228.0, 'EreborBanner': 97.0, 'BlueMtnBanner': 97.0, 'Statue01': 88.0,
         'Statue02': 89.0, 'Statue03': 85.0, 'EreborWheel': 145.0, 'EreborWheel2': 138.0,
-        'EttenmoorsGoblinKingFortressTower': 236.0, 'LavaFall01': 122.0}
+        'EttenmoorsGoblinKingFortressTower': 236.0, 'Lavafall01': 122.0}
 STAND = {'columns': 1.6, 'banners': .95, 'statues': 1.15, 'mine': 1.15, 'tower': 2.1}   # height over WALL_HEIGHT
 
 
@@ -2584,7 +2584,7 @@ def decorate(m, t, objectives, seed):
     # Each fall hangs on the wall face and ends FALL_INTO_DARK down, where the wall has turned black - the bottom
     # is never seen (owner 2026-12-07: "black like it descends forever"). (Eye review 2026-12-07: falls set upright in
     # the chasm's middle stood out of it like posts.)
-    if t.abyss.any() and delving in ('dwarf', 'goblin') and _installed(['LavaFall01']):
+    if t.abyss.any() and delving in ('dwarf', 'goblin') and _installed(['Lavafall01']):
         from mapworkshop.mapkit.blank import add_object
         drop = FALL_INTO_DARK
         foot_z = FLOOR - drop
@@ -2607,8 +2607,8 @@ def decorate(m, t, objectives, seed):
             here = float(t.z[t.cell(w_[0], w_[1])])
             lit.append((w_[0], w_[1]))
             # the sheet (thin along x) turned flat to the wall, its top at the lip, its foot in the dark
-            add_object(m, 'LavaFall01', w_[0], w_[1], angle=w_[2], layer='AbyssFire', z=foot_z - here,
-                       extra=[('objectPrototypeScale', 2, round(drop * .97 / TALL['LavaFall01'], 3))])
+            add_object(m, 'Lavafall01', w_[0], w_[1], angle=w_[2], layer='AbyssFire', z=foot_z - here,
+                       extra=[('objectPrototypeScale', 2, round(drop * .97 / TALL['Lavafall01'], 3))])
         for px, py in lit[::3]:
             if _installed(['Amb_FireMoria1']):
                 add_object(m, 'Amb_FireMoria1', px, py, layer='AbyssFire')
