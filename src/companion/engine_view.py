@@ -79,8 +79,203 @@ def _idle_close_later():
     _server['timer'].start()
 
 
+# ---------------------------------------------------------------- battle data (battles without a picture)
+# Whole games between Brutal computer players on a forged map, without a window (companion/battle_data.py): several at
+# once, each a process of its own at a low priority, their logs in the project's battles/ folder and what they add up to
+# in its data.json. One map's battles at a time; the live picture and the pictures job go on meanwhile.
+BATTLES = 'battles'
+BATTLE_COUNTS = (1, 3, 5)
+_fight = {'gen': 0, 'dir': None, 'thread': None, 'running': [], 'logs': [], 'done': 0, 'total': 0, 'step': '', 'error': ''}
+
+
+def battle_data_start(project_dir, map_path, starts, teams, farms, extent, count=3):
+    """Start `count` battles on the map (stopping any others). True when started."""
+    if status()['state'] != 'ready':
+        return False
+    battle_data_stop()
+    with _lock:
+        gen = _fight['gen']
+        _fight.update(dir=str(Path(project_dir)), running=[], logs=[], done=0, total=count, step='packing the map', error='')
+        _fight['thread'] = threading.Thread(target=_battle_data, name='battle-data', daemon=True, args=(
+            gen, Path(project_dir), Path(map_path), [list(p[:2]) for p in starts], teams, [list(f) for f in farms], list(extent), count))
+        _fight['thread'].start()
+    return True
+
+
+def battle_data_stop():
+    """Stop the battles going on, if any."""
+    with _lock:
+        _fight['gen'] += 1
+        going, _fight['running'], _fight['thread'], _fight['dir'] = _fight['running'], [], None, None
+    for process in going:
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
+def map_mark(map_path):
+    """A short mark of the map file as it is now, so that battles fought before an edit are known as such."""
+    import hashlib
+    return hashlib.sha256(Path(map_path).read_bytes()).hexdigest()[:16]
+
+
+def battle_data_read(project_dir, map_path=None):
+    """{state: 'none' | 'working' | 'done' | 'failed', ...}: while working, step, done, total and share (0 to 1); done,
+    battle_data.combine()'s data, with `stale` when the map was edited since."""
+    if _fight['thread'] is not None and _fight['dir'] == str(Path(project_dir)):
+        from companion import battle_data
+        shares = []
+        for log in list(_fight['logs']):
+            try:
+                with open(log, 'rb') as f:
+                    f.seek(max(0, os.path.getsize(log) - 6000))
+                    lines = f.read().decode('utf-8', 'replace').splitlines()
+                reached = [json.loads(line).get('t', 0) for line in lines[1:] if line.startswith('{') and line.endswith('}')]
+                shares.append(min(1.0, max(reached, default=0) / (60.0 * battle_data.MINUTES)))
+            except (OSError, ValueError):
+                shares.append(0.0)
+        return dict(state='working', step=_fight['step'], done=_fight['done'], total=_fight['total'],
+                    share=round(sum(shares) / max(1, _fight['total']), 3))
+    if _fight['error'] and _fight.get('failed') == str(Path(project_dir)):
+        return dict(state='failed', error=_fight['error'])
+    path = Path(project_dir) / BATTLES / 'data.json'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return dict(state='none')
+    data['stale'] = bool(map_path) and data.get('mark') != map_mark(map_path)
+    return dict(data, state='done')
+
+
+def battle_rules():
+    """The archives that put the player's own BFME2 rules (1.09, on a patched install) under a battle: OpenBFME reads
+    The Rise of the Witch-king's, and an archive mounted over them wins. First the patch's own archives (its models
+    and textures), then one made here, in the engine's test folder, of the effective rules (data/ini as the player's
+    game reads them): the ones only the later game has are emptied (Angmar), and the engine keeps its own list of what
+    to load. Made again when the install's files changed. Reads the install, writes nothing there; nothing of it is
+    ever shipped."""
+    import hashlib
+    from mapworkshop.assets.library import GameAssets
+    from mapworkshop.formats.big import BigArchive
+    from mapworkshop.native import openbfme
+    # In the game the first archive by name wins a file, which is how 1.09's '###...' archives override the original's;
+    # the toolkit's own reader puts only the official patches over it, so the order is made here: the last one wins.
+    theirs = sorted((p for p in map(Path, GameAssets.shared().archive_paths) if p.stat().st_size > 64),      # 1.09 has an empty one
+                    key=lambda p: p.name.lower(), reverse=True)
+    mark = hashlib.sha256(repr([(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in theirs]).encode()).hexdigest()[:16]
+    rules = openbfme.HOME / 'rules' / f'rules-{mark}.big'
+    legend = lambda key: 'subsystemlegend' in key
+    is_rule = lambda key: key.startswith('data/ini/') and key.endswith(('.ini', '.inc')) and not legend(key)
+    if not rules.is_file():
+        newest = {key: archive for archive in map(BigArchive, theirs) for key in archive.entries if is_rule(key)}
+        files = {key: archive.read_bytes(key) for key, archive in newest.items()}
+        for path in sorted((openbfme.ASSETS / 'rotwk').glob('*.big'), key=lambda p: p.name.lower()):
+            archive = BigArchive(path)
+            for key in archive.entries:                                       # the first by name wins, as in the game
+                if is_rule(key):
+                    files.setdefault(key, b'\r\n')
+                elif legend(key) and key not in files:
+                    files[key] = archive.read_bytes(key)
+        rules.parent.mkdir(parents=True, exist_ok=True)
+        for old in rules.parent.glob('rules-*.big'):
+            try:
+                old.unlink()
+            except OSError:
+                pass                    # a battle still reads it
+        openbfme.write_big(rules, sorted(files.items()))
+    known = {p.name.lower() for p in (openbfme.ASSETS / 'bfme2').glob('*.big')}
+    return [*(p for p in theirs if p.name.lower() not in known), rules]
+
+
+def _battle_data(gen, project_dir, map_path, starts, teams, farms, extent, count):
+    """The battles' thread: the map packed once, the battles fought (as many at once as the processor has room for),
+    their logs added up into data.json."""
+    import random
+    import shutil
+    import subprocess
+    from companion import battle_data
+    from mapworkshop.native import openbfme
+    stopped = lambda: _fight['gen'] != gen
+    out = project_dir / BATTLES
+    try:
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True, exist_ok=True)
+        mark = map_mark(map_path)
+        with _serve:                    # the engine's folders are shared with the open viewer
+            if bundled_engine() is not None:
+                problem = _use_bundled(bundled_engine())
+                if problem:
+                    raise RuntimeError(problem)
+            _fight['step'] = 'getting the engine ready'
+            openbfme.assets(lambda *_: None)
+            console = openbfme.assemble(lambda *_: None)[1]
+            _fight['step'] = 'reading your game\'s rules'
+            rules = battle_rules()
+            packed = [shutil.copy2(p, out / Path(p).name) for p in openbfme.pack_for_test(map_path, map_path.stem, map_path.stem)]
+        script = out / 'battle.gd'
+        script.write_text(battle_data.SCRIPT, encoding='utf-8')
+        first = random.randrange(len(battle_data.FACTIONS))
+        sides = [battle_data.FACTIONS[(first + i) % len(battle_data.FACTIONS)] for i in range(count)]
+        waiting, going, logs = list(range(count)), [], []
+        room = max(1, min(count, (os.cpu_count() or 4) // 4))
+        _fight['step'] = 'the armies are fighting'
+        while (waiting or going) and not stopped():
+            while waiting and len(going) < room:
+                i = waiting.pop(0)
+                message, log = out / f'battle{i + 1}.json', out / f'battle{i + 1}.jsonl'
+                message.write_text(json.dumps(openbfme.skirmish_message(
+                    map_path.stem, battle_data.seats(len(starts), sides[i], teams), random.randrange(1, 1 << 30))), encoding='utf-8')
+                args = [str(console), '--headless', '--log-file', str(out / f'battle{i + 1}.log'), '--path', str(openbfme.VIEWER),
+                        '--script', str(script), '--', f'msg={message.as_posix()}', f'out={log.as_posix()}',
+                        f'seconds={60 * battle_data.MINUTES}', f'wall={battle_data.WALL}']
+                process = subprocess.Popen(args, env=openbfme.environment([*rules, *packed]), cwd=openbfme.HOME, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           creationflags=openbfme.NO_WINDOW | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0))
+                with _lock:
+                    if stopped():
+                        process.kill()
+                        return
+                    _fight['running'].append(process)
+                logs.append(log)
+                _fight['logs'] = list(logs)
+                going.append((process, time.monotonic()))
+            time.sleep(0.5)
+            for process, since in list(going):
+                if process.poll() is None and time.monotonic() - since > battle_data.WALL + 240:
+                    process.kill()                  # it never got going
+                if process.poll() is not None:
+                    going.remove((process, since))
+                    _fight['done'] += 1
+        if stopped():
+            return
+        fought, problems = [], []
+        for log in logs:
+            try:
+                fought.append(battle_data.summary(battle_data.read(log), starts, farms))
+            except (OSError, RuntimeError) as error:
+                problems.append(str(error))
+        if not fought:
+            raise RuntimeError(problems[0] if problems else 'no battle was fought')
+        data = battle_data.combine(fought, starts, teams)
+        data.update(factions=sides, mark=mark, extent=extent, failed=len(problems), when=time.time())
+        for path in packed:
+            Path(path).unlink(missing_ok=True)
+        tmp = out / 'data.tmp'
+        tmp.write_text(json.dumps(data), encoding='utf-8')
+        _replace(tmp, out / 'data.json')
+    except Exception as error:              # shown on the page; the map itself is not touched
+        if not stopped():
+            _fight['error'], _fight['failed'] = (str(error) or error.__class__.__name__)[:300], str(project_dir)
+    finally:
+        with _lock:
+            if not stopped():
+                _fight['thread'], _fight['running'] = None, []
+
+
 def shutdown():
-    """The open viewer closed (Map Forge closing; it would also quit by itself when the link drops)."""
+    """The open viewer closed (Map Forge closing; it would also quit by itself when the link drops), and any battles."""
+    battle_data_stop()
     with _serve:
         if _server['srv'] is not None:
             _server['srv'].close()
@@ -242,14 +437,15 @@ BATTLE_FACTIONS = ('Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Wild')
 BATTLE_SPEEDS = (0.5, 1.0, 2.0, 4.0, 10.0, 20.0)     # test_mode.gd SPEEDS
 
 
-def battle_seats(players, ai='brutal', factions='mixed', seed=0):
-    """An AI battle's seats: every start a computer player of the level asked, each on its own side; the
-    factions in turn (mixed) or drawn (random, from the seed)."""
+def battle_seats(players, ai='brutal', factions='mixed', seed=0, teams=None):
+    """An AI battle's seats: every start a computer player of the level asked, on the map's own sides (`teams`,
+    their sizes) or each on its own; the factions in turn (mixed) or drawn (random, from the seed)."""
     import random
     rng = random.Random(seed)
     n = max(2, min(8, int(players or 2)))
+    side = [k for k, size in enumerate(teams) for _ in range(size)] if teams and sum(teams) == n else [-1] * n
     return [dict(faction=(rng.choice(BATTLE_FACTIONS) if factions == 'random' else BATTLE_FACTIONS[i % len(BATTLE_FACTIONS)]),
-                 ai=ai, team=-1) for i in range(n)]
+                 ai=ai, team=side[i]) for i in range(n)]
 
 
 def live_test(map_path, on=True, players=2, battle=None):
@@ -258,6 +454,8 @@ def live_test(map_path, on=True, players=2, battle=None):
     ({ai, speed, cash, factions}): a skirmish started as the game starts one, every fortress a computer player of
     that level, the game at that speed (an AI battle to watch); else a small army at each fortress to order about.
     Returns the seconds the game took to load (on), None (off)."""
+    from mapworkshop.native import openbfme
+    pack = openbfme.pack_for_test
     with _serve:
         srv = _open_server()
         try:
@@ -265,11 +463,12 @@ def live_test(map_path, on=True, players=2, battle=None):
                 if srv.alive():
                     srv.test_off()
                 return None
+            # The map goes to the engine with the player's own rules over The Rise of the Witch-king's (battle_rules).
+            openbfme.pack_for_test = lambda *args: [*battle_rules(), *pack(*args)]
             if battle:
                 import random
-                from mapworkshop.native import openbfme
                 seed = random.randrange(1, 1 << 30)
-                seats = battle_seats(players, battle.get('ai', 'brutal'), battle.get('factions', 'mixed'), seed)
+                seats = battle_seats(players, battle.get('ai', 'brutal'), battle.get('factions', 'mixed'), seed, battle.get('teams'))
                 message = openbfme.skirmish_message(Path(map_path).stem, seats, seed, battle.get('cash', 2000))
                 seconds = srv.test(Path(map_path), [], size=_live['size'], options={'skirmish': message},
                                    speed=battle.get('speed', 10.0))
@@ -286,6 +485,7 @@ def live_test(map_path, on=True, players=2, battle=None):
                 srv.camera(**_live['camera'])
             return seconds
         finally:
+            openbfme.pack_for_test = pack
             _server['used'] = time.monotonic()
             _idle_close_later()
 

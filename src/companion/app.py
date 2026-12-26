@@ -808,6 +808,7 @@ def _start_engine_view(project_dir):
 def _stop_engine_view():
     from companion import engine_view
     engine_view.stop()
+    engine_view.battle_data_stop()
     engine_view.stop_snapshot()
 
 
@@ -1721,6 +1722,62 @@ class EngineTestSpeed(BaseModel):
     paused: bool | None = None
 
 
+def _teams_of(result):
+    """The sides' sizes the map was forged for (its own settings, kept in its map.ini), or None."""
+    from companion import maps_library
+    settings = maps_library.settings_of(getattr(result, 'ini', None) or '')
+    teams = settings.get('teams') if isinstance(settings, dict) else None
+    return [int(k) for k in teams] if teams and sum(teams) == len(getattr(result, 'starts', None) or []) else None
+
+
+class BattleDataStart(BaseModel):
+    battles: int = 3
+
+
+@app.post('/api/projects/{project_id}/battle-data')
+def project_battle_data_start(project_id: str, req: BattleDataStart):
+    """Fight battles between Brutal computer players on the map, without a picture (engine_view.battle_data_start);
+    poll GET for how far they are and what came of them."""
+    from companion import engine_view
+    if req.battles not in engine_view.BATTLE_COUNTS:
+        raise HTTPException(400, 'Battles is one of ' + ', '.join(str(n) for n in engine_view.BATTLE_COUNTS))
+    project = _get_project(project_id)
+    result = project.get('result')
+    starts = [(float(p[0]), float(p[1])) for p in (getattr(result, 'starts', None) or [])]
+    if not 2 <= len(starts) <= 8:
+        raise HTTPException(400, 'A battle needs 2 to 8 fortresses.')
+    engine = engine_view.status()
+    if engine['state'] != 'ready':
+        return dict(engine, state='engine', engine=engine['state'])
+    _map_ready(project)
+    _flush_editor_if_dirty(project)
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    farms = [(float(x), float(y)) for x, y, *_ in (getattr(result, 'farms', None) or [])]
+    engine_view.battle_data_start(project['dir'], maps[0], starts, _teams_of(result), farms, result.extent, req.battles)
+    return project_battle_data(project_id)
+
+
+@app.get('/api/projects/{project_id}/battle-data')
+def project_battle_data(project_id: str):
+    """How the map's battles stand, or what they found."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    return engine_view.battle_data_read(project['dir'], maps[0] if maps else None)
+
+
+@app.delete('/api/projects/{project_id}/battle-data')
+def project_battle_data_stop(project_id: str):
+    """Stop the map's battles."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    if engine_view.battle_data_read(project['dir'])['state'] == 'working':
+        engine_view.battle_data_stop()
+    return {'state': 'none'}
+
+
 @app.post('/api/editor/live/test/speed')
 def editor_live_test_speed(req: EngineTestSpeed):
     """The running test game's speed (0.5 to 20) and pause."""
@@ -1759,7 +1816,7 @@ def project_editor_live_test(project_id: str, req: EngineLiveTest):
     if not maps:
         raise HTTPException(404, 'Map file is not ready yet.')
     players = len(getattr(project.get('result'), 'starts', None) or []) or 2
-    battle = req.battle.model_dump() if req.battle else None
+    battle = dict(req.battle.model_dump(), teams=_teams_of(project.get('result'))) if req.battle else None
     if battle and battle['speed'] not in engine_view.BATTLE_SPEEDS:
         raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
     if battle and not 500 <= battle['cash'] <= 100000:
@@ -2225,5 +2282,8 @@ def project_discard(project_id: str):
         raise HTTPException(404, 'No such project')
     if project.get('saved') is not None:
         project['saved'].wait(180)          # don't pull the folder from under the writer
+    from companion import engine_view
+    if engine_view.battle_data_read(project['dir'])['state'] == 'working':
+        engine_view.battle_data_stop()
     shutil.rmtree(project['dir'], ignore_errors=True)
     return 'Discarded.'

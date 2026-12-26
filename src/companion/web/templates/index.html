@@ -1489,6 +1489,7 @@
             <nav class="tabs dossier-tabs" id="dossier-tabs" role="tablist">
               <button type="button" class="dtab active" data-dtab="balance">Tactical Balance</button>
               <button type="button" class="dtab" data-dtab="hotspots">Pathing &amp; Objectives</button>
+              <button type="button" class="dtab" data-dtab="battles" title="Let Brutal computer players fight over this map, and see what they make of it">Battle Data</button>
               <button type="button" class="dtab" data-dtab="contents">Contents &amp; Budget</button>
               <button type="button" class="dtab" data-dtab="log">Log <span id="warn-badge" class="warn-dot hidden">!</span></button>
             </nav>
@@ -1536,6 +1537,38 @@
                     <span class="muted small">Hover to spotlight on Plan</span>
                   </div>
                   <div id="contested-list" class="contested-list"></div>
+                </div>
+              </div>
+
+              <!-- Dossier Tab: Battle Data (battles between computer players, without a picture) -->
+              <div class="dpanel" data-dpanel="battles">
+                <div class="fact-card">
+                  <div class="card-subhead">
+                    <span class="label">Battles between Brutal computer players</span>
+                    <span class="bd-controls">
+                      <label class="muted small">Battles
+                        <select id="bd-count"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select>
+                      </label>
+                      <button type="button" id="bd-start" class="primary small-btn">Fight</button>
+                      <button type="button" id="bd-stop" class="ghost small-btn hidden">Stop</button>
+                    </span>
+                  </div>
+                  <p class="help" style="margin:0 0 .45rem">Whole games are played on this map in the background, with no picture, much faster than real time. Every side plays the same faction, another in each battle, so what differs is the map. OpenBFME, a rebuild of the game's engine, plays them by your own game's rules (BFME2 1.09 on a patched install): take it as a hint of how the map plays, not as proof.</p>
+                  <div id="bd-progress" class="bd-progress hidden" role="progressbar" aria-label="Battles fought" aria-valuemin="0" aria-valuemax="100"><b></b><span></span></div>
+                  <p id="bd-note" class="muted small" style="margin:0" aria-live="polite"></p>
+                </div>
+                <div id="bd-result" class="hidden">
+                  <div class="fact-card">
+                    <div class="card-subhead"><span class="label">How each start did</span><span id="bd-summary" class="muted small"></span></div>
+                    <div id="bd-starts" class="bd-starts"></div>
+                  </div>
+                  <div class="fact-card">
+                    <div class="card-subhead">
+                      <span class="label">Outposts, inns, signal fires and shipwrights</span>
+                      <button type="button" id="bd-heat" class="ghost small-btn" aria-pressed="false">Show the fighting on the Plan</button>
+                    </div>
+                    <div id="bd-sites" class="contested-list"></div>
+                  </div>
                 </div>
               </div>
 

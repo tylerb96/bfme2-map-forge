@@ -1974,6 +1974,7 @@ document.querySelectorAll('.dtab').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.dtab').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.dpanel').forEach((p) => p.classList.toggle('active', p.dataset.dpanel === b.dataset.dtab));
+    if (b.dataset.dtab === 'battles') loadBattleData(current);
   };
 });
 
@@ -2352,6 +2353,110 @@ function renderRulerBar() {
   });
 }
 
+// Battle Data (battle_data.py): battles between computer players on this map, fought without a picture.
+const battleData = { timer: null, heat: false };
+function battleDataHeat(on) {
+  battleData.heat = on;
+  const b = $('bd-heat');
+  b.textContent = on ? 'Hide the fighting' : 'Show the fighting on the Plan';
+  b.setAttribute('aria-pressed', String(on));
+  if (on && !$('view-preview').classList.contains('active')) document.querySelector('.vtab[data-view="preview"]')?.click();
+  drawPlanOverlay();
+}
+function renderBattleData(result) {
+  if (result !== current) return;
+  const d = result._battles || { state: 'none' };
+  const busy = d.state === 'working';
+  $('bd-start').classList.toggle('hidden', busy);
+  $('bd-start').textContent = d.state === 'done' ? 'Fight again' : 'Fight';
+  $('bd-stop').classList.toggle('hidden', !busy);
+  $('bd-count').disabled = busy;
+  const bar = $('bd-progress');
+  bar.classList.toggle('hidden', !busy);
+  if (busy) {
+    const pct = Math.round(100 * (d.share || 0));
+    bar.setAttribute('aria-valuenow', pct);
+    bar.querySelector('b').style.width = `${pct}%`;
+    bar.querySelector('span').textContent = `${d.done} of ${d.total} fought · ${d.step}`;
+  }
+  const note = $('bd-note');
+  note.textContent = '';
+  if (d.state === 'failed') note.textContent = `The battles stopped: ${d.error}`;
+  if (d.state === 'engine') note.textContent = `${d.reason || 'The game engine is not ready.'} ${(d.guide || [])[0] || ''}`;
+  if (d.state === 'done' && d.stale) note.textContent = 'The map was edited since these battles: fight again for the map as it is now.';
+  $('bd-result').classList.toggle('hidden', d.state !== 'done');
+  if (d.state !== 'done') { if (battleData.heat) battleDataHeat(false); return; }
+  $('bd-summary').textContent = `${d.battles} battle${d.battles === 1 ? '' : 's'}, ${d.minutes} minutes each on average (${d.factions.join(', ')})`;
+  const most = Math.max(1, ...d.starts.map((s) => s.income || 0));
+  $('bd-starts').innerHTML = '<div class="bd-start bd-head"><span>Start</span><span>Income against the average</span><span></span><span>Units lost</span><span>First site</span><span>Fortress lost</span></div>'
+    + d.starts.map((s, i) => {
+      const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+      return `<div class="bd-start" data-bd="${i}"><span><i style="background:${col}"></i>P${s.start}${s.side ? ` <span class="muted small">side ${s.side}</span>` : ''}</span>`
+        + `<span class="bd-bar"><b style="width:${Math.round(100 * (s.income || 0) / most)}%;background:${col}"></b></span>`
+        + `<span>${s.income === null ? '–' : `${Math.round(100 * s.income)}%`}</span>`
+        + `<span>${s.lost.toLocaleString()}</span>`
+        + `<span>${s.first_site === null ? 'none' : `${s.first_site} min`}</span>`
+        + `<span>${s.fell ? `in ${s.fell} of ${d.battles}` : 'never'}</span></div>`;
+    }).join('');
+  document.querySelectorAll('#bd-starts [data-bd]').forEach((el) => {
+    el.onmouseenter = () => { spotlightBaseIdx = Number(el.dataset.bd); drawPlanOverlay(); };
+    el.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+  });
+  const [ex, ey] = d.extent;
+  $('bd-sites').innerHTML = d.sites.length ? d.sites.map((s, i) => {
+    const tag = s.untaken ? ['lean', 'No one took it'] : (s.changes >= 1 ? ['hot', `Changed hands ${s.changes} times a battle`] : ['safe', 'Held once taken']);
+    const by = s.untaken ? '' : `first taken after ${s.first} min · held by ${s.holders.map((p) => `P${p}`).join(', ')}`;
+    return `<div class="contested-row" data-bs="${i}"><span><b>${escapeHtml(s.kind)}</b></span><span class="muted small">${by}</span><span class="c-tag ${tag[0]}">${tag[1]}</span></div>`;
+  }).join('') : '<p class="muted small" style="margin:0">This map has no outposts, inns, signal fires or shipwrights.</p>';
+  document.querySelectorAll('#bd-sites [data-bs]').forEach((el) => {
+    const s = d.sites[Number(el.dataset.bs)];
+    el.onmouseenter = () => { spotlightPoint = { at: [s.x / ex, 1 - s.y / ey], label: s.kind, color: s.changes >= 1 ? '#f49f3a' : '#78b362' }; drawPlanOverlay(); };
+    el.onmouseleave = () => { spotlightPoint = null; drawPlanOverlay(); };
+  });
+  drawPlanOverlay();
+}
+async function loadBattleData(result) {
+  clearTimeout(battleData.timer);
+  if (!result || result !== current || result._discarding || result._bdPosting) return;
+  let data;
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/battle-data`);
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (_) { return; }
+  if (result !== current || result._bdPosting) return;
+  result._battles = data;
+  renderBattleData(result);
+  if (result._battles.state === 'working') battleData.timer = setTimeout(() => loadBattleData(result), 1500);
+}
+$('bd-start').onclick = async () => {
+  const result = current;
+  if (!result) return;
+  const count = Number($('bd-count').value);
+  result._bdPosting = true;                     // the answer can take a few seconds: the map file may still be written
+  result._battles = { state: 'working', done: 0, total: count, share: 0, step: 'waiting for the map file' };
+  renderBattleData(result);
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/battle-data`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ battles: count }),
+    });
+    const data = await res.json();
+    result._battles = res.ok ? data : { state: 'failed', error: data.detail || 'the request was refused' };
+  } catch (e) {
+    result._battles = { state: 'failed', error: 'Map Forge did not answer.' };
+  }
+  result._bdPosting = false;
+  renderBattleData(result);
+  if (result._battles.state === 'working') battleData.timer = setTimeout(() => loadBattleData(result), 1500);
+};
+$('bd-stop').onclick = async () => {
+  const result = current;
+  clearTimeout(battleData.timer);
+  await fetch(`/api/projects/${result.project_id}/battle-data`, { method: 'DELETE' }).catch(() => {});
+  loadBattleData(result);
+};
+$('bd-heat').onclick = () => battleDataHeat(!battleData.heat);
+
 function drawPlanOverlay() {
   if (window.StudioEditor?.isEditing()) { window.StudioEditor.renderCanvas(); return; }
   const ov = $('plan-overlay-canvas');
@@ -2368,6 +2473,24 @@ function drawPlanOverlay() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
   const box = planImgBox();
+
+  // 0. Where units fell in the map's battles (Battle Data)
+  const fought = current?._battles;
+  if (battleData.heat && fought?.state === 'done' && fought.hot?.length) {
+    const [ex, ey] = fought.extent;
+    const r = Math.max(9, (fought.cell / ex) * box.w * 1.05);
+    c.save();
+    fought.hot.forEach(([x, y, share]) => {
+      const px = box.x + (x / ex) * box.w, py = box.y + (1 - y / ey) * box.h;
+      const g = c.createRadialGradient(px, py, 0, px, py, r);
+      const a = 0.16 + 0.62 * share;
+      g.addColorStop(0, `rgba(255, 64, 30, ${a})`);
+      g.addColorStop(1, 'rgba(255, 64, 30, 0)');
+      c.fillStyle = g;
+      c.fillRect(px - r, py - r, 2 * r, 2 * r);
+    });
+    c.restore();
+  }
 
   // 1. Player Fortress Spotlight
   if (spotlightBaseIdx !== null && current && current._intel && current._intel.bases[spotlightBaseIdx]) {
@@ -2605,6 +2728,8 @@ function show(result) {
   setOverlay('');
   loadMarkers(result);
   loadTactics(result);
+  renderBattleData(result);
+  loadBattleData(result);
   $('view-minimap').src = result.minimap_url + bust;
   if (hasOrigin) $('view-origin').src = result.origin_url + bust;
   else $('view-origin').removeAttribute('src');

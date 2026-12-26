@@ -3878,3 +3878,18 @@ select#ed-road-style { flex: 0 0 auto; width: 9.5rem; }
 .bp-n { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 .bp.out { opacity: .45; }
 .bp.out .bp-n { color: var(--bad); }
+
+/* Battle Data: battles between computer players, in the dossier */
+.bd-controls { display: inline-flex; align-items: center; gap: .5rem; }
+.bd-controls select { width: auto; margin-left: .3rem; }
+.bd-progress { position: relative; height: 1.35rem; border: 1px solid var(--line-2); border-radius: 4px; overflow: hidden; background: rgba(0, 0, 0, .3); }
+.bd-progress b { position: absolute; inset: 0 auto 0 0; background: rgba(201, 155, 60, .38); transition: width .6s; }
+.bd-progress span { position: relative; display: block; text-align: center; font-size: .75rem; line-height: 1.25rem; }
+#bd-result { display: grid; gap: .6rem; }
+#bd-result.hidden { display: none; }
+.bd-starts { display: grid; gap: .22rem; }
+.bd-start { display: grid; grid-template-columns: 6.5rem minmax(5rem, 1fr) 3rem 5rem 5rem 6.5rem; gap: .6rem; align-items: center; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.bd-start i { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%; margin-right: .4rem; }
+.bd-head { color: var(--muted); font-size: .72rem; }
+.bd-bar { height: .55rem; background: rgba(255, 255, 255, .06); border-radius: 3px; overflow: hidden; }
+.bd-bar b { display: block; height: 100%; }

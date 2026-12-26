@@ -865,12 +865,28 @@ camera. The first test of a map, or after an edit, starts the engine again with 
 game (20 seconds to a minute). **End test** goes back; an edit also ends it.
 
 **AI battle** (beside Test) lets the computer play the map against itself, to see how it plays. Every
-fortress gets a computer player (Easy, Medium, Hard or **Brutal**), each on its own side, with the
+fortress gets a computer player (Easy, Medium, Hard or **Brutal**), on the map's own teams, with the
 factions in turn or at random and the starting cash you choose. They build, gather, take outposts
 and attack as in a skirmish. Watch at 1x, 4x, 10x or 20x. 20x is reached with two players; with six or
 more it runs about half that on a typical PC. The scoreboard shows the game time, how many have
 fallen, and each side's strength (its units and buildings), with **defeated** when a side is wiped
 out. **End** goes back to the map. The battle runs on a copy in the engine; your map is not changed.
+Test and AI battle play by your own game's rules (BFME2 1.09 on a patched install), read from your install.
+
+**Battle Data** (a tab under the map's name in Forged Maps) fights whole games between Brutal computer
+players in the background, with no picture, and tells you what they made of the map. Choose 1, 3 or 5
+battles and press **Fight**; three battles of up to 20 minutes take a few minutes, longer with more players. Every
+side plays the same faction, another in each battle, so the differences come from the map. You get:
+- **How each start did:** its income against the average, units lost, when it took its first outpost, inn,
+  signal fire or shipwright, and whether its fortress fell. Hover a row to find the start on the Plan.
+- **Every capturable site:** when it was first taken, who held it, how often it changed hands, or that no
+  one took it.
+- **Show the fighting on the Plan:** a red glow where units fell, brightest where most did.
+
+It needs the game engine view installed. The rules are your own game's (BFME2 1.09 on a patched
+install), but the engine is OpenBFME, a rebuild of the game's, and the players are computers: they
+don't scout or trade ground as people do, and two battles on one map can go very differently. Take it as a
+hint, not as proof. After an edit the page says the battles are out of date.
 
 **Engine snapshot** (in the same bar, beside Whole map, Go to base and Full
 window) takes a still picture of the map as the game engine itself draws
