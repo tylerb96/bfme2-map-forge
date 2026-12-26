@@ -2902,7 +2902,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     style = rng.choices(list(styles), weights=list(styles.values()))[0]
     # With 6 or 8 players a channel down every gap makes the same many-armed
     # star every time: half the time use every other gap instead - each pair
-    # of neighbours shares one channel, mirror-fashion (so it meanders less).
+    # of neighbours shares one channel.
     every = 2 if n >= 6 and n % 2 == 0 and style != 'through' and rng.random() < .5 else 1
     joined = joined and style == 'through'
     beyond = 0.0 if getattr(t, 'frame', None) is not None else 200.0
@@ -2927,14 +2927,17 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     rho = np.arange(r_in, r_out, 40.0)
     if joined:
         rho = np.arange(0.0, r_out, 40.0)
-    ends = np.minimum(1, (r_out - rho) / 400.0)
+    ease = min(400.0, .3 * (r_out - r_in))      # (a short arm eased in over 400 at both ends never got to bend)
+    ends = np.minimum(1, (r_out - rho) / ease)
     if not joined:
-        ends = ends * np.minimum(1, (rho - r_in) / 400.0)
+        ends = ends * np.minimum(1, (rho - r_in) / ease)
     else:
         ends = ends * np.minimum(1, rho / 400.0)          # both halves meet in the middle
     wiggle = gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430)
     wiggle = wiggle + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431)
-    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4) * (.4 if every == 2 else 1.0)
+    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4)
+    # (a channel shared by two neighbours bent only .4 as much, to be the same for both: three rivers like matchsticks on
+    # g1287, 2026-12-26. Mirror is equal play, not identical copies, and `room` keeps every arm off the bases.)
     curl = 0.0 if rng.random() < .5 or every == 2 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
     swirl = rho * np.tan(curl * (1 - smoothstep(0, pinch * .9, rho)))
     room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
