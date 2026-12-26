@@ -189,13 +189,17 @@ def battle_rules():
     return [*(p for p in theirs if p.name.lower() not in known), rules]
 
 
+BATTLE_MEMORY = 2.0         # GB free for each battle started beside another (one takes 1 to 1.5)
+
+
 def _battle_data(gen, project_dir, map_path, starts, sides, farms, extent, count, picks, level, cash):
-    """The battles' thread: the map packed once, the battles fought (as many at once as the processor has room for),
-    their logs added up into data.json."""
+    """The battles' thread: the map packed once, the battles fought (as many at once as the processor and
+    the free memory have room for), their logs added up into data.json."""
     import random
     import shutil
     import subprocess
     from companion import battle_data
+    from companion.batch import free_gb
     from mapworkshop.native import openbfme
     stopped = lambda: _fight['gen'] != gen
     out = project_dir / BATTLES
@@ -222,7 +226,8 @@ def _battle_data(gen, project_dir, map_path, starts, sides, farms, extent, count
         room = max(1, min(count, (os.cpu_count() or 4) // 4))
         _fight['step'] = 'the armies are fighting'
         while (waiting or going) and not stopped():
-            while waiting and len(going) < room:
+            while waiting and len(going) < room and (not going or (free_gb() or 0) > BATTLE_MEMORY * (1 + sum(
+                    time.monotonic() - since < 60 for _, since in going))):     # (the ones just started still grow)
                 i = waiting.pop(0)
                 message, log = out / f'battle{i + 1}.json', out / f'battle{i + 1}.jsonl'
                 seed = random.randrange(1, 1 << 30)
