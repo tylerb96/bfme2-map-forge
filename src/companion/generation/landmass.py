@@ -520,18 +520,24 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             # Every island by a heart has its own bar to it: the way across the map, and a second way to a neighbour.
             for a in heart['groups']:
                 p = min(groups[a], key=lambda s_: math.dist(s_, (heart['x'], heart['y'])))
-                bow = fair_bow if fair else brng.uniform(-.14, .14)
+                bow = fair_bow if fair else _bow_clear(brng.uniform(-.14, .14), p, (heart['x'], heart['y']), starts)
                 bars |= _bar_band(x, y, p, (heart['x'], heart['y']), bow, width / 2, (swell, fray))
                 info['bars'] += 1
+        joined = []
         for i_, h in enumerate(hearts):
             if h['kind'] in ('stones', 'lagoon'):            # shoals between the stones; a lagoon armies can wade
                 bars |= np.hypot(x - h['x'], y - h['y']) < h['r'] * .8 + fray
             for h2 in hearts[:i_]:                           # hearts side by side: a bar between, so the way goes on
                 if math.dist((h['x'], h['y']), (h2['x'], h2['y'])) - h['r'] - h2['r'] < HEARTS_APART \
                         and len(set(h['groups']) & set(h2['groups'])) >= 2:
-                    bars |= _bar_band(x, y, (h['x'], h['y']), (h2['x'], h2['y']), brng.uniform(-.14, .14), width / 2,
-                                      (swell, fray))
+                    ends = (h['x'], h['y']), (h2['x'], h2['y'])
+                    bars |= _bar_band(x, y, *ends, _bow_clear(brng.uniform(-.14, .14), *ends, starts), width / 2, (swell, fray))
                     info['bars'] += 1
+                    joined.append((i_, hearts.index(h2)))
+        if hearts and not fair:
+            for p, q in _missing_ways(groups, hearts, pairs, joined, center):
+                bars |= _bar_band(x, y, p, q, _bow_clear(brng.uniform(-.1, .1), p, q, starts), width / 2, (swell, fray))
+                info['bars'] += 1
         if second_bars and not hearts:
             more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed, (swell, fray))
             bars |= more
@@ -595,6 +601,53 @@ def _hearts(groups, center, box, gap, fair, seed):
                     if all(_off_line(q, p, (h['x'], h['y'])) > HEART_DOOR for q, k2 in bases if k2 != k)]
             if ways:
                 out[min(ways)[1]]['groups'].append(k)
+    return out
+
+
+def _missing_ways(groups, hearts, ring, joined, center):
+    """The bars a free-for-all's chain still lacks: for every two players who aren't neighbours, a way over the bars that
+    keeps out of everyone else's core and isn't too long (the rule flowmeasure.across judges the finished map by). A pair
+    with none gets the shortest bars that make one. Returns [(point, point)]."""
+    from companion.generation import flowmeasure as fm
+    if len(groups) < 4 or any(len(g) > 1 for g in groups):
+        return []
+    at = [g[0] for g in groups] + [(h['x'], h['y']) for h in hearts]
+    n, core = len(groups), fm.core_radii([g[0] for g in groups])
+    have = {tuple(sorted(e)) for e in ring} | {(g, n + k) for k, h in enumerate(hearts) for g in h['groups']}
+    have |= {tuple(sorted((n + a, n + b))) for a, b in joined}
+    s = np.linspace(0, 1, 25)[:, None]
+    line = {(a, b): np.array(at[a]) * (1 - s) + np.array(at[b]) * s for b in range(len(at)) for a in range(b)}
+    away = {e: np.stack([np.hypot(*(l - at[q]).T) for q in range(n)]) for e, l in line.items()}     # from every base
+    out = []
+    for i, j in sorted(fm.far_pairs(at[:n], center), key=lambda p: math.dist(at[p[0]], at[p[1]])):
+        cost = {}
+        for (a, b), d in away.items():
+            if any(e < n and e not in (i, j) for e in (a, b)):
+                continue                                                    # never through someone else's base
+            near = np.minimum(d[i], d[j])
+            if any(((d[q] < core[q] + 60) & (d[q] < near)).any() for q in range(n) if q not in (i, j)):
+                continue
+            length = math.dist(at[a], at[b])
+            # a new bar costs more than one that is there; one straight from base to base, a causeway, the most
+            cost[a, b] = (length, length if (a, b) in have else length * 1.6 + (2500 if b < n else 300))
+        best = {i: (0.0, 0.0, [i])}
+        todo = {i}
+        while todo:
+            a = min(todo, key=lambda k: best[k][0])
+            todo.discard(a)
+            for e, (length, price) in cost.items():
+                if a in e:
+                    b = e[0] if e[1] == a else e[1]
+                    c, l, way = best[a][0] + price, best[a][1] + length, best[a][2] + [b]
+                    if l < 1.5 * math.dist(at[i], at[j]) and (b not in best or c < best[b][0]):
+                        best[b] = (c, l, way)
+                        todo.add(b)
+        if j in best:
+            for a, b in zip(best[j][2], best[j][2][1:]):
+                e = (min(a, b), max(a, b))
+                if e not in have:
+                    have.add(e)
+                    out.append((at[a], at[b]))
     return out
 
 
@@ -846,6 +899,22 @@ def _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, se
             for band in fallback[1]:
                 out |= band
     return out
+
+
+def _bow_clear(bow, p, q, starts):
+    """A bar's bow, turned away from the base it passes nearest, and less of it where even so it would come nearer than
+    a straight one: a bar bowed into someone's yard is no way across (island chains, 8 players, 2026-12-26)."""
+    vx, vy = q[0] - p[0], q[1] - p[1]
+
+    def room(b):
+        line = [(p[0] + s * vx - vy * b * math.sin(s * math.pi), p[1] + s * vy + vx * b * math.sin(s * math.pi))
+                for s in (.2, .35, .5, .65, .8)]
+        return min((math.dist(a, s_) for a in line for s_ in starts if s_ not in (p, q)), default=1e9)
+    straight = room(0.0)
+    for b in (bow, -bow, bow / 2, -bow / 2, bow / 4, -bow / 4):
+        if room(b) >= min(straight, 1550.0):
+            return b
+    return 0.0
 
 
 def _bar_band(x, y, p, q, bow, half, edge=(1.0, 0.0)):
