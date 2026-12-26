@@ -69,7 +69,8 @@ Every kind of ground has its own things in it, as on the official and the best c
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
 the woods, dead trees on the plains (old bones too, in the dark lands), smoke on Mordor's heights, spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
-snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
+snow; where the ground has none it is the same thing without the snow. Boulders under a cliff are of the cliff's own
+stone, dark or pale. A wood's trees are about one size -
 a little smaller along its edge, older woods taller than young ones - not big and small mixed at random - and its kinds grow in patches: a stretch of
 edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. Each map draws its own
 few kinds of wood, shrubs and rocks from its region's: one map of Gondor grows dark oaks, the next cypress or southern

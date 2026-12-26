@@ -1629,14 +1629,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     atmosphere.full_light(m)
     # Nothing snow-capped stands where the ground has no snow (asset_rules.SNOW_TWINS): after every placer, scenes included.
     from companion.biomes import asset_rules
+    from companion.generation import finish
     objs = m.objects()                    # read once for both (roadmap P1.C2)
     feature_report['thawed'] = asset_rules.thaw(m, t, labels, eco.textures, seed, weather=mood, objs=objs)
     feature_report['frosted'] = asset_rules.frost(t, labels, eco.textures, objs)
-    if feature_report['thawed'] or feature_report['frosted']:
+    feature_report['stone_matched'] = 0 if below else asset_rules.match_cliff(
+        t, labels, eco.textures, eco.textures[eco.role_index['cliff']], objs, finish.WILD_ROCKS.match)
+    if feature_report['thawed'] or feature_report['frosted'] or feature_report['stone_matched']:
         m.set_objects(objs)
         objs = m.objects()                # as written (a swapped twin's scale as the map stores it)
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
-    from companion.generation import finish
     objs, feature_report['paths_cleared'] = finish.clear_paths(t, objs)
     feature_report['flags_turned'] = finish.open_flags(t, objs, starts)
     feature_report['rocks_seated'] = finish.seat_rocks(

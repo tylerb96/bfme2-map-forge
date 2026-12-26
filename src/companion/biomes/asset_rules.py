@@ -348,6 +348,39 @@ def frost(t, labels, textures, objs):
     return capped
 
 
+# The game's grey rocks 01-19 come in two stones, the same shapes: pale tan and dark grey-brown (their textures' average
+# colours). Tan boulders lay under Fangorn's black cliffs (visual survey g734, g2464, 2026-12-26).
+PALE_ROCK, DARK_ROCK = (119, 109, 87), (88, 86, 75)
+CLIFF_NEAR = 200.0
+
+
+def match_cliff(t, labels, textures, cliff, objs, loose):
+    """The loose rocks (`loose` tells by layer name) within CLIFF_NEAR of a cliff are of the cliff's own stone, pale or
+    dark, whichever is nearer in colour. Rocks out in the fields and on the shores stay mixed. Returns how many changed."""
+    import re
+    import numpy as np
+    from companion.biomes.ecology import _installed
+    from mapworkshop.assets.library import GameAssets
+    shared = GameAssets.shared()
+    file = shared.terrain_textures.get((cliff or '').lower())
+    faces = [i for i, n in enumerate(textures) if n and (n == cliff or 'cliff' in n.lower())]
+    if file is None or not faces:
+        return 0
+    stone = np.asarray(shared.image(file), float)[..., :3].reshape(-1, 3).mean(axis=0)
+    dark = np.abs(stone - DARK_ROCK).sum() < np.abs(stone - PALE_ROCK).sum()
+    want, other = ('DarkRockGrey', 'RockGrey') if dark else ('RockGrey', 'DarkRockGrey')
+    face, k, changed = np.isin(labels, faces), int(CLIFF_NEAR // 10), 0
+    for o in objs:
+        kind = re.fullmatch(other + r'(0[1-9]|1\d)', o.get('template') or '')
+        if not kind or not loose(next((str(p[2]) for p in o.get('properties') or [] if p[0] == 'objectLayer'), '')):
+            continue
+        r, c = t.cell(o['x'], o['y'])
+        if face[max(r - k, 0):r + k + 1, max(c - k, 0):c + k + 1].any() and _installed([want + kind[1]]):
+            o['template'] = want + kind[1]
+            changed += 1
+    return changed
+
+
 def thaw(m, t, labels, textures, seed, weather=None, objs=None):
     """Swap every snow-capped object with no snow ground within SNOW_REACH (SNOWFALL_REACH while snow falls) for its
     plain twin (SNOW_TWINS). Returns how many were swapped. Given `objs` (the map's objects, already read), works on
