@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm, gradient_noise
 from mapworkshop.mapkit.relief import distance_to
 
-from companion.generation import cave_looks, odds
+from companion.generation import cave_looks, cave_scenes, odds
 from companion.generation import delve_designs
 from companion.generation.terrain import CELL, Terrain, _bed, chaikin, resample, smoothstep
 
@@ -2714,6 +2714,7 @@ def decorate(m, t, objectives, seed):
 
     if delving in ('goblin', 'natural'):
         counts.update(cave_places(t, b, objectives, seed, delving))
+        counts['cave_scenes'] = cave_scenes.place(m, t, b, objectives, seed, delving)
         counts['cave_floor'] = cave_looks.floor(t, b, objectives, seed)
     counts['webs'] = spider_webs(m, t, rng)
     # Fallen rock and rubble along the walls (fungus only if a kit ever has a real cave fungus).

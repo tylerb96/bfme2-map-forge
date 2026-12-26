@@ -413,8 +413,9 @@ def _clear(t, free, at, turn, hu, hv):
     return True
 
 
-def _scenes(t, b, rng, free, kinds, most, turn, layer, apart, extra=None):
-    """Lay the scenes out where they fit, every kind once before any comes twice. Returns {kind: how many}."""
+def _scenes(t, b, rng, free, kinds, most, turn, layer, apart, extra=None, limit=None):
+    """Lay the scenes out where they fit, every kind once before any comes twice, none more often than `limit` says.
+    Returns {kind: how many}."""
     from mapworkshop.mapkit.relief import distance_to
     counts, spots, deck = {}, [], []
     room = distance_to(~free) * CELL
@@ -426,7 +427,8 @@ def _scenes(t, b, rng, free, kinds, most, turn, layer, apart, extra=None):
         if any(math.dist(at, q) < apart for q in spots):
             continue
         if not deck:
-            deck = sorted(kinds, key=lambda f: rng.random() ** (1 / kinds[f]))
+            left = [f for f in kinds if counts.get(f.__name__.strip('_'), 0) < (limit or {}).get(f, 99)]
+            deck = sorted(left, key=lambda f: rng.random() ** (1 / kinds[f]))
         for kind in deck[-3:]:                 # (the next one that fits here)
             hu, hv, pieces = kind(rng)
             hu, hv = hu * SIZE, hv * SIZE

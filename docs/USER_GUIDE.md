@@ -529,7 +529,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **Wild caves** (goblin and natural) each have a character: pale limestone full of stalagmites, drowned and mossy, ice,
   ember-lit black rock with glowing stones, earth grown through with roots, rust-red, a spider's old lair, goblin filth or
   plain grey stone - its own ground, walls and light, likelier where the land above suits it (ice under Moria and the
-  Ettenmoors, roots under Mirkwood). Dwarf halls keep their masonry. Each hall there has a purpose - feasting, arms,
+  Ettenmoors, roots under Mirkwood). On the floors stand formations of its own stone - a great column with its young about it,
+  a curtain, a broken ring, a thicket, a fallen piece of roof - and in a goblin warren hovels round a fire, drums, cages and
+  heaps of plunder. Dwarf halls keep their masonry. Each hall there has a purpose - feasting, arms,
   treasure, stores, craft, the dead - and is furnished for it: stacked vats, cupboards and ovens along the walls
   between the torches, long tables on carpets, a gold floor, a tomb aisle, lit statues down the ways; where they
   still dig, miners' camps, timber, spoil and ore. Armies walk through the furniture and a building clears it.
