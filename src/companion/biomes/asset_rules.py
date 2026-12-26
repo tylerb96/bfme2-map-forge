@@ -324,6 +324,66 @@ SNOW_REACH = 120.0      # a snow-capped thing may stand this far from snow groun
 SNOWFALL_REACH = 300.0  # ... further while snow is falling (the 'snow' atmosphere paints no snow on the ground)
 
 
+# The other way: broken stone standing in the snow has it lying on top. The game has a snow-capped twin of every ruin of
+# Osgiliath and of the broken town houses, and none of 300 maps ever showed one (2026-12-25).
+SNOW_CAPS = {twin[0]: snowy for snowy, twin in SNOW_TWINS.items() if len(twin) == 1 and twin[0].startswith(('OsgiliathRu', 'GondorBuildingGenericNew'))}
+
+
+def frost(t, labels, textures, objs):
+    """Give each such piece whose own ground is mostly snow its snow-capped twin. Returns how many were."""
+    import numpy as np
+    from companion.biomes.ecology import _installed
+    snowy = [i for i, n in enumerate(textures) if 'snow' in (n or '').lower()]
+    if not snowy:
+        return 0
+    snow, capped = np.isin(labels, snowy), 0
+    for o in objs:
+        twin = SNOW_CAPS.get(o.get('template'))
+        if twin and _installed([twin]):
+            r, c = t.cell(o['x'], o['y'])
+            under = snow[max(r - 4, 0):r + 5, max(c - 4, 0):c + 5]
+            if under.size and under.mean() > .5:
+                o['template'] = twin
+                capped += 1
+    return capped
+
+
+# The game's grey rocks 01-19 come in two stones, the same shapes: pale tan and dark grey-brown (their textures' average
+# colours). Tan boulders lay under Fangorn's black cliffs (visual survey g734, g2464, 2026-12-26).
+PALE_ROCK, DARK_ROCK = (119, 109, 87), (88, 86, 75)
+CLIFF_NEAR = 200.0
+SANDY = 100.0      # cliffs brighter than this (Harad's, Rhun's) are the pale lands': there every loose rock is pale
+
+
+def match_cliff(t, labels, textures, cliff, objs, loose):
+    """The loose rocks (`loose` tells by layer name) within CLIFF_NEAR of a cliff are of the cliff's own stone, pale or
+    dark, whichever is nearer in colour. Rocks out in the fields and on the shores stay mixed, but not on sand, where dark
+    ones jar anywhere (g3487). Returns how many changed."""
+    import re
+    import numpy as np
+    from companion.biomes.ecology import _installed
+    from mapworkshop.assets.library import GameAssets
+    shared = GameAssets.shared()
+    file = shared.terrain_textures.get((cliff or '').lower())
+    faces = [i for i, n in enumerate(textures) if n and (n == cliff or 'cliff' in n.lower())]
+    if file is None or not faces:
+        return 0
+    stone = np.asarray(shared.image(file), float)[..., :3].reshape(-1, 3).mean(axis=0)
+    dark = np.abs(stone - DARK_ROCK).sum() < np.abs(stone - PALE_ROCK).sum()
+    want, other = ('DarkRockGrey', 'RockGrey') if dark else ('RockGrey', 'DarkRockGrey')
+    face, k, changed = np.isin(labels, faces), int(CLIFF_NEAR // 10), 0
+    sandy = stone[0] - stone[2] > 25 and stone.mean() > SANDY
+    for o in objs:
+        kind = re.fullmatch(other + r'(0[1-9]|1\d)', o.get('template') or '')
+        if not kind or not loose(next((str(p[2]) for p in o.get('properties') or [] if p[0] == 'objectLayer'), '')):
+            continue
+        r, c = t.cell(o['x'], o['y'])
+        if (sandy or face[max(r - k, 0):r + k + 1, max(c - k, 0):c + k + 1].any()) and _installed([want + kind[1]]):
+            o['template'] = want + kind[1]
+            changed += 1
+    return changed
+
+
 def thaw(m, t, labels, textures, seed, weather=None, objs=None):
     """Swap every snow-capped object with no snow ground within SNOW_REACH (SNOWFALL_REACH while snow falls) for its
     plain twin (SNOW_TWINS). Returns how many were swapped. Given `objs` (the map's objects, already read), works on
@@ -423,7 +483,8 @@ FOOTPRINT = {
     'DolGulTower2b': (-29, -29, 29, 29, 131), 'DolGulTower3': (-27, -27, 27, 27, 106),
     'DolGulWall01': (-43, -15, 43, 15, 118), 'DolGulWall02': (-44, -16, 45, 15, 118),
     'DragonBones': (-94, -95, 46, 96, 18), 'DragonsTreasure': (-34, -44, 47, 29, 18),
-    'DurinsTower01': (-31, -30, 30, 30, 104), 'DwarvenBuilding02': (-69, -64, 60, 50, 69),
+    'DurinsTower01': (-31, -30, 30, 30, 104), 'DwarvenBuilding01P': (-84, -123, 67, 109, 92),
+    'DwarvenBuilding02': (-69, -64, 60, 50, 69),
     'DwarvenBuilding02P': (-67, -37, 49, 47, 66), 'DwarvenBuilding03P': (-47, -57, 49, 25, 61),
     'DwarvenHearth': (-27, -27, 27, 27, 34), 'DwarvenStatue': (-15, -10, 35, 25, 73),
     'DwarvishRuinSnow01': (-34, -31, 9, 31, 60), 'DwarvishRuinSnow02': (-30, -10, 30, 10, 18),
@@ -749,17 +810,46 @@ def unevenness(t, template, x, y, angle, scale=1.0):
 def seat(t, template, x, y, angle, scale=1.0):
     """The height offset (0 or below) that sits `template` on the ground at (x, y), turned by `angle`: sunk until its
     low side meets the ground when a corner would hang more than HANG_OK. None when the ground under it is too
-    uneven for that (the high side would be buried past BURY_SHARE of its height). Pieces not in FOOTPRINT: 0."""
+    uneven for that (the high side would be buried past BURY_SHARE of its height), or when a building's foot would
+    stand in the water. Pieces not in FOOTPRINT: 0."""
     g = _ground(t, template, x, y, angle, scale)
     if g is None:
         return 0.0
     centre, low, high = g
     height = FOOTPRINT[template][4] * scale
+    if height > 30 and not template.startswith('LB') and wet_share(t, template, x, y, angle, scale) > WET_FOOT:
+        return None
     if centre - low <= HANG_OK:
         return 0.0
     if high - low > max(BURY_MIN, BURY_SHARE * height):
         return None
     return -round(float(centre - low), 1)
+
+
+WET_FOOT = .15      # more of a building's foot than this in the water: it doesn't stand there (Lake-town's stilt houses may)
+
+
+def wet_share(t, template, x, y, angle, scale=1.0):
+    """How much of the ground under the piece's box is water, 0-1, for a piece whose centre is dry (one set in the water
+    is there on purpose). Iron keeps stood with a tower in the sea: only their centres were looked at (g149, g1306,
+    visual survey, 2026-12-24)."""
+    import math
+    box = FOOTPRINT.get(template)
+    if box is None or t.water is None or t.water[t.cell(x, y)]:
+        return 0.0
+    x0, y0, x1, y1 = (v * scale for v in box[:4])
+    ca, sa = math.cos(angle), math.sin(angle)
+    wet = [bool(t.water[t.cell(x + ca * u - sa * v, y + sa * u + ca * v)])
+           for u in (x0 + (x1 - x0) * k / 4 for k in range(5)) for v in (y0 + (y1 - y0) * k / 4 for k in range(5))]
+    return sum(wet) / len(wet)
+
+
+def along(template, direction):
+    """The angle that lays the piece's long side along `direction`: the wall pieces are modelled along their own y
+    (a hold's walls stood out from the outpost like spokes, seen 2026-12-24)."""
+    import math
+    x0, y0, x1, y1, _ = FOOTPRINT.get(template, (-1, -1, 1, 1, 0))
+    return direction if x1 - x0 >= y1 - y0 else direction - math.pi / 2
 
 
 class Occupied:
@@ -833,7 +923,11 @@ def seat_rock(t, template, x, y, angle, scale=1.0):
     g = (t.z[r0, c0] * (1 - dr) * (1 - dc) + t.z[r0, c0 + 1] * (1 - dr) * dc + t.z[r0 + 1, c0] * dr * (1 - dc)
          + t.z[r0 + 1, c0 + 1] * dr * dc)
     base = float(_ground_at(t, x, y))
-    gap = float((base + under - g).max())
+    # A pillar, an arch or an outcrop open underneath stands on its feet: what is high above them on level ground isn't
+    # an edge that hangs. Judged by its whole underside, no ground suited it, and 12 kinds of 88 - every stone pillar -
+    # were always taken away (a "forest of stone pillars" with none in it, seen 2026-12-24).
+    feet = under <= under.min() + ROCK_HANG_MAX * min(scale, 1.0)
+    gap = float((base + under - g)[feet].max()) if _rock_open(template) else float((base + under - g).max())
     if gap <= HANG_OK:
         return 0.0
     deepest = float(np.quantile(base + top - g - ROCK_SHOW, 1 - ROCK_VISIBLE))     # (half of it still shows)
@@ -841,6 +935,14 @@ def seat_rock(t, template, x, y, angle, scale=1.0):
     if gap - sink > ROCK_HANG_MAX:
         return None
     return -round(sink, 1)
+
+
+def _rock_open(template):
+    """Whether a rock is open underneath: no seat (seat_rock) by its whole underside even on level ground."""
+    import numpy as np
+    _, under, top, _, _ = _rock_grids(template)
+    sink = max(0.0, min(float(under.max()) - 1.0, float(np.quantile(top - ROCK_SHOW, 1 - ROCK_VISIBLE))))
+    return float(under.max()) - sink > ROCK_HANG_MAX
 
 
 _ROCK_GRIDS = {}

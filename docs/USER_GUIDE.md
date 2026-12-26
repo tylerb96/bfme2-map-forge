@@ -67,13 +67,16 @@ fortress and the AI's first buildings their room.
 
 Every kind of ground has its own things in it, as on the official and the best community maps: rocks
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
-the woods, dead trees on the plains (old bones too, in the dark lands), spruces and snowy rocks in the north, rock clumps and
+the woods, dead trees on the plains (old bones too, in the dark lands), smoke on Mordor's heights, spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
-snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
+snow; where the ground has none it is the same thing without the snow. Boulders under a cliff are of the cliff's own
+stone, dark or pale. A wood's trees are about one size -
 a little smaller along its edge, older woods taller than young ones - not big and small mixed at random - and its kinds grow in patches: a stretch of
-edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. A cliff
-face is several of the region's rock and cliff textures in patches, as on the official mountain maps, not one
-strip repeated round every face. Grass and shrubs stop at the
+edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. Each map draws its own
+few kinds of wood, shrubs and rocks from its region's: one map of Gondor grows dark oaks, the next cypress or southern
+broadleaves. A cliff
+face is several of the region's rock and cliff textures in patches, matched in colour, not one strip repeated
+round every face - and now and then a seam of another colour runs through a map's cliffs, like a vein of ore. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until
 its low side meets the ground, as on the official maps, so no end hangs in the air; where that would bury it,
 it goes elsewhere. Rocks too: once everything is placed, each rock is settled into the slope it lies on (a boulder
@@ -130,7 +133,7 @@ made when you forge it.
 ### Your own recipes
 
 Found settings you like? Under the ready-made recipes, type a name in the **Recipe name** box
-(up to 40 characters) and keeps every setting on the tabs - players and teams, the four
+(up to 40 characters) and save it. A recipe keeps every setting on the tabs - players and teams, the four
 symmetry dials and Look, every Land and World choice, forests, settlements, ruins, farm
 sites, lair and site counts, camera height. It does *not* keep the spot or the seed: a
 preset is a recipe, not a place. Saving under a name you already have asks before
@@ -160,7 +163,7 @@ At the top of the Map Sculptor, above the tabs.
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`) and three uneven sides (`3,2,2`, `3,3,2`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
-| **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. *Auto* and *None*: no extra help (as before). |
+| **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. If the ground has no room for one, the result says so. *Auto* and *None*: no extra help. |
 
 ### Terrain tab
 
@@ -176,7 +179,7 @@ At the top of the Map Sculptor, above the tabs.
 
 | Setting | What it does |
 |---|---|
-| **Land and sea** | The shape of the land against the sea. *Continent*: land to every edge. *Island realm*: one great island ringed by sea - not a disc but a ragged coast of gulfs, headlands and bays, the sea close behind every base. *Inland sea*: a sea in the middle (with an island in it when there's room), its shore wandering out in bays and long arms between the bases - roughly centred on a fair map, and the lower the Terrain dial the likelier it lies well off to one side, and the farther (never at Mirror, about 3 maps in 8 at Balanced, 5 in 8 at Natural, every map at Wild). *Islands*: every team - or every player in a free-for-all - on its own island across deep water (when a free-for-all's bases stand off the ring, each island lies away from its nearest neighbours, not round one sea in the middle); armies cross by ship, from the port every island gets. The computer players rarely take to the sea, so Islands suits games between people. *Island chain*: the same islands joined by shallow sandbars an army can wade - the land war, and the AI, work as usual. A bar bows with the current, swells and narrows, its crest showing pale sand under a hand of water; where two islands get a second bar it comes ashore well apart from the first, never alongside it. A bar is a short wade: across a wide strait the land reaches out in spits from both shores and the bar joins their tips. On island chains and island realms no long shoal is laid across the open sea; armies reach the far islands by ship. *Coast*: the sea at every side's back - a shoreline of headlands and bays along part of the map's edge, land reaching the edge between, now and then a few sea stacks offshore. *Isthmus*: seas reaching in from the edge between the sides, so the land narrows to a neck armies must funnel across - two sides meet over a land bridge between two seas; more sides each reach a middle ground by their own neck. *Bay*: a long winding inlet between every two sides, its banks rising in cliffs along stretches; the land goes round its head. All of these keep every base joined by land. Every island gets a port (ShipWright), cut into the shore as a landing. On the other sea maps a base gets one only where a fleet built there does something an army on foot can't: carries troops to an enemy's door by a voyage clearly shorter than the march, reaches land no march reaches, or sails close enough to an enemy's base to bombard it - over water a ship can sail (deep, with room either side: not a ford, a river or a narrow arm). On Balanced and Mirror every side gets one or none does. So a coast with the sea at every side's back usually has no ports, and a sea between the bases has them. Ports stand well apart, never in a row on one beach. Islands are sized so each keeps its farm rings and a strait between them (the map grows as needed, up to 800 cells - more players, or more farm sites, need more room; the result says when the islands had to be small). *Auto* is mostly continents, now and then a coast, bay, isthmus, island realm, inland sea or island chain (with a Great lake, no isthmus or bay: the lake would fill the neck). On a 1v1, Auto draws island chains, inland seas and island realms less often - they wall the two bases apart - and a river runs along one flank as often as between the bases, so most 1v1s have a broad open front, as the official two-player maps do. Wherever two enemies would meet only through narrow ways, a further way is opened between them. |
+| **Land and sea** | The shape of the land against the sea. *Continent*: land to every edge. *Island realm*: one great island ringed by sea - not a disc but a ragged coast of gulfs, headlands and bays, the sea close behind every base. *Inland sea*: a sea in the middle (with an island in it when there's room), its shore wandering out in bays and long arms between the bases - roughly centred on a fair map, and the lower the Terrain dial the likelier it lies well off to one side, and the farther (never at Mirror, about 3 maps in 8 at Balanced, 5 in 8 at Natural, every map at Wild). *Islands*: every team - or every player in a free-for-all - on its own island across deep water (when a free-for-all's bases stand off the ring, each island lies away from its nearest neighbours, not round one sea in the middle); armies cross by ship, from the port every island gets. The computer players rarely take to the sea, so Islands suits games between people. *Island chain*: the same islands joined by shallow sandbars an army can wade - the land war, and the AI, work as usual. A bar bows with the current, swells and narrows, its crest showing pale sand under a hand of water; where two islands get a second bar it comes ashore well apart from the first, never alongside it. A bar is a short wade: across a wide strait the land reaches out in spits from both shores and the bar joins their tips. On island chains and island realms no long shoal is laid across the open sea; armies reach the far islands by ship. *Coast*: the sea at every side's back - a shoreline of headlands and bays along part of the map's edge, land reaching the edge between, now and then a few sea stacks offshore. *Isthmus*: seas reaching in from the edge between the sides, so the land narrows to a neck armies must funnel across - two sides meet over a land bridge between two seas; more sides each reach a middle ground by their own neck. *Bay*: a long winding inlet between every two sides, its banks rising in cliffs along stretches; the land goes round its head. All of these keep every base joined by land. Every island gets a port (ShipWright), cut into the shore as a landing. On the other sea maps a base gets one only where a fleet built there does something an army on foot can't: carries troops to an enemy's door by a voyage clearly shorter than the march, reaches land no march reaches, or sails close enough to an enemy's base to bombard it - over water a ship can sail (deep, with room either side: not a ford, a river or a narrow arm). On Balanced and Mirror every side gets one or none does. So a coast with the sea at every side's back usually has no ports, and a sea between the bases has them. Ports stand well apart, never in a row on one beach. Islands are sized so each keeps its farm rings and a strait between them (the map grows as needed, up to 800 cells - more players, or more farm sites, need more room; the result says when the islands had to be small). *Auto* is mostly continents, now and then a coast, bay, isthmus, island realm, inland sea or island chain (with a Great lake, no isthmus or bay: the lake would fill the neck). On a 1v1, Auto draws island chains, inland seas and island realms less often - they wall the two bases apart - and a river runs along one flank as often as between the bases, so most 1v1s have a broad open front, as the official two-player maps do. In a free-for-all of four or more, Auto never draws an island chain: its sandbars lead only from one island to the next, so you could not reach everyone. Pick it yourself and you still get one. Wherever two enemies would meet only through narrow ways, a further way is opened between them. |
 | **Water** | See [Water](#water). |
 | **Map size** | *Auto* suits the player count (480-620 cells, a little more when the map has a mountain frame). *Small / Medium / Large / Huge* are 400 / 500 / 600 / 720 cells (a cell is 10 game units). A size too small to seat everyone is raised for you, with a note. About a third of 1v1s, two-team games and free-for-alls of 3-5 are rectangles - 1.1 to 1.4 times longer one way, like the official Fords of Isen or Withered Heath - with the same area as the square they replace. Between two sides the long side runs from one to the other; a free-for-all's bases stand on an oval. Mirrored free-for-alls, free-for-alls of 6-8, uneven teams and underground maps stay square (they couldn't be shared as evenly or as openly otherwise). |
 
@@ -186,12 +189,12 @@ At the top of the Map Sculptor, above the tabs.
 | Setting | What it does |
 |---|---|
 | **Realm** | *Surface*, or *Underground halls* - a Moria-style delving of great halls and tunnels carved from rock. *Auto* may go underground under Moria (and rarely Erebor), but stays on the surface when you've chosen a *Land and sea*, *Landform* or *Water* setting, since a delving has none of them. A dwarf delving is built, not dug: square-cut halls and straight ways faced with the game's own Erebor or Blue Mountains masonry, gold-inlaid floors, carpets, shrines and kerbed chasms; goblin warrens and natural caves stay rough. Underground maps ignore the surface settings (they're greyed out). |
-| **Caverns** | Shown when a map is or may be underground: *Chasms* (a chasm in every share, sheer-sided and black at the bottom as if it went down forever, crossed only on stone bridges where the tunnels meet them, with thin waterfalls pouring off their lips into the dark), *Underground lake* (a deep black lake filling the central hall, with an island shrine in the middle reached by a stone bridge from every tunnel, and arms of the lake reaching the cavern walls where falls pour in), or plain *Halls*. In a lake or halls delving the outer cavern of each base's share may be a *grotto*: a deep pool fed by a fall off its far wall, the way through it kept dry. Underground water and chasms can't be crossed except by the bridges: armies walk the deck itself, with deep water or the drop beneath it and a level landing at each end. A crossing where a bridge can't stand well (uneven banks, too long a span) is a plain causeway of rock instead, so armies always get across. The delving's whole plan is drawn per map too: a *ring* of halls round a central hall (a pillared great hall, a ring gallery or a warren), *crossroads* (broad processional galleries from a great hall out to gate halls between the bases), *mine workings* (veins branching from each base to junctions between neighbours, with dead-end diggings), *natural caverns* (no carved tunnels - chains of rough caves, wide and narrow by turns) or a *dwarf city* (streets and plazas round the middle). The result's realm line names the plan. Where the bases stand is drawn per map as well: round the central hall (two or more teams facing each other across it), or in *front lines* (each of two teams in a row along its own side of the map, a long battle ground between), *staggered* (a team's bases at two depths, one forward, one held back), and in a free-for-all an *arc* round a hub set off to one side (three to five players), a *two-depth ring* (every other base further out) or *corner keeps* (each base deep in the rock near a corner, with long ways in). Every side of a team game gets the same pattern; a mirrored free-for-all keeps to the ring, or corner keeps for two players (or four on a square map). The realm line names any of these. Most delvings are no longer one flat floor: by chance the bases' halls stand on *raised* shelves, the delving falls in *terraces* (the bases' halls highest, the galleries and outer caverns a level down, the great hall and battle caverns at the bottom), or everything stands above a *sunken middle*; wide, gentle ramps run down the ways between levels, every base's hall is level ground, and on a fair map every base stands at the same height. Water, bridges and falls keep the floor's own height round them; the realm line names the levels too. Most delvings also open a *battle cavern* between neighbouring bases - a broad open cave with a wide passage from each, kept clear of pillars - so armies have room to fight as well as tunnels to hold. Beyond its own hall each base's share has room to grow: usually two *expansion caverns* - big open caves, one tucked beside the base and safe to settle, one out towards the middle and fought over - each holding a lair, a site or an Outpost to take (a fair map gives every base the same number; a mirrored one the same caves); the underground lake comes up less often than the chasms and halls. The plan is fitted to the rock before anything is carved: halls keep walls of rock between them, tunnels are dug through rock rather than drawn across open floor, and floor no army could reach is left as rock. In a team game each team shares one great cavern on its side, with ways out on more than one side of it, and base caverns vary in shape (round, long, lobed, twin, pillared). Side rooms branch off the ways as dead ends. Some two-team delvings take a bolder form: a *rift* (a bottomless chasm across the delving between the two sides, crossed by bridges and narrow causeways of living rock) or a *descent* (both teams along the top, a wall of living rock between them, every way running down - to a front cavern just below the wall, the great hall or lake, and a battle cavern at the bottom - so the sides never meet across the top). About half of delvings hide one *remarkable room* in their most out-of-the-way side chamber, and big ones sometimes have two: a hoard of gold, a dragon lying dead on its treasure, a tomb with rows of columns and guardian statues, an old dwarf forge, or a spider's den full of webs and cocooned victims. The map's description hints at it, never where. A few dwarf delvings (most often over a rift) are a *Dwarrowdelf*: a vast great hall and every large floor raised on a forest of great columns, the rift deeper still with lava pouring off its lips into the dark, crossed only on causeways of rock. On *Auto*, underground maps get outposts and signal fires instead of Inns (a timber village house doesn't belong in a delving); an Inn count you type is still placed. The solid rock between the halls is black, as on EA's own cave maps, so the halls look carved out of the dark; nothing that grows or carries snow is set underground. Each delving is also one of three kinds, by region and chance: *dwarf halls* (planned - many-sided halls and square rooms, straight galleries, worked stone floors, rows of columns, banners, gold in the tombs, warm lamp-light; the mines at the edges left as raw rock with carts, wheels and timber), *goblin warrens* (dark and filthy - fallen columns, bones, webs, crude timber, a smoky red gloom) or *natural caverns* (bare living rock and fallen boulders, no masonry, cold light). Erebor and Dale lean to dwarf halls, Mordor and Isengard to warrens. |
+| **Caverns** | Shown when a map is or may be underground: *Chasms* (a chasm in every share, sheer-sided and black at the bottom as if it went down forever, crossed only on stone bridges where the tunnels meet them, with thin waterfalls pouring off their lips into the dark), *Underground lake* (a deep black lake filling the central hall, with an island shrine in the middle reached by a stone bridge from every tunnel, and arms of the lake reaching the cavern walls where falls pour in), or plain *Halls*. In a lake or halls delving the outer cavern of each base's share may be a *grotto*: a deep pool fed by a fall off its far wall, the way through it kept dry. Underground water and chasms can't be crossed except by the bridges: armies walk the deck itself, with deep water or the drop beneath it and a level landing at each end. A crossing where a bridge can't stand well (uneven banks, too long a span) is a plain causeway of rock instead, so armies always get across. Most square delvings are drawn whole, as one place, with the bases standing inside its larger spaces. A dwarf delving may be *a great nave*, *a processional way* to a throne hall, *walls within walls*, *halls cut as a rune*, *a city in the rock*, *stepped halls*, *two halls over a chasm* or *a mine still being dug*; a cave *one vast vault*, *a winding gorge*, *slots along a fault*, *a warren*, *a coiling way* or *a crescent cavern*. Dwarf halls stand on levels joined by ramps and have side chambers cut in the rock between them (tombs, forges, guard rooms, stores), many with a second door, so a chamber can be a way round. About half have a part that isn't finished: rough galleries or halls not yet squared off, with mine track and carts, ore in the walls, scaffolding and timber. How evenly a plan shares its floor follows the symmetry dial; one that can't seat your players fairly is put aside for another. The rest (rectangles, mirrored maps of any but two or four equal sides, and now and then by chance) are laid out room by room: a *ring* of halls round a central hall (a pillared great hall, a ring gallery or a warren), *crossroads* (broad processional galleries from a great hall out to gate halls between the bases), *mine workings* (veins branching from each base to junctions between neighbours, with dead-end diggings), *natural caverns* (no carved tunnels - chains of rough caves, wide and narrow by turns) or a *dwarf city* (streets and plazas round the middle). The result's realm line names the plan. In these, where the bases stand is drawn per map as well: round the central hall (two or more teams facing each other across it), or in *front lines* (each of two teams in a row along its own side of the map, a long battle ground between), *staggered* (a team's bases at two depths, one forward, one held back), and in a free-for-all an *arc* round a hub set off to one side (three to five players), a *two-depth ring* (every other base further out) or *corner keeps* (each base deep in the rock near a corner, with long ways in). Every side of a team game gets the same pattern; a mirrored free-for-all keeps to the ring, or corner keeps for two players (or four on a square map). The realm line names any of these. Most delvings are no longer one flat floor: by chance the bases' halls stand on *raised* shelves, the delving falls in *terraces* (the bases' halls highest, the galleries and outer caverns a level down, the great hall and battle caverns at the bottom), or everything stands above a *sunken middle*; wide, gentle ramps run down the ways between levels, every base's hall is level ground, and on a fair map every base stands at the same height. Water, bridges and falls keep the floor's own height round them; the realm line names the levels too. Most delvings also open a *battle cavern* between neighbouring bases - a broad open cave with a wide passage from each, kept clear of pillars - so armies have room to fight as well as tunnels to hold. Beyond its own hall each base's share has room to grow: usually two *expansion caverns* - big open caves, one tucked beside the base and safe to settle, one out towards the middle and fought over - each holding a lair, a site or an Outpost to take (a fair map gives every base the same number; a mirrored one the same caves); the underground lake comes up less often than the chasms and halls. The plan is fitted to the rock before anything is carved: halls keep walls of rock between them, tunnels are dug through rock rather than drawn across open floor, and floor no army could reach is left as rock. In a team game each team shares one great cavern on its side, with ways out on more than one side of it, and base caverns vary in shape (round, long, lobed, twin, pillared). Side rooms branch off the ways as dead ends. Some two-team delvings take a bolder form: a *rift* (a bottomless chasm across the delving between the two sides, crossed by bridges and narrow causeways of living rock) or a *descent* (both teams along the top, a wall of living rock between them, every way running down - to a front cavern just below the wall, the great hall or lake, and a battle cavern at the bottom - so the sides never meet across the top). Delvings with side chambers hide one to three *remarkable rooms*, about half of the others one in their most out-of-the-way places: a hoard of gold, a dragon lying dead on its treasure, a tomb with rows of columns and guardian statues, an old dwarf forge, or a spider's den full of webs and cocooned victims. The map's description hints at it, never where. A few dwarf delvings (most often over a rift) are a *Dwarrowdelf*: a vast great hall and every large floor raised on a forest of great columns, the rift deeper still with lava pouring off its lips into the dark, crossed only on causeways of rock. On *Auto*, underground maps get outposts and signal fires instead of Inns (a timber village house doesn't belong in a delving); an Inn count you type is still placed. The solid rock between the halls is black, as on EA's own cave maps, so the halls look carved out of the dark; nothing that grows or carries snow is set underground. Each delving is also one of three kinds, by region and chance: *dwarf halls* (planned - many-sided halls and square rooms, straight galleries, worked stone floors, rows of columns, banners, gold in the tombs, warm lamp-light; the mines at the edges left as raw rock with carts, wheels and timber), *goblin warrens* (dark and filthy - fallen columns, bones, webs, crude timber, a smoky red gloom) or *natural caverns* (bare living rock and fallen boulders, no masonry, cold light). Erebor and Dale lean to dwarf halls, Mordor and Isengard to warrens. |
 | **Cave rules** | Underground only, *On* unless you turn it off: tunnel walls feel solid. Catapults and trebuchets need a clear shot, as archers and giants already do, so a hall can't be shelled through the rock from a tunnel its defenders can't reach; and every unit sees less far where rock crowds round it - about half as far in a narrow tunnel, as far as usual in an open hall. The rules are written into the map's own settings file (map.ini), so they change nothing outside that map. |
 | **Atmosphere** | Weather and light: *Clear*, *Haze*, *Rain* (a light shower that keeps the land and minimap readable), *Snow*, *Dusk*, or *Shadow of Mordor* (one of Mordor's red, copper or ashen suns). *Auto* follows the region. |
 | **Roads** | How the routes between bases look: built *Roads*, *Footpaths*, or *None*. The routes themselves (graded, clear of trees) are always there for armies. *Auto* builds roads in settled lands and draws them by the land: nearly every route in settled country, fewer in the wilds, few or none in a marsh, and never a road where an army can't walk: over deep water or steep rock it steps aside to a ford or gap close by, or it isn't drawn there. A paved road never runs into a marsh: near marsh ground it goes on as a trodden track. Routes that run side by side share one road, joining and parting like a Y. Where a main route fords a river in settled land, a stone bridge may span it, now and then: armies cross on the deck, the water under it deep, and where the ford is wider than the bridge they can still wade beside it. Two bridges never stand side by side: where two routes would cross at one place, one bridge serves both. |
 | **Settlements & camps** | Hamlets with houses and fields, and camps - as a percentage of what the region usually has (0-300%). 0 means none. |
-| **Signature places** | The places a map is remembered by, and *mountain holds* (both described further down). *Auto*: most surface maps get one place, some two, and a hold by region. *More*: one for sure wherever the land has room, often two or three, and holds two and a half times as likely. *None*: neither. Surface maps only. |
+| **Signature places** | The places a map is remembered by, and *mountain holds* (both described further down). *Auto*: most surface maps get one place, some two, and a hold by region. *More*: one for sure wherever the land has room, often two or three - they choose their ground before the villages and camps do, and the result says so if none fits - and holds two and a half times as likely. *None*: neither. Surface maps only. |
 | **Ruins, monuments & old battlefields** | Ruins, monuments, battlefield wreckage, and the central landmark - likewise. 0 means none, landmark included. |
 
 Raising either slider never gives fewer of anything, and moving one never changes what
@@ -202,7 +205,7 @@ the other gives. On a crowded map not everything asked for may fit; the result t
 
 | Setting | What it does |
 |---|---|
-| **Base layout** | Where the fortresses stand. *Auto* (the default) draws one by chance - see *Free-for-all layouts* and *Team layouts* below; the ring is one of many, and rare near *Balanced*. Or pick one. Free-for-all: *Ring*, *Free* (anywhere, each base with about the same ground), *Grid*, *Dice*, *Rows*. Teams: *Arcs*, *Front lines*, *Staggered*, *Corner camps*, *Team camps* (three or more teams), *Mixed*, *Crossed*. A pick is used at any symmetry setting, Mirror included (a grid's equal cells are as fair as a ring); one that can't work for these players or this land (a grid for 5 players, team camps for two teams, any team pattern on *Islands*) is replaced by one that can, and the result says so. |
+| **Base layout** | Where the fortresses stand. *Auto* (the default) draws one by chance - see *Free-for-all layouts* and *Team layouts* below; the ring is one of many, and rare near *Balanced*. Or pick one. Free-for-all: *Ring*, *Free* (anywhere, each base with about the same ground), *Grid*, *Dice*, *Rows*. Teams: *Arcs*, *Front lines*, *Staggered*, *Corner camps*, *Team camps* (three or more teams), *Mixed*, *Crossed*. A pick is used at any symmetry setting, Mirror included (a grid's equal cells are as fair as a ring); one that can't work for these players or this land (a grid for 5 players, team camps for two teams, any team pattern on *Islands*) is replaced by one that can, and the result says so. On *Auto* size the map grows if the pattern you picked needs the room. |
 | **Symmetry** presets | *Mirror match* (90: exact copies, for competitive play), *Balanced* (60, the default: natural land, each share its own, kept fair), *Natural* (40), *Wild* (10: anything goes) - set the four dials below together. |
 | **Terrain**, **Fortress positions**, **Creep lairs**, **Capturable sites** | The four symmetry dials - see [below](#the-symmetry-dials). |
 | **Look** | *Auto*, *Mirrored* or *Varied* - whether a fair map's shares are exact copies or each dressed its own way. See [below](#the-symmetry-dials). |
@@ -308,8 +311,9 @@ keep the land natural but give everyone identical lairs.
   the land itself blends from mostly mirrored to wholly mirrored.
 - *Below about 85* (*Balanced* is 60): each share has its own rock, water and coast - at 60 the
   land is only about half drawn from a turned copy, and at 50 and below none of it is, so a
-  Balanced map is no ring of matching slices - and from about 55 up the map is kept fair by checks instead: the balance of
-  land between players is measured and a lopsided map is made again (up to three tries),
+  Balanced map is no ring of matching slices - and from about 55 up the map is kept fair by checks instead: what each side's land
+  can earn is measured by the game's own 1.09 rules (the opening's six farms, and the whole game's) and a lopsided map
+  is made again (up to four more tries, each judged a little less strictly than the last, so no map takes forever),
   and every share gets the same kinds of lairs and sites at similar distances.
 - *3, 5, 6, 7 or 8 players*: a square map can't be split evenly between them (its corners
   give some players more ground), so a mirrored map (about 85 and up) gets a ring of mountains in the
@@ -391,10 +395,10 @@ players meet there, over ground worth holding.
 - *0*: anywhere on usable ground, near or far.
 
 **Capturable sites** - outposts, inns and signal fires, the same way as lairs. Two of a kind stand well apart
-where the map has room (not two inns side by side). Ports go wherever the lake shore is.
+where the map has room (not two inns side by side), and different kinds keep some room between them too. Ports go wherever the lake shore is.
 
 Lowering the dials makes a map look more natural and play less evenly; the app only warns
-about uneven territory when you asked for a balanced map.
+about uneven income from the land when you asked for a balanced map.
 
 ---
 
@@ -404,20 +408,20 @@ Under the symmetry dials (but not moved by their presets). It says how much **Au
 listens to what really lies around your spot on the map of Middle-earth - the sea, the
 great lakes and rivers, the mountain ranges, the deserts, marshes and forests:
 
-- *100*: the spot decides the odds. A spot on the coast of Belfalas is very likely a coastal
-  map, one by the Sea of Rhûn an inland sea, the Misty Mountains rugged ridges and snow,
-  the Harad sands dunes and clear skies, Mirkwood dense forest.
-- *50* (the default): the spot flavours the map - a coastal spot leans toward coasts, the
-  mountains toward rugged land - but every kind of map turns up anywhere, so a batch from
-  one spot is full of different maps. Turn it up for maps that fit their spot more closely.
-- *0*: the spot doesn't matter - every kind of map is as likely anywhere.
+Each region has odds of its own for the land against the sea, the water and the landform: Rohan is mostly open plains
+with braided rivers and seldom a sea, Gondor coasts and hills, Rhûn its inland sea, Harad dunes and a long coast, Fornost
+marshes and Lake Evendim, the Ettenmoors ridges and vales. A spot between two regions gets a mix of both. The dial sets
+how far those odds count, and how much the exact spot adds to them:
 
-Across the whole map of Middle-earth, Auto gives every kind of land (continent, coast, bay,
-isthmus, island realm, island chain, inland sea) and every water character (rivers and
-ponds, a braided river, scattered pools, marshland, a great lake) a comparable chance -
-the dial only decides *where* each one is likelier. Underground maps lie under the
-mountains (any range, Moria and Erebor most of all), whatever the dial. Anything you pick
-yourself is always used: the dial only leans the choices left to Auto. Under the spot, a
+- *0*: neither the region nor the spot matters - every kind of land is about as likely anywhere.
+- *50* (the default): the region's own odds, leaning toward what lies right beside the spot. About one Rohan map in
+  four has a sea; about two in three of Gondor's do. Every kind still turns up now and then.
+- *100*: whatever sets the region apart comes up most, and the exact spot counts fully - a spot on the coast of Belfalas
+  is very likely a coastal map, one by the Sea of Rhûn an inland sea.
+
+Anything you pick yourself is always made, wherever the spot and whatever the dial: ask for a sea in Rohan and you get
+one. The dial only decides what is left on *Auto*. Underground maps lie under the
+mountains (any range, Moria and Erebor most of all), whatever the dial. Under the spot, a
 line says what is around it ("The sea to the west · the Blue Mountains to the north-east").
 
 ## What shapes every map
@@ -444,6 +448,8 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 - **Rock between the sides.** On a team map the mountain spurs and the ridge with passes run between the two
   teams, not between teammates - also on uneven teams and below Balanced, where the ridge couldn't be made
   before.
+- **Falling snow.** Left on Auto, snow falls only on a map with snow on its ground. Pick *Snow* yourself and it falls
+  anywhere.
 - **Snow.** Snow lies a set height above the bases' own ground, so how snowy a map is follows its region, not
   how high the land happened to be drawn: snow on the Ettenmoors' rises, Moria's mountains snow-topped, Erebor
   green with snow only on the highest crags, as on EA's own maps. It lies on peaks, rims and slopes: a broad flat
@@ -502,7 +508,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
   crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
   village's houses all differ. Cottages, halls and huts stand loosely round their green; stone town houses and dwarf
-  halls are built to a plan - along a street, round a square they face, or in an even circle. Nothing the game can't
+  halls are built to a plan - along a street, round a square they face, or in an even circle. A land's people don't always build
+  alike: Gondor may have a town of narrow houses wall to wall along a street, Dale a lake town on stilts by its water, the
+  elves houses with walled gardens. Nothing the game can't
   draw is ever placed (no missing-texture pink). Nothing grows or grazes inside a house or a wall: the green, the clutter and the
   beasts keep to the ground round the buildings, and off the paths. A path comes up to a village, a camp or a ruin
   and stops at its edge rather than running through its houses and tents. It goes round a cliff, not up it, and
@@ -512,11 +520,34 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   bones in a wasteland (a dragon's bones only in dragon country). A landmark stands on level ground, never half
   buried in a slope, and never twice on one map; a hamlet's water mill stands on its water, a couple to a map at most. The famous places are very rare - most maps of their region never see one.
 - **Signature places.** Most maps have one place you'd remember them by, some two, never two alike: an elven retreat,
-  a great mallorn, the Shire's party tree, a ring of standing stones, an avenue of kings, Arnor's fallen gate, a
+  a great mallorn, the Shire's party tree, old standing stones, an avenue of kings, Arnor's fallen gate, a
   broken aqueduct, a forest of stone pillars, a field of great beasts' bones, goblin towers, a tower of the enemy, a
-  broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Each belongs to its own lands and
-  stands clear of the roads and bases. They are scenery: nothing in them fights or can be captured. With both
+  broken square of the old city, the dwarf lords' waymark, an Easterling waypoint. Most come in several forms - the stones may be a
+  dressed ring round an altar, a rough ring, a horseshoe or a long row - so the same kind of place seldom looks the
+  same twice. Each belongs to its own lands and stands clear of the roads, the bases and any other such place. They are scenery: nothing in them fights or can be captured. With both
   *Settlements* and *Ruins* at 0 there are none, unless **Signature places** is on *More*; *None* leaves them out.
+- **Wild caves** (goblin and natural) each have a character: pale limestone full of stalagmites, drowned and mossy, ice,
+  ember-lit black rock with glowing stones, earth grown through with roots, rust-red, a spider's old lair, goblin filth or
+  plain grey stone - its own ground, walls and light, likelier where the land above suits it (ice under Moria and the
+  Ettenmoors, roots under Mirkwood). On the floors stand formations of its own stone - a great column with its young about it,
+  a curtain, a broken ring, a thicket, a fallen piece of roof - and in a goblin warren hovels round a fire, drums, cages and
+  heaps of plunder. Dwarf halls keep their masonry. Each hall there has a purpose - feasting, arms,
+  treasure, stores, craft, the dead - and is furnished for it: stacked vats, cupboards and ovens along the walls
+  between the torches, long tables on carpets, a gold floor, a tomb aisle, lit statues down the ways; where they
+  still dig, miners' camps, timber, spoil and ore. Armies walk through the furniture and a building clears it.
+- **Villages and camps** are laid out in several ways: cottages round a green, strung along a bending lane, about a
+  farmyard or in two clusters; tents in a horseshoe, in two rows, round three sides of a yard, in one line, each few
+  men at their own fire, or in the lee of their wagons.
+- **Ruins, monuments and old battlefields** say what they were. A ruin may be a street of broken houses, a city gate, a
+  temple, an arcade, a bell tower's court, a shrine a tree has grown out of, a walled garden, a mossy cloister, the winding stair
+  of a tower that is gone, a sacked town, a burnt farmstead, an old watch or a black keep, in the stone of its land, with snow
+  on it where it stands in snow; in dwarf country a fallen hall, a pillared road, a guard chamber or a ring of pillars. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
+  court, among the old kings, over the stones of those who fell with it, in a planted grove or at the end of a way
+  through an arch, often on a low rise. A battle leaves a broken line of stakes, wagons drawn up in a ring, wrecked
+  engines, a train caught on the road, a last stand, rows of graves under swords and headstones, a burnt camp, a barred
+  road broken through, two hosts' standards face to face, a field of spikes or a copse burnt black - on trodden earth,
+  a great wreck and a standard among it, fresh or so old that only bones are left. A map doesn't use the same one twice
+  while there are others.
 - **Mountain holds.** In dwarf country often, elsewhere now and then, a dwarf hall is cut into a mountain of its own:
   masoned walls, a stone floor inlaid with gold, and two or three gates out to the land. It is level ground
   like any other, so farms, a lair or an outpost may stand inside - a place worth holding. None on Mirror; on
@@ -529,7 +560,7 @@ Beyond the landform, each map draws several things of its own by chance, so no t
 
 | Water setting | What you get |
 |---|---|
-| *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad more often than not. |
+| *Auto* | Whatever suits the region - often a river or streams, sometimes ponds or a lake; dry in Mordor and Harad far more often than elsewhere (about two maps in five there). |
 | *None* | A dry map. |
 | *Streams* | Shallow streams you can wade anywhere. |
 | *Rivers & fords* | At least one deep river; armies cross at fords where the roads meet it. Where a river parts two enemies there is a second way over - another ford down the river, or a road far round - so one crossing never decides the game. |
@@ -554,7 +585,8 @@ where it pours into a lake or the sea.
 On a mirrored map a river can't simply run edge to edge (it would favour someone), so the
 same channel runs down every gap between the bases - straight through to a pool in the
 middle, from the edge to a spring-fed tarn, out from a central pool as a star, or swirling
-as a pinwheel. A 1v1 gets one river straight across.
+as a pinwheel. Where the gaps are too tight for a river they get streams, or every share a pond of its own; only a
+river you asked for may then cross the map on its own. A 1v1 gets one river straight across.
 
 Ports (ShipWright sites) appear only on lake or sea shores, and at random only on water big enough to sail somewhere.
 
@@ -631,7 +663,7 @@ The facts beside it:
   the plan).
 - **Playability** - every base can reach every other; every AI farm site is reachable;
   the ground round the bases takes buildings, by the game's own rule (level to within 10 under the
-  whole footprint, clear of cliffs, water and walls); how evenly the walkable territory is shared; each base's
+  whole footprint, clear of cliffs, water and walls); how evenly the land's income is shared; each base's
   core farm sites (within 1,500 of its fortress) - on Balanced and Mirror a map whose bases
   differ by more than two is made again and the more even one kept.
 - **AI farm sites per base** - the markers the computer players build farms on (stock maps
@@ -843,13 +875,36 @@ it waits for the pathfinder, red when it's blocked). The middle mouse button and
 camera. The first test of a map, or after an edit, starts the engine again with the map packed for the
 game (20 seconds to a minute). **End test** goes back; an edit also ends it.
 
-**AI battle** (beside Test) lets the computer play the map against itself, to see how it plays. Every
-fortress gets a computer player (Easy, Medium, Hard or **Brutal**), each on its own side, with the
-factions in turn or at random and the starting cash you choose. They build, gather, take outposts
-and attack as in a skirmish. Watch at 1x, 4x, 10x or 20x. 20x is reached with two players; with six or
-more it runs about half that on a typical PC. The scoreboard shows the game time, how many have
-fallen, and each side's strength (its units and buildings), with **defeated** when a side is wiped
-out. **End** goes back to the map. The battle runs on a copy in the engine; your map is not changed.
+**Battles** (a tab under the map's name in Forged Maps) lets computer players fight whole games on the map.
+Set it up first:
+- **Faction of each start:** Men of the West, Elves, Dwarves, Isengard, Mordor or Goblins; **Random**; or
+  **Automatic**.
+- **Team of each start:** Team 1 to 4, or No team (everyone for themselves). It starts with the teams the
+  map was forged for; **Reset** puts those back.
+- **Computer players** (Easy, Medium, Hard or **Brutal**) and the **starting cash** (1,000, as in the game's lobby, unless you change it).
+
+Then choose how to see it:
+- **Watch battle** runs one game live in the 3D view, at 1x, 4x, 10x or 20x. 20x is reached with two
+  players; with six or more it runs about half that on a typical PC. The scoreboard shows the game time, how
+  many have fallen, and each side's strength (its units and buildings), with **defeated** when a side is
+  wiped out. **End** goes back to the map. Automatic factions take turns here. The same battle starts from
+  **AI battle** beside Test.
+- **Get report** fights 1, 3 or 5 battles in the background, with no picture, and tells you what came of them;
+  three battles of up to 20 minutes take a few minutes, longer with more players. Everyone on Automatic
+  plays the same faction, another in each battle, so the differences come from the map.
+
+The report has:
+- **How each start did:** its income against the average, units lost, when it took its first outpost, inn,
+  signal fire or shipwright, and whether its fortress fell. Hover a row to find the start on the Plan.
+- **Every capturable site:** when it was first taken, who held it, how often it changed hands, or that no
+  one took it.
+- **Show the fighting on the Plan:** a red glow where units fell, brightest where most did.
+
+Both need the game engine view installed. Battles run on a copy; your map is not changed. Battles and Test
+play by your own game's rules (BFME2 1.09 on a patched install), read from your install, but the engine
+is OpenBFME, a rebuild of the game's, and the players are computers: they don't scout or trade ground
+as people do, and two battles on one map can go very differently. Take it as a hint, not as proof. After an
+edit the page says the report is out of date.
 
 **Engine snapshot** (in the same bar, beside Whole map, Go to base and Full
 window) takes a still picture of the map as the game engine itself draws

@@ -27,6 +27,8 @@ FORCE = [None]            # tests: True / False
 MOUNT = 270.0             # how thick the mountain stands round the hall
 FAR_FROM_BASE = 1100.0    # (its rock, not its middle)
 ROOM = 380.0              # clear ground round its middle; off the map's edge counts, a mountain may back onto it
+GATE_CLEAR = 260.0        # lairs and sites keep this far from the way through a gate...
+GATE_DEEP = 450.0         # ...which runs this far in from the ground before it
 FAIR = .15                # on a fair map: the two nearest sides' distances differ by no more than this share
 
 
@@ -174,6 +176,19 @@ def circles(t):
     return [(*h['center'], h['reach'])] if h else []
 
 
+def in_gateway(t, x, y):
+    """Is (x, y) in the way through one of the hold's gates? A beacon, then an outpost, stood on the carpet of its only
+    open door (g3318, 2026-12-25)."""
+    h = getattr(t, 'hold', None)
+    for gx, gy in h['gates'] if h else ():
+        dx, dy = h['center'][0] - gx, h['center'][1] - gy
+        far = math.hypot(dx, dy) or 1.0
+        along = min(max(((x - gx) * dx + (y - gy) * dy) / far, 0.0), GATE_DEEP)        # from outside the gate inwards
+        if math.hypot(x - gx - along * dx / far, y - gy - along * dy / far) < GATE_CLEAR:
+            return True
+    return False
+
+
 def furnish(m, t, seed):
     """The masonry, floors and carpets (dwarf_halls.furnish on the hold's own tiles)."""
     h = t.hold
@@ -184,7 +199,7 @@ def furnish(m, t, seed):
     lines = [[h['center'], g] for g in h['gates']]
     view = SimpleNamespace(
         masonry=dict(grid=grid, tiles=h['tiles'], set=h['set'], shrines=[], halls=[], seed=seed),
-        extent=t.extent, cell=t.cell, z=t.z, rock=rock, abyss=np.zeros(t.z.shape, bool), falls=[], water=t.water,
+        extent=t.extent, cell=t.cell, z=t.z, rock=rock, floor=h['inside'], abyss=np.zeros(t.z.shape, bool), falls=[], water=t.water,
         start_dist=np.full(t.z.shape, 1e6), starts=[], corridors=lines, x=t.x, y=t.y,
         great_hall=(h['center'], min(h['size']) * TILE / 2 / dwarf_halls.GREAT_FIELD * .62))
     return dwarf_halls.furnish(m, view, [], seed)

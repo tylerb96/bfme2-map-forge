@@ -122,6 +122,12 @@ def facts(t, result, teams=None, forest=None, below=False):
     pairs = (result.checks.get('flow') or {}).get('pairs') or []
     lanes = [p.get('lanes') for p in pairs if p.get('lanes')]
     out['lanes'] = min(lanes) if lanes else None
+    # how much of the map meets by one way only, and whether anyone has to sail (stress test 2026-12-24: 478 of 2,214
+    # maps spoke of ships and harbours where every base could be walked to, 234 of them without a port)
+    out['one_way'] = sum(p.get('lanes') == 1 and not p.get('open') for p in pairs) / len(pairs) if pairs else 0.0
+    out['open'] = bool(pairs) and all(p.get('open') for p in pairs)
+    out['by_sea'] = bool(result.checks.get('by_sea')) or result.checks.get('starts_connected') is False
+    out['ports'] = sum(k == 'ShipWright' for k, *_ in result.placed_sites)
     # prizes: lairs, sites and places, by kind, with where the single ones stand
     out['lairs'] = _where(result.placed_lairs, extent)
     out['sites'] = _where(result.placed_sites, extent)
@@ -167,6 +173,11 @@ def _cap(s):
 
 def _things(found, words, rng, limit=3, counts=True):
     """('a warg den in the west and troll caves', plural?) from {kind: [where...]}."""
+    merged = {}                  # kinds told in the same words are one thing to the reader (goblin holes, in snow or not)
+    for kind in sorted(found):
+        same = next((k for k in merged if words.get(k, (k,)) == words.get(kind, (kind,))), kind)
+        merged[same] = merged.get(same, []) + list(found[kind])
+    found = merged
     parts, plural, middle_said = [], False, False
     kinds = sorted(found, key=lambda k: (-len(found[k]), k))
     for kind in kinds[:limit]:
@@ -259,7 +270,6 @@ LAYOUT = {
     'veins': 'winding veins of tunnel', 'caverns': 'wide natural caverns',
     'city': 'the streets of a buried dwarf city',
 }
-ISLANDS = ('islands', 'island_realm', 'island_chain')
 
 
 def _water_clauses(fa, rng):
@@ -426,13 +436,20 @@ def _players_sentence(fa, rng):
 
 
 def _ways_sentence(fa, rng):
-    if fa['landmass'] in ISLANDS:
-        return _pick(rng, ['Ships rule the straits.', 'Each base keeps a port, and the sea is the road.',
-                           'Every base has its harbour; the fight is over the water.',
-                           'No road joins the bases: build ships, or stay home.',
-                           'Whoever rules the water rules the map.'])
+    if fa.get('by_sea') and fa['realm'] != 'underground':
+        every = fa.get('ports', 0) >= fa['players']
+        return _pick(rng, ['Ships rule the straits.', 'Whoever rules the water rules the map.',
+                           'Some shores can be reached only by ship.',
+                           'Each base keeps a port, and the sea is the road.' if every else None,
+                           'Every base has its harbour; the fight is over the water.' if every else None])
     out = []
-    if fa.get('lanes'):
+    if fa.get('open'):
+        out.append(_pick(rng, ['The land lies open between the bases',
+                               'Armies can come at each other from almost anywhere']))
+    elif fa.get('lanes') == 1 and fa.get('one_way', 1.0) < .99:      # one way for some neighbours, more for others
+        out.append(_pick(rng, ['Some neighbours meet by a single way, others by several',
+                               'Not every road is guarded alike: some bases have one way in, others more']))
+    elif fa.get('lanes'):
         k = fa['lanes']
         if k >= 4:
             out.append(_pick(rng, ['The ways between the bases are many and open',

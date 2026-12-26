@@ -40,6 +40,9 @@ def attempts_for(fairness: float) -> int:
     return round(MIN_ATTEMPTS + (MAX_ATTEMPTS - MIN_ATTEMPTS) * f)
 
 
+ELBOW_ROOM = .8            # how far from an item of another kind a spot is preferred, as a share of `apart`
+
+
 def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_from_starts=400, seed=None,
                avoid_points=(), avoid_clearance=0, fairness=85, groups=None, apart=0.0, own=False):
     """items: a list with one entry per thing to place (already expanded to
@@ -56,11 +59,14 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     outpost doesn't land inside a hostile lair's guarded zone.
     groups: each start's team (even teams): at a fair dial kinds are shared
     out team by team, then base by base within a team.
-    apart: a spot at least this far from every item of its own kind is
-    preferred where there is one (never required: nothing is left out).
+    apart: a spot at least this far from every item of its own kind, and ELBOW_ROOM of that from every other item
+    and `avoid_points` (other bases' sites, lairs), is preferred where there is one, else the one that comes nearest
+    to it (never required: nothing is left out). A third of our maps had two capturable buildings almost touching,
+    the official ones none (visual survey, 2026-12-24).
     own: at a fair dial a spot nearer its own base than any other is preferred where there is one - the band round a
     base reaches past its neighbours' ground, and a lair given to one base but standing at another's door is that
-    other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps).
+    other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps). A number: that much
+    farther from its own base than from the nearest will do too (sites: contested ground between two bases).
     Returns (placed, report); placed: [(kind, x, y, start_index), ...].
     """
     rng = random.Random(seed)
@@ -117,11 +123,13 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
             continue  # no legal site left under the spacing rules - skip rather than violate them (never optional)
         if own and by_kind:
             home = [p for p in candidates
-                    if min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) == target]
+                    if math.dist(p, starts[target]) <= min(math.dist(p, s) for s in starts) + (0 if own is True else own)]
             candidates = home or candidates
         mine = [(px, py) for pk, px, py, si in placed if si == target]
         same = [(px, py) for pk, px, py, _ in placed if pk == kind] if apart else []
-        x, y = max(candidates, key=lambda p: (all(math.dist(p, q) >= apart for q in same),
+        every = [(px, py) for _, px, py, _ in placed] + list(avoid_points) if apart else []
+        x, y = max(candidates, key=lambda p: (min([1.0] + [math.dist(p, q) / apart for q in same]
+                                                   + [math.dist(p, q) / (apart * ELBOW_ROOM) for q in every]),
                                                min((math.dist(p, o) for o in mine), default=1e9)))
         place_fn(kind, x, y)
         placed.append((kind, x, y, target))
@@ -173,16 +181,23 @@ def kind_gap(placed, n, groups=None):
                                          for k in kinds))
 
 
+def crowding(placed, apart):
+    """How many pairs of one kind stand nearer each other than `apart`."""
+    return sum(1 for i, (k, x, y, _) in enumerate(placed) for k2, x2, y2, _ in placed[:i]
+               if k == k2 and math.dist((x, y), (x2, y2)) < apart)
+
+
 def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_fn, get_objects, set_objects,
                          clear_from_starts=400, seed=None, fairness=85, tolerance=None, attempts=None,
-                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False):
+                         avoid_points=(), avoid_clearance=0, groups=None, apart=0.0, own=False, twins=True):
     """place_fair(), retried with perturbed seeds until the fairness dial's
     tolerance is met, keeping the fairest attempt seen as a fallback - never
     a hard error with nothing placed. tolerance/attempts default to
     tolerance_for(fairness)/attempts_for(fairness); pass them explicitly to
     override the dial's mapping. get_objects/set_objects: the map's own
     objects()/set_objects(), used to roll back a rejected attempt before the
-    next trial (a trial's placements must not leak into the next attempt)."""
+    next trial (a trial's placements must not leak into the next attempt).
+    twins: whether two of one kind nearer than `apart` are worth another try (sites) or not (lairs)."""
     tolerance = tolerance_for(fairness) if tolerance is None else tolerance
     attempts = attempts_for(fairness) if attempts is None else attempts
     base_seed = seed if seed is not None else random.randrange(2**31)
@@ -198,18 +213,20 @@ def place_fair_retrying(items, starts, candidates_fn, place_fn, min_separation_f
         result_objects = list(get_objects())
         # Rank attempts by how many items they placed first, then by fairness:
         # an attempt that drops most of the items is trivially "even" and
-        # must never beat one that places them all.
-        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, spread)
+        # must never beat one that places them all. Then the fewest twins side by side: judged on evenness alone, three
+        # signal fires stood in one clump and a well spaced attempt was thrown away (g685, 2026-12-24).
+        crowd = crowding(placed, apart) if apart and twins else 0
+        rank = (-len(placed), kind_gap(placed, len(starts), groups) if fairness >= 55 else 0, crowd, spread)
         if best is None or rank < best[3]:
             best = (placed, report, result_objects, rank)
-        if spread <= tolerance and len(placed) == len(items) and (fairness < 70 or rank[1] == 0):
+        if spread <= tolerance and len(placed) == len(items) and not crowd and (fairness < 70 or rank[1] == 0):
             return placed, report
     set_objects(best[2])
     return best[0], best[1]
 
 
 def place_mirrored(items, starts, center, frames, base_candidates, accept, place_fn, min_separation_fn,
-                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False):
+                   clear_from_starts=400, seed=None, avoid_points=(), avoid_clearance=0, exact=False, apart=0.0, most=None):
     """Perfect symmetry (the dial at 100): every share of the map gets the same
     items in the same places relative to its base. `frames` holds one
     (origin, heading) per share - a base and its direction to the middle;
@@ -222,6 +239,8 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     already placed. What doesn't make a whole orbit goes in the middle if one
     item is left over and the middle is free, and is otherwise left out (a
     lair or site for some bases but not others would not be symmetric).
+    apart: as in place_fair - spots with that elbow room are looked for first, any that fit after.
+    most: whole orbits are never rounded up past this many items.
     Returns (placed, report, left_out)."""
     rng = random.Random(seed)
     cx, cy = center
@@ -239,6 +258,8 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
         n_orbits = int(whole)
     else:
         n_orbits = max(1, int(whole) + (rng.random() < frac)) if total else 0
+        if most is not None:
+            n_orbits = min(n_orbits, int(most) // order)
     want = dict(counts)
     orbits = []
     for _ in range(n_orbits):
@@ -254,6 +275,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     placed = []
 
     (ox, oy), h0 = frames[0]
+    elbow = [0.0]
 
     def turned(p, k):
         (bx, by), hk = frames[k]
@@ -266,9 +288,9 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
             return False
         if any(math.dist(p, q) < avoid_clearance for q in avoid_points):
             return False
-        if any(math.dist(p, (px, py)) < min_separation_fn(kind, pk) for pk, px, py, _ in placed):
+        if any(math.dist(p, (px, py)) < max(elbow[0], min_separation_fn(kind, pk)) for pk, px, py, _ in placed):
             return False
-        return all(math.dist(p, q) >= min_separation_fn(kind, kind) for q in also)
+        return all(math.dist(p, q) >= max(elbow[0], min_separation_fn(kind, kind)) for q in also)
 
     def nearby(kind, q, also, base=None):
         """The copy's own spot, or the nearest acceptable one within NUDGE:
@@ -296,7 +318,8 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     for kind in orbits:
         rng.shuffle(pool)
         pool.sort(key=lambda p: -min((math.dist(p, (x, y)) for _, x, y, _ in placed), default=1e9))
-        for p in pool:
+        for room, p in [(r, p) for r in ((apart * ELBOW_ROOM, 0.0) if apart else (0.0,)) for p in pool]:
+            elbow[0] = room
             if not fits(kind, p):
                 continue
             copies = [p]
@@ -312,6 +335,7 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
                 break
         else:
             left_out += [kind] * order
+        elbow[0] = 0.0
     leftover = [k for k, v in rest.items() for _ in range(v)]
     if len(leftover) == 1 and fits(leftover[0], center):
         place_fn(leftover[0], cx, cy)
@@ -321,13 +345,15 @@ def place_mirrored(items, starts, center, frames, base_candidates, accept, place
     return placed, fairness_report(starts, placed), left_out
 
 
-def even_kinds(counts, fixed, shares, dial, seed, teams=None):
+def even_kinds(counts, fixed, shares, dial, seed, teams=None, most=None):
     """Auto counts by kind rounded to whole sets - one of each kind per share -
     with a chance of dial/100 + .25 from 55 up (Balanced 60: 85% of maps; Mirror 90: all; Natural, Wild: never),
     so at a fair dial every base can have the same kinds. The total stays
     within half a set of the budget; kinds keep their shares of it, largest
     first. Counts in `fixed` (typed by the player) and ports are left as they
-    are. Own random stream. Returns the new counts (or the same dict)."""
+    are. `most`: never rounded up past it (3 lairs at most came out as 6, one for each of six bases: settings check,
+    2026-12-25); where it hasn't one for every share, the counts stay as drawn. Own random stream. Returns the new
+    counts (or the same dict)."""
     import random as _random
     rng = _random.Random(seed)
     auto = {k: v for k, v in counts.items() if k not in fixed and k != 'ShipWright' and v > 0}
@@ -337,6 +363,10 @@ def even_kinds(counts, fixed, shares, dial, seed, teams=None):
     if dial < 55 or shares < 2 or total < shares * .5 or rng.random() >= min(1.0, dial / 100.0 + .25):   # Natural/Wild stay mixed
         return counts
     sets = max(1, round(total / shares))
+    if most is not None:
+        sets = min(sets, max(0, int(most) - sum(counts.get(k, 0) for k in fixed)) // shares)
+        if sets < 1:
+            return counts
     share = {k: v * sets / total for k, v in auto.items()}
     got = {k: int(share[k]) for k in auto}
     order = sorted(auto, key=lambda k: (-(share[k] - got[k]), -auto[k], rng.random()))

@@ -51,6 +51,26 @@ def main():
                                              for v in (geo_odds.provider(pt, 100)('land_kind', list(geo_odds.SEA_KINDS)
                                                                                   + ['continent', 'inland_sea'])).values())),
     ]
+    # Each region's own odds (generation/region_odds), as far as the dial brings them in - and only for what's left to Auto.
+    import random
+    from companion.generation import landforms, landmass, region_odds
+    seas = lambda region, dial: 1 - region_odds.land(landmass.AUTO_WEIGHTS, {region: 1.0}, dial)['continent']      # noqa: E731
+    regions = list(region_odds.LAND)
+    rng = random.Random(4)
+    tilts += [
+        ('every region has land and water odds of its own', set(region_odds.LAND) == set(region_odds.WATER) and
+         len(set(region_odds.LAND.values())) == len(regions) and len(set(region_odds.WATER.values())) == len(regions)),
+        ('dial 0: Rohan as likely a sea as Gondor', abs(seas('rohan', 0) - seas('gondor', 0)) < 1e-9),
+        ('dial 50: Rohan seldom has a sea, Gondor often', seas('rohan', 50) < .2 and seas('gondor', 50) > .5),
+        ('the dial turns it up all the way', seas('rohan', 0) > seas('rohan', 25) > seas('rohan', 50) > seas('rohan', 100) > 0),
+        ('and brings out what a region has that others lack', region_odds.land(landmass.AUTO_WEIGHTS, {'rhun': 1.0}, 100)['inland_sea']
+         > 1.4 * region_odds.land(landmass.AUTO_WEIGHTS, {'rhun': 1.0}, 50)['inland_sea']),
+        ('a land the player picked is made anywhere, whatever the dial', all(
+            landmass.choose(kind, rng.randrange(1 << 30), players=4, teams=[2, 2], regions={r: 1.0}, dial=d) == kind
+            for kind in landmass.KINDS for r in regions for d in (0, 50, 100))),
+        ('and a landform', all(landforms.choose({r: 1.0}, .5, form, 7, dial=d) == form
+                               for form in landforms.FORMS for r in regions for d in (0, 50, 100))),
+    ]
     for name, good in tilts:
         bad += not good
         if not good:

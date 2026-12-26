@@ -54,7 +54,9 @@ both, found with more work, not a trade.
   player's own install when the app runs. The repository and the releases contain none.
 - **It stays on the player's PC.** The app is a local server bound to the player's own
   machine. It has no accounts, no telemetry and no cloud. Its only network use is
-  checking for and downloading updates, and an update is verified before it runs.
+  checking for and downloading updates and, when the player asks for it, the game
+  engine view, both from this project's own releases. Every download is verified
+  before it runs.
 - **Small reach.** Each part of the code may do only what its job needs. Most of the
   generator touches nothing outside its own memory. What each file may do (network,
   files, processes and so on) is written down in `security/capabilities.json`, and
@@ -72,7 +74,8 @@ Every map that leaves the generator must be one people would happily play.
   (except where islands are the point of the map), the minimum of farm sites around
   every base, room to build a base, and choke points wide enough for a real battle.
 - **Fair means fair.** When the player asks for a fair map, every player's share is
-  balanced: the same room, resources, routes and crossings.
+  worth the same by the way the game is played: what its land can earn, how it can be
+  defended, and its routes and crossings. The shares needn't look alike.
 - **Gates and fallbacks.** Every new feature must pass the playability checks or fall
   back to something simpler. A failed check is never shipped.
 - **Gameplay features are gameplay.** Bridges, passes, lairs and water change how a
@@ -125,8 +128,10 @@ Map Forge is worth using because the hundredth map is still a surprise.
   textures, objects and conventions, lobby minimaps in the official style, and markers
   the computer players understand.
 - **Built on the community's work.** The toolkit Map Forge stands on,
-  [bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio), is credited, used as
-  it is, and never edited inside this repository. Improvements to it belong upstream.
+  [bfme2-map-studio](https://github.com/NotNBR/bfme2-map-studio), is credited and never
+  edited inside this repository. Map Forge uses its own public fork, which keeps the
+  toolkit's licence and history; changes to it are small, explained and offered
+  upstream where they fit.
 
 ---
 
@@ -137,7 +142,8 @@ The generator is good, and it got good one measured step at a time. Protect that
 - **No change is assumed to be an improvement.** Every change to the generator is
   measured before and after on the same seeds: playability, variety, fairness and
   speed. It goes in only if nothing got worse.
-- **The suite runs before every commit** (`tools/suite.py`).
+- **The suite runs before every release** and before a change to map making is merged
+  (`tools/suite.py`); smaller changes run the checks they touch.
 - **A refactor changes nothing.** A change that says it doesn't change maps must
   produce byte-identical maps from the same seeds.
 - **Small steps on main; big work on branches.** Large features live on a branch until
@@ -187,8 +193,9 @@ practice, and they bind agents and people equally:
 1. Read this constitution, the README and the user guide before changing code.
 2. Never write to a game install or launcher folder. Test in a sandbox copy.
 3. Never edit `vendor/`.
-4. Measure before and after on the same seeds; run `tools/suite.py` before
-   committing. Report results honestly, including the bad ones.
+4. Measure before and after on the same seeds; run the checks your change touches, and
+   `tools/suite.py` before a change to map making is merged. Report results honestly,
+   including the bad ones.
 5. Prefer chance to rules, new kinds to tighter limits, and small steps to rewrites.
 6. Don't remove a guarantee, fallback or check because it looks unused or slow. Find
    out what it protects first: the comment near it usually says.
@@ -203,7 +210,10 @@ practice, and they bind agents and people equally:
 
 What Map Forge is deliberately not:
 
-- **Not a mod.** It doesn't change the game's units, rules or balance, only maps.
+- **Not a mod.** It never changes the game itself. A map may carry a few rules of its
+  own where its land needs them (a cave's short sight, and a clear shot for siege
+  engines); they live inside that map, the player can turn them off, and they change
+  nothing outside it.
 - **Not an online service.** No accounts, no servers, no data about players.
 - **Not a template filler.** It doesn't stamp out one good layout with small
   changes. If it ever starts to, that is a bug.
@@ -226,3 +236,4 @@ This constitution changes rarely and deliberately.
 | Date | Change |
 |---|---|
 | 2026-11-27 | First version. |
+| 2026-12-25 | The engine download, the toolkit's fork, the cave rules, fairness by what the land earns, and lighter checks for small changes, as decided since the first version. |

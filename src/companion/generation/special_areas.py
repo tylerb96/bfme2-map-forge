@@ -11,10 +11,11 @@ import random
 import numpy as np
 
 from mapworkshop.mapkit.blank import add_object
-from mapworkshop.mapkit.sites import FLAG, flag_position, neutral_site
+from mapworkshop.mapkit.sites import neutral_site
 
 from companion.biomes import asset_rules
 from companion.biomes.ecology import _installed
+from companion.generation.capturable_sites import SAME_KIND_APART
 
 HOLD_RUINS = ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'DwarvishRuinSnow05', 'DwarvishRuinSnow07']
 
@@ -25,24 +26,46 @@ def _lift(t):
 
 
 def _remove_site(m, kind, x, y):
-    """Take a site and its own flag off the map (the flag where neutral_site put it)."""
-    fx, fy = flag_position(kind, x, y, 0.0)
+    """Take a site and its own flag off the map."""
+    from companion.generation.capturable_sites import without_sites
     objs = m.objects()
-    keep = [o for o in objs if not ((o['template'] == kind and math.dist((o['x'], o['y']), (x, y)) < 2)
-                                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (fx, fy)) < 6))]
+    keep = without_sites(objs, [(kind, x, y)])
     m.set_objects(keep)
     return len(objs) - len(keep)
 
 
-def place(m, t, placed_sites, starts, accept, seed, move=True):
+def _ring(t, rng, ruins, x, y, pieces=6):
+    """The lengths of old wall that find room round (x, y): [(template, x, y, turn, z)]."""
+    from companion.generation.terrain import CORRIDOR_HALF
+    start, ways_in, out = rng.random() * math.tau, {0, rng.choice((2, 3, 4))}, []
+    for k in range(pieces):
+        if k in ways_in or rng.random() < .12:
+            continue                                    # a gap
+        a = start + k / pieces * math.tau + rng.uniform(-.08, .08)
+        d = rng.uniform(190, 215)
+        px, py = x + d * math.cos(a), y + d * math.sin(a)
+        r, c = t.cell(px, py)
+        if t.water[r, c] or t.slope[r, c] > .5 or t.corridor_dist[r, c] < CORRIDOR_HALF + 30:       # never on a route
+            continue
+        tpl = rng.choice(ruins)
+        turn = asset_rules.along(tpl, a + math.pi / 2)            # its length round the ring
+        z = asset_rules.seat(t, tpl, px, py, turn)                # sunk to the ground, never hanging
+        if z is not None:
+            out.append((tpl, px, py, turn, z))
+    return out
+
+
+def place(m, t, placed_sites, starts, accept, seed, move=True, lairs=()):
     """Signal fires to nearby high ground (move=True: below Balanced); outposts on rises get a broken ring of hold
     walls. Returns (placed_sites, report)."""
     rng = random.Random(seed + 8901)
     lift = _lift(t)
     report = dict(beacons_moved=0, holds=0)
-    others = [(x, y) for _, x, y, *_ in placed_sites]
+    others = [(k, x, y) for k, x, y, *_ in placed_sites]      # kept in step as fires move: two once took one hilltop
+    # (and clear of the lairs: 11 of 400 surveyed maps had a moved fire at a lair's door, one inside it, 2026-12-25)
+    dens = [(k, x, y) for k, x, y, *_ in lairs]
     out = []
-    for site in placed_sites:
+    for at, site in enumerate(placed_sites):
         kind, x, y = site[0], site[1], site[2]
         if move and kind == 'SignalFire':
             r0, c0 = t.cell(x, y)
@@ -59,7 +82,8 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
                         continue
                     if min(range(len(starts)), key=lambda j: math.dist((nx_, ny_), starts[j])) != home:
                         continue
-                    if any(math.dist((nx_, ny_), o) < 300 for o in others if o != (x, y)) or not accept(nx_, ny_):
+                    if any(math.dist((nx_, ny_), (ox, oy)) < (SAME_KIND_APART if ok == kind else 300)
+                           for i, (ok, ox, oy) in enumerate(others + dens) if i != at) or not accept(nx_, ny_):
                         continue
                     if best is None or lift[r, c] > best[0]:
                         best = (float(lift[r, c]), nx_, ny_)
@@ -67,31 +91,19 @@ def place(m, t, placed_sites, starts, accept, seed, move=True):
                     _, x, y = best
                     neutral_site(m, kind, x, y, angle=0.0)
                     site = (kind, x, y) + tuple(site[3:])
+                    others[at] = (kind, x, y)
                     report['beacons_moved'] += 1
         if kind == 'Outpost':
             r0, c0 = t.cell(x, y)
             ruins = _installed(HOLD_RUINS)
             if ruins and lift[r0, c0] > 12 and rng.random() < .7:
-                # a broken ring of old walls round the outpost, gaps left for the ways in
-                start = rng.random() * math.tau
-                pieces = rng.randint(6, 8)
-                for k in range(pieces):
-                    if rng.random() < .25:
-                        continue                                    # a gap
-                    a = start + k / pieces * math.tau + rng.uniform(-.15, .15)
-                    d = rng.uniform(150, 200)
-                    px, py = x + d * math.cos(a), y + d * math.sin(a)
-                    r, c = t.cell(px, py)
-                    if t.water[r, c] or t.slope[r, c] > .5:
-                        continue
-                    from companion.generation.terrain import CORRIDOR_HALF
-                    if t.corridor_dist[r, c] < CORRIDOR_HALF + 30:
-                        continue                                    # never on a route
-                    tpl = rng.choice(ruins)
-                    z = asset_rules.seat(t, tpl, px, py, a + math.pi / 2)     # sunk to the ground, never hanging
-                    if z is None:
-                        continue
-                    add_object(m, tpl, px, py, a + math.pi / 2, layer='HoldRuins', z=z)
-                report['holds'] += 1
+                # a broken ring of old walls round the outpost, always two wide ways in (its flag is taken on foot)
+                # - or none: where only one length of it found room, a black wall stood by itself in a field (four maps
+                # of one morning's survey, 2026-12-25), so it is turned till at least three stand
+                ring = max((_ring(t, rng, ruins, x, y) for _ in range(6)), key=len)
+                if len(ring) >= 3:
+                    for tpl, px, py, turn, z in ring:
+                        add_object(m, tpl, px, py, turn, layer='HoldRuins', z=z)
+                    report['holds'] += 1
         out.append(site)
     return out, report

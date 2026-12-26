@@ -194,19 +194,31 @@ def _shape(t, kind, seed, center, gap_mult=1.0):
             _why('gaps too close', len(centres))
             return None               # the land gives no room for that many ways well apart: left as it is
 
-    width_here = half * (1 + .3 * wob)
+    # Its girth swells into shoulders and thins to necks along the way: at one even width the walls read as ribbons
+    # laid across the land (g886, g912, g2560: 1,000-map run, 2026-12-26).
+    girth = fbm(nx, ny, scale=430.0, seed=seed + STREAM + 6, octaves=2)
+    width_here = half * np.clip(1 + .3 * wob + 1.5 * girth, .5, 2.0)
+    # ... and its line swings: up to about 200 either way over a thousand or so. Less where the gaps are, so they stay
+    # where they were put.
+    swing = fbm(nx, ny, scale=1050.0, seed=seed + STREAM + 7, octaves=2)
     if fair:
         # The ridge wanders on a fair map too (without, it ran ruler-straight along the frontier - eye test
         # 2026-12-11): its offset from the frontier is the noise here less the noise at the point's half-turn
         # twin, so the twin's offset is the mirror of this one and both sides see the same wall.
         twin = fbm(2 * cx - t.x, 2 * cy - t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
         here = fbm(t.x, t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
+        swing = fbm(t.x, t.y, scale=1050.0, seed=seed + STREAM + 7, octaves=2) - fbm(
+            2 * cx - t.x, 2 * cy - t.y, scale=1050.0, seed=seed + STREAM + 7, octaves=2)
         off = wander * (here - twin)
     else:
         # a long bend as well as the wobble (a ridge of 1,500 with only the 400-600 wobble read as ruled)
         off = wander * (.5 * wob + fbm(nx, ny, scale=900.0, seed=seed + STREAM + 4, octaves=2))
+    calm = np.ones(D.shape)
+    for g in centres:
+        calm = np.minimum(calm, _smooth(gap / 2, gap / 2 + 500, np.hypot(t.x - g[0], t.y - g[1])))
+    off = off + 420 * swing * calm * (.7 if fair else 1.0)
     fine = fbm(nx, ny, scale=150.0, seed=seed + STREAM + 5, octaves=2)
-    dist = np.abs(s - off) + 35 * fine
+    dist = np.abs(s - off) + 60 * fine
     ends = np.ones(D.shape)                      # 1 along the wall, falling to 0 at its ends (tapered, not cut)
     if fracs is not None:
         for g in centres:
@@ -224,10 +236,11 @@ def _shape(t, kind, seed, center, gap_mult=1.0):
     if kind == 'river':
         return _river(t, kind, rng, seed, A, B, tid, centres, dist, width_here, ends, half, gap, span)
     width_here = width_here * np.sqrt(ends)
-    keep = inside & (ends > 0) & (t.start_dist > BASE_CLEAR) & (t.water_dist > 40)
-    if getattr(t, 'frame', None) is not None:
-        keep &= t.frame < .5
+    # (on over the map's edge: stopped 200 inside it, the ridge ended in a ruled line with a slot behind it, 2026-12-25)
+    keep = (ends > 0) & (t.start_dist > BASE_CLEAR) & (t.water_dist > 40)
     fade = _smooth(BASE_CLEAR, BASE_CLEAR + 300, t.start_dist) * _smooth(40, 140, t.water_dist)
+    if getattr(t, 'frame', None) is not None:
+        fade = fade * (1 - _smooth(.3, .7, t.frame))          # sinking into the frame's own heights
     prof = np.clip(1 - (dist - width_here) / 70, 0, 1)
     lift = height * (1 + .35 * crag) * prof * fade * keep
     if fracs is None:
@@ -340,7 +353,14 @@ def _reroute(t, wall, A, B, centres, seed, zone=None):
         wall = wall | zone | t.deep
         slack = 0
         near = distance_to(zone) * T.CELL < 250        # (nor end on its bank: a road to nowhere)
-    cost = 1 + 12 * T._coarse(t, t.slope) + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall)
+    # (wandering like every other road, terrain._corridors: on slope alone they ran dead straight along the compass with
+    # corners at 45 degrees, seen 2026-12-24 on g261)
+    fair = getattr(t, 'fair', False) and len(t.starts) > 1
+    nx, ny = (t.sx, t.sy) if fair else (t.x, t.y)
+    wander = T._coarse(t, fbm(nx, ny, scale=900, seed=seed + 81, octaves=3))
+    bends = T._coarse(t, fbm(nx, ny, scale=380, seed=seed + 84, octaves=2))
+    cost = (1 + 12 * T._coarse(t, t.slope) + 6.0 * (wander + 1) ** 2 + 2.5 * (bends + 1) ** 2
+            + 70 * T._coarse(t, t.deep) + 1e5 * T._coarse(t, wall))
     keep, redo = [], []
     for ln in t.corridors:
         if near is not None and (near[t.cell(*ln[0])] or near[t.cell(*ln[-1])]):
@@ -360,9 +380,12 @@ def _reroute(t, wall, A, B, centres, seed, zone=None):
             return None
         line = [T._from_coarse(t, r, c) for r, c in path]
         line = T.chaikin(line[::3] + [line[-1]], 3)
-        if (T._rasterize(t, [line], 1) & wall).sum() > slack:
+        def clear(ln):
+            return (T._rasterize(t, [ln], 1) & wall).sum() <= slack
+        if not clear(line):
             return None
-        return line
+        bent = T._wind(t, line, seed + 87)
+        return bent if clear(bent) else line
     made = []
     for a, b in redo:
         ln = route(a, b)

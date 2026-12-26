@@ -34,7 +34,8 @@ FAR_FROM_ROAD = 220.0
 REACH = 300 + 95 * 1.6               # a fall's stream and tarn reach this far inland at most (plan's look: run, tarn)
 APART = 800.0
 SOUND = 'Amb_WaterfallMoria'
-SPARES = 3            # sites planned beyond the falls wanted
+SPARES = 6            # sites planned beyond the falls wanted
+SIZES = (1.0, .75, .55)    # of the stream and tarn drawn, tried in turn where the land falls away under them
 
 
 def _at(t, a, x, y):
@@ -184,11 +185,17 @@ def carve(t, sites):
         if len(kept) >= want * len(group):
             break
         before = t.z.copy()
-        g_areas, g_streams, g_wet, g_clear, ok = [], [], np.zeros(t.z.shape, bool), np.zeros(t.z.shape, bool), True
-        for f in group:
-            ok = ok and _carve_one(t, f, L, g_areas, g_streams, g_wet, g_clear)
+        looks = [(f['run'], f['tarn']) for f in group]
+        for size in SIZES:                  # a hilltop too small for the stream and tarn drawn may hold smaller ones
+            for f, (run, tarn) in zip(group, looks):
+                f['run'], f['tarn'] = run * size, max(tarn * size, 42.0)
+            g_areas, g_streams, g_wet, g_clear, ok = [], [], np.zeros(t.z.shape, bool), np.zeros(t.z.shape, bool), True
+            for f in group:
+                ok = ok and _carve_one(t, f, L, g_areas, g_streams, g_wet, g_clear)
+            if ok:
+                break
+            t.z = before.copy()             # a fair map's copies stand or go together
         if not ok:
-            t.z = before          # a fair map's copies stand or go together
             continue
         upper |= g_wet
         clear |= g_clear
@@ -229,12 +236,21 @@ def _carve_one(t, f, L, areas, streams, wet_all, clear_all):
     bed = L - 11.0
     # the notch the fall stands in: widening outwards like a gorge's mouth, its walls ragged, not a box
     notch = (half + 26) * (1 + .14 * np.sin(-along / 38 + f['phase']) + .08 * np.sin(lat / 23)) + .4 * np.clip(-along, 0, None)
-    in_front = (along < -4) & (np.abs(lat) < notch) & (along > -pool_r * 1.8)
+    in_front = (along < -4) & (np.abs(lat) < notch) & (along > -pool_r * (1.35 + .2 * np.sin(lat / 37 + f['phase'])
+                                                                          + .1 * np.sin(lat / 13)))
     pa = np.arctan2(t.y - pcy, t.x - pcx)
     pr = pool_r * (1 + .2 * np.sin(3 * pa + f['phase']) + .1 * np.sin(5 * pa + 2.3 * f['phase']))   # never round
     pool = dp < pr
     shore = (dp >= pr) & (dp < pr + 60)
     t.z = np.where(pool | in_front, np.minimum(t.z, bed + 6 * np.clip(dp / pr, 0, 1) ** 2), t.z)
+    # ...and its sides and mouth lean back into the land, uneven, instead of standing sheer: where the land in front of
+    # the fall was high they were a quarry, a pit with ruler-straight walls 150 high (visual survey, 2026-12-24)
+    reach = pool_r * (1.35 + .2 * np.sin(lat / 37 + f['phase']) + .1 * np.sin(lat / 13))
+    out = np.hypot(np.clip(np.abs(lat) - notch, 0, None), np.clip(-along - reach, 0, None))
+    out = np.minimum(out, np.clip(dp - pr, 0, None))
+    out = np.clip(out + 11 * np.sin(along / 19 + f['phase']) + 8 * np.sin(lat / 14 + 2 * f['phase']), 0, None)
+    lean = 1.25 + .3 * np.sin(along / 29 + 2 * f['phase']) + .2 * np.sin(lat / 21 + f['phase']) + 3 * np.clip(1 + along / 70, 0, 1)
+    t.z = np.where((along < -4) & (out < 260), np.minimum(t.z, L + 2.0 + out * lean), t.z)
     t.z = np.where(shore & (t.z < L + 1.5), np.minimum(t.z, L + 1.0 + (dp - pr) * .05), t.z)
     # the stream: a channel 10 deep below its water, banks rising to the top
     on = (along > -4) & (along < run) & (lat_s < half_a + 30)
@@ -287,6 +303,14 @@ def _carve_one(t, f, L, areas, streams, wet_all, clear_all):
         # a stray pit or two at the notch's edge: filled, not worth the fall
         t.z = np.where(bad, round(w) + 1.0, t.z)
         bad = np.zeros_like(bad)
+    # ...and the land must hold it in: the banks all round stand over the water. Where the hill already fell away under
+    # the tarn's place, everything in its outline had counted as its own water: whole lakes hung up to 120 over the
+    # meadows (29 of 133 surveyed maps, 2026-12-24).
+    band = _grow(inside, 2) & ~inside & (along > 25)
+    low = band & (t.z < round(w))
+    if low.sum() > 6:
+        return False
+    t.z = np.where(low, round(w) + 1.0, t.z)
     if bad.any():
         return False
     wet_all |= wet

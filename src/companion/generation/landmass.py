@@ -42,16 +42,13 @@ from companion.generation.feature_scale import fbm, m
 # waves averaged out round the middle and the shore read as one arc (knobs shore-coast-2p, nat-7, 2026-12-16).
 from mapworkshop.mapkit.earth import fbm as broad_fbm
 
-from companion.generation import odds
+from companion.generation import odds, region_odds
 
 KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
-# Left to the map: every land kind about as likely as the others over the
-# whole board (owner, 2026-11-27: "each kind of region and major feature ...
-# a fairly equal chance"), continent a little ahead - calibrated so that at
-# Geography 85 over random spots: continent ~20%, each other kind ~11.6%,
-# underground (decided first, by mountains) ~10%. The Geography dial then
-# leans them by what is really around the spot. Islands with deep straits
-# only when chosen (the AI can't fight across water).
+# Left to the map at Geography 0: every land kind about as likely as the others.
+# From there the dial brings in the region's own odds (region_odds.LAND), all of
+# them at 50, and what is really around the spot (geo_odds). Islands with deep
+# straits only when chosen (the AI can't fight across water).
 AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
                 'island_realm': .147, 'inland_sea': .130, 'island_chain': .147}
 STRAIT = 420.0                 # the narrowest deep water between two islands
@@ -75,13 +72,22 @@ GREAT_LAKE_CLASH = ('isthmus', 'bay', 'islands', 'island_chain')
 ONE_V_ONE = {'island_chain': .4, 'inland_sea': .45, 'island_realm': .7}
 
 
-def choose(option, seed, water='auto', players=None):
+# A free-for-all of this many on an island chain can't be crossed: the sandbars run round the ring of islands, so each
+# player reaches only the next one. 65 of 78 such maps fell under half of `flowmeasure.across`, against 7 of about 590
+# on every other land kind (stress test, 2026-12-24). Not drawn by itself there; still made when asked for.
+CHAIN_FFA = 4
+
+
+def choose(option, seed, water='auto', players=None, teams=None, regions=None, dial=0):
+    """The land against the sea. `regions`: how much of each region the spot is, `dial` the Geography setting."""
     if option and option != 'auto':
         return option
     rng = random.Random(seed + 6300)
-    weights = dict(AUTO_WEIGHTS)
+    weights = region_odds.land(AUTO_WEIGHTS, regions or {}, dial)
     if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
         weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
+    if not any(n > 1 for n in teams or ()) and (players or 0) >= CHAIN_FFA:
+        weights.pop('island_chain', None)
     if water in ('lake', 'lakes'):
         # The player asked for a lake (or lakes): an inland sea on top would
         # be two water systems fighting - one shape that is neither.
@@ -393,6 +399,12 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
     # island takes the same draws, turned with its base, so each is the same shape.
     wx = x + rng.uniform(150, 330) * fbm(nx, ny, scale=rng.uniform(500, 800), seed=seed + 6321, octaves=2)
     wy = y + rng.uniform(150, 330) * fbm(nx + 4100, ny - 2700, scale=rng.uniform(500, 800), seed=seed + 6322, octaves=2)
+    if not fair:
+        # Below the fold the straits bend: cut along the halfway line between two islands they were ruled, and three
+        # or four of them met in a triangle or a diamond of sea (g3458, g3192, visual survey 2026-12-24).
+        far = random.Random(seed + 6323)
+        wx = wx + far.uniform(600, 1100) * fbm(nx, ny, scale=far.uniform(800, 1300), seed=seed + 6324, octaves=1)
+        wy = wy + far.uniform(600, 1100) * fbm(nx - 3300, ny + 5200, scale=far.uniform(800, 1300), seed=seed + 6325, octaves=1)
     for k_, g in enumerate(groups):
         irng = random.Random(seed + 6330 + (0 if fair else 31 * k_))
         d = np.full(x.shape, np.inf)
@@ -427,8 +439,8 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             for (ax, ay), (bx, by) in zip(g, g[1:]):
                 vx, vy = bx - ax, by - ay
                 L2 = vx * vx + vy * vy or 1.0
-                tt = np.clip(((x - ax) * vx + (y - ay) * vy) / L2, 0, 1)
-                d = np.minimum(d, np.hypot(x - (ax + tt * vx), y - (ay + tt * vy)) * 1.15)
+                tt = np.clip(((wx - ax) * vx + (wy - ay) * vy) / L2, 0, 1)        # (bent as its shores are)
+                d = np.minimum(d, np.hypot(wx - (ax + tt * vx), wy - (ay + tt * vy)) * 1.15)
         owned.append(d < land_r * (1 + .24 * coast))
         near.append(d)
     # Where islands overlap (a small map for its bases: 8 players on 580 cells) the ground goes to the nearer one;
@@ -449,6 +461,10 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             mine = mine & (distance_to(others & ~mine) * cell > gap * .5 + 10)
         land |= mine
     water = ~land & ~keep
+    if not fair:                                # no crumbs of land off its shores, no puddles of sea inside them
+        from companion.generation.fastflood import flood
+        water = _no_scraps(~flood(~water, [(int(py // cell), int(px // cell)) for px, py in starts]), x)
+        land = ~water
     islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
     if islets:
         for ix, iy, ir, _ in islets:
@@ -836,7 +852,7 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
         cell = float(x[0, 1] - x[0, 0]) or 10.0
         out = distance_to(~water) * cell
         ex, ey = float(x.max()), float(y.max())
-        isles = np.zeros(x.shape, bool)
+        isles, crest = np.zeros(x.shape, bool), np.zeros(x.shape)
         made, want = 0, rng.choice((1, 2, 2, 3))
         rows, cols = np.nonzero(out > 260)
         h0 = sides[0][0]
@@ -852,12 +868,26 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
             if all(320 < px < ex - 320 and 320 < py < ey - 320 for px, py in pts) and \
                     all(out[rc] > size + 180 for rc in cells):
                 bend = 1 + .35 * fbm(nx, ny, scale=90, seed=seed + 6318 + made, octaves=2)
-                for px, py in pts:
-                    isles |= np.hypot(x - px, y - py) < size * bend
+                # (drawn out along a ridge and craggy: a round one rose from the sea a turned cone, g2549, 2026-12-26;
+                # own dice, so the coast's other draws stay as they were)
+                sr = random.Random(seed + 6330 + made)
+                drawn, lean, cut = sr.uniform(1.25, 1.9), sr.uniform(0, math.pi), sr.uniform(.2, .45)
+                turn = sr.uniform(0, math.tau)
+                for (px, py), (h, _, _) in zip(pts, sides):
+                    a = h + lean
+                    u = ((x - px) * math.cos(a) + (y - py) * math.sin(a)) / drawn ** .5
+                    v = (-(x - px) * math.sin(a) + (y - py) * math.cos(a)) * drawn ** .5
+                    way = np.arctan2(v, u)
+                    crag = 1 - cut * np.exp(-(np.angle(np.exp(1j * (way - turn))) / .45) ** 2) + .1 * np.sin(3 * way + turn)
+                    d = np.hypot(u, v) / (size * bend * crag)
+                    isles |= d < 1
+                    # its top stands to one side, a lower shoulder on the other
+                    peak = np.clip(1 - np.hypot(u / size - .3 * math.cos(turn + 2), v / size - .3 * math.sin(turn + 2)) / .8, 0, 1)
+                    crest = np.where(d < 1, np.maximum(crest, .3 + peak * (1 + .5 * bend)), crest)
                 made += 1
         if made:
             water &= ~isles
-            info['_skerries'] = isles
+            info['_skerries'], info['_crest'] = isles, crest
             info['skerries'] = made * len(sides)
     return water
 
@@ -959,7 +989,8 @@ def carve(z, water, bars, L, cell=10.0, info=None):
     isles = info.get('_skerries')
     if isles is not None and isles.any():
         # Skerries are sea stacks: steep rock, no room to build on.
-        z = np.where(isles, L + 14 + 50 * np.clip(distance_to(~isles) * cell / 90, 0, 1), z)
+        inland = np.clip(distance_to(~isles) * cell / 45, 0, 1)
+        z = np.where(isles, L + 10 + 52 * inland * info['_crest'], z)
     if bars.any():
         # Wadeable (the game blocks water over 5-6 deep), its crest rising here and there into sandbank islets, and
         # its sides shelving into the deep rather than a sheer step from wading depth to the sea floor.
@@ -1024,7 +1055,11 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         return []
     # A sea often meets the land in a bank (the bases' raised ground runs out
     # to it): a guaranteed port may stand on one, cut down to a landing.
-    spots = shore_spots(t, bank=30.0, steep=.6)
+    from companion.generation.terrain import LANDING_RISE, landing_rise
+
+    def with_rise(at):
+        return [(*s, float(r)) for s, r in zip(at, landing_rise(t, at))] if at else []
+    spots, tall = with_rise(shore_spots(t, bank=30.0, steep=.6)), None
     if not spots:
         return []
     owners = owners_of(starts, teams) if kind in ('islands', 'island_chain') else [[i] for i in range(len(starts))]
@@ -1045,7 +1080,7 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         for group in owners:
             mine_ = lambda p: min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) in group   # noqa: E731
             if not any(mine_((x, y)) and 650 < min(math.dist((x, y), starts[i]) for i in group) < 3200
-                       and harbours.useful(x, y, a) for x, y, a in spots):
+                       and harbours.useful(x, y, a) for x, y, a, _ in spots):
                 return []
     for k, group in enumerate(owners):
         bases = [starts[i] for i in group]
@@ -1062,13 +1097,13 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
         # First by the base and well clear of its farms; if its whole shore is farmed or built on
         # (a lake nearby pushes the farm rings out), a little farther out and closer in between -
         # a base is left without a port only when its shore truly has no room.
-        tall = None
         for reach, farm_gap, gap, high in ((2600, PAD_CLEAR + 80, 350, False), (3200, PAD_CLEAR + 10, 250, False),
                                            (3200, PAD_CLEAR + 10, 250, True)):
             if high:
                 # Its whole shore stands high (cliffs, a raised landform): a deeper landing is cut.
-                tall = tall or shore_spots(t, bank=75.0, steep=.95)
-            for x, y, angle in (tall if high else spots):
+                if tall is None:
+                    tall = with_rise(shore_spots(t, bank=75.0, steep=.95))
+            for x, y, angle, rise in (tall if high else spots):
                 if not land[t.cell(x, y)]:
                     continue
                 d = near((x, y))
@@ -1080,7 +1115,8 @@ def ensure_ports(m, t, starts, teams, placed_sites, farms, lairs, symmetric=Fals
                     continue
                 if any(math.dist((x, y), q) < harbours_.PORT_APART for q in ports_at):
                     continue                # ports spread along the water, not three in a row on one beach
-                score = abs(d - 1200)                                              # by the base, not in its yard
+                # by the base, not in its yard; and not in a cleft: the cut below clears a bank, not a cliff
+                score = abs(d - 1200) + 12 * max(0.0, rise - LANDING_RISE)
                 worth = harbours.useful(x, y, angle)
                 if not needed and not worth:
                     continue                # land joins the bases: a port only where a fleet goes somewhere

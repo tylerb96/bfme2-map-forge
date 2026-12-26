@@ -8,6 +8,8 @@ if not exist "%PY%" (
     "%PY%" -m pip install --quiet -e . -e vendor\bfme2-map-studio
 )
 "%PY%" -m pip install --quiet pyinstaller
+rem The generator's heaviest arithmetic, compiled (17 KB): the same maps in less time. The app works without it.
+"%PY%" tools\build_kernels.py || echo The kernels are not compiled here - this build makes maps more slowly.
 "%PY%" -m PyInstaller packaging\companion.spec --noconfirm --distpath dist --workpath local\build-exe || exit /b 1
 rem Inno Setup installs per-machine (Program Files) or per-user (winget's default: %LOCALAPPDATA%\Programs).
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"

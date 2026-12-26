@@ -17,13 +17,9 @@ def _runs(passable):
     return sr, sc, ec, first
 
 
-def flood(passable, seeds):
-    passable = np.asarray(passable, bool)
+def _joined(passable):
+    """The runs of `passable`, and root(i): the run that stands for run i's whole connected patch."""
     h, w = passable.shape
-    reached = np.zeros((h, w), bool)
-    seeds = [(int(y), int(x)) for y, x in seeds if 0 <= y < h and 0 <= x < w and passable[y, x]]
-    if not seeds:
-        return reached
     rows, starts, ends, first = _runs(passable)
     n = len(rows)
     parent = list(range(n))
@@ -49,6 +45,19 @@ def flood(passable, seeds):
                 i += 1
             else:
                 j += 1
+    return rows, starts, ends, first, root
+
+
+def flood(passable, seeds):
+    passable = np.asarray(passable, bool)
+    h, w = passable.shape
+    reached = np.zeros((h, w), bool)
+    seeds = [(int(y), int(x)) for y, x in seeds if 0 <= y < h and 0 <= x < w and passable[y, x]]
+    if not seeds:
+        return reached
+    rows, starts, ends, first, root = _joined(passable)
+    n = len(rows)
+    starts_l, ends_l, first_l = starts.tolist(), ends.tolist(), first.tolist()
     wanted = set()
     for y, x in seeds:
         k = first_l[y] + int(np.searchsorted(starts[first_l[y]:first_l[y + 1]], x, side='right')) - 1
@@ -57,3 +66,17 @@ def flood(passable, seeds):
     for k in np.nonzero(keep)[0]:
         reached[rows[k], starts_l[k]:ends_l[k]] = True
     return reached
+
+
+def scraps(mask, least):
+    """The cells of `mask` in connected patches of fewer than `least` cells."""
+    mask = np.asarray(mask, bool)
+    out = np.zeros(mask.shape, bool)
+    rows, starts, ends, _, root = _joined(mask)
+    if not len(rows):
+        return out
+    roots = np.fromiter((root(i) for i in range(len(rows))), int, len(rows))
+    size = np.bincount(roots, weights=ends - starts, minlength=len(rows))
+    for k in np.nonzero(size[roots] < least)[0]:
+        out[rows[k], starts[k]:ends[k]] = True
+    return out

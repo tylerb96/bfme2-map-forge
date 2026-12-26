@@ -73,7 +73,7 @@ const COUNTER_LABELS = {
 
 const FEATURE_LABELS = {
   settlement: 'Hamlets', camp: 'Camps', ruin: 'Ruins', monument: 'Monuments',
-  landmark: 'Landmark', battlefield: 'Battlefields', paths_cleared: 'Paths cleared',
+  landmark: 'Landmark', battlefield: 'Battlefields', paths_cleared: 'Paths and cliffs cleared',
   farm_min: 'Farm floor', houses: 'Houses', rivers: 'Rivers', streams: 'Streams',
   lakes: 'Lakes', braideds: 'Braided rivers', road: 'Road', 'road pieces': 'Road segments',
   'trail pieces': 'Trail segments', 'terrain set pieces': 'Terrain set pieces',
@@ -1974,6 +1974,7 @@ document.querySelectorAll('.dtab').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.dtab').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.dpanel').forEach((p) => p.classList.toggle('active', p.dataset.dpanel === b.dataset.dtab));
+    if (b.dataset.dtab === 'battles') loadBattleData(current);
   };
 });
 
@@ -2352,6 +2353,165 @@ function renderRulerBar() {
   });
 }
 
+// Battles (battle_data.py): computer players fight over this map, each start's faction and team as set here. Watch
+// battle runs one in the live engine picture (battleWatch); Get report fights them without a picture.
+const battleData = { timer: null, heat: false };
+const BATTLE_FACTIONS = [['auto', 'Automatic'], ['random', 'Random'], ['Men', 'Men of the West'], ['Elves', 'Elves'], ['Dwarves', 'Dwarves'],
+  ['Isengard', 'Isengard'], ['Mordor', 'Mordor'], ['Wild', 'Goblins']];
+const factionName = (key) => (BATTLE_FACTIONS.find(([k]) => k === key) || [key, key])[1];
+function battleLineup(result) {                 // {picks, sides}: kept while the page has the map; the map's own teams first
+  const teams = result?._battles?.teams;
+  if (!teams?.length) return null;
+  if (!result._lineup || result._lineup.sides.length !== teams.length) {
+    result._lineup = { picks: teams.map(() => 'auto'), sides: [...teams] };
+  }
+  return result._lineup;
+}
+function battleOptions(result) {
+  const line = battleLineup(result);
+  return { ai: $('battle-ai').value, cash: Number($('battle-cash').value), ...(line ? { picks: line.picks, sides: line.sides } : {}) };
+}
+const battleOneSide = (line) => !!line && line.sides[0] > 0 && line.sides.every((s) => s === line.sides[0]);
+function renderBattleSetup(result) {
+  if (result !== current) return;
+  const line = battleLineup(result), box = $('bt-seats');
+  const busy = result._battles?.state === 'working';
+  const options = (list, at) => list.map(([v, text]) => `<option value="${v}"${String(v) === String(at) ? ' selected' : ''}>${text}</option>`).join('');
+  const shown = line ? JSON.stringify([result.project_id, line, busy]) : '';
+  if (box.dataset.shown !== shown) {              // (drawn again only when it changed: a poll would close an open list)
+    box.dataset.shown = shown;
+    box.innerHTML = !line ? '' : line.sides.map((side, i) => `<div class="bt-seat"><span><i style="background:${PLAYER_COLORS[i % PLAYER_COLORS.length]}"></i>P${i + 1}</span>`
+      + `<select data-bt-pick="${i}" aria-label="Faction of player ${i + 1}">${options(BATTLE_FACTIONS, line.picks[i])}</select>`
+      + `<select data-bt-side="${i}" aria-label="Team of player ${i + 1}">${options([[0, 'No team'], [1, 'Team 1'], [2, 'Team 2'], [3, 'Team 3'], [4, 'Team 4']], side)}</select></div>`).join('');
+    box.querySelectorAll('select').forEach((el) => {
+      el.disabled = busy;
+      el.onchange = () => {
+        if (el.dataset.btPick !== undefined) line.picks[Number(el.dataset.btPick)] = el.value;
+        else line.sides[Number(el.dataset.btSide)] = Number(el.value);
+        box.dataset.shown = JSON.stringify([result.project_id, line, busy]);
+        renderBattleData(result);
+      };
+      const row = Number(el.dataset.btPick ?? el.dataset.btSide);
+      el.onfocus = () => { spotlightBaseIdx = row; drawPlanOverlay(); };
+      el.onblur = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+    });
+  }
+  const none = battleOneSide(line);
+  $('bd-start').disabled = none;
+  $('bt-watch').disabled = none || engineTest.starting;
+  $('bt-watch').title = none ? 'Everyone is on one team: there is no one to fight' : 'Watch one game in the 3D view, in the game engine';
+  $('bt-reset').disabled = busy;
+  const picked = line?.picks.some((p) => p !== 'auto');
+  const kinds = new Set(line?.sides.filter((s) => s));
+  $('battle-plan').textContent = `${picked ? 'Your factions' : 'Factions in turn'}, ${kinds.size ? 'on teams' : 'each on its own side'}. ${$('battle-ai').selectedOptions[0].text} computer players, ${$('battle-speed').value}x.`;
+}
+$('bt-reset').onclick = () => { if (current) { current._lineup = null; renderBattleData(current); } };
+['battle-ai', 'battle-cash', 'battle-speed'].forEach((id) => { $(id).addEventListener('change', () => renderBattleSetup(current)); });
+function battleDataHeat(on) {
+  battleData.heat = on;
+  const b = $('bd-heat');
+  b.textContent = on ? 'Hide the fighting' : 'Show the fighting on the Plan';
+  b.setAttribute('aria-pressed', String(on));
+  if (on && !$('view-preview').classList.contains('active')) document.querySelector('.vtab[data-view="preview"]')?.click();
+  drawPlanOverlay();
+}
+function renderBattleData(result) {
+  if (result !== current) return;
+  const d = result._battles || { state: 'none' };
+  const busy = d.state === 'working';
+  renderBattleSetup(result);
+  $('bd-start').classList.toggle('hidden', busy);
+  $('bd-start').textContent = d.state === 'done' ? 'Get a new report' : 'Get report';
+  $('bd-stop').classList.toggle('hidden', !busy);
+  $('bd-count').disabled = busy;
+  const bar = $('bd-progress');
+  bar.classList.toggle('hidden', !busy);
+  if (busy) {
+    const pct = Math.round(100 * (d.share || 0));
+    bar.setAttribute('aria-valuenow', pct);
+    bar.querySelector('b').style.width = `${pct}%`;
+    bar.querySelector('span').textContent = `${d.done} of ${d.total} fought · ${d.step}`;
+  }
+  const note = $('bd-note');
+  note.textContent = '';
+  if (d.state === 'failed') note.textContent = `The battles stopped: ${d.error}`;
+  if (d.state === 'engine') note.textContent = `${d.reason || 'The game engine is not ready.'} ${(d.guide || [])[0] || ''}`;
+  if (d.state === 'done' && d.stale) note.textContent = 'The map was edited since these battles: get a new report for the map as it is now.';
+  if (battleOneSide(battleLineup(result))) note.textContent = 'Everyone is on one team: there is no one to fight. Put at least one player on another.';
+  $('bd-result').classList.toggle('hidden', d.state !== 'done');
+  if (d.state !== 'done') { if (battleData.heat) battleDataHeat(false); return; }
+  $('bd-summary').textContent = `${d.battles} battle${d.battles === 1 ? '' : 's'}, ${d.minutes} minutes each on average${d.picks.includes('auto') ? ` · ${d.picks.every((p) => p === 'auto') ? 'every side' : 'Automatic'}: ${d.factions.map(factionName).join(', then ')}` : ''}`;
+  const most = Math.max(1, ...d.starts.map((s) => s.income || 0));
+  $('bd-starts').innerHTML = '<div class="bd-start bd-head"><span>Start</span><span>Income against the average</span><span></span><span>Units lost</span><span>First site</span><span>Fortress lost</span></div>'
+    + d.starts.map((s, i) => {
+      const col = PLAYER_COLORS[i % PLAYER_COLORS.length];
+      return `<div class="bd-start" data-bd="${i}"><span><i style="background:${col}"></i>P${s.start}${s.side ? ` <span class="muted small">team ${s.side}</span>` : ''}${d.picks[i] === 'auto' ? '' : `<br><span class="muted small">${factionName(d.picks[i])}</span>`}</span>`
+        + `<span class="bd-bar"><b style="width:${Math.round(100 * (s.income || 0) / most)}%;background:${col}"></b></span>`
+        + `<span>${s.income === null ? '–' : `${Math.round(100 * s.income)}%`}</span>`
+        + `<span>${s.lost.toLocaleString()}</span>`
+        + `<span>${s.first_site === null ? 'none' : `${s.first_site} min`}</span>`
+        + `<span>${s.fell ? `in ${s.fell} of ${d.battles}` : 'never'}</span></div>`;
+    }).join('');
+  document.querySelectorAll('#bd-starts [data-bd]').forEach((el) => {
+    el.onmouseenter = () => { spotlightBaseIdx = Number(el.dataset.bd); drawPlanOverlay(); };
+    el.onmouseleave = () => { spotlightBaseIdx = null; drawPlanOverlay(); };
+  });
+  const [ex, ey] = d.extent;
+  $('bd-sites').innerHTML = d.sites.length ? d.sites.map((s, i) => {
+    const tag = s.untaken ? ['lean', 'No one took it'] : (s.changes >= 1 ? ['hot', `Changed hands ${s.changes} times a battle`] : ['safe', 'Held once taken']);
+    const by = s.untaken ? '' : `first taken after ${s.first} min · held by ${s.holders.map((p) => `P${p}`).join(', ')}`;
+    return `<div class="contested-row" data-bs="${i}"><span><b>${escapeHtml(s.kind)}</b></span><span class="muted small">${by}</span><span class="c-tag ${tag[0]}">${tag[1]}</span></div>`;
+  }).join('') : '<p class="muted small" style="margin:0">This map has no outposts, inns, signal fires or shipwrights.</p>';
+  document.querySelectorAll('#bd-sites [data-bs]').forEach((el) => {
+    const s = d.sites[Number(el.dataset.bs)];
+    el.onmouseenter = () => { spotlightPoint = { at: [s.x / ex, 1 - s.y / ey], label: s.kind, color: s.changes >= 1 ? '#f49f3a' : '#78b362' }; drawPlanOverlay(); };
+    el.onmouseleave = () => { spotlightPoint = null; drawPlanOverlay(); };
+  });
+  drawPlanOverlay();
+}
+async function loadBattleData(result) {
+  clearTimeout(battleData.timer);
+  if (!result || result !== current || result._discarding || result._bdPosting) return;
+  let data;
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/battle-data`);
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (_) { return; }
+  if (result !== current || result._bdPosting) return;
+  result._battles = data;
+  renderBattleData(result);
+  if (result._battles.state === 'working') battleData.timer = setTimeout(() => loadBattleData(result), 1500);
+}
+$('bd-start').onclick = async () => {
+  const result = current;
+  if (!result) return;
+  const count = Number($('bd-count').value);
+  result._bdPosting = true;                     // the answer can take a few seconds: the map file may still be written
+  const teams = result._battles?.teams;
+  result._battles = { state: 'working', done: 0, total: count, share: 0, step: 'waiting for the map file', teams };
+  renderBattleData(result);
+  try {
+    const res = await fetch(`/api/projects/${result.project_id}/battle-data`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ battles: count, ...battleOptions(result) }),
+    });
+    const data = await res.json();
+    result._battles = res.ok ? { teams, ...data } : { state: 'failed', error: typeof data.detail === 'string' ? data.detail : 'the request was refused', teams };
+  } catch (e) {
+    result._battles = { state: 'failed', error: 'Map Forge did not answer.', teams };
+  }
+  result._bdPosting = false;
+  renderBattleData(result);
+  if (result._battles.state === 'working') battleData.timer = setTimeout(() => loadBattleData(result), 1500);
+};
+$('bd-stop').onclick = async () => {
+  const result = current;
+  clearTimeout(battleData.timer);
+  await fetch(`/api/projects/${result.project_id}/battle-data`, { method: 'DELETE' }).catch(() => {});
+  loadBattleData(result);
+};
+$('bd-heat').onclick = () => battleDataHeat(!battleData.heat);
+
 function drawPlanOverlay() {
   if (window.StudioEditor?.isEditing()) { window.StudioEditor.renderCanvas(); return; }
   const ov = $('plan-overlay-canvas');
@@ -2368,6 +2528,24 @@ function drawPlanOverlay() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
   const box = planImgBox();
+
+  // 0. Where units fell in the map's battles (Battle Data)
+  const fought = current?._battles;
+  if (battleData.heat && fought?.state === 'done' && fought.hot?.length) {
+    const [ex, ey] = fought.extent;
+    const r = Math.max(9, (fought.cell / ex) * box.w * 1.05);
+    c.save();
+    fought.hot.forEach(([x, y, share]) => {
+      const px = box.x + (x / ex) * box.w, py = box.y + (1 - y / ey) * box.h;
+      const g = c.createRadialGradient(px, py, 0, px, py, r);
+      const a = 0.16 + 0.62 * share;
+      g.addColorStop(0, `rgba(255, 64, 30, ${a})`);
+      g.addColorStop(1, 'rgba(255, 64, 30, 0)');
+      c.fillStyle = g;
+      c.fillRect(px - r, py - r, 2 * r, 2 * r);
+    });
+    c.restore();
+  }
 
   // 1. Player Fortress Spotlight
   if (spotlightBaseIdx !== null && current && current._intel && current._intel.bases[spotlightBaseIdx]) {
@@ -2605,6 +2783,8 @@ function show(result) {
   setOverlay('');
   loadMarkers(result);
   loadTactics(result);
+  renderBattleData(result);
+  loadBattleData(result);
   $('view-minimap').src = result.minimap_url + bust;
   if (hasOrigin) $('view-origin').src = result.origin_url + bust;
   else $('view-origin').removeAttribute('src');
@@ -2638,7 +2818,10 @@ function show(result) {
     badges.push(s.connected ? ['ok', 'All bases connected'] : ['bad', 'Bases cut off']);
     badges.push(s.unreachable_farms ? ['warn', `${s.unreachable_farms} farm sites unreachable`] : ['ok', 'Every farm site reachable']);
     badges.push(s.buildable >= 0.95 ? ['ok', `${Math.round(s.buildable * 100)}% buildable at bases`] : ['warn', `${Math.round(s.buildable * 100)}% buildable at bases`]);
-    if (s.territory_spread !== null && s.territory_spread !== undefined) {
+    if (s.income_spread !== null && s.income_spread !== undefined) {
+      const inc = Math.round(s.income_spread * 100);
+      badges.push(s.income_spread <= 0.15 ? ['ok', `Income within ${inc}%`] : ['warn', `Income off by ${inc}%`]);
+    } else if (s.territory_spread !== null && s.territory_spread !== undefined) {
       badges.push(s.territory_spread <= 0.15 ? ['ok', `Territory within ${Math.round(s.territory_spread * 100)}%`] : ['warn', `Territory off by ${Math.round(s.territory_spread * 100)}%`]);
     }
     const coreFarms = s.core_farms_per_base || [];
@@ -3447,7 +3630,7 @@ const engineTest = { on: false, starting: false };
 function engineTestUi() {
   const b = $('view3d-test');
   if (!b) return;
-  b.textContent = engineTest.starting ? 'Test starting…' : (engineTest.on ? '\u25A0 End test' : '\u2694 Test');
+  b.textContent = engineTest.starting ? 'Test starting…' : (engineTest.on ? (battle.on ? '\u25A0 End battle' : '\u25A0 End test') : '\u2694 Test');
   b.classList.toggle('on', engineTest.on || engineTest.starting);
   b.classList.toggle('starting', engineTest.starting);
   // Only from a picture that is up: a game started while the engine still opened the map was lost when the plain
@@ -3484,7 +3667,9 @@ function battleBegin(speed) {
   battle.paused = false;
   battle.peak = {};
   battle.silent = 0;
+  engineTestUi();
   $('battle-hud')?.classList.remove('hidden');
+  $('view-3d').classList.add('in-battle');
   $('battle-players').innerHTML = '<span class="muted small">The armies are forming…</span>';
   battleSpeedUi();
   clearInterval(battle.timer);
@@ -3496,6 +3681,7 @@ function battleStop() {
   clearInterval(battle.timer);
   battle.timer = null;
   $('battle-hud')?.classList.add('hidden');
+  $('view-3d').classList.remove('in-battle');
 }
 async function battlePoll() {
   if (!battle.on) return;
@@ -3524,7 +3710,7 @@ async function battlePoll() {
     battle.peak[key] = Math.max(battle.peak[key] || 0, p.objects || 0);
     const out = (battle.peak[key] || 0) > 10 && (p.objects || 0) <= 6 && (p.health || 0) < 50;
     const pct = Math.round(100 * (p.objects || 0) / top);
-    rows.push(`<div class="bp${out ? ' out' : ''}"><span class="bp-name"><i style="background:${BATTLE_COLOURS[i % 8]}"></i>P${i + 1} ${escapeHtml(seat.faction)}</span>`
+    rows.push(`<div class="bp${out ? ' out' : ''}"><span class="bp-name"><i style="background:${BATTLE_COLOURS[i % 8]}"></i>P${i + 1} ${escapeHtml(factionName(seat.faction))}${seat.team >= 0 ? ` <small>team ${seat.team + 1}</small>` : ''}</span>`
       + `<span class="bp-bar"><b style="width:${pct}%;background:${BATTLE_COLOURS[i % 8]}"></b></span>`
       + `<span class="bp-n">${out ? 'defeated' : `${p.objects || 0}`}</span></div>`);
   });
@@ -3543,11 +3729,40 @@ document.querySelectorAll('#battle-hud .bspd').forEach((b) => b.addEventListener
 $('battle-end')?.addEventListener('click', () => { if (engineTest.on) engineTestToggle(); });
 $('battle-start')?.addEventListener('click', () => {
   $('view3d-battle').open = false;
-  engineTestToggle({
-    ai: $('battle-ai').value, factions: $('battle-factions').value,
-    cash: Number($('battle-cash').value), speed: Number($('battle-speed').value),
-  });
+  engineTestToggle({ ...battleOptions(current), speed: Number($('battle-speed').value) });
 });
+$('battle-choose')?.addEventListener('click', () => {
+  $('view3d-battle').open = false;
+  if ($('view-3d').classList.contains('full')) $('view3d-full').click();
+  document.querySelector('.dtab[data-dtab="battles"]').click();
+  $('bt-seats').scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+// Watch battle, from the Battles tab: the 3D view opened, the engine's picture up in it, and then the game. Asked
+// for before the picture is up, it waits for it (battleWaiting, let go of when the engine can't start).
+let battleWaiting = null;
+function battleWatch() {
+  if (!current || engineTest.starting) return;
+  battleWaiting = { id: current.project_id, battle: { ...battleOptions(current), speed: Number($('battle-speed').value) } };
+  engineLive.want = true;
+  localStorage.setItem('engineLive', 'on');
+  document.querySelector('.vtab[data-view="3d"]').click();
+  $('view-3d').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (engineLive.state === 'live' || engineTest.on) battleWaitingGo('live');
+  else toast('Opening the map in the game engine: the battle starts when it is up.');
+}
+function battleWaitingGo(state) {
+  if (!battleWaiting) return;
+  if (battleWaiting.id !== current?.project_id) { battleWaiting = null; return; }
+  if (state === 'unavailable' || state === 'failed') {
+    battleWaiting = null;
+    toast(`The battle can't be watched: ${engineLive.status?.reason || 'the game engine view did not start'}`, true);
+  } else if (state === 'live') {
+    const { battle } = battleWaiting;
+    battleWaiting = null;
+    setTimeout(() => engineTestToggle(battle), 0);
+  }
+}
+$('bt-watch').onclick = battleWatch;
 async function engineTestToggle(battle = null) {
   const h = view3d?.handle;
   if (!h || !current || engineTest.starting || (!engineTest.on && engineLive.state !== 'live')) return;
@@ -3574,7 +3789,7 @@ async function engineTestToggle(battle = null) {
   } else if (res.test) {
     toast(`Test mode: the game runs (${res.players} players, each on its own side). Left click or drag selects units, right click orders them; X stops, Esc lets go.`);
   } else {
-    toast(`Test mode did not start: ${res.reason || res.state || 'unknown error'}`, true);
+    toast(`${battle ? 'The battle' : 'Test mode'} did not start: ${res.reason || res.detail || res.state || 'unknown error'}`, true);
   }
 }
 $('view3d-test')?.addEventListener('click', () => engineTestToggle());
@@ -3605,6 +3820,7 @@ function engineLiveUi(state, detail = '') {
   }
   if (state !== 'live' && !engineTest.starting) engineTestEnded();   // the engine read the map again: the game ended
   engineTestUi();
+  battleWaitingGo(state);
   const b = $('view3d-live');
   if (!b) return;
   const [text, title] = LIVE_TEXT[state] || LIVE_TEXT.off;

@@ -45,13 +45,28 @@ WATERY = re.compile(r'ripple|pylon|pier|dock|boat|ship|fish|raft|lilypad|reed_wa
 # up to nothing on flat ground): a scene holding one goes only where rock or a steep rise stands within BACKED_REACH
 # of it (scene review 2026-12-09: 5 of 7 dwarven samples set them alone on open ground, local/scratch/review/scenes;
 # steps and niches in the second sample, review/scenes2; O-14's lone column). Elsewhere another scene is chosen.
-# Broken walls (BlueMtnWallDamage*) and rubble stay free: a ruin may stand anywhere.
+# Rubble stays free: a ruin may stand anywhere. (Broken walls did too, but they are as hollow behind as the whole ones:
+# seen from the back, a roof on two legs - g72, 2026-12-25.)
 BACKED = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'EreborWall02', 'BlueMtnCol', 'EreborColumn01',
           'BlueMtnCorner2', 'EreborCorner01', 'EreborCorner02', 'BlueMtnNiche', 'EreborNiche01',
-          'BlueMtnStep', 'EreborStep'}
+          'BlueMtnStep', 'EreborStep', 'BlueMtnWallDamage', 'BlueMtnWallDamage2', 'BlueMtnWallDamage3'}
 BACKED_REACH = 150.0
+OPEN_BACK = {'BlueMtnWall01', 'BlueMtnWall03', 'EreborWall01', 'BlueMtnWallDamage', 'BlueMtnWallDamage2',
+             'BlueMtnWallDamage3'}      # carved on their -y side, open on the other: the rock
+#                                     must stand behind them (one by a gully showed its back, a slab in the air: g72)
 DARK_STONE = re.compile(r'^(DolG|MinasMorgul|MMBMM|BaradDur|Morgul)', re.I)    # a dark lord's masonry
 DARK_MASONRY = .3       # how dark the land must be (scenes.darkness) for an evil scene built of it
+# A people's own buildings, and the regions they stand in: a scene holding one goes only where those regions make up
+# HOME_SHARE of the land. A scene's culture is the map it came from, which isn't enough: Dol Guldur's red walls stood in
+# an Ettenmoors marsh (51 of the 56 'other' evil scenes hold them), and Gondor's scenes held Harad watchtowers and
+# hobbit inns (visual survey, 2026-12-24). Rubble, tents and small props travel as they like.
+HOMES = ((re.compile(r'^(DolG|DoGol)', re.I), ('mirkwood', 'mordor')),
+         (re.compile(r'^(HaradBuilding|UmbarHouse)', re.I), ('harad', 'rhun')),
+         (re.compile(r'^(DaleBuilding|DaleFountain)', re.I), ('dale', 'erebor')),
+         (re.compile(r'^(ShireGeneric|ShireHalflingsLeaf|ShireParty)', re.I), ('shire',)),
+         (re.compile(r'^RohanHouse', re.I), ('rohan',)),
+         (re.compile(r'^(LothlorienHouse|LothlorienElronds|ElvenCivilian)', re.I), ('lothlorien', 'mirkwood')))
+HOME_SHARE = .25
 BY_WATER = {'LB_LightHouse', 'LBBoatRepairShack', 'ShireMill'}     # pieces that only stand by water
 FAMOUS_ELSEWHERE = {'ShireGreenDragon'}     # famous places no landmark places either: never from a scene
 BACKED_RISE = 40.0
@@ -176,6 +191,12 @@ def darkness(shares):
     return sum(w * EVIL.get(r, 0) for r, w in shares.items())
 
 
+def at_home(items, shares):
+    """Whether every building in a scene belongs in this land (HOMES)."""
+    return all(sum(shares.get(r, 0.0) for r in regions) >= HOME_SHARE
+               for named, regions in HOMES if any(named.match(it[0]) for it in items))
+
+
 def _kind_weights(shares, civil, has_shore):
     evil = darkness(shares)
     return {'village': .18 * (.3 + civil), 'farmstead': .16 * (.2 + civil), 'dock': .1 * civil if has_shore else 0.0,
@@ -206,7 +227,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
     h, w = t.z.shape
     backdrop = []                   # rock or a steep rise near (BACKED), worked out the first time it's wanted
 
-    def backed(px, py):
+    def backed(px, py, back=None):
         if not backdrop:
             from companion.generation.terrain import CELL, distance_to
             steep = t.slope > .9
@@ -215,6 +236,9 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
             backdrop.append(distance_to(steep) * CELL < BACKED_REACH if steep.any() else np.zeros(t.z.shape, bool))
         if not backdrop[0][t.cell(px, py)]:
             return False
+        if back is not None:
+            bx, by = px + 120 * math.cos(back), py + 120 * math.sin(back)
+            return 0 < bx < ex and 0 < by < ey and float(t.z[t.cell(bx, by)] - t.z[t.cell(px, py)]) >= BACKED_RISE
         (rs, cs), d = t.window(px, py, BACKED_REACH)       # ...and it rises behind: a hillside, not a gully
         return float(t.z[rs, cs][d < BACKED_REACH].max()) - float(t.z[t.cell(px, py)]) >= BACKED_RISE
 
@@ -257,7 +281,7 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
                 continue
             if t.water[r, c] or t.slope[r, c] > .4 or abs(t.z[r, c] - z0) > 22:
                 return None
-            if tpl in BACKED and not backed(px, py):
+            if tpl in BACKED and not backed(px, py, a + turn + math.pi / 2 if tpl in OPEN_BACK else None):
                 return None
             if solid and (blocked[r, c] or t.corridor_dist[r, c] < CORRIDOR_HALF * .9):
                 return None
@@ -280,8 +304,8 @@ def place(m, t, shares, civil, blocked, seed, objectives, places, starts, amount
         culture = _culture(rng, shares)
         # Never the same composition twice on a map while its group has others (a Rohan 1v1 had one catapult-and-
         # ruin battlefield four times: the region holds 3 battlefields, 6 ruins), then the kind's generic ones.
-        options = [o for o in lib.get((kind, culture)) or () if id(o) not in used] or \
-            [o for o in lib.get((kind, 'generic')) or () if id(o) not in used]
+        options = [o for o in lib.get((kind, culture)) or () if id(o) not in used and at_home(o[2], shares)] or \
+            [o for o in lib.get((kind, 'generic')) or () if id(o) not in used and at_home(o[2], shares)]
         if not options:
             continue
         pick = rng.choices(options, weights=[o[0] for o in options])[0]

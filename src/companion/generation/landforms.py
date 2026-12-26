@@ -47,7 +47,7 @@ import numpy as np
 
 from companion.generation.feature_scale import fbm, m
 
-from companion.generation import odds
+from companion.generation import odds, region_odds
 
 FOLD = .92            # = terrain.FOLD: exact copies from Terrain ~85 up (kept equal; terrain imports this module)
 
@@ -147,9 +147,10 @@ def extras(starts, center, extent, seed, fold, start_angle, fair, start_blend, t
     return out
 
 
-def choose(weights, roughness, option, seed, radial=1.0):
+def choose(weights, roughness, option, seed, radial=1.0, dial=50):
     """The map's landform (FORMS) by chance from the region; `radial` scales the shapes built round the middle
-    (a team pattern other than the arcs: its fight isn't round one middle)."""
+    (a team pattern other than the arcs: its fight isn't round one middle). `dial`: how far the region counts
+    (Geography; region_odds)."""
     if option in FORMS:
         return option
     rng = random.Random(seed + 1500)
@@ -158,6 +159,7 @@ def choose(weights, roughness, option, seed, radial=1.0):
                 terraces=.1 + .9 * rough, plateau=.35 + .6 * rough, highground=.5 + .3 * rough,
                 canyon=.12 + .2 * rough, crater=.15, vales=.4 + .4 * rough, dunes=0.0,
                 drumlins=.3 + .2 * (1 - rough), badlands=.02)
+    anywhere = dict(pool)
     for region, share in weights.items():
         for form, factor in REGION_BIAS.get(region, {}).items():
             if form not in REGION_ADD.get(region, {}):
@@ -167,44 +169,20 @@ def choose(weights, roughness, option, seed, radial=1.0):
         # east) are added by those regions alone, never by chance elsewhere.
         for form, extra in REGION_ADD.get(region, {}).items():
             pool[form] += extra * share
+    pool = region_odds.leaned({k: max(v, .02) for k, v in anywhere.items()}, {k: max(v, .02) for k, v in pool.items()}, dial)
     for form in RADIAL:
         pool[form] *= radial
     forms = list(pool)
-    return odds.draw('landform', forms, [max(pool[f], .01) for f in forms], rng)
+    return odds.draw('landform', forms, [max(pool[f], .002) for f in forms], rng)
 
 
-WATER_BIAS = {
-    'fornost': dict(marsh=3.0, pools=1.5, lake=1.4), 'neutral': dict(marsh=1.3),
-    'rohan': dict(braided=2.5),
-    'shire': dict(pools=2.0, lake=1.3), 'lothlorien': dict(pools=1.8, lake=1.5), 'gondor': dict(braided=1.3, lake=1.2),
-    'rhun': dict(lake=9.0, braided=2.0), 'mirkwood': dict(marsh=2.0, pools=1.5, lake=1.3),
-    'dale': dict(lake=4.0, braided=1.5, pools=1.5), 'isengard': dict(lake=.6),
-    'mordor': dict(marsh=.3), 'harad': dict(marsh=.2),
-}
-
-
-# Auto's overall mix of water characters, calibrated so that over the whole
-# board (random spots, Geography 85) each comes up about as often as the
-# others (owner: "each kind ... a fairly equal chance"; tools: scratchpad
-# calibration, recorded in the commit).
-# (Geography 85: the usual rivers and ponds ~28%, braided, pools, marsh and a
-# great lake ~18% each; before: ~71% / 6-10%.)
-WATER_SCALE = dict(auto=1.0, braided=8.64, pools=6.92, marsh=9.74, lake=5.06)
-
-
-def choose_water(weights, water_frequency, seed):
+def choose_water(weights, seed, dial=50):
     """The map's water character when Water is Auto: the usual rivers and
-    ponds ('auto'), or a braided river, scattered pools or marshland -
-    leaning on the region (the Fornost fens, Rohan's braided rivers)."""
-    rng = random.Random(seed + 1650)
-    wf = float(np.clip(water_frequency, 0, 1))
-    pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf, lake=.3 * wf + .05)
-    pool = {k: v * WATER_SCALE.get(k, 1.0) for k, v in pool.items()}
-    for region, share in weights.items():
-        for kind, factor in WATER_BIAS.get(region, {}).items():
-            pool[kind] *= 1 + (factor - 1) * share
-    kinds = list(pool)
-    return odds.draw('water_form', kinds, [max(pool[k], .001) for k in kinds], rng)
+    ponds ('auto'), or a braided river, scattered pools, marshland or a great
+    lake, by the region's own odds (region_odds.WATER) as far as the Geography
+    dial brings them in."""
+    pool = region_odds.water(weights, dial)
+    return odds.draw('water_form', list(pool), list(pool.values()), random.Random(seed + 1650))
 
 
 def terrace(u, steps, riser=.28):
@@ -256,15 +234,23 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         zone = (1 - smoothstep(radius * .9, radius * 1.5, r)) * keep
         return level + (z - level) * (1 - amount * zone)
 
+    def ragged(radius, salt):
+        # A single middle shape's outline: noise as big as the shape itself, or it's a circle (rims strayed 2-4% from one: the
+        # round hill of g354, 2026-12-26). In a great lake's ring it stays tighter, to leave the water its room.
+        amount = .25 if moat else .55
+        return np.clip(1 + amount * fbm(sx, sy, scale=max(260.0, radius * .75), seed=seed + salt, octaves=3), .7, 1.12 if moat else 1.28)
+
     moat_cap = (min(math.dist(s, center) for s in starts) - start_blend * .9 - 30) if moat else 1e9
     if form == 'hill':
         radius = min(ex * rng.uniform(.15, .2) * shrink, moat_cap)
         height = 95 + 80 * rough + rng.uniform(0, 30)
-        wob = 1 + .14 * fbm(sx, sy, scale=600, seed=seed + 1510, octaves=2)
+        wob = ragged(radius, 1510)
         if spots:
             # a smaller hill of a pair or set: a few even terraces on a small round read as stamped rings - so
             # one step or two, on a more ragged, lopsided outline
-            wob = 1 + .26 * fbm(sx, sy, scale=380, seed=seed + 1511, octaves=3)
+            # (the wobble's scale with the hill's: its wall stands at half the radius, and a small one was a clean drum, g433)
+            small = radius < 600
+            wob = np.clip(1 + (.8 if small else .26) * fbm(sx, sy, scale=radius * .7 if small else 380, seed=seed + 1511, octaves=3), .55, 1.6)
         u = np.clip(1 - r / (radius * wob), 0, 1)
         u = smoothstep(0, .75, u)                        # a flat summit over the last quarter
         z = calm(radius)
@@ -278,8 +264,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         radius = ex * rng.uniform(.2, .26) * shrink
         depth = 45 + 45 * rough
         # (the wobble's scale with the bowl's size: at 700 a small one - a pair's, an extra - stayed a circle)
-        wob = 1 + (.18 if spots is None else .26) * fbm(sx, sy, scale=min(700.0, max(220.0, radius * 1.1)), seed=seed + 1520,
-                                                        octaves=2)
+        wob = 1 + .26 * fbm(sx, sy, scale=min(700.0, max(220.0, radius * 1.1)), seed=seed + 1520, octaves=2) if spots \
+            else ragged(radius, 1520)
         bowl = 1 - smoothstep(radius * .35, radius, r * wob)
         # Flatten the bowl floor towards one level so a lake reads as a lake.
         floor = level - depth
@@ -291,7 +277,10 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         reach = min(math.dist(s, p) for s in starts for p in (spots or [center]))
         radius = min(ex * rng.uniform(.17, .24) * shrink, reach * .58, moat_cap / 1.12)
         height = 60 + 60 * rough + rng.uniform(0, 25)
-        wob = 1 + .2 * fbm(sx, sy, scale=520, seed=seed + 1550, octaves=3)
+        # (the wobble's scale with the table's size, as the bowl's)
+        small = radius < 520
+        wob = np.clip(1 + (.8 if small else .2) * fbm(sx, sy, scale=radius * 1.4 if small else 520, seed=seed + 1550, octaves=3), .55, 1.6) \
+            if spots else ragged(radius, 1550)
         z = calm(radius)
         edge = r / (radius * wob)
         table = 1 - smoothstep(.86, 1.0, edge)           # a cliff band at the rim
@@ -322,8 +311,8 @@ def apply(form, z, x, y, sx, sy, starts, center, extent, start_dist, level, roug
         wall = 70 + 60 * rough + rng.uniform(0, 25)
         width = radius * rng.uniform(.13, .2)
         z = calm(radius * 1.15, .75)
-        wob = 1 + (.08 if spots is None else .2) * fbm(sx, sy, scale=min(500.0, max(200.0, radius * .9)), seed=seed + 1580,
-                                                       octaves=2)
+        wob = 1 + .2 * fbm(sx, sy, scale=min(500.0, max(200.0, radius * .9)), seed=seed + 1580, octaves=2) if spots \
+            else ragged(radius, 1580)
         ring = np.exp(-((r - radius * wob) / width) ** 2)
         # A breach facing every base (fair), so each can march in.
         ox, oy = (cx, cy) if near_x is None else (near_x, near_y)     # each crater of a pair or set its own middle
@@ -547,6 +536,10 @@ def set_pieces(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed,
                 # that widens and narrows, a talus skirt round the foot, a top that isn't a table
                 nx_, ny_ = (sx, sy) if look == kind else (x, y)
                 rr = rr * (1 + .22 * fbm(nx_, ny_, scale=max(50.0, size * .45), seed=seed + 1630 + k, octaves=2))
+                # ...and bays and shoulders: the noise alone left a clean round drum now and then (g433, visual survey)
+                lobe, th = random.Random(seed + 1633 + k), np.arctan2(w, u)
+                rr = rr * 1.12 / (1 + sum(lobe.uniform(lo, hi) * np.sin(n_ * th + lobe.uniform(0, math.tau))
+                                          for n_, lo, hi in ((2, .1, .2), (3, .1, .18), (5, .04, .09))))
                 lip = (.55 if look == 'butte' else .65) + .25 * np.clip(
                     fbm(nx_, ny_, scale=110, seed=seed + 1631 + k, octaves=2) + .5, 0, 1)
                 top = .9 + .1 * np.clip(fbm(nx_, ny_, scale=70, seed=seed + 1632 + k, octaves=2) * 2, -1, 1)
@@ -756,6 +749,8 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         depth = (150 + 300 * amount) * (1 + .9 * fbm(nx, ny, scale=900, seed=seed + 5102, octaves=2))
         # its inner edge broken at a shorter scale as well, or it runs parallel
         # to the map's border for long, ruler-straight stretches
+        # ...and it stands back in bays and comes forward in shoulders, or its foot boxes the map in (2026-12-25)
+        depth = depth + 380 * fbm(nx, ny, scale=760.0, seed=seed + 5123, octaves=2)
         field = np.maximum(field, depth - edge + 90 * wob + 70 * fine + 150 * fbm(nx, ny, scale=rng.uniform(420, 600),
                                                                                   seed=seed + 5109, octaves=3))
     if 'spurs' in parts:
@@ -763,15 +758,19 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         length = (.3 + .32 * amount) * R
         width = m(rng.uniform(260, 420)) * (.8 + .4 * amount)
         bend = rng.uniform(-.25, .25)
+        # (its line swings up to about 200 either way: +-60 on a spur of 1,500 was still a ruled bar, 2026-12-26)
+        swing = fbm(nx, ny, scale=1050.0, seed=seed + 5124, octaves=2)
+        girth = fbm(nx, ny, scale=430.0, seed=seed + 5125, octaves=2)
         for g in gaps:
             L_, w_ = length * jit(), width * jit()
             u, v = _local(x, y, center, g + (0 if fair else rng.uniform(-.2, .2)))
             inward = R * 1.05 - u                        # 0 at the rim, growing towards the middle
             t_ = np.clip(inward / max(L_, 1), 0, 1)
-            half = w_ * (1 - .75 * t_ ** 1.5)            # tapering to a point
+            # tapering to a point, with shoulders and necks on the way
+            half = w_ * (1 - .75 * t_ ** 1.5) * np.clip(1 + 1.2 * girth, .55, 1.6)
             # curving a little, all the same way, and wandering on the way
             # (a straight-sided spur reads as drawn; folded noise keeps a fair map fair)
-            off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2)
+            off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2) + 420 * swing
             spur = np.where((inward > -400) & (inward < L_) & (u > 0), half - np.abs(v - off), -1e9)
             # ...and broken at a shorter scale too: the long wobble alone left straight sides ~700 long (natural.py,
             # measured on its own dice per outline, 2026-12-01)
@@ -838,20 +837,22 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         ridge = girth - np.abs(v - bend - 75 * fbm(nx, ny, scale=rng.uniform(420, 620), seed=seed + 5108, octaves=2))
         cuts = rng.choice((2, 3))
         span = R * .95
-        holes = np.zeros(z.shape, bool)
+        hole = np.full(z.shape, 1e9)                    # how far along the ridge from the nearest gap's side
         for k in range(cuts):
             at = -span + 2 * span * (k + .5) / cuts
             wide = m(rng.uniform(180, 280))
             if fair:
-                holes |= np.abs(np.abs(u) - abs(at)) < wide     # the same gaps either side of the middle
+                hole = np.minimum(hole, np.abs(np.abs(u) - abs(at)) - wide)     # the same gaps either side of the middle
             else:
-                holes |= np.abs(u - at - rng.uniform(-200, 200)) < wide
+                hole = np.minimum(hole, np.abs(u - at - rng.uniform(-200, 200)) - wide)
         if vary and random.Random(seed + 8631).random() < .4:
             # Now and then one more gap, anywhere along it (own dice: the shared ones stay as they were).
             er = random.Random(seed + 8632)
             at, wide = er.uniform(-span * .8, span * .8), m(er.uniform(180, 280))
-            holes |= (np.abs(np.abs(u) - abs(at)) < wide) if fair else (np.abs(u - at) < wide)
-        field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
+            hole = np.minimum(hole, (np.abs(np.abs(u) - abs(at)) if fair else np.abs(u - at)) - wide)
+        # The ridge comes to a rough point at each gap: cut across, its ends were ruled lines (2026-12-25).
+        point = 1.3 * thick * np.clip(1 - (hole + 60 * fine) / (1.2 * thick), 0, None) ** 2
+        field = np.maximum(field, np.where(hole < -60, -1e9, ridge + 80 * wob - point))
         pieces.append(('divide', gaps[0]))
 
     # Never on a base's building ground: the AI's base plans put every building within ~500 of the fortress

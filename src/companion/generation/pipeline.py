@@ -20,11 +20,12 @@ import numpy as np
 
 from mapworkshop.mapkit import blank
 
-from companion.biomes import blend, ecology, schematic
+from companion.biomes import blend, ecology, pools, schematic
 from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds, flow, geo_odds,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
 WATER_OPAQUE_DEPTH = 12.0        # stock maps use 3 to 25 (mapkit.properties)
+DEEP_WATER_ALPHA = (.8, .95)
 DEFAULT_CAMERA_HEIGHT = 650.0  # what this install's community maps store (Eastemnet, Trollshaws, Eastfarthing...); stock stores 300
 
 
@@ -116,7 +117,9 @@ COAST_BACK_RING = 1450.0   # ...with three or more sides: a ring of coasts needs
 COAST_BACK = 1300.0     # room behind a coast's bases: 780 of land kept, ~520 of sea (1,150 left the 3-player coast an arc: knobs)
 FARM_GROW = 1.12        # a base short of its farm floor on a map shrunk to its land: this much bigger, made again
 BUILD_NEAR = .85         # the share of the ground round a base that must take a building (the game's own rule)
-GOOD_ENOUGH = 0.15               # after a retry, a map within 15% of equal shares is kept (roadmap fair bar)
+GOOD_ENOUGH = 0.15               # a map within 15% of equal shares is kept (roadmap fair bar)
+EASE = 0.05                      # ...and 5% more for each try that failed (owner 2026-12-25: "change it to be more relaxed on
+                                 # each failure. Map creation time should be kept as efficient as possible"): see _bar
 LAIR_CLEAR = 1050.0          # lairs at least this far from every start (stock median 1,090)
 LAIR_CLEAR_CROWDED = 900.0   # 5-6 players: bases are closer together
 LAIR_CLEAR_PACKED = 780.0    # 7-8 players: stock 8-player maps put lairs 620-940 from a start
@@ -215,6 +218,24 @@ def _channel_runs(line, height_at, level, step=60.0, rise=2.0):
 REFILL_SLACK = 200.0    # a fair-share lair put back within this of where the one lifted off the line stood, if it can
 REFILL_FIT = 400.0      # ...and within this of every copy of its kind the other bases keep (knobs allows 450)
 
+CUT_OFF_TRIES = 6       # more tries for a map whose bases can't reach each other: never handed over as it is while one
+                        # works (Constitution III; stress test 2026-12-24: s250, 1v4 halls, kept after two cut-off tries)
+
+
+def _joined(result):
+    """Can the bases reach each other, on land or by ship from their ports?"""
+    return bool(result.checks.get('by_sea')) or result.checks.get('starts_connected') is not False
+
+
+def _bar(result, failed):
+    """The score at which a map is kept after `failed` tries that weren't. Only fairness (land shares, core farms) eases,
+    .15, .20, .25...: a single way between two enemies, a narrow 1v1 front, a base cut off or without room to build
+    is as much a fault on the last try as on the first. Replayed over the stress test's 4,520 maps (by land share, as they were judged): 16% less time
+    on further tries, 83 -> 59 maps over five minutes, 90 maps kept less even, by .11 on average, none past .29."""
+    flow = result.checks.get('flow') or {}
+    return GOOD_ENOUGH + (0.0 if flow.get('single_ways') or flow.get('narrow_front') else EASE * failed)
+
+
 def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None, lair_requests=None,
              site_requests=None, fairness=60, seed=None, options=None, balance_retry=True, symmetry=None):
     """drawn_polygon: shapely Polygon in the schematic's [0,1] space. teams:
@@ -232,16 +253,20 @@ def generate(drawn_polygon, player_count=4, teams=None, width=None, height=None,
     # Lopsided or unreachable: try again with derived seeds, more times when
     # the user asked for a balanced map, and keep the best attempt.
     tries = (4 if min(sym['terrain'], sym['bases']) >= BALANCED else 1) if balance_retry else 0
-    alt_seed = seed
-    for k in range(tries):
+    alt_seed, sized = seed, result.sized
+    for k in range(tries + (CUT_OFF_TRIES if balance_retry else 0)):
+        if k >= tries and _joined(result):     # the further tries are only for bases still cut off from each other
+            break
         # Clean, or fair within GOOD_ENOUGH (a balance fault only: badness = the spread): keep it, the first try too
         # (owner 2026-12-23). Chasing the last few percent on big sea maps cost up to four full forges (~2 minutes).
-        if score <= GOOD_ENOUGH:
+        # The bar eases with each try that failed (_bar), so the best so far may do after all.
+        if score <= _bar(result, k):
             break
         alt_seed = (alt_seed * 2654435761 + 1) % (2 ** 31)
         _TRY[0] = k + 1
         alt, alt_score = _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests,
-                                        site_requests, sym, alt_seed, options)
+                                        site_requests, sym, alt_seed, options, start=sized)
+        sized = alt.sized
         if alt_score < score:
             result, score = alt, alt_score
     _TRY[0] = 0
@@ -278,7 +303,7 @@ def _fresh_seed(drawn_polygon, options):
         return seed
     for _ in range(12):
         profile = blend.blend(drawn_polygon, seed=seed)
-        form = landforms.choose(profile.weights, profile.height.roughness, 'auto', seed)
+        form = landforms.choose(profile.weights, profile.height.roughness, 'auto', seed, dial=options.geography)
         if form not in _RECENT_FORMS[-2:]:
             break
         seed = random.randrange(2 ** 31)
@@ -325,29 +350,33 @@ def auto_camera(width, height):
 
 
 class _Resize(Exception):
-    """An Auto map's land came out too far from its target: make it again at this size scale."""
-    def __init__(self, scale):
+    """An Auto map's land came out too far from its target: make it again at this size scale. `grown`: because it was
+    too small for its farms or its water, not to fit its land."""
+    def __init__(self, scale, grown=False):
         super().__init__(scale)
-        self.scale = scale
+        self.scale, self.grown = scale, grown
 
 
 def _generate_once(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed,
-                   options):
+                   options, start=(SIZE_TO_LAND, False)):
     """One attempt at a map inside its own odds session: every weighted Auto
     draw goes through generation/odds.py, which applies the session's tilts
     (none yet) and logs the draws into result.odds. An Auto map whose
     playable land is far off its target is made once more at the size that
-    land says (_Resize), from the same seed."""
-    scale, settle = SIZE_TO_LAND, True
+    land says (_Resize), from the same seed. `start`: the size to begin at and whether it was grown to - a further
+    try begins where the last one ended, not at the first guess again."""
+    scale, grown = start
+    settle = not grown
     while True:
         try:
             with odds.session(_tilt_providers(options)) as session:
                 result, score = _attempt(drawn_polygon, player_count, teams, width, height, lair_requests,
-                                         site_requests, sym, seed, options, size_scale=scale, settle=settle)
+                                         site_requests, sym, seed, options, size_scale=scale, settle=settle, grown=grown)
             break
         except _Resize as again:
-            scale, settle = again.scale, False
+            scale, settle, grown = again.scale, False, grown or again.grown
     result.odds = session.log
+    result.sized = (scale, grown)
     return result, score
 
 
@@ -416,7 +445,7 @@ terrain.PROGRESS = _terrain_tick
 
 
 def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, site_requests, sym, seed, options,
-             size_scale=1.0, settle=False):
+             size_scale=1.0, settle=False, grown=False):
     """One attempt at a map, start to finish: region blend, size, bases,
     terrain (surface or underground), economy, lairs and sites, features,
     textures, life, weather and the output files' images. Returns the
@@ -439,7 +468,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     profile = blend.blend(drawn_polygon, seed=seed)
     # The Geography dial: Auto's draws lean on the land around the spot (no dice drawn here).
     odds.add_provider('geography', geo_odds.provider(profile.origin, options.geography))
-    eco = ecology.resolve(profile.weights)
+    eco = pools.vary(ecology.resolve(profile.weights), profile.weights, seed)      # (this map's own woods, plants and rocks)
     # The landform is chosen from the region's own ruggedness, so setting
     # Relief changes how rough the ground is, not which shape the map takes.
     region_rough = profile.height.roughness
@@ -456,7 +485,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     count_scale = 1.0
     # The land against the sea (landmass.py): drawn now, as it sets the room
     # the map needs and where the bases stand. Underground there's no sea.
-    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count)
+    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count, teams=teams,
+                                regions=profile.weights, dial=options.geography)
     if options.map_size == 'auto':
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
@@ -589,9 +619,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                                                   dial=sym['bases'], want=want_team)
         if team_layout in ('camps', 'mixed') and fold > 1:
             fold, mirror = 1, 0.0           # (not turned copies of each other: the land isn't copied between them)
-    ug_layout, ug_hub = None, None
+    ug_layout, ug_hub, ug_plan = None, None, None
     if below:
         # where the delving's bases stand, by chance (underground.base_layout: rows, depths, arcs, keeps)
+        from companion.generation import delve_designs
+        ug_plan = delve_designs.choose(underground.choose_kind(getattr(profile, 'weights', None), seed), player_count, teams,
+                                       (ex, ey), seed, exact=sym['bases'] >= MIRROR, dial=sym['bases']) if options.cave == 'auto' else None
         ug_layout, starts, ug_hub = underground.base_layout(starts, center, min(ex, ey) * underground.start_radius(seed),
                                                             teams, start_angle, (ex, ey), seed, sym['bases'] >= MIRROR)
     # Free-for-all layouts beyond the ring (layouts.py; owner 2026-12-01: "I don't love the idea of using a ring for
@@ -617,6 +650,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             starts = laid
             fold, mirror = 1, 0.0
     got = team_layout if teams else layout_kind
+    if (want_team and teams and not below and got != want_team and land_kind not in ('islands', 'island_chain')
+            and want_team in team_layouts.fits(teams, land_kind)):
+        # A pattern this line-up can take, on a map too small for it: an Auto map grows, before any land is made.
+        again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+        if moves:
+            raise _Resize(again, grown=True)
     if want and not below and got != (want_team if teams else want_ffa):
         # said plainly, never refused (the player's choices are honoured as far as they fit)
         why = ('it is a free-for-all layout and this is a team game' if teams and want_ffa else
@@ -625,8 +664,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                f'it doesn\'t fit {player_count} players' if not teams and want_ffa in ('grid', 'dice', 'stagger', 'free')
                and player_count < (3 if want_ffa == 'free' else 4) else
                "it doesn't fit these teams on this land" if teams else "it doesn't fit this map")
+        used = LAYOUT_WORDS.get(got or 'ring', got)
         warnings.append(f"The {LAYOUT_WORDS.get(want_team or want_ffa, want)} base layout was not used - {why}; "
-                        f"the bases stand in a {LAYOUT_WORDS.get(got or 'ring', got)} layout instead.")
+                        f"the bases stand in {'an' if used[:1] in 'aeiou' else 'a'} {used} layout instead.")
     elif want and below:
         warnings.append('Base layout applies on the surface; an underground map lays its halls out its own way.')
     symmetric = not teams
@@ -670,19 +710,22 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # (0 when mirrored; ~.15 Balanced, ~.5 Natural, 1 Wild).
         mirror_t = terrain.mirror_strength(sym['terrain'])
         delve_free = float(np.clip((terrain.FOLD - mirror_t) / terrain.FOLD, 0, 1)) ** 2
+        if ug_plan is not None:          # the delving drawn whole: its bases stand where the drawing has them
+            starts, ug_layout, ug_hub = [tuple(p) for p in ug_plan.starts], ug_plan.name, None
         t = underground.build(profile, eco, starts, width, height, border, seed,
                               symmetric=symmetric and mirror >= terrain.FOLD and exact_bases,
                               start_angle=start_angle, variant=options.cave, warnings=warnings, free=delve_free,
-                              funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout)
-        eco = underground.palette(eco, getattr(t, 'delving', None))
+                              funnels=flow_kind != 'classic', teams=teams, hub=ug_hub, layout=ug_layout, plan=ug_plan)
+        eco = underground.palette(eco, getattr(t, 'delving', None), seed, getattr(t, 'cave_look', None),
+                                  ore=getattr(t, 'raw', None) is not None)
     else:
         # a team pattern other than the arcs (team_layouts) leans away from the shapes built round the middle; below
         # Balanced the arcs a little too (owner 2026-12-10: team maps all "a central feature")
-        form = landforms.choose(profile.weights, region_rough, options.landform, seed,
+        form = landforms.choose(profile.weights, region_rough, options.landform, seed, dial=options.geography,
                                 radial=(.25 if team_layout not in (None, 'facing') else
                                         .7 if team_layout and sym['bases'] < BALANCED else 1.0))
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
-            landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
+            landforms.choose_water(profile.weights, seed, options.geography)
             if options.water == 'auto' else 'auto')
         if waterform == 'lake' and land_kind in landmass.GREAT_LAKE_CLASH:
             # A great lake sits in the middle: just where the neck (or the
@@ -699,7 +742,32 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             # Auto's own pick: a marsh between islands wades everywhere, and the ships the island map is
             # made for are no use (owner 2026-11-30, Echad Tinuen). The usual rivers and ponds instead.
             waterform = 'auto'
-        t = terrain.build(profile, eco, starts, width, height, border, seed,
+
+        def fits(t):
+            """Give this land up for one of the right size (_Resize), if its size is Auto's to choose."""
+            nonlocal size_scale, settle
+            if options.map_size != 'auto' or width_given:
+                return
+            if size_scale < 1.0 and _water_short(t, options.water, land_kind):
+                # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
+                # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
+                again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
+                if moves:
+                    raise _Resize(again, grown=True)
+                size_scale, settle = again, False
+            if settle:
+                # Sized by its land: the first guess put right once by the land this map actually has (its water,
+                # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
+                ratio = playable_land(t) / (land_target(player_count) * player_count)
+                if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
+                    again, moves = resized(size_scale * min(1.5, max(.6, ratio ** -.5)))
+                    if moves:
+                        raise _Resize(again)
+                    size_scale = again
+                settle = False
+        # Asked as soon as the land and water lie, 40% of the way through: over half of all first lands are given up
+        # here, and what is left to do hardly changes the ground there is (80 maps, 2026-12-25: 8 in 10 within 2.3%).
+        t = terrain.build(profile, eco, starts, width, height, border, seed, check=fits,
                           symmetry=fold, start_angle=start_angle, warnings=warnings, exact_bases=exact_bases,
                           landform=form, mirror=mirror, waterform=waterform,
                           relief_scale=RELIEF_SCALE.get(options.relief, 1.0), river_choice=options.water,
@@ -709,22 +777,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                           funnels=flow_kind != 'classic', loose=sym['terrain'] < 50, dial=sym['terrain'],
                           links=layout_open, blocked=layout_blocked,
                           front=flow_kind if flow_kind not in ('classic', 'natural') else None)
-        if options.map_size == 'auto' and not width_given and size_scale < 1.0 and _water_short(t, options.water, land_kind):
-            # The water the player asked for didn't fit on the map sized by its land (a great lake or pools need
-            # room clear of the bases): a step bigger and made again, up to the old size - the ask wins.
-            again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
-            if moves:
-                raise _Resize(again)
-            size_scale, settle = again, False
-        if settle and options.map_size == 'auto' and not width_given:
-            # Sized by its land: the first guess put right once by the land this map actually has (its water,
-            # frame, rock and cliffs), so a sea map is larger and a dry one smaller for the same players.
-            ratio = playable_land(t) / (land_target(player_count) * player_count)
-            if not LAND_BAND[0] <= ratio <= LAND_BAND[1]:
-                again, moves = resized(size_scale * min(1.5, max(.6, ratio ** -.5)))
-                if moves:
-                    raise _Resize(again)
-                size_scale = again
+        fits(t)            # (the water once more, on the finished land)
 
     surface_falls, fall_areas, fall_streams = [], [], []
     if not below:
@@ -735,9 +788,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             fall_areas, fall_streams = falls_mod.carve(t, surface_falls)
             t.refresh()
 
+    from companion.generation import mountain_hold
     if not below:
         # A dwarf hall in a mountain of its own, open to the land (mountain_hold.py): underground on a surface map
-        from companion.generation import mountain_hold
         t.no_rock = options.rock == 'none'
         mountain_hold.plan(t, starts, teams, profile.weights, seed, fair=min(sym['terrain'], sym['sites']) >= BALANCED,
                            mirrored=fold > 1 and mirror >= terrain.FOLD, want=options.signature)
@@ -766,9 +819,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             and not width_given and size_scale < 1.0):
         # Sized by its land and a base came out short of its farms (a 4v4 coast: 4 of 6): the map grows a step and
         # is made again, up to its old size - a smaller map never costs a base its farm floor.
-        again, moves = resized(min(1.0, size_scale * FARM_GROW), grow=True)
+        # One step, then straight to the old size: a map that was still short went up by 1.12 at a time, all its land made
+        # again at each (g3462: 591, 742, 831, 930, 1000 - 19 of its 36 minutes, 2026-12-25).
+        again, moves = resized(1.0 if grown else min(1.0, size_scale * FARM_GROW), grow=True)
         if moves:
-            raise _Resize(again)
+            raise _Resize(again, grown=True)
         size_scale = again
     if min(per_base) < farm_min and not island_outposts:
         warnings.append(f'Only {min(per_base)} farm sites fit at a base (you asked for at least {farm_min}) - a larger '
@@ -794,17 +849,25 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Objectives: lairs and capturable sites, on usable ground only --------------------------
     farm_points = [(x, y) for x, y, _ in farms]
 
+    walked = capturable_sites.walked(t, starts, ships=land_kind in ISLAND_OUTPOST_KINDS)
+
     def accept(x, y):
         if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):
             return False                       # a turned copy off the map (stress 2000: 5 crashes on an empty window)
         r, c = t.cell(x, y)
         if t.water[r, c] or t.water_dist[r, c] < 90 or t.corridor_dist[r, c] < 100:
             return False
+        if walked is not None and not walked[r, c]:
+            return False                       # land no army can walk to (a signal fire past an uncrossable river)
         rock = getattr(t, 'rock', None)
-        near = 15 if getattr(t, 'masonry', None) else 9          # (a dwarf hall's wall pieces stand out from the rock)
+        # (a dwarf hall's wall pieces stand up to 100 out from the rock: at 150 an outpost was pressed into a pier's
+        # corner - g428, 2026-12-26)
+        near = 20 if getattr(t, 'masonry', None) else 9
         if rock is not None and rock[max(0, r - near):r + near + 1, max(0, c - near):c + near + 1].any():
             return False
         if any(math.hypot(x - fx, y - fy) < economy.PAD_CLEAR + 60 for fx, fy in farm_points):
+            return False
+        if mountain_hold.in_gateway(t, x, y):
             return False
         (rs, cs), d = t.window(x, y, 110)
         under = t.z[rs, cs][d < 110]
@@ -846,7 +909,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not mirrored_lairs:
         # Fair dial: the same kinds of lair for every base (fair_placement.even_kinds).
         before_even = dict(lair_counts)
-        lair_counts = fair_placement.even_kinds(lair_counts, typed, player_count, sym['lairs'], seed + 6950, teams)
+        lair_counts = fair_placement.even_kinds(lair_counts, typed, player_count, sym['lairs'], seed + 6950, teams,
+                                                most=options.max_lairs)
         evened = lair_counts != before_even
     # Now and then a nest of lairs, by chance (lairs.clusters): its extra
     # lairs come out of the map's count. Not when the player typed counts.
@@ -868,7 +932,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # the rest squeezed in off the mirror.
         placed_lairs, lair_fairness, left_out = lairs.place_lairs_mirrored(
             m, starts, center, frames, share, lair_counts, width, height, border, seed=seed, accept=accept,
-            clear_from_starts=lair_clear, local_band=1500, exact=bool(typed))
+            clear_from_starts=lair_clear, local_band=1500, exact=bool(typed), most=None if typed else options.max_lairs)
     elif layout_kind != 'ring' and sym['lairs'] >= BALANCED and player_count > 1:
         # A free-for-all pattern (layouts.py): each base its own share of the lairs, on its own ground (the fair
         # placer's wedges round the middle don't fit a grid or a dice: a warg lair 1,050 from one base, 1,595 from
@@ -883,7 +947,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     break
                 more, _ = lairs.place_lairs_fair_retrying(
                     m, [starts[i]], mine, width, height, border, seed=seed + 59 * i, fairness=100,
-                    clear_from_starts=lair_clear, local_band=band,
+                    clear_from_starts=lair_clear, local_band=band, others=[(q[1], q[2]) for q in placed_lairs],
                     accept=lambda x, y, _i=i, _have=[(q[1], q[2]) for q in placed_lairs]: accept(x, y) and min(
                         range(player_count), key=lambda j: math.dist((x, y), starts[j])) == _i
                     and all(math.dist((x, y), h) > 400 for h in _have))           # never on a lair already placed
@@ -921,7 +985,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             more, _ = lairs.place_lairs_fair_retrying(
                 m, starts, spare, width, height, border, seed=seed + 61, fairness=sym['lairs'],
                 accept=lambda x, y: accept(x, y) and all(math.dist((x, y), h) > 400 for h in have),
-                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of)
+                clear_from_starts=lair_clear, local_band=max(lair_band, 2300), groups=team_of, others=have)
             placed_lairs = placed_lairs + list(more)
     else:
         placed_lairs, lair_fairness = lairs.place_lairs_fair_retrying(
@@ -1003,6 +1067,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # and bars).
     sea_spots = [] if below else landmass.shore_spots(t)
     shore = [] if below else (lake_spots + sea_spots if asked_ports else terrain.useful_ports(t, lake_spots + sea_spots, starts))
+    shore = terrain.open_landings(t, shore)
     # Ports are rolled at random only where there's a real lake (tarns at the
     # end of a stream are too small); an explicit request may use any shore.
     big_water = any(lk['radius'] >= 250 or lk.get('moat') for lk in getattr(t, 'lakes', []) or []) \
@@ -1150,7 +1215,6 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # hand a base's outpost to its neighbour where its own ground had no room (inspect1.png: base 0 had
         # none, base 3 two); a base short of its share looks further out on its own, never takes another's.
         from collections import Counter
-        from mapworkshop.mapkit.sites import FLAG
 
         def nearest(x, y):
             return min(range(player_count), key=lambda j: math.dist((x, y), starts[j]))
@@ -1170,14 +1234,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 short_s[k] -= 1
                 moved.append(site)
         if moved:
-            gone = [(x, y) for _, x, y, *_ in moved]
-            objs = m.objects()
-            drop = set()
-            for idx, o in enumerate(objs):
-                for gx, gy in gone:
-                    if (o['template'] in want and math.dist((o['x'], o['y']), (gx, gy)) < 2) or                                 (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260):
-                        drop.add(idx)
-            m.set_objects([o for idx, o in enumerate(objs) if idx not in drop])
+            m.set_objects(capturable_sites.without_sites(m.objects(), [site[:3] for site in moved]))
             placed_sites = [s_ for s_ in placed_sites if s_ not in moved]
         placed_sites = [(k, x, y, nearest(x, y)) for k, x, y, *_ in placed_sites]
         for i in range(player_count):
@@ -1221,10 +1278,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 if not more:
                     continue
                 gx, gy = own[i]
-                objs = m.objects()
-                m.set_objects([o for o in objs if not (
-                    (o['template'] == kind and math.dist((o['x'], o['y']), (gx, gy)) < 2)
-                    or (o['template'] == FLAG and math.dist((o['x'], o['y']), (gx, gy)) < 260))])
+                m.set_objects(capturable_sites.without_sites(m.objects(), [(kind, gx, gy)]))
                 placed_sites = [s_ for s_ in placed_sites if not (s_[0] == kind and s_[1] == gx and s_[2] == gy)]
                 placed_sites = placed_sites + [(k, x, y, i) for k, x, y, *_ in more]
     if island_outposts:
@@ -1243,6 +1297,9 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         lair_kinds = [k for k, *_ in placed_lairs] or ['WargLair']
         lair_one = prng.choice(lair_kinds)
         for ix, iy, ir, what in islets:
+            ix, iy = capturable_sites.dry_spot(t, ix, iy, ir)
+            if ix is None:
+                continue                        # the islet never rose above the sea: no signal fire out on open water
             near = min(range(len(starts)), key=lambda j: math.dist((ix, iy), starts[j]))
             if what == 'expansion':
                 t.flatten_pad(ix, iy, ir * .55, ir * .8)               # room for a fortress and its first buildings
@@ -1255,6 +1312,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                     placed_lairs = placed_lairs + [(kind, lx, ly, near)]
             else:
                 kind = site_one if fair_islets else prng.choices(kinds, weights=weights)[0]
+                if any(math.dist((ix, iy), (x, y)) < 1.5 * ir for _, x, y, *_ in placed_sites):
+                    continue                    # a site already took this islet: two would stand wall to wall
                 neutral_site(m, kind, ix, iy, angle=math.atan2(starts[near][1] - iy, starts[near][0] - ix))
                 placed_sites = placed_sites + [(kind, ix, iy, near)]
     # Special areas (generation/special_areas.py, roadmap 0.9.8-1): a signal fire to the high ground near it (below
@@ -1263,7 +1322,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     if not below and placed_sites:
         from companion.generation import special_areas
         placed_sites, special_report = special_areas.place(m, t, placed_sites, starts, accept, seed,
-                                                           move=sym['sites'] < BALANCED)
+                                                           move=sym['sites'] < BALANCED, lairs=placed_lairs)
     # Help for the smaller side (owner 2026-11-29: "It's okay for an unbalanced team to get less land,
     # even a lot less land, if we give them benefits like outposts"): on uneven teams, Some gives
     # every base of the smaller side(s) an Outpost on its own ground, Lots two, and a ruined tower to
@@ -1275,20 +1334,33 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             if size == min(teams):
                 small += list(range(k, k + size))
             k += size
-        placed_sites = placed_sites + capturable_sites.side_outposts(
-            m, t, starts, small, 1 if help_level == 'some' else 2, width, height, border, accept,
-            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6980)
+        # The towers first: each has only its own pass to stand by, an Outpost the whole of its base's ground.
         pocket_here = None if below else (t.form or {}).get('pocket')
         if help_level == 'lots' and pocket_here:
-            placed_sites = placed_sites + capturable_sites.pass_towers(
+            towers = capturable_sites.pass_towers(
                 m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
+            placed_sites = placed_sites + towers
+            doors = len(pocket_here.get('passes_at') or ())
+            if len(towers) < doors:
+                warnings.append(f"Only {len(towers)} of the {doors} passes to the smaller side's ground had room for a "
+                                'ruined tower beside it.')
             capturable_sites.pass_barricades(m, t, pocket_here, seed)    # (round 2: cover beside each pass)
+        each = 1 if help_level == 'some' else 2
+        given = capturable_sites.side_outposts(
+            m, t, starts, small, each, width, height, border, accept,
+            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6980, rough=ROUGH)
+        placed_sites = placed_sites + given
+        if len(given) < each * len(small):
+            warnings.append(f"Placed {len(given)} of the smaller side's {each * len(small)} extra Outposts - there was no more "
+                            f'open ground on its side. A larger map size makes room.')
     if below and getattr(t, 'expansion', None):
         # An expansion cavern with nothing in it gets an Outpost to take (owner 2026-12-10: "more areas that players
         # and teams can 'conquest' and build in to make taking areas of the map valuable")
         placed_sites = placed_sites + capturable_sites.cavern_outposts(
             m, t, t.expansion, width, height, border, accept,
-            held=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6990)
+            held=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6990,
+            sides=None if sym['sites'] < MIRROR or (teams and len(set(teams)) > 1)
+            else [k for k, size in enumerate(teams or [1] * player_count) for _ in range(size)])
     if not below and getattr(t, 'sea', None) is not None and t.sea.any():
         placed_sites = placed_sites + landmass.ensure_ports(m, t, starts, teams, placed_sites, farms, lair_points,
                                                             symmetric=copies_ok and sym['sites'] >= MIRROR, center=center,
@@ -1335,6 +1407,20 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     worn = [(x, y, 270.0) for x, y in starts] + [(x, y, 85.0) for _, x, y, *_ in placed_lairs + placed_sites]
     if not below:
         objectives += mountain_hold.circles(t)          # (no hamlet or ruin on its slopes; the woods come later)
+
+    # The places the map is remembered by (signatures.py). By chance they take the room the villages and scenes leave;
+    # asked for (More), they choose first: a full Moria map, 1.2% of it free by then, had none (settings check, 2026-12-25).
+    def sign_places(shares, fields):
+        from companion.generation import signatures
+        return signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
+                                amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
+                                want=options.signature, fields=fields)
+    signs_first = options.signature == 'more' and not below
+    signs = sign_places(features.plan_counts(profile.weights, 1.0)[1], None) if signs_first else []
+    objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+    if signs_first and not signs:
+        warnings.append('No signature place found room on this map, though you asked for more of them. A larger map size '
+                        'or fewer lairs and sites leaves more open ground.')
     hard, soft = vegetation.masks(t, farms, objectives, builds=True)
     field_mask = np.zeros(t.z.shape, bool)
     area_factor = (width * height) / (500.0 * 500.0)
@@ -1358,7 +1444,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         feature_report['frame'] = getattr(t, 'frame_kind', None)
         feature_report['barriers'] = len(layout_blocked) if options.rock != 'none' else 0
         # The central landmark is a monument: the Ruins slider at 0 means none.
-        mark = features.landmark(m, t, shares, hard.copy(), seed, objectives) if options.ruins > 0 else None
+        mark = features.landmark(m, t, shares, hard | field_mask, seed, objectives) if options.ruins > 0 else None
         feature_report['landmark'] = 1 if mark else 0
         if features.pass_ruins(m, t, shares, hard.copy(), seed):
             feature_report['pass_ruins'] = 1
@@ -1378,12 +1464,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if t.hold:
             feature_report['hold'] = sum(mountain_hold.furnish(m, t, seed).values())
 
-        # The place the map is remembered by (signatures.py); before the scenes' leftovers and the woods
-        from companion.generation import signatures
-        signs = signatures.place(m, t, shares, objectives + [(x, y, 700.0) for x, y in starts], farms, seed,
-                                 amount=1.0 if options.settlements + options.ruins > 0 else 0.0,
-                                 want=options.signature)
-        objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        # (before the scenes' leftovers and the woods)
+        if not signs_first:
+            signs = sign_places(shares, field_mask)
+            objectives += [(x, y, r + 20) for _, _, x, y, r in signs]
+        t.signature_places = [(x, y, r) for _, _, x, y, r in signs]
+        t.signature_places += [(x, y, 110.0) for k, x, y in places if k == 'monument']   # (a track ran through a ring of urns, g1348)
         if signs:
             feature_report['signature'] = [(name, words, round(x), round(y)) for name, words, x, y, _ in signs]
 
@@ -1485,7 +1571,12 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         # of their 64 maps' areas) or the near-still pond (.001). The sea keeps the moat's slow drift.
         sea = getattr(t, 'sea', None)
         has_sea = sea is not None and bool(np.asarray(sea).any())
-        blank.water_plane(m, 'Water', L, uv_speed=.035, shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D')
+        # Underground the game's own cave water: the pond's, mirroring a cave's dark roof, read as slabs of grey stone
+        # (engine pictures, 2026-12-24); this one is a murky green
+        # (but an ice cave's is clear: on blue stone the green lay like puddles of mud, g98 2026-12-25).
+        from companion.generation import cave_looks
+        still = cave_looks.WATER.get(getattr(t, 'cave_look', None), 'Wtr_MoatCave.W3D') if below else 'Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D'
+        blank.water_plane(m, 'Water', L, uv_speed=.035, shader=still)
         if fall_areas:
             # the falls' streams and tarns: water areas of their own, at the lips' heights (falls.py)
             from mapworkshop.formats.water import standing_water
@@ -1493,7 +1584,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             rows = [dict(id=1, name='Water', layer='Water', uv_speed=.035, additive=0, bump_texture='WaterRippleBump.tga',
                          sky_texture='SkyEnv.tga', points=[(-300, -300), (main[0] + 300, -300), (main[0] + 300, main[1] + 300),
                                                            (-300, main[1] + 300)], water_height=L,
-                         shader='Wtr_Moat.W3D' if has_sea else 'wtr_Riv_pond.W3D', depth_colors='LUTDepthTint.tga')]
+                         shader=still, depth_colors='LUTDepthTint.tga')]
             for k, (name, points, area_h) in enumerate(fall_areas):
                 rows.append(dict(id=k + 2, name=name, layer='Water', uv_speed=.03, additive=0, bump_texture='WaterRippleBump.tga',
                                  sky_texture='SkyEnv.tga', points=[tuple(map(float, p)) for p in points], water_height=int(area_h),
@@ -1505,6 +1596,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         from mapworkshop.formats import sections
         env = sections.read(m, 'EnvironmentData')
         env['water_max_alpha_depth'] = WATER_OPAQUE_DEPTH
+        # ...and even deep water lets a little of its bed through, some waters clearer than others (EA: median .87, p10 .67)
+        env['deep_water_alpha'] = round(random.Random(seed + 7741).uniform(*DEEP_WATER_ALPHA), 2)
         sections.write(m, 'EnvironmentData', env)
 
         def height_at(px, py):
@@ -1524,13 +1617,16 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
                 pass
         if surface_falls:
             feature_report['falls'] = falls_mod.place(m, t, surface_falls, seed)
-        ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = No\nEnd\n'
+        # The water mirrors the sky and the shores: at High graphics the game blends it up to 80% towards its reflection,
+        # and with none it blends towards black - off from the first version until 2026-12-24 (owner: "the water look just
+        # really plain"), with a sky set over every map for it to mirror. On in 30 of EA's 32 multiplayer maps with water.
+        ini += f'WaterTransparency\n  ReflectionPlaneZ = {L}\n  ReflectionOn = Yes\nEnd\n'
     camera = float(options.camera_height or auto_camera(width, height))
     blank.set_world(m, cameraMaxHeight=camera)
     if below:
         low, high = underground.camera_ground(getattr(t, 'top_lift', 0.0))
         blank.set_world(m, cameraGroundMinHeight=low, cameraGroundMaxHeight=high)
-        ini += underground.lighting(m, getattr(t, 'delving', None))
+        ini += underground.lighting(m, getattr(t, 'delving', None), getattr(t, 'cave_look', None))
         if options.cave_rules:
             from companion.generation import cave_rules
             ini += cave_rules.text()       # the map's own map.ini: nothing outside this map changes
@@ -1538,18 +1634,24 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         ambience.cave_bed(m, t, 'AmbStream_MoriaWaterChamber' if t.variant == 'lake' else 'AmbStream_MinesOfMoria')
         mood = 'underground'
     else:
-        mood = atmosphere.choose(profile.weights, options.atmosphere, seed)
+        white = [i for i, name in enumerate(eco.textures) if 'snow' in (name or '').lower()]
+        mood = atmosphere.choose(profile.weights, options.atmosphere, seed,
+                                 snowy=bool(white) and float(np.isin(labels, white).mean()) >= atmosphere.SNOWY)
         ini += atmosphere.apply(m, t, mood)
         veg['ambience'] = ambience.populate(m, t, profile.weights, forest, places, mood, seed)
+    atmosphere.full_light(m)
     # Nothing snow-capped stands where the ground has no snow (asset_rules.SNOW_TWINS): after every placer, scenes included.
     from companion.biomes import asset_rules
+    from companion.generation import finish
     objs = m.objects()                    # read once for both (roadmap P1.C2)
     feature_report['thawed'] = asset_rules.thaw(m, t, labels, eco.textures, seed, weather=mood, objs=objs)
-    if feature_report['thawed']:
+    feature_report['frosted'] = asset_rules.frost(t, labels, eco.textures, objs)
+    feature_report['stone_matched'] = 0 if below else asset_rules.match_cliff(
+        t, labels, eco.textures, eco.textures[eco.role_index['cliff']], objs, finish.WILD_ROCKS.match)
+    if feature_report['thawed'] or feature_report['frosted'] or feature_report['stone_matched']:
         m.set_objects(objs)
         objs = m.objects()                # as written (a swapped twin's scale as the map stores it)
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.
-    from companion.generation import finish
     objs, feature_report['paths_cleared'] = finish.clear_paths(t, objs)
     feature_report['flags_turned'] = finish.open_flags(t, objs, starts)
     feature_report['rocks_seated'] = finish.seat_rocks(
@@ -1600,6 +1702,21 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
         if narrow < NARROW_1V1:
             score += .3 + .7 * (1 - narrow / NARROW_1V1)
             checks['flow']['narrow_front'] = round(narrow)
+    # Two enemies who meet through one way only (flowmeasure.single_way, "Flow is critical"): a fault on any map, above
+    # ground or below, so it is tried again and the try with the fewest kept. About 3 maps in 100, half of them
+    # underground (stress test, 2026-12-24); until then it was measured here and never acted on.
+    # (A lone player's pocket keeps its one wide door, by design - terrain._second_ways has the same rule: counted, a
+    # 5 v 1 failed all five tries on what each was built to have, 2026-12-25.)
+    from companion.generation import flowmeasure
+    team = () if below else ((t.form or {}).get('pocket') or {}).get('team') or ()
+    lone = set(team) if len(team) == 1 else set()
+    if below:
+        from companion.generation import delve_plan
+        lone = delve_plan.lone_bases(teams)
+    single = sum(flowmeasure.single_way(pr) and not (set(pr.get('pair') or ()) & lone) for pr in checks['flow'].get('pairs') or ())
+    if single:
+        score += .2 * min(single, 4)
+        checks['flow']['single_ways'] = single
 
     image = schematic.render_with_selection(drawn_polygon, profile)
     kind_of_route = 'road' if road_report.get('road_segments') else ('trail' if road_report.get('trail_segments') else None)
@@ -1747,11 +1864,7 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     territory balance. Returns (report, badness) - badness 0 is a clean map."""
     badness = 0.0
     report = {}
-    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
-    if getattr(t, 'rock', None) is not None:
-        walk &= ~t.rock                   # the impassable rock is flagged so in the map (texturing._commit)
-    if getattr(t, 'deck', None) is not None:
-        walk |= t.deck                    # crossed on the bridge (underground.seat_bridges)
+    walk = texturing.army_ground(t)
     from companion.generation.fastflood import flood
     reached = flood(walk, [t.cell(*starts[0])])
     connected = all(reached[t.cell(x, y)] for x, y in starts)
@@ -1763,6 +1876,7 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
         # can walk to a port of its own to build transport ships (owner's rule).
         def has_port(x, y):
             land = reached if reached[t.cell(x, y)] else flood(walk, [t.cell(x, y)])
+            land = texturing._around(land, 3) > 0                    # (a port's middle may lie beside a steep bank)
             return any(land[t.cell(px, py)] and math.dist((px, py), (x, y)) < 2600 for px, py in ports)
         by_sea = all(has_port(x, y) for x, y in starts)
     report['by_sea'] = by_sea
@@ -1797,29 +1911,29 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
     per_head = bool(teams) and len(teams) >= 3 and len(set(teams)) > 1
     if (not teams or even_teams or per_head) and player_count > 1:
         try:
-            from mapworkshop.mapkit.checks import strategy
-            analysis, *_ = strategy.analyse(m)
-            shares = [p['territory_share'] for p in analysis['players']]
+            # Judged by what the land earns, not how much of it there is (fairness.py; owner 2026-12-25: "our balance
+            # metrics do more than just measure farm count and landmass"): the opening's farms, and the whole game's.
+            from companion.generation import fairness
+            worth = fairness.bases(m, starts, [k for k, size in enumerate(teams) for _ in range(size)] if teams else None)
+            shares = [w['land'] for w in worth]
             if even_teams:
                 # Teams are consecutive blocks of starts: each team's share against an equal one.
                 k = teams[0]
                 shares = [sum(shares[t * k:(t + 1) * k]) for t in range(len(teams))]
+            ideal = 1.0 / len(shares)
+            report['territory_spread'] = round(max(abs(s - ideal) for s in shares) / ideal, 3)   # shown, not judged
+            report['rush_distance'] = [w['nearest'] for w in worth]
+            report['income'] = worth
+            sides_worth = [fairness.by_side(worth, teams, key) for key in ('opening', 'whole')]
             if per_head:
-                blocks, k = [], 0
-                for size in teams:
-                    blocks.append(sum(shares[k:k + size]))
-                    k += size
                 # Only a side well short of its land counts (owner 2026-12-02: 'it's not all about territory ...
                 # having choke points is worth a lot'): a smaller but defensible share can play as well; under
                 # ~70% of the per-head share is a fault, scaled so it is retried like any other.
-                short = max(1 - b_ / (size / player_count) for b_, size in zip(blocks, teams))
+                short = max(1 - min(v) / max(1e-6, sum(v) / len(v)) for v in sides_worth)
                 spread = max(0.0, short - .30) / .30 * (BALANCED_TOLERANCE + .01) + (BALANCED_TOLERANCE if short > .30 else 0.0)
             else:
-                ideal = 1.0 / len(shares)
-                spread = max(abs(s - ideal) for s in shares) / ideal
-            report['territory_spread'] = round(spread, 3)
-            rush = [p.get('nearest_opponent') for p in analysis['players']]
-            report['rush_distance'] = rush
+                spread = max(fairness.spread(v) for v in sides_worth)
+            report['income_spread'] = round(spread, 3)
             # An uneven share is only a fault when a balanced map was asked for:
             # low terrain or fortress symmetry is meant to be uneven. Balanced maps
             # no longer copy the land between shares, so the bar is tighter: a
@@ -1827,8 +1941,8 @@ def _checks(m, t, starts, farms, teams, player_count, warnings, balanced=True, p
             if balanced and spread > BALANCED_TOLERANCE:
                 badness += spread
             if spread > TERRITORY_IMBALANCE_TOLERANCE and balanced:
-                warnings.append(f'Walkable territory is up to {round(spread * 100)}% off an equal share for some '
-                                f'starts.')
+                warnings.append(f'The land around some bases earns up to {round(spread * 100)}% more or less than '
+                                f'the average.')
         except Exception:
             pass
     return report, badness

@@ -216,11 +216,7 @@ def plan_more(t, starts, center, symmetric, seed, chosen, minimum=6, avoid=()):
     # Only ground the base can walk to (the pipeline's own reachability rule).
     from companion.generation import texturing
     from companion.generation.fastflood import flood
-    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
-    if getattr(t, 'rock', None) is not None:
-        walk &= ~t.rock
-    if getattr(t, 'deck', None) is not None:
-        walk |= t.deck
+    walk = texturing.army_ground(t)
     reach = [flood(walk, [t.cell(*s)]) for s in starts]
     frames = [math.atan2(center[1] - sy, center[0] - sx) for sx, sy in starts]
     added = []
@@ -330,11 +326,7 @@ def plan_field(t, starts, center, symmetric, seed, chosen, avoid=()):
     from companion.generation import texturing
     from companion.generation.fastflood import flood
     rng = random.Random(seed + 513)
-    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
-    if getattr(t, 'rock', None) is not None:
-        walk &= ~t.rock
-    if getattr(t, 'deck', None) is not None:
-        walk |= t.deck
+    walk = texturing.army_ground(t)
     reach_any = flood(walk, [t.cell(*s) for s in starts])
     # Crowded maps: most ground lies within FIELD_FROM of some base, so begin just past half the way to the
     # nearest other base (1,000 at least).

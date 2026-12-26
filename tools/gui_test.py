@@ -791,6 +791,26 @@ def main():
             check('Test and AI battle wait until the engine picture is up',
                   page.evaluate('() => { engineTestUi(); return document.getElementById("battle-start").disabled'
                                 ' && document.getElementById("view3d-test").disabled; }'))
+            # The Battles tab: a faction and a team for each start, then watched or reported on.
+            page.click('.dtab[data-dtab="battles"]')
+            page.wait_for_selector('.bt-seat', timeout=60000)
+            seats = page.locator('.bt-seat').count()
+            check('the Battles tab has a faction and a team for each start',
+                  seats == page.evaluate('() => current._battles.teams.length') and seats >= 2, str(seats))
+            for i in range(seats):
+                page.select_option(f'[data-bt-side="{i}"]', '1')
+            check('everyone on one team: no battle, and it says why', page.is_disabled('#bt-watch') and page.is_disabled('#bd-start')
+                  and 'one team' in page.text_content('#bd-note'))
+            page.select_option('[data-bt-side="0"]', '2')
+            page.select_option('[data-bt-pick="0"]', 'Dwarves')
+            sent = page.evaluate('() => battleOptions(current)')
+            check('the factions and teams picked are what a battle is asked for',
+                  sent['picks'] == ['Dwarves'] + ['auto'] * (seats - 1) and sent['sides'] == [2] + [1] * (seats - 1)
+                  and sent['ai'] == 'brutal' and not page.is_disabled('#bt-watch'), str(sent))
+            page.click('#bt-reset')
+            check("Reset puts the map's own teams back", page.evaluate(
+                '() => JSON.stringify(battleOptions(current).sides) === JSON.stringify(current._battles.teams)'))
+            page.click('.dtab[data-dtab="balance"]')
             page.click('button.vtab[data-view="preview"]')
             check('back on the Plan tab the 3D view stops drawing', page.is_visible('#view-preview')
                   and not page.is_visible('#view-3d'))

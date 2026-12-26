@@ -97,28 +97,8 @@ def gaussian(a, sigma):
     offsets = np.arange(-radius, radius + 1)
     weights = np.exp(-.5 * (offsets / sigma) ** 2)
     weights /= weights.sum()
-    result = a.astype(float)
-    from companion.generation.fastnoise import blocks
-    for axis in (0, 1):
-        pad = [(0, 0), (0, 0)]
-        pad[axis] = (radius, radius)
-        padded = np.pad(result, pad, mode='edge')
-        out = np.zeros_like(result)
-
-        def run(span, axis=axis, padded=padded, out=out):
-            # One block of rows (for the blur across) or of columns (for the
-            # blur down): the same sums, in the same order, on fewer cells.
-            a_, b_ = span
-            for i, wgt in enumerate(weights):
-                sl = [slice(None), slice(None)]
-                sl[axis] = slice(i, i + result.shape[axis])
-                sl[1 - axis] = slice(a_, b_)
-                part = [slice(None), slice(None)]
-                part[1 - axis] = slice(a_, b_)
-                out[tuple(part)] += padded[tuple(sl)] * wgt
-        blocks(run, result.shape[1 - axis], 64)
-        result = out
-    return result
+    from companion.generation.fastnoise import blur
+    return blur(a, weights, radius)
 
 
 def chaikin(points, rounds):
@@ -281,6 +261,7 @@ class Terrain:
         reach = d - ((blend - flat) * .5 + flat * .15) * np.clip(shape, -1, 1) * smoothstep(flat * .7, flat, d)
         wgt = 1 - smoothstep(flat, blend, reach)
         wgt = wgt * (1 - .3 * smoothstep(flat * .75, flat * 1.1, d) * (shape * .5 + .5))
+        brim = None
         if self.water_level is not None:
             target = max(target, self.water_level + 2.0)
             # Never fill water the blend reaches: a pad near a stream would
@@ -290,7 +271,24 @@ class Terrain:
             if wet.any():
                 near_water = distance_to(wet) * CELL
                 wgt = wgt * smoothstep(0, 60, near_water) * ~wet
-        self.z[rs, cs] = patch * (1 - wgt) + target * wgt
+                # ...and ground it raises comes down to the water as a bank: a hamlet's pad 70 above a marsh pool left
+                # the pool at the bottom of a round well (g1412, 2026-12-25). The pad's own middle stays level.
+                brim = self.water_level + 4.0 + PAD_BANK * near_water + 400.0 * (1 - smoothstep(flat * .6, flat, d))
+        # ...nor cut a waterfall's banks away (falls.py): a lair's pad beside a high tarn left its water hanging
+        falls = getattr(self, 'fall_clear', None)
+        if falls is not None and falls[rs, cs].any():
+            wgt = wgt * smoothstep(0, 60, distance_to(falls[rs, cs]) * CELL) * ~falls[rs, cs]
+        # ...nor eat into the rock behind a dwarf hall's walls: a farm's pad by a great pier left a pit in its top, the
+        # wall standing round it (g2232, 2026-12-26). The masonry meets rock at its full height.
+        hold = getattr(self, 'hold', None)
+        solid = self.rock if getattr(self, 'masonry', None) else hold['mount'] if hold else None
+        if solid is not None:
+            wgt = wgt * ~solid[rs, cs]
+        new = patch * (1 - wgt) + target * wgt
+        self.z[rs, cs] = new if brim is None else np.where(new > patch, np.maximum(patch, np.minimum(new, brim)), new)
+
+
+PAD_BANK = .45         # the steepest bank a raised pad makes above water within its reach (walkable, under IMPASSABLE_SLOPE)
 
 
 CALM_STYLES = (('rolling', .1), ('calm', .35), ('still', .55))   # owner 2026-12-01: bold lines carry the map, not a blanket of bumps
@@ -302,11 +300,17 @@ LEVEL_COUNTS = ((1, .3), (2, .45), (3, .2), (4, .05))      # official median 1.5
 LEVEL_STEPS = ((20, .2), (30, .3), (45, .25), (65, .17), (95, .08))   # official steps median 37, community 55; tall ones the exception
 # a rise you walk up anywhere, a steep (still walkable) bank, or a cliff line walked only where a ramp is cut
 LEVEL_BANKS = (('soft', .55), ('steep', .05), ('cliff', .4))   # owner 2026-12-02: buildable ground and smooth movement as on the designed maps (local/scratch/playcompare.py)   # broad steep banks paint as land; cliffs the exception
+LOW_CLIFF = 26.0       # a step lower than this is never a cliff: knee-high rock stops an army, and from above looks like a scrap of path (g776)
+LEAST_CLIFF = 40.0     # ...and one that is a cliff stands at least this high (official steps median 37): 30 still looked like a scrap (g2641)
 LEVEL_CLIFF = 1.3      # a cliff bank's slope (impassable: over texturing.IMPASSABLE_SLOPE)
 LEVEL_RAMP = .16       # the slope of a ramp where a road climbs a bank
 LEVEL_CLEAR = 220.0    # levels keep this far from water
 LEVEL_EDGE = 300.0     # ...from the map's edge
 LEVEL_ROCK = 160.0     # ...and from impassable rock
+
+
+CALM_BANK = .2           # the steepest the raised fields rise from a pool or stream
+CALM_REACH = 1500.0      # how far from a base the calmed fields take to leave its yard's height
 
 
 def _calm(t, seed):
@@ -326,7 +330,8 @@ def _calm(t, seed):
     keep = smoothstep(START_FLAT, START_FLAT + 250, t.start_dist)      # a base's plateau is level already; roads follow
     if t.water_level is not None:
         wet_now = t.z < t.water_level                       # the water as it is now: the last pools too (a pool half-filled)
-        keep = keep * smoothstep(80, 160, distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6))
+        to_water = distance_to(wet_now) * CELL if wet_now.any() else np.full(t.z.shape, 1e6)
+        keep = keep * smoothstep(80, 160, to_water)
     w = strength * gentle * keep
     # Faded out with a wobble toward rock and the mountain frame: a plain cut-off ran parallel to the map's
     # edge and left a straight crease 700 long (knobs' natural shapes, 2026-12-01).
@@ -341,9 +346,24 @@ def _calm(t, seed):
     # ground beside them and left a trench where the calming faded out (eye test 2026-12-01, eye_calmring.png).
     m = np.clip(w, .02, 1.0)
     broad = gaussian(t.z * m, sigma) / np.maximum(gaussian(m, sigma), 1e-6)
+    # ...meeting each base's yard at the yard's own height, back to the broad shape by CALM_REACH: pulled straight to it,
+    # the fields stood up to 50 above or below the yard, and a round bank ran all round every base (g198, g778; visual
+    # survey 2026-12-25)
+    near, lift = np.zeros(t.z.shape), np.zeros(t.z.shape)
+    for px, py in t.starts:
+        d = np.hypot(t.x - px, t.y - py)
+        fade = 1 - smoothstep(START_FLAT, CALM_REACH, d)
+        rim = (d > START_FLAT) & (d < START_FLAT + 250)
+        if rim.any():
+            lift += fade * float(np.median(t.z[d < START_FLAT * .8]) - broad[rim].mean())
+            near += fade
+    broad = broad + lift / np.maximum(near, 1.0)
     new = t.z * (1 - w) + broad * w
     if t.water_level is not None:
         new = np.where(t.z > t.water_level + 1, np.maximum(new, t.water_level + 1.5), new)   # no new ponds
+        # ...and ground raised near water rises from it gently: the fields filled up round a marsh's pools and left
+        # each at the bottom of a round well (three in a row in a village, g1307, 2026-12-25)
+        new = np.where(new > t.z, np.maximum(t.z, np.minimum(new, t.water_level + 3.0 + CALM_BANK * to_water)), new)
     t.z = new
     t.refresh()
     return dict(style=style)
@@ -416,6 +436,8 @@ def _levels(t, seed, no_cliffs=False):
             # (local/scratch/steep_stage.py: steps of 70-100 took steep ground from .09 to .26). A cliff with ramps
             # takes it, as on the designed maps - or a soft rise where no cliff may stand.
             tk = kind if not (kind == 'steep' and step >= 55) else ('soft' if no_cliffs else 'cliff')
+            if tk == 'cliff':
+                tk, step = ('soft', step) if step < LOW_CLIFF else ('cliff', max(step, LEAST_CLIFF))
             if tk == 'cliff':
                 cliff_tiers.append(tier)
             slope = {'soft': .13, 'steep': .36, 'cliff': LEVEL_CLIFF}[tk] * trng.uniform(.9, 1.05)
@@ -586,7 +608,11 @@ def _relief(sx, sy, x, y, ex, ey, seed, style):
         rim_hgt = rim_hgt * .3
     if frame == 'cliffs':
         # a sheer wall at the very edge (impassable, like the mountains it stands for), the plains up to its foot
-        rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .28, 260.0)) ** .5
+        # (its foot wanders in and out: at one distance from the border all round it boxed the map in with four
+        # ruler-straight walls - 6 of 240 surveyed maps, 2026-12-25)
+        wander = 700 * fbm(sx, sy, scale=900, seed=seed + 33, octaves=2) + 280 * fbm(sx, sy, scale=260, seed=seed + 34, octaves=2)
+        foot = np.clip(np.maximum(rim_width * .28, 260.0) + wander, 110.0, 520.0)
+        rim = smoothstep(0, 1, 1 - edge / foot) ** .5
         rim_hgt = rim_hgt * 1.15
     else:
         rim = smoothstep(0, 1, 1 - edge / np.maximum(rim_width * .55, 2.6 * rim_hgt)) ** 1.2
@@ -608,11 +634,13 @@ def _tick(fraction):
 def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_angle=-math.pi / 2, warnings=None,
           landform='open', mirror=1.0, waterform='auto', relief_scale=1.0, exact_bases=True, river_choice=None,
           varied=False, rock='auto', farm_min=6, landmass='continent', teams=None, pocket_strength=0.0,
-          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None):
+          funnels=False, loose=False, links=None, blocked=(), front=None, dial=None, check=None):
     """The whole landscape for one map. `profile` is the blended biome profile
     (biomes.model.BlendedProfile), `eco` the resolved ecology; `starts` world
     points; `mirror` 0-1 how strictly free-for-all ground is mirrored
-    (mirror_strength(fairness)). Returns a refreshed Terrain."""
+    (mirror_strength(fairness)). `check(t)` is called once the land and its
+    water lie, before the slow finishing: it may raise to give this land up
+    (pipeline: a map of the wrong size). Returns a refreshed Terrain."""
     warnings = warnings if warnings is not None else []
     rng = random.Random(seed)
     H, W = height + 2 * border, width + 2 * border
@@ -965,7 +993,7 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             if moat is not None:
                 inner_min, mid_water = moat - 40.0, True
             elif rise:
-                inner_min, mid_water = form['radius'] * (1.15 if form['form'] == 'plateau' else 1.05), False
+                inner_min, mid_water = form['radius'] * (1.32 if form['form'] == 'plateau' else 1.1), False
             else:
                 inner_min, mid_water = 0.0, bool(central or great)
             if landmass in ('isthmus', 'bay') and not mid_water:
@@ -981,6 +1009,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                   inner_min=inner_min, mid_water=mid_water,
                                   streams=waterform in ('pools', 'marsh', 'lakes'), n=n, start_angle=start_angle,
                                   deep=river_choice == 'rivers')
+            if not done and river_count and n > 2 and river_choice in (None, 'auto'):
+                # No room for a river down every gap: a stream down each, or a pond in every share. One river across the
+                # map ran past some players and not others (7% of Mirror free-for-alls in the stress test, 2026-12-25).
+                done = (_radial_rivers(t, eco, river_count, center, wseed, rng, inner_min=inner_min, mid_water=mid_water,
+                                       streams=True, n=n, start_angle=start_angle)
+                        or _wedge_ponds(t, wseed + 17, rng, center, start_angle, n, small=n > 4))
             if not done and river_count:
                 _rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided')
         else:
@@ -1069,8 +1103,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
             form['pocket']['causeways'] = fords
             t.refresh()
             t.rock &= t.z > t.water_level + 1.0
+    form['opened'] = open_worn_rock(t)
 
     _tick(0.82)
+    if check is not None:
+        check(t)
     # 5. Corridors --------------------------------------------------------------------
     # Roads are turned from one base to the next only when every player has
     # their own share and the bases stand on the regular ring.
@@ -1156,8 +1193,11 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
         t.z = z_before_lifts + lift
         ease_impassable(t)
     form['height_cap'] = cap_heights(t)
+    form['sheer'] = lean_walls(t)
     _ease(t)
     t.refresh()
+    form['filled'] = _fill_road_ponds(t)
+    form['opened'] += open_worn_rock(t)
     return t
 
 
@@ -1171,6 +1211,72 @@ HEIGHT_SOFT = 90.0        # it rises at most this much more, ever more gently (a
 HEIGHT_REACH = 900.0
 CAP_SMOOTH = 220.0        # the lowering is smoothed over this (world units): broad, so the relief of the tops stays
 FRAME_DEEP = 450.0        # this far from the ground armies reach, a mountain may stand to FRAME_KNEE
+
+
+ROAD_POND = 1500         # cells: a pond larger than this is a lake, and a road goes round it (features._round_pools)
+
+
+def _fill_road_ponds(t):
+    """Fill the chance ponds the routes run through: a low spot under the water line, with no river or lake to it, that
+    a road then waded through on open ground (g688, 2026-12-25). Its floor comes up to just above the water; planned
+    lakes, pools, tarns and marshes are left. Returns how many were filled."""
+    from companion.generation.fastflood import flood
+    if t.water_level is None or getattr(t, 'marsh', False) or not t.corridors:
+        return 0
+    wet = np.asarray(t.z < t.water_level)
+    seen, fill = np.zeros(wet.shape, bool), np.zeros(wet.shape, bool)
+    river = distance_to(_rasterize(t, [v['line'] for v in t.rivers])) * CELL if t.rivers else None
+    n = 0
+    for r, c in np.argwhere(wet & (t.corridor_dist < CELL * 1.5)):
+        if seen[r, c]:
+            continue
+        pond = np.asarray(flood(wet, [(int(r), int(c))]), bool)
+        seen |= pond
+        rows, cols = np.nonzero(pond)
+        edge = rows.min() == 0 or cols.min() == 0 or rows.max() == wet.shape[0] - 1 or cols.max() == wet.shape[1] - 1
+        if len(rows) > ROAD_POND or edge or (river is not None and float(river[pond].min()) < 60) or any(
+                float(np.hypot(t.x[pond] - lk['center'][0], t.y[pond] - lk['center'][1]).min()) < lk['radius'] + 100
+                for lk in t.lakes):
+            continue
+        fill |= pond
+        n += 1
+    if n:
+        near = smoothstep(0, 1, np.clip(gaussian(fill.astype(float), 4) * 2, 0, 1))
+        raised = np.where(fill, t.water_level + 2.5, t.z)
+        t.z = np.where(near > 0, np.maximum(t.z, raised + (np.maximum(gaussian(raised, 4), t.water_level + 2.5) - raised) * near), t.z)
+        t.refresh()
+    return n
+
+
+WORN = .6          # rock gentler than this, open to the ground the armies walk on, is no rock any more
+
+
+def open_worn_rock(t):
+    """Take the impassable mark off rock that no longer has a face. A river's or a lake's valley, or a road's pass, wears
+    a rock mass down to a gentle slope, but the ground stayed marked as rock: open hillside to the eye that no army
+    could cross (visual survey, 2026-12-24: over 400 of such edge on 47% of 360 maps, up to a fifth of the dry land).
+    Whatever can be walked onto from open ground without meeting a face is opened; rock behind a face stays shut, and
+    so do an uneven-teams pocket's wall and a lowered mountain's flanks (cap_heights). Returns the cells opened."""
+    rock = getattr(t, 'rock', None)
+    if rock is None or not rock.any():
+        return 0
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    kept = np.zeros(rock.shape, bool)
+    for name in ('hard', 'sealed'):
+        if getattr(t, name, None) is not None:
+            kept |= getattr(t, name)
+    way = np.where(rock, (t.slope < WORN) & ~kept, t.slope < texturing.IMPASSABLE_SLOPE)     # (over water too: islands)
+    seeds = [t.cell(x, y) for x, y in t.starts]
+    seeds = [rc for rc in seeds if way[rc]]
+    if not seeds:
+        return 0
+    left = rock & ~flood(way, seeds)
+    # (scraps left standing in the opened ground - a cell here and there a little steeper - go with it)
+    left &= kept | (gaussian(left.astype(float), 2) > .35)
+    opened = int((rock & ~left).sum())
+    t.rock = left
+    return opened
 
 
 def cap_heights(t):
@@ -1240,6 +1346,62 @@ def cap_heights(t):
         t.rock = eased if getattr(t, 'rock', None) is None else (t.rock | eased)
     return dict(cells=int((drop > 1).sum()), cut=round(float(drop.max()), 1), kept_steep=int(eased.sum()))
 
+
+
+SHEER = 5.0        # rock rises at most this steeply (79 degrees); EA's median map has 6 in 10,000 cells over it
+LEDGE = 1.25       # ...and at least this steeply on a ledge: over what an army can walk, so no cliff becomes a way up
+
+
+def lean_walls(t):
+    """Shape walls too steep to be rock. Where a river, a lake or the map's edge cut into a mountain, the wall was left
+    as high as the mountain, up to 500 in one cell: the ground's texture smeared into stripes down it, and what stood
+    between two cuts was a thin blade of rock (seen at a player's camera, 2026-12-24). Rock near a drop is only ever
+    lowered, never raised, so the ground below it stays as it was. How steep it may stand differs along the wall
+    (buttresses and gullies) and up it (ledges, wandering, never level all round): one slope for all of it had cut every
+    rock into flat faces, like a gem (12 of 132 surveyed maps, later the same day). Land stays above the water.
+    Returns the cells lowered."""
+    z0, z = t.z, t.z.copy()
+
+    def spread(n):
+        lo, hi = np.percentile(n, (8, 92))
+        return np.clip((n - lo) / max(hi - lo, 1e-6), 0, 1)
+    fine = spread(fbm(t.x, t.y, 55.0, 7712, 2))
+    along = 1.5 + 2.2 * (.55 * spread(fbm(t.x, t.y, 170.0, 7711, 3)) + .45 * fine)
+    drift = 6.6 * fbm(t.x, t.y, 240.0, 7713, 2) + 1.5 * fine
+    for _ in range(120):                                # (each pass reaches one cell further; tall walls need ~30)
+        was = z.copy()
+        ledge = .5 + .5 * np.sin(was / 9.5 + drift)     # a ledge about every 60 up
+        step = np.clip(along * (.45 + 1.5 * ledge ** 1.5), LEDGE, SHEER) * CELL
+        for a, b in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
+            z[a] = np.minimum(z[a], was[b] + step[b])
+            z[:, a] = np.minimum(z[:, a], was[:, b] + step[:, b])
+            for c, d in ((np.s_[1:], np.s_[:-1]), (np.s_[:-1], np.s_[1:])):
+                z[a, c] = np.minimum(z[a, c], was[b, d] + step[b, d] * math.sqrt(2))
+        if np.array_equal(z, was):
+            break
+    z = _dull_teeth(z)
+    if t.water_level is not None:
+        z = np.where(z0 >= t.water_level, np.maximum(z, np.minimum(z0, t.water_level + 1.0)), z)
+    t.z = z
+    return int((z0 - z > 1).sum())
+
+
+def _dull_teeth(z, spare=1.5, rounds=6):
+    """Where two leaning walls meet in a thin ridge, its crest came out like a saw: single points up to 60 over the crest
+    either side (g3016, 2026-12-24; three times as many as on the game's maps). A point beside a sheer drop is brought
+    down to the crest it stands on, the two highest points next to it and the two highest two cells off. Only lowers."""
+    h, w = z.shape
+    for _ in range(rounds):
+        p = np.pad(z, 2, mode='edge')
+
+        def ring(k):
+            near = [p[2 + a:2 + a + h, 2 + b:2 + b + w] for a in range(-k, k + 1) for b in range(-k, k + 1)
+                    if max(abs(a), abs(b)) == k]
+            return np.partition(np.stack(near), -2, axis=0)[-2:].mean(axis=0)
+        sheer = np.maximum.reduce([np.abs(z - p[2 + a:2 + a + h, 2 + b:2 + b + w])
+                                   for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1))]) > .95 * CELL
+        z = np.where(sheer, np.minimum(z, np.minimum(ring(1) + spare, ring(2) + 2 * spare)), z)
+    return z
 
 
 def ease_impassable(t):
@@ -1813,16 +1975,6 @@ def _open_pocket(t, info, starts, hard, k=4):
     # Wide: only water comes up, and the dry ground beside a crossing (a bank, a
     # wall's slope) eats into it, so the shoal reaches well past the way's own width.
     half = width + 100.0
-    ford = np.zeros(t.z.shape, bool)
-    for r, c in wet:
-        px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
-        r0, c0 = t.cell(px, py)
-        n_ = int(half / CELL) + 1
-        sl = (slice(max(0, r0 - n_), r0 + n_ + 1), slice(max(0, c0 - n_), c0 + n_ + 1))
-        ford[sl] |= np.hypot(t.x[sl] - px, t.y[sl] - py) < half
-    ford &= ~hard
-    wading = L - 2.5
-    t.z = np.where(ford & (t.z < wading), wading, t.z)
     # The dry banks beside the crossing (a bay's cliffs, a gorge's sides) ease
     # down too: low beside the way, back to their own height towards the
     # crossing's reach - a shelving shore, so the way is as wide on dry ground
@@ -1833,6 +1985,16 @@ def _open_pocket(t, info, starts, hard, k=4):
         px, py = t.x[0, 0] + (c * k + k / 2) * CELL, t.y[0, 0] + (r * k + k / 2) * CELL
         path_mask[t.cell(px, py)] = True
     d = distance_to(path_mask) * CELL
+    # The shoal wanders at its edges, shelves off to the deep and has a sandbank or two along it. (One flat depth to a
+    # clean edge cut a lake in two along a ruled line: visual survey, 2026-12-24.)
+    seed = int(abs(starts[0][0] * 7 + starts[0][1] * 13)) % 99991
+    reach = half * .92 + 130 * fbm(t.x, t.y, scale=330, seed=seed, octaves=2) + 40 * fbm(t.x, t.y, scale=110, seed=seed + 1, octaves=2)
+    reach = np.maximum(reach, half * .72)
+    ford = (d < reach) & ~hard
+    wading = L - 2.5
+    banks = np.clip(fbm(t.x, t.y, scale=210, seed=seed + 2, octaves=2) * 16.0 - 2.5, 0, 4.0) * (1 - smoothstep(half * .3, half * .8, d))
+    shoal = wading + banks - 45.0 * smoothstep(0, 170, d - reach)
+    t.z = np.where((d < reach + 170) & ~hard & (t.z < shoal), shoal, t.z)
     cap = wading + 14.0 + 70.0 * np.clip((d - .45 * half) / (.55 * half), 0, 1)
     bank = ford & ~hard & (t.z > cap)
     if getattr(t, 'rock', None) is not None:
@@ -2158,7 +2320,17 @@ def _marsh(t, seed, rng):
     # Kept off the bases by a wandering line, never nearer than before: a plain distance from each start drew the
     # marsh's edge as arcs of circles round them (open-lands review 2026-12-10, rohan_3v3_geo90)
     off_base = t.start_dist - 220 * np.clip(fbm(t.sx, t.sy, scale=420, seed=seed + 95, octaves=2) + .45, 0, 1.2)
-    mask = smoothstep(.12, .4, low * where * smoothstep(START_BLEND, START_BLEND + 500, off_base))
+    share = low * where * smoothstep(START_BLEND, START_BLEND + 500, off_base)
+    if t.sea.any():
+        # Where a marsh runs out into the sea it is a belt of fingers and islets along the shore, wide here and narrow
+        # there, and open water beyond: smooth, it cut the deep water off in straight sides and square corners (g24,
+        # g198, g1322), and let run it filled whole bays no ship could cross (g329; visual survey 2026-12-25)
+        ragged = fbm(t.sx, t.sy, scale=210, seed=seed + 96, octaves=3)
+        belt = 170 + 900 * fbm(t.sx, t.sy, scale=520, seed=seed + 97, octaves=2)
+        out = distance_to(~t.sea) * CELL
+        share = np.where(t.sea, (share + smoothstep(.03, .25, share) * (1 - smoothstep(.7, 1, share)) * 1.3 * ragged)
+                         * (1 - smoothstep(.4, 1, (out + 160 * ragged) / np.clip(belt, 60, 420))), share)
+    mask = smoothstep(.12, .4, share)
     pools = fbm(t.x, t.y, scale=rng.uniform(110, 170), seed=seed + 92, octaves=3)
     # Open meres in one stretch, reed beds with a few small pools in the next: one threshold drew the same fine lace
     # of islets over every marsh (MARSH_OPEN: how far the water's share swings)
@@ -2372,7 +2544,8 @@ def _lake_field(t, px, py, radius, shape_rng, turn, shape_seed, kind=None):
             -((np.angle(np.exp(1j * (a_ - lr.uniform(0, math.tau))))) / .5) ** 2)
         d = np.hypot(u / e ** .5, v * e ** .5) / (radius * swell)
     # A small pond gets a more broken shore than a big lake (relative to its size).
-    detail = 1 + (.18 if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
+    # (A round one most of all: three of them close by were drawn circles still - g3008, visual survey 2026-12-25.)
+    detail = 1 + ((.45 if kind == 'round' else .18) if radius < 300 else .1) * fbm(u, v, scale=max(120.0, radius * .55), seed=shape_seed, octaves=3)
     return d / detail, kind
 
 
@@ -2475,12 +2648,15 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     # The bases' keep-out, bent by noise (folded on a fair map): a plain
     # distance traces circular arcs into the lake's shore round every base.
     sd = (t.start_dist + 220 * fbm(t.sx, t.sy, scale=520, seed=seed + 4492, octaves=3))[::stride, ::stride]
-    edge = np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y))[::stride, ::stride]
+    edge = np.minimum(np.minimum(t.x, t.width * CELL - t.x), np.minimum(t.y, t.height * CELL - t.y))
+    # ...and the map's edge's: a lake that found the valley along the rim got a bank as straight as a canal's (g2711,
+    # visual survey 2026-12-25)
+    edge = (edge - 900 * np.clip(fbm(t.sx, t.sy, scale=480, seed=seed + 4493, octaves=3) + .2, 0, .45))[::stride, ::stride]
     # Hard limits a little inside the bases' keep-out, and a soft one beyond:
     # water grows ever more reluctant towards a base, so the shore doesn't
     # trace the keep-out circles (a lake pinched into a four-pointed star).
     banned = (sd < keep_from_bases - 200) | (edge < 350)
-    shy = 70 * (1 - smoothstep(keep_from_bases - 200, keep_from_bases + 700, sd)) +         25 * (1 - smoothstep(350, 900, edge))
+    shy = 70 * (1 - smoothstep(keep_from_bases - 200, keep_from_bases + 700, sd)) +         55 * (1 - smoothstep(350, 1100, edge))
     frame = getattr(t, 'frame', None)
     if frame is not None:
         banned |= frame[::stride, ::stride] > .02
@@ -2529,6 +2705,12 @@ def _flood_lake(t, seed, rng, area, at=None, keep_from_bases=1300.0, central=Fal
     if pad[0] > 0 or pad[1] > 0:
         full = np.pad(full, ((0, max(pad[0], 0)), (0, max(pad[1], 0))))
     full = gaussian(full.astype(float), 2.5) > .5
+    # Coves and spits along it: on even ground the shore still ran in ruler-straight sides from corner to corner
+    # (g1554, a cut gem of a lake - visual survey 2026-12-26). Folded like the rises, so a fair map's lake stays fair.
+    if full.any():
+        fray = 200 * fbm(t.sx, t.sy, scale=330, seed=seed + 4494, octaves=2) + 90 * fbm(t.sx, t.sy, scale=140, seed=seed + 4495, octaves=2)
+        frayed = gaussian(((distance_to(full) - distance_to(~full)) * CELL < fray).astype(float), 2.5) > .5
+        full = frayed & (t.start_dist > keep_from_bases - 300) & ((frame < .02) if frame is not None else True)
     from companion.generation.fastflood import flood
     full = flood(full, [(r0 * stride, c0 * stride)]) if full[r0 * stride, c0 * stride] else full
     if not full.any():
@@ -2576,7 +2758,10 @@ def _sym_lake(t, seed, rng, at, radius, n, central=True, great=False):
         # Lobes towards the bases (bays they can reach) or between them.
         phase = 0.0 if shape_rng.random() < .5 else math.pi
         outline = 1 + amp * np.cos(n * (ang - start_a) + phase)
-    detail = 1 + .1 * fbm(t.sx, t.sy, scale=max(120.0, radius * .55), seed=seed + 4411, octaves=3)
+    # Bays and points in its shore, the same in every share. (At a tenth of this a centre lake was a smooth capsule or
+    # disc, as if drawn: survey, 2026-12-24.)
+    detail = np.clip(1 + .42 * fbm(t.sx, t.sy, scale=max(150.0, radius * .6), seed=seed + 4411, octaves=3)
+                     + .14 * fbm(t.sx, t.sy, scale=max(70.0, radius * .2), seed=seed + 4415, octaves=2), .68, 1.3)
     d = np.hypot(dx, dy) / (radius * outline * detail)
     if not central and not great:
         # A lake in an extra hollow (landforms.extras) takes the varied shapes of the land's own lakes - a long mere,
@@ -2618,9 +2803,11 @@ def _moat(t, seed, rng, center, foot):
     if inner < foot * .45 or width_ < 150:
         return None
     r = np.hypot(t.x - cx, t.y - cy)
-    wob = 1 + .07 * fbm(t.sx, t.sy, scale=520, seed=seed + 4420, octaves=2)
     mid, half = (inner + outer) / 2, width_ / 2
-    d = np.abs(r - mid * wob) / half
+    # (its line wanders and its width swells and narrows: at a seventh of this it was drawn with compasses, g29, 2026-12-26)
+    wob = np.clip(1 + .5 * fbm(t.sx, t.sy, scale=max(300.0, mid * .7), seed=seed + 4420, octaves=2), .88, 1.1)
+    swell = np.clip(1 + 1.1 * fbm(t.sx, t.sy, scale=max(260.0, mid * .5), seed=seed + 4422, octaves=2), .72, 1.45)
+    d = np.abs(r - mid * wob) / (half * swell)
     depth = rng.uniform(11, 16)
     bed = _bed(L, np.clip(1 - d, 0, 1) * half, depth, shelf=24.0, drop=min(55.0, half * .45))
     bank = L + 1.0 + np.maximum(d - 1, 0) * half * .35
@@ -2634,11 +2821,15 @@ def _moat(t, seed, rng, center, foot):
     for px, py in t.starts:
         a = math.atan2(py - cy, px - cx)
         arc = np.minimum(arc, np.abs(np.angle(np.exp(1j * (ang - a)))) * r)
+    # ...its sides wander, and it widens to each shore: cut straight across, every reach of the ring ended square, a
+    # row of tiled basins (g1625, visual survey 2026-12-26). Never narrower than it was.
+    ragged = fbm(t.sx, t.sy, scale=130, seed=seed + 4425, octaves=2)
+    arc = arc - 70 * np.clip(d, 0, 1.2) ** 2 - 45 * np.clip(ragged, 0, 1)
     road = 1 - smoothstep(70, 150, arc)
     causeway = np.maximum(carved, L + 2.5)
     t.z = np.where(d < 1.6, carved * (1 - road) + causeway * road, carved)
     t.lakes.append(dict(center=(cx, cy), radius=outer, scan_from=mid, shape='moat', central=False, moat=True))
-    return outer
+    return mid + half * .55          # (the rivers run in to here: the shore lies further in at some places than others)
 
 
 def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.0, mid_water=False, streams=False,
@@ -2711,7 +2902,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     style = rng.choices(list(styles), weights=list(styles.values()))[0]
     # With 6 or 8 players a channel down every gap makes the same many-armed
     # star every time: half the time use every other gap instead - each pair
-    # of neighbours shares one channel, mirror-fashion (so it meanders less).
+    # of neighbours shares one channel.
     every = 2 if n >= 6 and n % 2 == 0 and style != 'through' and rng.random() < .5 else 1
     joined = joined and style == 'through'
     beyond = 0.0 if getattr(t, 'frame', None) is not None else 200.0
@@ -2736,17 +2927,23 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     rho = np.arange(r_in, r_out, 40.0)
     if joined:
         rho = np.arange(0.0, r_out, 40.0)
-    ends = np.minimum(1, (r_out - rho) / 400.0)
+    ease = min(400.0, .3 * (r_out - r_in))      # (a short arm eased in over 400 at both ends never got to bend)
+    ends = np.minimum(1, (r_out - rho) / ease)
     if not joined:
-        ends = ends * np.minimum(1, (rho - r_in) / 400.0)
+        ends = ends * np.minimum(1, (rho - r_in) / ease)
     else:
         ends = ends * np.minimum(1, rho / 400.0)          # both halves meet in the middle
     wiggle = gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430)
     wiggle = wiggle + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431)
-    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4) * (.4 if every == 2 else 1.0)
+    amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4)
+    # (a channel shared by two neighbours bent only .4 as much, to be the same for both, and
+    # ran nearly straight. Mirror is equal play, not identical copies, and `room` keeps every arm off the bases.)
     curl = 0.0 if rng.random() < .5 or every == 2 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
     swirl = rho * np.tan(curl * (1 - smoothstep(0, pinch * .9, rho)))
-    room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
+    # Always a little room to bend: an arm just fitting between two bases had none along its whole length and ran ruler
+    # straight (g1287's three streams, 2026-12-26). Still 870 or more from a base; building ground ends at about 500.
+    slack = 130.0 if kind == 'stream' else 80.0
+    room = np.maximum(np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50, slack)
     starts = np.asarray(t.starts, float)
 
     varied = getattr(t, 'varied', False)
@@ -2771,7 +2968,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
         lines = arms(scale)
         near = min(float(np.min(np.hypot(ln[:, None, 0] - starts[None, :, 0], ln[:, None, 1] - starts[None, :, 1])))
                    for ln in lines)
-        if near >= clear - 40:
+        if near >= clear - 40 - slack:
             break
         scale *= .6
     else:
@@ -3075,17 +3272,22 @@ def _wear(t, seed):
     t.track = worn_from(t, t.corridor_dist, seed)
 
 
-def worn_from(t, dist, seed):
-    """A worn path's strength (0-1) from the distance to its line."""
+def worn_from(t, dist, seed, yard=(.55, .8)):
+    """A worn path's strength (0-1) from the distance to its line; it fades out in a base's yard, between these shares
+    of START_FLAT."""
     grain = fbm(t.x, t.y, scale=70, seed=seed + 82, octaves=2)
     gaps = fbm(t.x, t.y, scale=420, seed=seed + 83, octaves=2)
     worn = 1 - smoothstep(10, 34 + 14 * grain, dist)
-    worn *= np.clip(1.05 + gaps, .35, 1.0)
-    worn *= smoothstep(START_FLAT * .55, START_FLAT * .8, t.start_dist) * .7 + .3
+    # (it narrows where it is less used, never stops: painted by strength, a band broke off square and began again
+    # further on - g1676, 2026-12-26)
+    worn *= np.clip(1.05 + gaps, .6, 1.0)
+    worn *= smoothstep(START_FLAT * yard[0], START_FLAT * yard[1], t.start_dist) * .7 + .3
     return worn
 
 
 ROAD_JOIN = 200.0      # roads closer than this run "side by side" and share one (owner 2026-11-29)
+ROAD_DOUBLE = 12       # more points (40 apart) than this beside another road: a double track, not a turned copy of it
+ROAD_SLANT = 5         # a road joins another this many points (40 apart) along the way it goes, not square across
 
 
 def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
@@ -3107,6 +3309,16 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
         cur.append(i)
     if cur:
         groups.append(cur)
+
+    def beside(i, j):
+        return len(pts[j]) and int((((pts[i][:, None] - pts[j][None]) ** 2).sum(-1).min(1) < join * join).sum()) > ROAD_DOUBLE
+    apart = []                  # ...but two that run side by side are one road, however alike in length: a pair .6 apart
+    for g in groups:            # in length wound round each other six times between two bases (g3347, 2026-12-25)
+        own = []
+        for i in g:
+            (own.append(i) if not any(beside(i, j) for j in own) else apart.append((g[0], i)))
+        g[:] = own
+    groups = [q for g in groups for q in [g] + [[i] for first, i in apart if first == g[0]]]
     laid = np.zeros((0, 2))
     out = []
     for g, members in enumerate(groups):
@@ -3121,6 +3333,21 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
                 near = np.sqrt(d2[np.arange(len(p)), near_at]) < join
             else:
                 near_at, near = np.zeros(len(p), int), np.zeros(len(p), bool)
+            # where the stretches beside a laid road begin and end: a road slants in along its own way, and one that
+            # only crosses meets it where they cross (straight across at the nearest point made side steps and square
+            # corners: g161, g2572, g109; visual survey 2026-12-25)
+            first, last = np.arange(len(p)), np.arange(len(p))
+            for j in range(1, len(p)):
+                if near[j] and near[j - 1]:
+                    first[j] = first[j - 1]
+            for j in range(len(p) - 2, -1, -1):
+                if near[j] and near[j + 1]:
+                    last[j] = last[j + 1]
+
+            def slant(j, way):
+                if last[j] - first[j] <= 3 * ROAD_SLANT and first[j] > 0 and last[j] < len(p) - 1:
+                    return tuple(laid[near_at[(first[j] + last[j]) // 2]])          # crossing: both halves to one point
+                return tuple(laid[near_at[j + way * int(min(ROAD_SLANT, last[j] - first[j]))]])
             k = 0
             while k < len(p):
                 if near[k]:
@@ -3133,16 +3360,44 @@ def merge_parallel(lines, join=ROAD_JOIN, step=40.0, stub=160.0):
                 if (k - a) * step < stub and (a > 0 or k < len(p)):
                     continue
                 if a > 0:
-                    run.insert(0, tuple(laid[near_at[a - 1]]))
+                    run.insert(0, slant(a - 1, -1))
                 if k < len(p):
-                    run.append(tuple(laid[near_at[k]]))
+                    run.append(slant(k, 1))
                 new.append(run)
         out += [(g, ln) for ln in new]
         if new:
-            laid = np.concatenate([laid] + [np.asarray(ln, float) for ln in new])
+            laid = np.concatenate([laid] + [np.asarray(resample(ln, step), float) for ln in new])
     return out
 
 
+
+
+LANDING_RISE = 25.0      # ground this far above the water inside a shipyard stands through its walls or roof
+LANDING_REACH = 1200.0   # a cramped landing is kept only where no open one lies this near
+
+
+def landing_rise(t, spots):
+    """How far the highest ground inside a shipyard standing at each spot (x, y, angle facing the water) rises above the
+    water. A spot was judged by the one cell under the yard's middle: 78 of 817 yards had rock over 30 high inside their
+    walls, 15 were sunk in a cliff (visual survey, 2026-12-25)."""
+    x, y, a = (np.array([s[k] for s in spots], float)[:, None] for k in range(3))
+    u, v = (g.ravel()[None, :] for g in np.meshgrid(np.arange(-95.0, 61.0, 15.0), np.arange(-50.0, 51.0, 12.5)))
+    r0, c0 = t.cell(0.0, 0.0)
+    rows = np.clip(np.round((y + u * np.sin(a) + v * np.cos(a)) / CELL).astype(int) + r0, 0, t.z.shape[0] - 1)
+    cols = np.clip(np.round((x + u * np.cos(a) - v * np.sin(a)) / CELL).astype(int) + c0, 0, t.z.shape[1] - 1)
+    return t.z[rows, cols].max(axis=1) - t.water_level
+
+
+def open_landings(t, spots):
+    """The spots with room for the whole yard, and a cramped one only where no open one lies within LANDING_REACH."""
+    if not spots or t.water_level is None:
+        return list(spots)
+    clear = landing_rise(t, spots) <= LANDING_RISE
+    if clear.all() or not clear.any():
+        return list(spots)
+    at = np.array([s[:2] for s in spots], float)
+    return [s for s, ok, p in zip(spots, clear, at)
+            if ok or np.hypot(*(at[clear] - p).T).min() > LANDING_REACH]
 
 
 def useful_ports(t, spots, starts):
@@ -3232,4 +3487,16 @@ def _dry_hollows(t, dug):
     other = low & ~dug
     if other.any():
         alone &= ~flood(low, np.argwhere(other))
-    t.z = np.where(alone, t.water_level + 1.5, t.z)
+    # The whole hollow is made shallower, rim to floor. (Holding only its floor up cut a dead-flat pit with a wall
+    # round it: four perfect rings on a Shire map, 2026-12-24.)
+    floor, z = t.water_level + 1.5, t.z.copy()
+    left = alone.copy()
+    while left.any():
+        hollow = flood(dug, np.argwhere(left)[:1])
+        edge = hollow & ~(np.roll(hollow, 1, 0) & np.roll(hollow, -1, 0) & np.roll(hollow, 1, 1) & np.roll(hollow, -1, 1))
+        rim, deep = float(np.percentile(t.z[edge], 25)), float(t.z[hollow & alone].min())
+        if rim > floor + 1:
+            down = np.clip((rim - t.z) / max(rim - deep, 1e-6), 0, 1)
+            z = np.where(hollow & (alone | ~low), t.z + (floor - deep) * down, z)
+        left &= ~hollow
+    t.z = np.where(alone, np.maximum(z, floor), z)

@@ -29,6 +29,8 @@ from PIL import Image, ImageDraw
 from mapworkshop.mapkit.earth import fbm
 from mapworkshop.mapkit.relief import distance_to
 
+from companion.generation.fastflood import scraps
+
 CELL = 10.0
 SLOPES = {'soft': .13, 'steep': .5, 'cliff': 1.3}   # a soft rise stays buildable (< .2)     # a cliff is over texturing.IMPASSABLE_SLOPE (.95)
 SLOPES_NOW = dict(SLOPES)                             # what this map's walls use (grow: no cliffs at Rock: None)
@@ -47,6 +49,7 @@ LEAN = {
     'lothlorien': {'sink': 1.3, 'swells': 1.3, 'cells': .6}, 'harad': {'raise': 1.6, 'cells': 1.5, 'swells': 1.3},
     'rhun': {'step': 1.3, 'raise': 1.2},
 }
+SCRAP = 2500                   # cells: a table or bank smaller than this is a stray lump (it stood as a round stone stump or a ringed bowl: g258, 2026-12-24)
 STRIDE = 8                     # the coarse grid features are routed on (80 units)
 
 
@@ -94,6 +97,11 @@ class Land:
         self.inside = inside
         self.root = inside & ((np.abs(sx - x) < CELL) & (np.abs(sy - y) < CELL) if fair else True)
         self.gaussian = gaussian
+        self.dry = None                                     # the height a pit must stay above, where it stays dry
+
+    def above(self, px, py):
+        """How far the ground at a spot stands over the height a pit may be dug to."""
+        return math.inf if self.dry is None else float(self.zb[self.cell(px, py)]) - self.dry
 
     def edge_kind(self, weights=None):
         ks = [k for k, _ in EDGES]
@@ -231,6 +239,9 @@ def lobed(land, cx, cy, r, salt=0):
         a, dd, rr = rng.uniform(0, 2 * math.pi), rng.uniform(.4, .9) * r, rng.uniform(.4, .75) * r
         d = np.minimum(d, np.hypot(land.x - cx - dd * math.cos(a), land.y - cy - dd * math.sin(a)) / rr)
     d = d * (1 + .12 * fbm(land.x, land.y, scale=rng.uniform(250, 450), seed=land.seed + 9320 + salt, octaves=2))
+    # Bays and spurs to its own size: noise broader than a small pit left it a near-perfect circle (2026-12-24)
+    d = d * (1 + .45 * fbm(land.x, land.y, scale=max(80.0, .7 * r), seed=land.seed + 9360 + salt, octaves=2)
+             + .16 * fbm(land.x, land.y, scale=max(40.0, .22 * r), seed=land.seed + 9380 + salt, octaves=2))
     return (1 - d) * r
 
 
@@ -256,16 +267,18 @@ def step(land):
         return None
     level = rng.choices(list(levels), weights=[s + 1e-9 for s in scores])[0]
     mask = land.gaussian((land.zb > level).astype(float), 14) > .5
+    mask &= ~scraps(mask, SCRAP)
+    mask |= scraps(~mask, SCRAP)
     if mask.all() or not mask.any() or max(scores) <= 0:
         return None
     sd = np.where(mask, distance_to(~mask), -distance_to(mask)) * CELL
-    edge = np.abs(sd) < 25
-    rr, cc = np.nonzero(edge[::8, ::8])
+    line = np.abs(sd) < 25                                 # (named `edge` it hid the frame distance below: no step ever showed, 2026-12-24)
+    rr, cc = np.nonzero(line[::8, ::8])
     spots = [land.world(r * 8, c * 8) for r, c in zip(rr, cc)]
     kind = land.edge_kind()
     h = rng.triangular(25, 95, 40)        # mostly low, now and then a tall bluff (designed maps: steps ~37-55)
     fade = smoothstep(500, 1100, edge)                     # the bluff dies away toward the frame
-    return wall(sd, h, kind, ramps_at(land, spots, rng.randint(2, 5))) * fade,         dict(kind='step', edge=kind, height=round(h))
+    return wall(sd, h, kind, ramps_at(land, spots, rng.randint(3, 6))) * fade,         dict(kind='step', edge=kind, height=round(h))
 
 
 def trench(land):
@@ -339,8 +352,13 @@ def sink(land):
         sd = lobed(land, cx, cy, r, salt=30 + k)
         rim = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 12, endpoint=False)]
         kind = 'cliff' if walled else rng.choices(['soft', 'steep'], weights=[.9, .1])[0]
-        out = np.minimum(out, wall(sd, -rng.uniform(25, 75), kind,
-                                   ramps_at(land, rim, rng.randint(1, 2)) if r > 300 or not walled else None))
+        # Only as deep as the ground stands above the water; a pit with no depth for a wall is a grassy bowl. (Cut off
+        # at the water's height it was a dead-flat stage with a thin cliff drawn round it like a line: 2026-12-24.)
+        room = land.above(cx, cy)
+        depth = min(rng.uniform(25, 75), max(12.0, room))
+        if depth < 34:
+            kind = 'soft'
+        out = np.minimum(out, wall(sd, -depth, kind, ramps_at(land, rim, rng.randint(1, 2))))
     return out, dict(kind='sink', count=len(spots), walled=walled)
 
 
@@ -384,11 +402,19 @@ def cells(land):
     h1, h2 = lv[order[0]], lv[order[1]]
     kind = rng.choices(['soft', 'steep', 'cliff'], weights=[.45, .05, .5])[0]   # steep banks are walkable but unbuildable: rare (designed maps: flat ground, sharp edges)
     rise = np.maximum(np.abs(h2 - h1), 1)
-    width = 1.5 * rise / np.where((rise >= 55) & (kind == 'steep'), SLOPES_NOW['cliff'], SLOPES_NOW[kind])
+    soft = SLOPES_NOW[kind] <= SLOPES['soft']
+    wall_ = SLOPES['cliff'] if soft else np.where((rise >= 55) & (kind == 'steep'), SLOPES_NOW['cliff'], SLOPES_NOW[kind])
+    blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(1.5 * rise / wall_, 1))
+    sharp = h2 + (h1 - h2) * blend
+    # A soft edge, and the ramps up a wall, are the finished ground smoothed out, further for a taller step: away from a
+    # wall that changes nothing. (Ramps drawn by widening the wall's own band acted deep inside the tables too, and jumped
+    # where a third table came near: half-height stumps and stone-rimmed bowls about the open ground - g258, 2026-12-24.)
     g = fbm(land.x, land.y, scale=rng.uniform(380, 600), seed=land.seed + 9352, octaves=2)
-    width = width + (1.5 * rise / RAMP_SLOPE - width) * smoothstep(.27, .33, g)   # a short change, no half-steep smear
-    blend = smoothstep(0, 1, .5 + (d2 - d1) / 2 / np.maximum(width, 1))
-    return h2 + (h1 - h2) * blend, dict(kind='cells', count=n, edge=kind)
+    ramp = np.ones(g.shape) if soft else smoothstep(.2, .4, g)
+    tall = np.clip(land.gaussian(rise, 10) / st, 1, 3)
+    eased = [land.gaussian(sharp, .4 * k * st / RAMP_SLOPE / CELL) for k in (1, 2, 3)]
+    gentle = np.where(tall < 2, eased[0] + (eased[1] - eased[0]) * (tall - 1), eased[1] + (eased[2] - eased[1]) * (tall - 2))
+    return sharp + (gentle - sharp) * ramp, dict(kind='cells', count=n, edge=kind)
 
 
 def swells(land):
@@ -418,6 +444,23 @@ GROWERS = dict(step=step, trench=trench, ridge=ridge, raise_=raise_, sink=sink, 
 def _walkable(z, limit):
     dy, dx = np.gradient(z, CELL)
     return np.hypot(dx, dy) < limit
+
+
+YARD_EASE = 150.0        # the land's shapes come back past a base's yard over this much more
+
+
+def _shores(z, out, sx, sy, level, seed):
+    """A shore for the water in a rift or hollow. Its wall went straight down to the bed, 50 deep one step from dry land, so
+    the water's edge was the wall's own clean arc with no shallows (g520, visual survey 2026-12-26). The bed now shelves
+    up to the land, steeper here and gentler there, and the edge wanders in and out of the old one. Only ever raises."""
+    under = out < level
+    new = under & (z >= level)
+    if not new.any():
+        return out
+    off = distance_to(~under) * CELL
+    reach = 85 * np.clip(.42 + 1.3 * fbm(sx, sy, scale=250, seed=seed + 7795, octaves=3), 0, 1)
+    fall = np.clip(.3 + .5 * fbm(sx, sy, scale=330, seed=seed + 7796, octaves=2), .13, .6)
+    return np.where(new, np.maximum(out, np.minimum(level + 1.5 - (off - reach) * fall, level + 2.0)), out)
 
 
 def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None, avoid=None,
@@ -460,6 +503,7 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
         land = Land(z, x, y, sx, sy, starts, center, extent, fair, random.Random(seed + 9310 + 41 * k), seed + 17 * k)
         if no_cliffs:
             SLOPES_NOW['cliff'] = SLOPES['soft']              # Rock: None - a cliff is drawn as a soft rise
+        land.dry = water_level + 4.0 if water_level is not None and not wet else None
         got = GROWERS['raise_' if kind == 'raise' else kind](land)
         if got is not None:
             grown.append(got)
@@ -480,16 +524,24 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             # now and then one is let fill (wet) - never near a base (a base's yard drowned: inspect1.png).
             dry = water_level + 4.0
             hold = ~wet | (base_dist < 1700)
-            dz = np.where(hold & (z >= dry) & (z + dz < dry), dry - z, dz)
+            over = z + dz - dry
+            # (Ground lower than the dry height but above the water stays as it is: it was left out, and a trench across it
+            # was dug 57 below the water with a sheer edge - g520, 2026-12-26.)
+            # It comes down to the dry height softly, and its floor rolls (held dead level, it was a sunk stage: 2026-12-24).
+            floor = 8 * np.logaddexp(0, np.clip(over / 8, -60, 60)) \
+                + 12 * np.clip(-over / 20, 0, 1) * np.clip(.4 + fbm(sx, sy, scale=260, seed=seed + 7791, octaves=3), 0, 1)
+            dz = np.where(hold & (z >= water_level) & (dz < 0) & (over < 24), np.minimum(dry + floor - z, 0), dz)
         # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
         # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
         # Folded noise: a fair map's shares keep the same outline.
         # (owner 2026-12-15: a fortress's ground "just needs to be buildable for the AI to build the core buildings
         # right around it" - level to ~510-690 and back to the land by ~780, as EA's maps; was 660-980, eased to 1,150)
-        wob = np.clip(60 + 120 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 180)
+        # (the noise swings about .2 either way: at 60 + 120 of it the edge hardly wandered, and every shape near a base
+        # was cut off by a round bank 90 wide - g778, visual survey 2026-12-25)
+        wob = np.clip(110 + 520 * fbm(sx, sy, scale=420, seed=seed + 7781, octaves=2), 0, 280)
         for (r, c), (px, py) in zip(cells_, starts):
             far = yard or start_flat + 380
-            w = 1 - smoothstep(max(start_flat + 60, far - 320), far, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend
+            w = 1 - smoothstep(max(start_flat + 60, far - 320), far + YARD_EASE, np.hypot(x - px, y - py) - wob)   # level to the yard, then a short blend
             # the height most of the base's ground takes - not the lift under its own spot, which left the base in a
             # pit or on a plateau with a bank all round it (local/scratch/slopeview.png)
             disc = w > .5
@@ -522,6 +574,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             after = flood(w, cells_[:1])
             lost = int((before & w & ~after & play & (np.abs(dz) < 4)).sum())
             if all(after[c] for c in cells_) and lost < lost_ok:
+                if water_level is not None and wet:
+                    out = _shores(z, out, sx, sy, water_level, seed)
                 return out, dict(features=[i for _, i in grown], softened=soften, lost=lost, wet=wet)
         grown = grown[:-1]                                  # drop the last feature and try again
     return z, dict(features=[], why='every feature would cut ground off')

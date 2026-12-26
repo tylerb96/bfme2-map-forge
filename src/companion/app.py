@@ -619,7 +619,8 @@ def _stats(result):
         f"(game limits 1,200 / 2,000), {veg.get('BoulderGroups', 0)} boulder groups",
         f"Playability: bases connected {'yes' if checks.get('starts_connected') else 'NO'}, "
         f"buildable near bases {round(checks.get('start_buildable', 0) * 100)}%"
-        + (f", territory balance within {round(checks['territory_spread'] * 100)}%" if 'territory_spread' in checks else ''),
+        + (f", income from the land within {round(checks['income_spread'] * 100)}%" if 'income_spread' in checks else
+           f", territory balance within {round(checks['territory_spread'] * 100)}%" if 'territory_spread' in checks else ''),
         f'Seed: {result.seed}' if result.seed is not None else 'Source: Custom map file (no embedded forge seed)',
     ]
     return lines
@@ -688,7 +689,8 @@ def _summary(result):
         trees=veg.get('tree_buffer', 0), shrubs=veg.get('shrub_buffer', 0),
         sounds=amb.get('sounds', 0), sound_bed=amb.get('stream'), crows=amb.get('crows', 0),
         connected=bool(checks.get('starts_connected')), buildable=checks.get('start_buildable', 0),
-        territory_spread=checks.get('territory_spread'), unreachable_farms=checks.get('farm_sites_unreachable', 0),
+        territory_spread=checks.get('territory_spread'), income_spread=checks.get('income_spread'),
+        unreachable_farms=checks.get('farm_sites_unreachable', 0),
         seed=result.seed,
     )
 
@@ -806,6 +808,7 @@ def _start_engine_view(project_dir):
 def _stop_engine_view():
     from companion import engine_view
     engine_view.stop()
+    engine_view.battle_data_stop()
     engine_view.stop_snapshot()
 
 
@@ -1702,11 +1705,15 @@ def editor_live_frames():
                              headers={'Cache-Control': 'no-store'})
 
 
+BattleFaction = Literal['auto', 'random', 'Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Wild']
+
+
 class EngineBattle(BaseModel):
     ai: Literal['easy', 'medium', 'hard', 'brutal'] = 'brutal'
     speed: float = 10.0
-    cash: int = 2000
-    factions: Literal['mixed', 'random'] = 'mixed'
+    cash: int = 1000
+    picks: list[BattleFaction] | None = None
+    sides: list[int] | None = None
 
 
 class EngineLiveTest(BaseModel):
@@ -1717,6 +1724,87 @@ class EngineLiveTest(BaseModel):
 class EngineTestSpeed(BaseModel):
     speed: float = 1.0
     paused: bool | None = None
+
+
+def _teams_of(result):
+    """The sides' sizes the map was forged for (its own settings, kept in its map.ini), or None."""
+    from companion import maps_library
+    settings = maps_library.settings_of(getattr(result, 'ini', None) or '')
+    teams = settings.get('teams') if isinstance(settings, dict) else None
+    return [int(k) for k in teams] if teams and sum(teams) == len(getattr(result, 'starts', None) or []) else None
+
+
+def _battle_sides(result, req):
+    """The side of each start for a battle: as the player set them, else the map's own teams (battle_data.sides_of)."""
+    from companion import battle_data
+    n = len(getattr(result, 'starts', None) or [])
+    if not 2 <= n <= 8:
+        raise HTTPException(400, 'A battle needs 2 to 8 fortresses.')
+    if any(row is not None and len(row) != n for row in (req.picks, req.sides)):
+        raise HTTPException(400, f'The map has {n} fortresses now: open the Battles tab again.')
+    sides = req.sides if req.sides is not None else battle_data.sides_of(n, _teams_of(result))
+    if any(not 0 <= s <= 4 for s in sides):
+        raise HTTPException(400, 'Teams are 1 to 4.')
+    if sides[0] and len(set(sides)) == 1:
+        raise HTTPException(400, 'Everyone is on one team: there is no one to fight.')
+    if not 500 <= req.cash <= 100000:
+        raise HTTPException(400, 'Starting cash is 500 to 100,000.')
+    return sides
+
+
+class BattleDataStart(BaseModel):
+    battles: int = 3
+    ai: Literal['easy', 'medium', 'hard', 'brutal'] = 'brutal'
+    cash: int = 1000
+    picks: list[BattleFaction] | None = None
+    sides: list[int] | None = None
+
+
+@app.post('/api/projects/{project_id}/battle-data')
+def project_battle_data_start(project_id: str, req: BattleDataStart):
+    """Fight battles between computer players on the map, without a picture (engine_view.battle_data_start);
+    poll GET for how far they are and what came of them."""
+    from companion import engine_view
+    if req.battles not in engine_view.BATTLE_COUNTS:
+        raise HTTPException(400, 'Battles is one of ' + ', '.join(str(n) for n in engine_view.BATTLE_COUNTS))
+    project = _get_project(project_id)
+    result = project.get('result')
+    starts = [(float(p[0]), float(p[1])) for p in (getattr(result, 'starts', None) or [])]
+    sides = _battle_sides(result, req)
+    engine = engine_view.status()
+    if engine['state'] != 'ready':
+        return dict(engine, state='engine', engine=engine['state'])
+    _map_ready(project)
+    _flush_editor_if_dirty(project)
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    if not maps:
+        raise HTTPException(404, 'Map file is not ready yet.')
+    farms = [(float(x), float(y)) for x, y, *_ in (getattr(result, 'farms', None) or [])]
+    engine_view.battle_data_start(project['dir'], maps[0], starts, sides, farms, result.extent, req.battles,
+                                  req.picks, req.ai, req.cash)
+    return project_battle_data(project_id)
+
+
+@app.get('/api/projects/{project_id}/battle-data')
+def project_battle_data(project_id: str):
+    """How the map's battles stand, or what they found."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    maps = sorted(Path(project['dir']).glob('*.map'))
+    from companion import battle_data
+    result = project.get('result')
+    return dict(engine_view.battle_data_read(project['dir'], maps[0] if maps else None),
+                teams=battle_data.sides_of(len(getattr(result, 'starts', None) or []), _teams_of(result)))
+
+
+@app.delete('/api/projects/{project_id}/battle-data')
+def project_battle_data_stop(project_id: str):
+    """Stop the map's battles."""
+    from companion import engine_view
+    project = _get_project(project_id)
+    if engine_view.battle_data_read(project['dir'])['state'] == 'working':
+        engine_view.battle_data_stop()
+    return {'state': 'none'}
 
 
 @app.post('/api/editor/live/test/speed')
@@ -1757,11 +1845,9 @@ def project_editor_live_test(project_id: str, req: EngineLiveTest):
     if not maps:
         raise HTTPException(404, 'Map file is not ready yet.')
     players = len(getattr(project.get('result'), 'starts', None) or []) or 2
-    battle = req.battle.model_dump() if req.battle else None
+    battle = dict(req.battle.model_dump(), sides=_battle_sides(project.get('result'), req.battle)) if req.battle else None
     if battle and battle['speed'] not in engine_view.BATTLE_SPEEDS:
         raise HTTPException(400, 'Speed is one of ' + ', '.join(f'{s:g}' for s in engine_view.BATTLE_SPEEDS))
-    if battle and not 500 <= battle['cash'] <= 100000:
-        raise HTTPException(400, 'Starting cash is 500 to 100,000.')
     try:
         seconds = engine_view.live_test(maps[0], on=True, players=players, battle=battle)
     except Exception as error:
@@ -2223,5 +2309,8 @@ def project_discard(project_id: str):
         raise HTTPException(404, 'No such project')
     if project.get('saved') is not None:
         project['saved'].wait(180)          # don't pull the folder from under the writer
+    from companion import engine_view
+    if engine_view.battle_data_read(project['dir'])['state'] == 'working':
+        engine_view.battle_data_stop()
     shutil.rmtree(project['dir'], ignore_errors=True)
     return 'Discarded.'

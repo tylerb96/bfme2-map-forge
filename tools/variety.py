@@ -107,25 +107,15 @@ def one(job):
     import numpy as np
     import companion  # noqa: F401
     from shapely.geometry import Polygon
-    from companion.generation import pipeline, terrain, underground
-    # Every attempt's terrain by its seed: on a Balanced or Mirror map the balance retry may keep an
-    # EARLIER attempt than the last one built, and the map must be measured on the terrain it was
-    # made from (2026-11-29: the last-built one gave #1994 a .69 team spread - a discarded attempt).
-    cap = {}
-    for mod in (terrain, underground):
-        orig = mod.build
-
-        def wrap(*a, _o=orig, **k):
-            built = _o(*a, **k)
-            cap[a[6] if len(a) > 6 else k.get('seed')] = built
-            cap['t'] = built
-            return built
-        mod.build = wrap
+    from companion.generation import pipeline
+    from kept_ground import watch
     cx, cy = spot
-    r = pipeline.generate(Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006),
-                                   (cx - .004, cy + .006)]), player_count=players, teams=teams, fairness=fairness,
-                          seed=seed, balance_retry=retry)
-    t = cap.get(r.seed, cap['t'])
+    # On a redone map an earlier try may be the one kept: it is measured on the terrain it was made from.
+    with watch() as ground:
+        r = pipeline.generate(Polygon([(cx - .004, cy - .006), (cx + .004, cy - .006), (cx + .004, cy + .006),
+                                       (cx - .004, cy + .006)]), player_count=players, teams=teams, fairness=fairness,
+                              seed=seed, balance_retry=retry)
+    t = ground(r)
     b = t.border
     z = t.z[b:-b, b:-b]
     L = t.water_level

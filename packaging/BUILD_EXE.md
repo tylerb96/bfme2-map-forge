@@ -20,6 +20,12 @@ Middle-earth II Files` folder the game used most recently.
 (`winget install JRSoftware.InnoSetup`) it also builds `dist\BFME2MapForge-<version>-Setup.exe` (the version from installer.iss)
 from `packaging\installer.iss`. Ship the folder (zipped) or the setup exe.
 
+### The compiled kernels
+`build_exe.bat` first runs `tools\build_kernels.py`, which compiles `src/companion/generation/kernels.c` (noise, blur,
+distances) to `kernels.dll` with the toolkit's llvm-mingw, or a clang or gcc on the PATH; the spec packs it with the app.
+With no compiler the build goes on without it: the same maps, more slowly. A release should have it: check that
+`dist\BFME2MapForge\_internal\companion\generation\kernels.dll` is there.
+
 ### The game engine view's engine (its own download)
 `build_exe.bat` also runs `packaging\engine_archive.py`: it exports the OpenBFME runtime built in the
 toolkit (Godot, the OpenBFME library and its Godot project - no game files) to `dist\engine`, packs it as

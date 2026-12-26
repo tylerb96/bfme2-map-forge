@@ -19,7 +19,9 @@ then reported as placed fewer than requested, not a hard error.
 import math
 import random
 
-from mapworkshop.mapkit.sites import LINKED, neutral_site, shipwright
+import numpy as np
+
+from mapworkshop.mapkit.sites import FLAG, LINKED, flag_position, neutral_site, shipwright
 
 from companion.biomes import asset_rules
 from companion.generation import fair_placement, guardrails, lairs
@@ -39,7 +41,84 @@ SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag dist
 # keep them 600+ apart bar a pair or two in ~150 maps; ours had a pair under 600 on 31 of 92 review maps
 # (2026-12-10). Preferred, not required - a crowded map still gets all its sites.
 SAME_KIND_APART = 600.0
+ARMY_WAY = 9           # cells (90 units): the narrowest way a battalion still marches through. (5 before: in the engine's
+                       # own pathfinder a battalion stopped at a neck 75 wide and went through at 100 - 786 marches on
+                       # 52 maps, 2026-12-25)
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
+
+
+def dry_spot(t, x, y, reach):
+    """(x, y) where it is dry ground with room for a building, else the nearest such spot within `reach`, else (None,
+    None). An islet drawn too low, or cut by a channel, had its signal fire and flag standing in the open sea, where
+    nobody can take it (3 of 931 surveyed maps, 2026-12-25)."""
+    from companion.generation.terrain import CELL, distance_to
+    (rs, cs), d = t.window(x, y, reach + 80.0)
+    wet = (t.water[rs, cs] | (t.z[rs, cs] <= t.water_level + 1)) if t.water_level is not None else t.water[rs, cs]
+    if not wet.any():
+        return x, y
+    room = distance_to(wet) * CELL
+    r, c = t.cell(x, y)
+    if room[r - rs.start, c - cs.start] >= 60:
+        return x, y
+    ok = (room >= min(100.0, float(room.max()))) & (room >= 60) & (d <= reach)
+    if not ok.any():
+        return None, None
+    k = np.unravel_index(np.argmin(np.where(ok, d, np.inf)), d.shape)
+    return float(t.x[rs, cs][k]), float(t.y[rs, cs][k])
+
+
+def walked(t, starts, ships=False):
+    """The cells an army can walk to from the bases by a way at least ARMY_WAY cells wide, fords and the routes' own
+    crossings (bridges come later) counted as walkable; None where no base stands on walkable ground.
+    (A thread one cell wide up a mountain's flank counted, and so did a planned route through rock: an inn on a peak,
+    outposts and lairs shut in behind a ridge - 20 things on 11 of 553 surveyed maps, 2026-12-25.) `ships`: over open
+    water too (an island map: a corner with neither path nor beach still held a lair, g1850)."""
+    from companion.generation import texturing
+    from companion.generation.fastflood import flood
+    walk = (t.slope < texturing.IMPASSABLE_SLOPE) & ~t.deep
+    if getattr(t, 'rock', None) is not None:
+        walk &= ~t.rock
+    walk |= (t.corridor_dist < 40) & (t.deep | t.water)
+    if ships:
+        walk |= t.deep
+    inside = np.zeros_like(walk)              # (not round the end of a wall through the border, where nobody can go: g1850)
+    b = t.border
+    inside[b:walk.shape[0] - b, b:walk.shape[1] - b] = True
+    walk &= inside
+    half = ARMY_WAY // 2
+    deck = getattr(t, 'deck', None)
+    if deck is not None:                      # crossed on the bridge (underground.seat_bridges), however narrow
+        walk |= deck
+    wide = texturing._around(~walk, half) == 0
+    if deck is not None:
+        wide |= walk & (texturing._around(deck, half) > 0)
+    seeds = []
+    for x, y in starts:                       # (from the open ground nearest each base's middle)
+        (rs, cs), d = t.window(x, y, 200)
+        d = np.where(wide[rs, cs], d, np.inf)
+        if np.isfinite(d).any():
+            r, c = np.unravel_index(np.argmin(d), d.shape)
+            seeds.append((rs.start + int(r), cs.start + int(c)))
+    if not seeds:
+        return None
+    reached = flood(wide, seeds)
+    return walk & ~t.deep & (texturing._around(reached, half) > 0)
+
+
+def without_sites(objs, gone):
+    """The objects without the sites `gone` ((kind, x, y) each) and their own flags: the flag at the spot the site's
+    flag is set down on (every flag within 260 went before, a neighbour's too - 2 of 310 sites on 41 survey maps had
+    no flag left, so nobody could take them)."""
+    flags = [i for i, o in enumerate(objs) if o['template'] == FLAG]
+    drop = set()
+    for kind, x, y in gone:
+        for i, o in enumerate(objs):
+            if o['template'] != kind or math.dist((o['x'], o['y']), (x, y)) >= 2:
+                continue
+            spot = flag_position(kind, o['x'], o['y'], float(o.get('angle') or 0.0))
+            drop.add(i)
+            drop.update(f for f in flags if math.dist((objs[f]['x'], objs[f]['y']), spot) < 6)
+    return [o for i, o in enumerate(objs) if i not in drop]
 
 
 def is_random(value) -> bool:
@@ -114,6 +193,14 @@ def _river_bank_candidates(rivers, spacing=80, offset=12):
     return candidates
 
 
+# On a fair map a site given to a base stands nearest that base, or at most this much nearer another's (ground two bases
+# contest). 29% of the sites on such maps stood at another base's door, now and then all six on one side of a 3v3
+# (the 1,000-map run, 2026-12-25).
+CONTESTED = 150.0
+
+OUTPOST_FROM_BASE = (650.0, 500.0, 400.0)     # how far an outpost given to a base stands from every fortress: the first that fits
+
+
 def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=(), seed=None):
     """Island maps (owner, 2026-11-28: "It's okay for farm sites on island
     maps to drop low if you add outposts fairly since they generate
@@ -121,7 +208,10 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     so it stays fair - each on ground its own base reaches on foot (its own
     island, not a neighbour's across the strait), clear of the base, its
     farms (via `accept`), lairs and other sites (`avoid`). Placed base by
-    base, so a free (low-fairness) placement can't hand them all to one.
+    base, so a free (low-fairness) placement can't hand them all to one, and
+    clear of every base and nearest its own: they stood at a neighbour's door,
+    106 to 500 from its fortress (five maps of 290, 2026-12-25). Where bases
+    stand close the distance eases (OUTPOST_FROM_BASE), so every base gets its own.
     Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
     from companion.generation.fastflood import flood
@@ -130,21 +220,35 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     for i, (sx, sy) in enumerate(starts):
         own = flood(land, [t.cell(sx, sy)])
 
-        def mine(x, y, _own=own):
-            r, c_ = t.cell(x, y)
-            return bool(_own[r, c_]) and accept(x, y)
-        here, _ = place_sites_fair_retrying(
-            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
-            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 37 * i,
-            fairness=100, accept=mine, clear_from_starts=650.0, local_band=1300)
-        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        others = [p for j, p in enumerate(starts) if j != i]
+        for clear, nearest in [(c, True) for c in OUTPOST_FROM_BASE] + [(OUTPOST_FROM_BASE[-1], False)]:
+            def mine(x, y, _own=own, _s=(sx, sy), _others=others, _nearest=nearest, _clear=clear):
+                r, c_ = t.cell(x, y)
+                far = min((math.dist((x, y), p) for p in _others), default=9e9)
+                return (bool(_own[r, c_]) and far >= _clear and accept(x, y)
+                        and (not _nearest or math.dist((x, y), _s) < far))
+            short = extra - sum(1 for *_, j in placed if j == i)
+            if short <= 0:
+                break
+            here, _ = place_sites_fair_retrying(
+                m, [(sx, sy)], {'Outpost': short}, width, height, border, rivers=(),
+                lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 37 * i,
+                fairness=100, accept=mine, clear_from_starts=clear, local_band=1300)
+            placed += [(kind, x, y, i) for kind, x, y, *_ in here]
     return placed
 
 
-def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoid=(), seed=None):
+# An Outpost given as help, where it may stand, eased step by step until all of them do: how far from every fortress,
+# how much nearer the base than any foe's, how far out it is looked for, on rougher ground. (One try only until
+# 2026-12-26: Some gave 2 of 3 and Lots 2 of 6, and nothing said so.)
+HELP_STEPS = ((650.0, .8, 1300.0, False), (500.0, .9, 1700.0, False), (500.0, .95, 2400.0, True))
+
+
+def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoid=(), seed=None, rough=None):
     """Help for the smaller side of an uneven game (pipeline, Options.underdog): `extra` Outposts
     for each base in `mine`, each on ground that base reaches on foot and nearer it than any foe's
-    base (inside its pocket, not out in the field). Returns [(kind, x, y, start_index), ...]."""
+    base (inside its pocket, not out in the field). `rough`: a list whose first item lets `accept` take rougher
+    ground (pipeline ROUGH). Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
     from companion.generation.fastflood import flood
     land = ~np.asarray(t.water, bool)
@@ -154,28 +258,47 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
         sx, sy = starts[i]
         own = flood(land, [t.cell(sx, sy)])
 
-        def ours(x, y, _own=own, _s=(sx, sy)):
-            r, c_ = t.cell(x, y)
-            near_mine = not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes)
-            return bool(_own[r, c_]) and accept(x, y) and near_mine
-        here, _ = place_sites_fair_retrying(
-            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
-            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 41 * i,
-            fairness=100, accept=ours, clear_from_starts=650.0, local_band=1300)
-        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        for step, (clear, nearer, band, rougher) in enumerate(HELP_STEPS):
+            missing = extra - sum(k == i for *_, k in placed)
+            if missing <= 0:
+                break
+
+            def ours(x, y, _own=own, _s=(sx, sy), _clear=clear, _nearer=nearer):
+                r, c_ = t.cell(x, y)
+                near_mine = (not foes or math.dist((x, y), _s) < _nearer * min(math.dist((x, y), f) for f in foes)) \
+                    and min(math.dist((x, y), p) for p in starts) >= _clear
+                return bool(_own[r, c_]) and near_mine and accept(x, y)
+            if rough:
+                rough[0] = rougher
+            here, _ = place_sites_fair_retrying(
+                m, [(sx, sy)], {'Outpost': missing}, width, height, border, rivers=(),
+                lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed],
+                seed=None if seed is None else seed + 41 * i + 1009 * step,
+                fairness=100, accept=ours, clear_from_starts=clear, local_band=band)
+            placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        if rough:
+            rough[0] = False
     return placed
 
 
-def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=None):
+def cavern_outposts(m, t, caverns, width, height, border, accept, held=(), seed=None, sides=None):
     """An Outpost in each underground expansion cavern (underground.expansion_caverns) that holds no lair or site
-    yet - each one ground worth taking. Returns [(kind, x, y, base), ...]."""
+    yet - each one ground worth taking. `sides` (a Mirror map: each base's side): no side gets more than another - a
+    lair in one side's cavern gave the other an Outpost more (17 mirrored team maps of the 0.9.9.9 stress test).
+    Returns [(kind, x, y, base), ...]."""
     placed = []
+    each = None
+    if sides is not None:
+        free = [sides[i] for (c, r, i) in caverns if not any(math.dist(q, c) < r for q in held)]
+        each = min(free.count(s) for s in set(sides))
     for k, ((cx, cy), r, i) in enumerate(caverns):
         if any(math.dist((x, y), (cx, cy)) < r for x, y in list(held) + [(x, y) for _, x, y, _ in placed]):
             continue
+        if each is not None and sum(sides[j] == sides[i] for *_, j in placed) >= each:
+            continue
 
         def inside(x, y, _c=(cx, cy), _r=r):
-            return math.dist((x, y), _c) < _r * .6 and accept(x, y)
+            return math.dist((x, y), _c) < _r * (.6 if sides is None else .3) and accept(x, y)     # (Mirror: twins stay twins)
         here, _ = place_sites_fair_retrying(
             m, [(cx, cy)], {'Outpost': 1}, width, height, border, rivers=(),
             lair_positions=list(held) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 43 * k,
@@ -306,7 +429,8 @@ def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(
         items, starts, candidates_fn, place_fn, min_separation,
         get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups, apart=SAME_KIND_APART)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups, apart=SAME_KIND_APART,
+        own=CONTESTED)
 
 
 fairness_report = fair_placement.fairness_report
@@ -327,4 +451,4 @@ def place_sites_mirrored(m, starts, center, frames, share, counts, width, height
         accept or (lambda x, y: True),
         place_fn=lambda kind, x, y: neutral_site(m, kind, x, y, angle=0.0),
         min_separation_fn=min_separation, clear_from_starts=clear_from_starts, seed=seed,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, apart=SAME_KIND_APART)

@@ -32,7 +32,7 @@ from companion.biomes.ecology import _installed
 REGION_SOUND = {
     'shire': (['AmbStream_Shire'], ['Amb_BirdsAmonHen1', 'Amb_BirdsAmonHen2'], ['Amb_BirdsIthilien1Loop', 'Amb_BirdsIthilien2Loop'], ['Amb_CricketsBed1']),
     'rohan': (['AmbStream_PlainsOfRohan', 'AmbStream_EdorasGrasslands'], ['Amb_BirdsAmonHen2'], ['Amb_BirdsFalcon1', 'Amb_BirdsFalcon2', 'Amb_BirdsBuzzard'], ['Amb_WindMT']),
-    'gondor': (['AmbStream_IthilienForest', 'AmbStream_Osgiliath'], ['Amb_BirdsIthilien1Loop', 'Amb_BirdsIthilien2Loop'], ['Amb_BirdsFalcon2'], []),
+    'gondor': (['AmbStream_IthilienForest', 'AmbStream_Osgiliath'], ['Amb_BirdsIthilien1Loop', 'Amb_BirdsIthilien2Loop', 'Amb_CreatureBird1'], ['Amb_BirdsFalcon2'], []),
     'lothlorien': (['AmbStream_LothlorienForest', 'AmbStream_LothlorienCarasGaladhon'], ['Amb_BirdsIthilien1Loop', 'Amb_BirdsIthilien2Loop'], ['Amb_BirdsAmonHen1'], ['Amb_ChimesMagic1']),
     'mirkwood': (['AmbStream_Mirkwood'], ['Amb_BirdsOwl', 'Amb_BirdsCrowWeird'], ['Amb_BirdsCrowMellow'], ['Amb_CreatureLow1', 'Amb_CreatureWhistle1']),
     'fangorn': (['AmbStream_Fangorn'], ['Amb_BirdsOwl', 'Amb_BirdsAmonHen1'], ['Amb_BirdsCrowMellow'], ['Amb_CreatureLow1']),
@@ -45,13 +45,14 @@ REGION_SOUND = {
     'fornost': (['AmbStream_DeadMarshes', 'AmbStream_LivingWorldCloudWind'], ['Amb_BirdsCrowMellow', 'Amb_BirdsOwl'], ['Amb_BirdsCrowSimple'], ['Amb_CreatureHowl1']),
     'harad': (['AmbStream_Desert1'], ['Amb_BirdsDesert1'], ['Amb_BirdsDesert1', 'Amb_BirdsBuzzard'], ['Amb_CritterDesert1', 'Amb_CritterDesert2', 'Amb_FlyBuzz1']),
     'rhun': (['AmbStream_Desert1', 'AmbStream_EdorasGrasslands'], ['Amb_BirdsDesert1'], ['Amb_BirdsFalcon2', 'Amb_BirdsBuzzard'], ['Amb_CritterDesert2']),
-    'neutral': (['AmbStream_AmonHenForest1'], ['Amb_BirdsAmonHen1', 'Amb_BirdsAmonHen2'], ['Amb_BirdsFalcon2'], []),
+    'neutral': (['AmbStream_AmonHenForest1'], ['Amb_BirdsAmonHen1', 'Amb_BirdsAmonHen2', 'Amb_CreatureBird1'], ['Amb_BirdsFalcon2'], []),
 }
 DARK = {'mordor', 'isengard', 'ettenmoors', 'fornost', 'mirkwood'}
 PLACE_SOUNDS = dict(
     settlement=['Amb_VillageWalla1Loop', 'Amb_VillageChickens', 'Amb_VillageStable', 'Amb_VillageBarrelMaker',
-                'Amb_VillageStoneworker', 'Amb_Dog1Barks', 'Amb_Dog2Barks'],
-    camp=['Amb_Campfire1', 'Amb_CampFoley1'],
+                'Amb_VillageStoneworker', 'Amb_Dog1Barks', 'Amb_Dog2Barks', 'Amb_Dog3Barks', 'Amb_HumanWalla1', 'Amb_HumanWalla2',
+                'Amb_HumanWalla3', 'Amb_VillageCoals', 'Amb_VillageTavernLoop', 'Amb_VillageChurchBell'],
+    camp=['Amb_Campfire1', 'Amb_CampFoley1', 'Amb_Torch1'],
     ruin=['Amb_ShutterWoodCreaksCracks1', 'Amb_DirtFall1'],
     battlefield=['Amb_CreaksMetal1', 'Amb_BirdsCrowWeird'],
     monument=['Amb_WindMT'],
@@ -167,6 +168,17 @@ def populate(m, t, weights, forest, places, mood, seed):
         crickets = _installed(['Amb_CricketsBed1', 'Amb_CricketsBed2', 'Amb_CricketSingleChirps1'])
         if crickets:
             put(crickets, _sample(inside & ~t.water & (t.slope < .3), t, rng, int(5 * area) + 2, 900, taken))
+
+    # Mordor smokes: from its heights, and one great plume off the highest (EA's Mount Doom has 62 of them; a few do).
+    ash = weights.get('mordor', 0.0)
+    if ash > .3 and inside.any():
+        smokes, plume = _installed(['MordorSmoke']), _installed(['VolcanoSmoke'])
+        heights = inside & ~t.water & (t.z > np.percentile(t.z[inside], 90)) & (t.start_dist > 1100)
+        spots = _sample(heights, t, rng, int((3 + 5 * area) * ash) + 1, 850, []) if smokes else []
+        top = max(spots, key=lambda p: t.z[t.cell(*p)]) if spots and plume and rng.random() < .5 else None
+        for p in spots:
+            add_object(m, plume[0] if p == top else rng.choice(smokes), *p, 0.0, layer='Ambience')
+        report['smokes'] = len(spots)
 
     # Places: villages sound like villages, camps crackle, ruins creak.
     for kind, x, y in places:
@@ -487,6 +499,10 @@ def _water_life(m, t, weights, rng, inside, taken):
             for p in _sample(coast, t, rng, n, 650, taken):
                 add_object(m, waves[0], *p, 0.0, layer='Ambience')
                 out['waves'] += 1
+        gulls = _installed(['Amb_BirdsBeach'])
+        if gulls and coast.any():
+            for p in _sample(coast, t, rng, max(1, n // 2), 900, []):
+                add_object(m, gulls[0], *p, 0.0, layer='Ambience')
     return out
 
 

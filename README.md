@@ -63,6 +63,7 @@ Working from a terminal instead:
 ```powershell
 py -3.13 -m venv local\winvenv
 local\winvenv\Scripts\python -m pip install -e . -e vendor\bfme2-map-studio
+local\winvenv\Scripts\python tools\build_kernels.py  # optional: maps in about 40% less time, the same maps
 local\winvenv\Scripts\python run.py            # the app in its own window (--browser: in a tab; --no-browser: serve only)
 local\winvenv\Scripts\python run.py --check    # just check the install
 local\winvenv\Scripts\python tools\smoke.py    # generate a few maps and report on them
@@ -98,20 +99,26 @@ own module with a docstring explaining the why:
 
 | Step | Module | What it does |
 |---|---|---|
-| Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures |
+| Region | `biomes/board.py`, `biomes/blend.py`, `biomes/regions.yaml`, `biomes/ecology.py`, `biomes/pools.py` | the clicked spot's region mix (nearest pins on the War of the Ring board) and its palette, trees and creatures; each map's own choice of them |
 | Landform | `generation/landforms.py` | the map's big shape: hill, plateau, crater, basin, ridges, vales, canyon, terraces, dunes, drumlins, badlands, plus set pieces and an asymmetric massif |
 | Waterfalls | `generation/falls.py` | surface waterfalls where the land already makes a cliff by low ground: a stream from a tarn across the top, the sheer step, the pool below |
 | Land & sea | `generation/landmass.py` | continent, coast, bay, isthmus, island realm, inland sea, islands, island chain - drawn first, as it sets the map's size and where the bases stand |
+| Region odds | `generation/region_odds.py` | each region's own odds of its land against the sea and its waters, brought in by the Geography dial (`geo_odds.py` then leans them toward the exact spot); only for what is left to Auto |
 | Team layouts | `generation/team_layouts.py` | where a team game's bases stand: arcs facing, front lines, staggered depths, corner camps; below Balanced also mixed and crossed |
 | Fronts | `generation/flow.py`, `generation/front.py` | how two sides meet (1v1 and two-team maps): open ground, or a ridge with two or three ways, two narrow passes, a block with the ways round its ends, or a river crossed at fords; taken back if it would leave one way or cut a base off (`flowmeasure.py` checks) |
 | Pockets | `generation/pocket.py` | uneven teams: the smaller side's walled pocket and its passes (gaps, defiles, saddles, ruined walls); Help for the smaller side adds outposts and ruined towers (`capturable_sites.side_outposts`, `pass_towers`) |
 | Terrain | `generation/terrain.py` | warped fractal relief, mirrored between players by the Fairness setting, rivers, lakes, marshes, roads with fords and ramps; `generation/fastnoise.py` runs the noise on several cores (same result) |
 | Economy | `generation/economy.py` | FarmTemplate markers (~9 per base) so the AI builds its farms, fitted round the land (rock pulled back only for a base short of its minimum: `terrain.ease_rock`) |
+| Fairness | `generation/fairness.py` | what each side's land can earn by 1.09's farm rules (the opening's six farms, then the whole game's); `pipeline.py` makes a lopsided map again, a little less strictly each time |
 | Objectives | `lairs.py`, `capturable_sites.py`, `fair_placement.py` | creep lairs and capturable sites, placed fairly and clear of the bases (now and then a nest of one kind); ports on lakes and seas where a fleet is worth having (`generation/harbours.py`) |
 | Features | `generation/features.py` | hamlets with fields, camps, ruins, monuments, battlefields, a central landmark, roads and trails (drawn by the land, merged where they run side by side), stone bridges over fords in settled land |
+| Places' designs | `generation/ruins.py`, `monuments.py`, `battles.py` | what stands at a ruin, round a statue and on an old battlefield: whole arrangements in the stone of the land, tried against the ground before they are set down (signature places have their own: `signatures.py`) |
+| Camps | `generation/camps.py` | how a camp is pitched: each region's looks (Rohan, Gondor, hunters, travellers, orcs, goblins, Easterlings, dwarves), tents facing the fire, arms, stores, seats, horses; `pieces` lists them for the editor |
 | Ground & life | `texturing.py`, `vegetation.py`, `ambience.py`, `atmosphere.py` | textures, forests within the game's draw limits, sounds and crows, weather and sky |
 | Finishing | `generation/finish.py`, `biomes/asset_rules.py`, `biomes/rock_shapes.py` | after every placer, each object checked against its kind's rule on the final ground: rocks settled into their slopes (shapes measured from the game's models), turned or moved where they'd hang, else removed |
+| Caves' characters | `generation/cave_looks.py` | what a wild cave is made of (limestone, drowned, ice, ember-lit, roots, rust, a spider's lair...): its ground, walls, light and stones, likelier where the land above suits it |
 | Underground | `generation/underground.py` | Moria-style delvings: halls, galleries, chasms, an underground lake |
+| Underground, drawn whole | `generation/delve_designs.py`, `dwarf_halls.py`, `hall_dress.py` | Whole floor plans for dwarf halls, mines and caves; the masonry, paving and mine workings that dress them |
 | Output | `minimap.py`, `preview.py`, `bridge/build.py`, `bridge/refpack.py` | the lobby minimap, the GUI preview, and the compressed `.map` written like the stock maps |
 
 The web UI is `src/companion/web/` (plain HTML/CSS/JS: `app.js` the rooms, `blueprint.js` the War
@@ -119,7 +126,10 @@ Table's sketch, `view3d.js` the 3D view, `studio_editor.js` the map editor, `ass
 preview) and the API is `src/companion/app.py`. Behind them: `maps_library.py` (the Map Library: active
 and stored maps, groups, trash, imports), `overlays.py` (the plan's overlays and clash heatmap),
 `scene3d.py` and `asset3d.py` (the 3D view's scene and the game's models, read from the install),
-`engine_view.py` (the Game view, the live engine view and engine snapshots, through OpenBFME),
+`engine_view.py` (the Game view, the live engine view, engine snapshots and battles, through OpenBFME),
+`generation/kernels.c` is the heaviest arithmetic (noise, blur, distances) in C: `tools/build_kernels.py` compiles it to
+`kernels.dll`, which makes a map in about 40% less time; without it the same maps are made in NumPy.
+`battle_data.py` (battles between computer players: who plays what, and what the report makes of them),
 `engine_install.py` (getting the engine from inside the app: a fixed download checked by size and SHA-256),
 `option_rules.py` (which War Table settings go together), and the map editor's `studio_editor.py` (the
 edit session, undo and checks, and its object, water, wall, light, waypoint, sound and measure tools)

@@ -227,7 +227,8 @@ def choose(starts, center, radius, teams, up, extent, seed, fair, land='continen
     margin = min(MARGIN, .97 * min(min(x, ex - x, y, ey - y) for x, y in starts))   # as far in as the arcs, or 1,300
     left = [(k, w) for k, w in menu if k != 'facing']
     while True:
-        out = _try(pick, starts, center, radius, teams, up, rng, extent, margin, closest)
+        out = _try(pick, starts, center, radius, teams, up, rng, extent, margin, closest,
+                   tries=60 if pick == want else 4)
         if out is not None:
             return pick, out
         # the pattern drawn doesn't fit this map: another of the menu's by the same odds, the arcs only when none fits
@@ -237,9 +238,10 @@ def choose(starts, center, radius, teams, up, extent, seed, fair, land='continen
         pick = odds.draw('team_layout_next', [k for k, _ in left], [w for _, w in left], rng)
 
 
-def _try(pick, starts, center, radius, teams, up, rng, extent, margin, closest):
-    """The bases in pattern `pick`, or None when four tries all crowd or leave the map."""
-    for _ in range(4):
+def _try(pick, starts, center, radius, teams, up, rng, extent, margin, closest, tries=4):
+    """The bases in pattern `pick`, or None when every try crowds or leaves the map: four by chance, many more for
+    one the player picked (a few ms; at four, team camps were refused on 3 maps of 5, 2026-12-25)."""
+    for _ in range(tries):
         if pick == 'front':
             out = _front(center, radius, teams, up, rng, extent, margin)
         elif pick == 'staggered':

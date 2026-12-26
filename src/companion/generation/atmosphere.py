@@ -33,11 +33,13 @@ MOODS = {
 }
 
 
+SNOWY = .005        # this share of the map's ground under snow is enough for falling snow
 ORDINARY = ('clear', 'haze', 'dusk', 'rain', 'snow')
 
 
-def choose(weights, option, seed):
-    """The mood: a preset name, or 'sun:<name>' for a Mordor sun."""
+def choose(weights, option, seed, snowy=True):
+    """The mood: a preset name, or 'sun:<name>' for a Mordor sun. `snowy`: the map has snow on its ground; without
+    it Auto never draws falling snow (it fell on summer grass: 6 of 36 survey maps, 2026-12-24)."""
     rng = random.Random(seed + 1300)
     if option == 'shadow':
         # The Shadow of Mordor: one of Mordor's own suns, not always the same.
@@ -60,6 +62,8 @@ def choose(weights, option, seed):
             for mood in ORDINARY:
                 if mood not in have:
                     pool[mood] = pool.get(mood, 0.0) + share * floor
+    if not snowy and len(pool) > 1:
+        pool.pop('snow', None)
     moods = list(pool)
     return odds.draw('mood', moods, [pool[k] for k in moods], rng)
 
@@ -83,12 +87,44 @@ def light_rain():
         weather.PRESETS['snow'], particles=dict(weather.PRESETS['snow']['particles'], spacing=42, point=(3, 10)))
 
 
+SUN_KEEPS = .8            # how much of its own colour a Mordor sun keeps
+SHADE = (1.15, 1.05, 1.3)  # and the tint of the shade under it: a little cool
+
+
+def softer_suns():
+    """Mordor's red and yellow suns, less of a colour filter. The toolkit's light the shade in the sun's own colour
+    too, so a whole map came out one red-brown and nothing stood out (survey, 2026-12-24). The sun keeps most of its
+    colour and the shade goes cool. Violet is left alone: its shade is what makes it violet."""
+    from mapworkshop.mapkit import weather
+    for name in ('ember', 'copper', 'blood', 'sulphur'):
+        sun = weather.SUNS[name]
+        if sun.get('softened'):
+            continue
+        *rgb, strength = sun['light']
+        pale, dim = max(rgb) * .86, sum(sun['fill']) / 3
+        weather.SUNS[name] = dict(
+            sun, softened=True, fill=tuple(round(dim * c, 3) for c in SHADE),
+            light=tuple(round(c + (pale - c) * (1 - SUN_KEEPS), 3) for c in rgb) + (strength,))
+
+
+def full_light(m):
+    """Switch on the game's overbright light. Its shaders double the light only when this value is above 1; the blank
+    map the toolkit starts from has 1.0, so until 2026-12-24 every map was lit at half strength: a clear day here (.60
+    on flat ground) was as dark as Helm's Deep at night (.55). 45 of EA's 46 maps have 2.0 (their median 1.32)."""
+    from mapworkshop.formats.lighting import decode, encode
+    chunk = m.chunk('GlobalLighting')
+    lighting = decode(chunk.data, chunk.version)
+    lighting['overbright_value'] = 2.0
+    chunk.data = encode(lighting, chunk.version)
+
+
 def apply(m, t, mood):
     """Apply the mood to the map; returns the map.ini text it needs."""
     from mapworkshop.mapkit import weather
     light_rain()
     if mood.startswith('sun:'):
         sun = mood[4:]
+        softer_suns()
         weather.apply_weather(m, 'clear')
         weather.apply_sun_to_map(m, sun)
         sky = weather.SUNS[sun].get('sky')

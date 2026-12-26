@@ -1583,7 +1583,7 @@ def move_island(z: np.ndarray, labels: np.ndarray, imp_ov: np.ndarray,
         if not (0 <= orr < H and 0 <= occ < W):
             continue
         tpl = str(o.get('template', ''))
-        is_shore_dock = tpl in ('ShipWright', 'CaptureFlag', 'LB_LightHouse', 'LBBoatRepairShack', 'ElvenShipWreck01', 'ElvenShipWreck02')
+        is_shore_dock = tpl in ('ShipWright', 'CaptureFlag', 'LB_LightHouse', 'LBBoatRepairShack', 'ElvenShipwreck01', 'ElvenShipwreck02')
         on_island = bool(island[orr, occ]) or (is_shore_dock and float(d_coast[orr, occ]) <= 34.0)
         if on_island:
             o['x'] = max(20.0, min(ex - 20.0, ox + dx_u))

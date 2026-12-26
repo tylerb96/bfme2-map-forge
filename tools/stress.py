@@ -113,23 +113,16 @@ def run_case(case):
     hard, soft, info = [], [], {}
     t0 = time.time()
     try:
-        from companion.generation import terrain, underground
-        cap = {}
-        for mod in (terrain, underground):
-            orig = mod.build
-
-            def wrap(*a, _o=orig, **k):
-                cap['t'] = _o(*a, **k)
-                return cap['t']
-            mod.build = wrap
-        r = pipeline.generate(poly, player_count=case['players'], teams=case['teams'], fairness=case['fairness'],
-                              seed=case['seed'], options=pipeline.Options(**case['opts']), symmetry=case['symmetry'],
-                              lair_requests=lair_requests, site_requests=case['site_requests'])
+        from kept_ground import watch
+        with watch() as ground:
+            r = pipeline.generate(poly, player_count=case['players'], teams=case['teams'], fairness=case['fairness'],
+                                  seed=case['seed'], options=pipeline.Options(**case['opts']), symmetry=case['symmetry'],
+                                  lair_requests=lair_requests, site_requests=case['site_requests'])
         secs = time.time() - t0
         info = dict(title=r.title, realm=r.features.get('realm', 'surface'), landform=r.features.get('landform'),
                     landmass=(r.features.get('landmass') or {}).get('kind') if isinstance(r.features.get('landmass'), dict)
                     else r.features.get('landmass'), secs=round(secs))
-        info.update(_profile(r, cap.get('t'), case))
+        info.update(_profile(r, ground(r), case))
         hard, soft = check(r, case, secs)
         hard, soft = hard + info.pop('_hard', []), soft + info.pop('_soft', [])
     except Exception as error:

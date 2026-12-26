@@ -34,14 +34,23 @@ def main():
     own = [ln for g, ln in out if g == 1]
     check('a road that runs beside and then parts keeps only its own course, joined to the road (a Y)',
           own and all(min(math.dist(p, q) for q in long_) > 150 for p in own[0][1:]) and
-          min(math.dist(own[0][0], q) for q in long_) < 1.0)
+          abs(own[0][0][1]) < 1.0 and 0 <= own[0][0][0] <= 3000)          # (on the long road, which runs along y = 0)
+    over = [(x, x - 1500.0) for x in range(700, 2301, 100)]         # crosses the long one at 1500
+    own = [ln for g, ln in terrain.merge_parallel([long_, over]) if g == 1]
+    check('a road that crosses another meets it at one point, near where they cross (no side step)',
+          len(own) == 2 and math.dist(own[0][-1], own[1][0]) < 1.0 and abs(own[0][-1][0] - 1500) < 60)
     far = [(x, 900.0) for x in range(0, 2001, 100)]
     out = terrain.merge_parallel([long_, far])
     check('roads far apart both stay whole', abs(lengths(out) - lengths([(0, long_), (1, far)])) < 50)
-    twin = [(x, 150.0) for x in range(0, 3001, 100)]                 # the same length: a mirrored copy
-    out = terrain.merge_parallel([long_, twin])
-    check('equal-length lines (turned copies of one route) never merge', len(out) == 2 and
-          abs(lengths(out) - 2 * lengths([(0, long_)])) < 50)
+    turned = [(3000.0 - 40 - y, x) for x, y in long_]                 # the same length, another way: a mirrored copy
+    out = terrain.merge_parallel([long_, turned])
+    check('equal-length lines that go their own ways (turned copies of one route) never merge', len(out) == 2 and
+          abs(lengths(out) - 6000) < 50)
+    # (two roads .6 apart in length wound round each other all the way between two bases: g3347, 2026-12-25)
+    twin = [(x, 60.0 + 50 * math.sin(x / 150)) for x in range(0, 3001, 100)]
+    straight = [(x, 0.0) for x in range(0, int(lengths([(0, twin)])) + 1, 10)]
+    check('...but two that run side by side share one road, however alike in length',
+          lengths(terrain.merge_parallel([straight, twin])) < 3400)
     # Bridges (features.surface_bridges) on a drawn map: one river, one road fording it.
     import numpy as np
     from companion.generation import features
@@ -133,7 +142,14 @@ def main():
     pieces, dry3 = drawn(None, pieces=True)
     check('with no ford near it is not drawn, or only its dry parts',
           far_ == [] and none == [] and dry2 and dry3 and len(pieces) == 2)
-    print(f'{12 - failed}/12 road and bridge tests passed')
+    from companion.generation.features import _met_ends
+    halves = [[(0, 0), (1000, 10)], [(2000, 0), (980, -10)]]
+    check('two halves that meet end to end are one road', len(_met_ends(halves)) == 1)
+    check('two roads that come in side by side stay two (no hairpin)',
+          len(_met_ends([[(0, 0), (1000, 200)], [(0, 400), (1000, 230)]])) == 2)
+    check('two roads that end where a third goes by stay as they are',
+          len(_met_ends(halves + [[(1000, -900), (1000, 900)]])) == 3)
+    print(f'{17 - failed}/17 road and bridge tests passed')
     return 1 if failed else 0
 
 
