@@ -1157,13 +1157,38 @@ def _cut(run, step):
     return [tuple(p[k]) for k in cuts] if len(cuts) > len(whole) else whole
 
 
-def _road_pairs(m, template, line, t, name, layer, step, skip=None):
+STONE_ROADS = ('HarlindonRoad01',)      # paving whose end is drawn as a hard square cap, faded or not
+RUTS = 'DirtRoadTracks3'
+RUTS_IN, RUTS_OUT = 60.0, 130.0
+
+
+def _ruts(m, t, ends, lines, name):
+    """Where stone paving stops short of a base, the wheel ruts of what goes on over the bare earth: the paving ended in
+    a square edge in the open (every paved map of the visual survey, 2026-12-26). Not where the road only meets another."""
+    others = [np.asarray(resample(line, 20.0)) for line in lines]
+    k = 0
+    for i, (p, q) in ends:                                # its end, and a point back along it
+        d = math.dist(p, q)
+        u, v = (p[0] - q[0]) / d, (p[1] - q[1]) / d
+        ahead = [(p[0] + u * s, p[1] + v * s) for s in range(20, int(RUTS_OUT) + 1, 10)]
+        if any(t.water[t.cell(*a)] or t.slope[t.cell(*a)] > TRACK_STEEP for a in ahead) or \
+                t.start_dist[t.cell(*p)] > ROAD_YARD + 40 and \
+                any(j != i and len(o) and np.hypot(o[:, 0] - p[0], o[:, 1] - p[1]).min() < 45 for j, o in enumerate(others)):
+            continue
+        k += _road_pairs(m, RUTS, [(p[0] - u * RUTS_IN, p[1] - v * RUTS_IN), ahead[-1]], t, f'{name}{k + 1}', 'Roads', 400.0,
+                         yard=0.0)
+    return k
+
+
+def _road_pairs(m, template, line, t, name, layer, step, skip=None, yard=None, ends=None):
     """Chained road segments along `line`, ends shared like the retail maps,
-    skipped through water, inside start plateaus and where `skip` (a mask) is set."""
+    skipped through water, inside start plateaus (`yard` from a base) and where `skip` (a mask) is set. `ends` (a list)
+    gathers (end, the point before it) of every stretch."""
     from mapworkshop.mapkit.roads import START, END, ANGLED, ALPHA_JOIN
+    yard = ROAD_YARD if yard is None else yard
     def open_(p):
         r = t.cell(*p)              # (no footprints or ruts draped down a cliff face: placement audit 2026-12-09)
-        return not (t.water[r] or t.start_dist[r] < ROAD_YARD or (skip is not None and skip[r]) or t.slope[r] > TRACK_STEEP)
+        return not (t.water[r] or t.start_dist[r] < yard or (skip is not None and skip[r]) or t.slope[r] > TRACK_STEEP)
     # The open stretches first, then each cut into segments: cut first, a segment with one foot in a base's yard or a
     # bog was dropped whole, so a road's paving ended up to 115 short of its painted bed - and short scraps of it lay
     # between two gaps (seen on every paved map, 2026-12-24).
@@ -1201,6 +1226,8 @@ def _road_pairs(m, template, line, t, name, layer, step, skip=None):
         if math.dist(a, b) < 5:
             continue
         k += 1
+        if ends is not None:
+            ends += [(a, b)] * first + [(b, a)] * last
         for (x, y), flag, suffix in ((a, START | (fade if first else ANGLED), 'start'), (b, END | (fade if last else ANGLED), 'end')):
             props = [('originalOwner', 3, '/team'), ('uniqueID', 3, f'{name}_{k}_{suffix}'), ('objectLayer', 3, layer)]
             encoded.append(m.encode_object(dict(template=template, x=float(x), y=float(y), z=float(t.z[t.cell(x, y)]),
@@ -1631,13 +1658,18 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     if wet.any():
         wet = wet & (habitat._box_share(wet, int(MARSH_WIDE / CELL)) > MARSH_SHARE)
     boggy = (distance_to(wet) * CELL < MARSH_ROAD_GAP) if wet.any() else None
+    paved_ends = []
     for i, line in enumerate(lines):
         if use_road:
-            road_n += _road_pairs(m, road[0], line, t, f'Road{i + 1}', 'Roads', ROAD_SEGMENT, skip=boggy)
+            stops = []
+            road_n += _road_pairs(m, road[0], line, t, f'Road{i + 1}', 'Roads', ROAD_SEGMENT, skip=boggy, ends=stops)
+            paved_ends += [(i, s) for s in stops if boggy is None or not boggy[t.cell(*s[0])]]
             if boggy is not None and trail:
                 trail_n += _road_pairs(m, trail[0], line, t, f'Track{i + 1}', 'Trails', TRAIL_SEGMENT, skip=~boggy)
         elif trail:
             trail_n += _road_pairs(m, trail[0], line, t, f'Trail{i + 1}', 'Trails', TRAIL_SEGMENT)
+    if use_road and road[0] in STONE_ROADS and _installed_roads([RUTS]):
+        _ruts(m, t, paved_ends, lines, 'Ruts')
     # Spur trails to every feature.
     if anchors and lines:
         zc = t.z[::terrain_module.STRIDE, ::terrain_module.STRIDE]

@@ -352,11 +352,13 @@ def frost(t, labels, textures, objs):
 # colours). Tan boulders lay under Fangorn's black cliffs (visual survey g734, g2464, 2026-12-26).
 PALE_ROCK, DARK_ROCK = (119, 109, 87), (88, 86, 75)
 CLIFF_NEAR = 200.0
+SANDY = 100.0      # cliffs brighter than this (Harad's, Rhun's) are the pale lands': there every loose rock is pale
 
 
 def match_cliff(t, labels, textures, cliff, objs, loose):
     """The loose rocks (`loose` tells by layer name) within CLIFF_NEAR of a cliff are of the cliff's own stone, pale or
-    dark, whichever is nearer in colour. Rocks out in the fields and on the shores stay mixed. Returns how many changed."""
+    dark, whichever is nearer in colour. Rocks out in the fields and on the shores stay mixed, but not on sand, where dark
+    ones jar anywhere (g3487). Returns how many changed."""
     import re
     import numpy as np
     from companion.biomes.ecology import _installed
@@ -370,12 +372,13 @@ def match_cliff(t, labels, textures, cliff, objs, loose):
     dark = np.abs(stone - DARK_ROCK).sum() < np.abs(stone - PALE_ROCK).sum()
     want, other = ('DarkRockGrey', 'RockGrey') if dark else ('RockGrey', 'DarkRockGrey')
     face, k, changed = np.isin(labels, faces), int(CLIFF_NEAR // 10), 0
+    sandy = stone[0] - stone[2] > 25 and stone.mean() > SANDY
     for o in objs:
         kind = re.fullmatch(other + r'(0[1-9]|1\d)', o.get('template') or '')
         if not kind or not loose(next((str(p[2]) for p in o.get('properties') or [] if p[0] == 'objectLayer'), '')):
             continue
         r, c = t.cell(o['x'], o['y'])
-        if face[max(r - k, 0):r + k + 1, max(c - k, 0):c + k + 1].any() and _installed([want + kind[1]]):
+        if (sandy or face[max(r - k, 0):r + k + 1, max(c - k, 0):c + k + 1].any()) and _installed([want + kind[1]]):
             o['template'] = want + kind[1]
             changed += 1
     return changed
