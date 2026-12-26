@@ -289,9 +289,15 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
 
 def count_passes(walk, band, least=40):
     """Ways through a pocket's wall: separate patches of walkable ground
-    along the wall's band (its passes, and any other gap)."""
+    along the wall's band (its passes, and any other gap). Patches within 150 of each other are one doorway: a river
+    or a steep scrap across a pass split it into two or three (2026-12-25: 3 planned, 6 counted, the same 3 doors)."""
     from collections import deque
+    from companion.generation.fastflood import scraps
+    from companion.generation.terrain import distance_to
     open_ = band & walk
+    open_ &= ~scraps(open_, least)
+    if open_.any():
+        open_ = distance_to(open_) < 7.5
     seen = np.zeros(open_.shape, bool)
     count = 0
     for r0, c0 in zip(*np.nonzero(open_)):
