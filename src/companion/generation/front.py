@@ -224,10 +224,11 @@ def _shape(t, kind, seed, center, gap_mult=1.0):
     if kind == 'river':
         return _river(t, kind, rng, seed, A, B, tid, centres, dist, width_here, ends, half, gap, span)
     width_here = width_here * np.sqrt(ends)
-    keep = inside & (ends > 0) & (t.start_dist > BASE_CLEAR) & (t.water_dist > 40)
-    if getattr(t, 'frame', None) is not None:
-        keep &= t.frame < .5
+    # (on over the map's edge: stopped 200 inside it, the ridge ended in a ruled line with a slot behind it, 2026-12-25)
+    keep = (ends > 0) & (t.start_dist > BASE_CLEAR) & (t.water_dist > 40)
     fade = _smooth(BASE_CLEAR, BASE_CLEAR + 300, t.start_dist) * _smooth(40, 140, t.water_dist)
+    if getattr(t, 'frame', None) is not None:
+        fade = fade * (1 - _smooth(.3, .7, t.frame))          # sinking into the frame's own heights
     prof = np.clip(1 - (dist - width_here) / 70, 0, 1)
     lift = height * (1 + .35 * crag) * prof * fade * keep
     if fracs is None:

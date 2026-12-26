@@ -742,6 +742,8 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         depth = (150 + 300 * amount) * (1 + .9 * fbm(nx, ny, scale=900, seed=seed + 5102, octaves=2))
         # its inner edge broken at a shorter scale as well, or it runs parallel
         # to the map's border for long, ruler-straight stretches
+        # ...and it stands back in bays and comes forward in shoulders, or its foot boxes the map in (2026-12-25)
+        depth = depth + 380 * fbm(nx, ny, scale=760.0, seed=seed + 5123, octaves=2)
         field = np.maximum(field, depth - edge + 90 * wob + 70 * fine + 150 * fbm(nx, ny, scale=rng.uniform(420, 600),
                                                                                   seed=seed + 5109, octaves=3))
     if 'spurs' in parts:
@@ -824,20 +826,22 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         ridge = girth - np.abs(v - bend - 75 * fbm(nx, ny, scale=rng.uniform(420, 620), seed=seed + 5108, octaves=2))
         cuts = rng.choice((2, 3))
         span = R * .95
-        holes = np.zeros(z.shape, bool)
+        hole = np.full(z.shape, 1e9)                    # how far along the ridge from the nearest gap's side
         for k in range(cuts):
             at = -span + 2 * span * (k + .5) / cuts
             wide = m(rng.uniform(180, 280))
             if fair:
-                holes |= np.abs(np.abs(u) - abs(at)) < wide     # the same gaps either side of the middle
+                hole = np.minimum(hole, np.abs(np.abs(u) - abs(at)) - wide)     # the same gaps either side of the middle
             else:
-                holes |= np.abs(u - at - rng.uniform(-200, 200)) < wide
+                hole = np.minimum(hole, np.abs(u - at - rng.uniform(-200, 200)) - wide)
         if vary and random.Random(seed + 8631).random() < .4:
             # Now and then one more gap, anywhere along it (own dice: the shared ones stay as they were).
             er = random.Random(seed + 8632)
             at, wide = er.uniform(-span * .8, span * .8), m(er.uniform(180, 280))
-            holes |= (np.abs(np.abs(u) - abs(at)) < wide) if fair else (np.abs(u - at) < wide)
-        field = np.maximum(field, np.where(holes, -1e9, ridge + 80 * wob))
+            hole = np.minimum(hole, (np.abs(np.abs(u) - abs(at)) if fair else np.abs(u - at)) - wide)
+        # The ridge comes to a rough point at each gap: cut across, its ends were ruled lines (2026-12-25).
+        point = 1.3 * thick * np.clip(1 - (hole + 60 * fine) / (1.2 * thick), 0, None) ** 2
+        field = np.maximum(field, np.where(hole < -60, -1e9, ridge + 80 * wob - point))
         pieces.append(('divide', gaps[0]))
 
     # Never on a base's building ground: the AI's base plans put every building within ~500 of the fortress
