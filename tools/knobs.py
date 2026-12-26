@@ -73,6 +73,7 @@ def _make(job):
         spread=r.checks.get('territory_spread'), income=r.checks.get('income_spread'), connected=r.checks.get('starts_connected'),
         unreachable=r.checks.get('farm_sites_unreachable', 0), camera=_camera(r.map),
         mirror=_rotation_score(t, players if not teams else len(teams)),
+        mirror_pairs=_rotation_score(t, players // 2) if not teams and players == 6 else None,
         starts=[tuple(s) for s in r.starts], center=(t.width * 5.0, t.height * 5.0), **water_facts,
         walk_spread=_walk_spread(r), varied=bool(getattr(t, 'varied', False)),
         cliff=_cliff_share(r), cliff_inside=_cliff_share(r, 40), rock=r.features.get('rock'), ini=r.ini,
@@ -654,8 +655,12 @@ def _varied(m):
         # (fairness goes by income, not land: owner 2026-12-25. This only catches a share that lost real ground.)
         if b['walk_spread'] > max(.08, a['walk_spread'] + .06):
             return f'{n}p varied: walkable land per base differs by {b["walk_spread"]:.3f} (mirrored {a["walk_spread"]:.3f})'
-        if not b['mirror'] < a['mirror']:
-            return f'{n}p varied is no less alike than mirrored ({b["mirror"]:.3f} vs {a["mirror"]:.3f})'
+        # (Six: turned by two shares. Their streams may run at every other gap, and turned by one share even the mirrored
+        # map then only matches as far as its water does: .968 against .990 by two. On 8 seeds the varied map was the less
+        # alike on 7 by two shares, on 6 by one - 2026-12-26.)
+        score = 'mirror_pairs' if n == 6 else 'mirror'
+        if not b[score] < a[score]:
+            return f'{n}p varied is no less alike than mirrored ({b[score]:.3f} vs {a[score]:.3f})'
     return None
 
 

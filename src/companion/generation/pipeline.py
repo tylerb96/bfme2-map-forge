@@ -1334,14 +1334,25 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
             if size == min(teams):
                 small += list(range(k, k + size))
             k += size
-        placed_sites = placed_sites + capturable_sites.side_outposts(
-            m, t, starts, small, 1 if help_level == 'some' else 2, width, height, border, accept,
-            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6980)
+        # The towers first: each has only its own pass to stand by, an Outpost the whole of its base's ground.
         pocket_here = None if below else (t.form or {}).get('pocket')
         if help_level == 'lots' and pocket_here:
-            placed_sites = placed_sites + capturable_sites.pass_towers(
+            towers = capturable_sites.pass_towers(
                 m, t, pocket_here, accept, avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites])
+            placed_sites = placed_sites + towers
+            doors = len(pocket_here.get('passes_at') or ())
+            if len(towers) < doors:
+                warnings.append(f"Only {len(towers)} of the {doors} passes to the smaller side's ground had room for a "
+                                'ruined tower beside it.')
             capturable_sites.pass_barricades(m, t, pocket_here, seed)    # (round 2: cover beside each pass)
+        each = 1 if help_level == 'some' else 2
+        given = capturable_sites.side_outposts(
+            m, t, starts, small, each, width, height, border, accept,
+            avoid=lair_points + [(x, y) for _, x, y, *_ in placed_sites], seed=seed + 6980, rough=ROUGH)
+        placed_sites = placed_sites + given
+        if len(given) < each * len(small):
+            warnings.append(f"Placed {len(given)} of the smaller side's {each * len(small)} extra Outposts - there was no more "
+                            f'open ground on its side. A larger map size makes room.')
     if below and getattr(t, 'expansion', None):
         # An expansion cavern with nothing in it gets an Outpost to take (owner 2026-12-10: "more areas that players
         # and teams can 'conquest' and build in to make taking areas of the map valuable")

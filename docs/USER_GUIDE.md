@@ -163,7 +163,7 @@ At the top of the Map Sculptor, above the tabs.
 | **Players** | 2 to 8. The map's size, the number of lairs and sites, and the farm rings all follow it. |
 | **Layout** | *Free-for-all*, or *Teams* (allies start side by side). |
 | **Team sizes** | Players per team, comma separated: `2,2`, `3,3`, `2,2,2`, `4,4`, `3,1`... The chips offer the even splits, one player against the rest, and the common games of a few people against more computer players (`3,2`, `4,2`, `5,2`, `4,3`, `5,3`) and three uneven sides (`3,2,2`, `3,3,2`); type any other split that adds up. Teams of equal size can have mirrored land; uneven teams (`3,5`) can't - they get a *defensible pocket* instead (below). |
-| **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. *Auto* and *None*: no extra help (as before). |
+| **Help for the smaller side** | Uneven teams only (`3,5`, `2,2,3`...): the side with fewer players - usually the people, against more computer players - may hold less land, so it can be given help instead. *Some*: every base of the smaller side gets an Outpost on its own ground. *Lots*: two Outposts each, and a ruined tower beside each pass into their pocket, for them to garrison against whoever comes through. If the ground has no room for one, the result says so. *Auto* and *None*: no extra help. |
 
 ### Terrain tab
 

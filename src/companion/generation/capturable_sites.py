@@ -238,10 +238,17 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     return placed
 
 
-def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoid=(), seed=None):
+# An Outpost given as help, where it may stand, eased step by step until all of them do: how far from every fortress,
+# how much nearer the base than any foe's, how far out it is looked for, on rougher ground. (One try only until
+# 2026-12-26: Some gave 2 of 3 and Lots 2 of 6, and nothing said so.)
+HELP_STEPS = ((650.0, .8, 1300.0, False), (500.0, .9, 1700.0, False), (500.0, .95, 2400.0, True))
+
+
+def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoid=(), seed=None, rough=None):
     """Help for the smaller side of an uneven game (pipeline, Options.underdog): `extra` Outposts
     for each base in `mine`, each on ground that base reaches on foot and nearer it than any foe's
-    base (inside its pocket, not out in the field). Returns [(kind, x, y, start_index), ...]."""
+    base (inside its pocket, not out in the field). `rough`: a list whose first item lets `accept` take rougher
+    ground (pipeline ROUGH). Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
     from companion.generation.fastflood import flood
     land = ~np.asarray(t.water, bool)
@@ -251,16 +258,26 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
         sx, sy = starts[i]
         own = flood(land, [t.cell(sx, sy)])
 
-        def ours(x, y, _own=own, _s=(sx, sy)):
-            r, c_ = t.cell(x, y)
-            near_mine = (not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes)) \
-                and min(math.dist((x, y), p) for p in starts) >= OUTPOST_FROM_BASE[0]
-            return bool(_own[r, c_]) and accept(x, y) and near_mine
-        here, _ = place_sites_fair_retrying(
-            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
-            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 41 * i,
-            fairness=100, accept=ours, clear_from_starts=OUTPOST_FROM_BASE[0], local_band=1300)
-        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        for step, (clear, nearer, band, rougher) in enumerate(HELP_STEPS):
+            missing = extra - sum(k == i for *_, k in placed)
+            if missing <= 0:
+                break
+
+            def ours(x, y, _own=own, _s=(sx, sy), _clear=clear, _nearer=nearer):
+                r, c_ = t.cell(x, y)
+                near_mine = (not foes or math.dist((x, y), _s) < _nearer * min(math.dist((x, y), f) for f in foes)) \
+                    and min(math.dist((x, y), p) for p in starts) >= _clear
+                return bool(_own[r, c_]) and near_mine and accept(x, y)
+            if rough:
+                rough[0] = rougher
+            here, _ = place_sites_fair_retrying(
+                m, [(sx, sy)], {'Outpost': missing}, width, height, border, rivers=(),
+                lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed],
+                seed=None if seed is None else seed + 41 * i + 1009 * step,
+                fairness=100, accept=ours, clear_from_starts=clear, local_band=band)
+            placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        if rough:
+            rough[0] = False
     return placed
 
 
