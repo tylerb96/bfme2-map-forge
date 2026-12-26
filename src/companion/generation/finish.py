@@ -62,14 +62,30 @@ LOOSE_LAYERS = {'ForestEdgeShrubs', 'Understory', 'Rushes', 'MeadowDrifts', 'Mar
                 'MarshRocks', 'BankStones', 'Scree', 'SteepScree', 'BoulderGroups', 'Deadwood'}
 
 
+# Tufts and shrubs stand upright: on a face this steep they stick out of the rock (about one a map did, some on
+# walls of 80 degrees: g356, g354, visual survey 2026-12-26). Trees may cling where they were put.
+CLIFF_PLANT = 1.25
+PLANTS = ('grass', 'shrub', 'bush', 'flower', 'fern')
+
+
+def _steep(t, x, y):
+    """The slope of the very square of ground a point stands in (t.slope is smoothed over two squares, and the nearest
+    corner of a cliff's foot may be flat)."""
+    h, w = t.z.shape
+    r, c = min(max(int(y // 10) + t.border, 0), h - 2), min(max(int(x // 10) + t.border, 0), w - 2)
+    a, b, d, e = (float(v) for v in (t.z[r, c], t.z[r, c + 1], t.z[r + 1, c], t.z[r + 1, c + 1]))
+    return math.hypot(b + e - a - d, d + e - a - b) / 20
+
+
 def clear_paths(t, objs):
-    """Shrubs, grass and loose rocks standing on the painted path taken away. Returns (the rest, how many went)."""
+    """Shrubs, grass and loose rocks standing on the painted path, and plants on sheer rock, taken away. Returns (the
+    rest, how many went)."""
     paint = getattr(t, 'paint_track', None)
     falls = getattr(t, 'fall_clear', None)
-    if paint is None and falls is None:
-        return objs, 0
     keep = []
     for o in objs:
+        if any(w in (o.get('template') or '').lower() for w in PLANTS) and _steep(t, o['x'], o['y']) > CLIFF_PLANT:
+            continue
         layer = next((v for k, _, v in o.get('properties') or () if k == 'objectLayer'), '')
         loose = layer in LOOSE_LAYERS or (layer.startswith('Habitat_') and o.get('template') in ROCK_SHAPES)
         if loose and paint is not None and paint[t.cell(o['x'], o['y'])] > PATH_CLEAR:   # (a habitat's beasts may stand on a path)

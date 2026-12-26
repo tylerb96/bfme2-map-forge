@@ -73,7 +73,7 @@ const COUNTER_LABELS = {
 
 const FEATURE_LABELS = {
   settlement: 'Hamlets', camp: 'Camps', ruin: 'Ruins', monument: 'Monuments',
-  landmark: 'Landmark', battlefield: 'Battlefields', paths_cleared: 'Paths cleared',
+  landmark: 'Landmark', battlefield: 'Battlefields', paths_cleared: 'Paths and cliffs cleared',
   farm_min: 'Farm floor', houses: 'Houses', rivers: 'Rivers', streams: 'Streams',
   lakes: 'Lakes', braideds: 'Braided rivers', road: 'Road', 'road pieces': 'Road segments',
   'trail pieces': 'Trail segments', 'terrain set pieces': 'Terrain set pieces',
