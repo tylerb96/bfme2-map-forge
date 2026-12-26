@@ -59,7 +59,21 @@ def main():
     check('one outpost each, nearest its own base, 650 clear of every fortress', count == [1] * 4 and own and near >= 650)
     count, own, near = given([(600, 600), (1650, 600), (2700, 600), (600, 2900), (1650, 2900), (2700, 2900)], 2)
     check('two each where bases stand close, 400 clear at the least', count == [2] * 6 and own and near >= 400)
-    print(f'{9 - failed}/9 site count and reach tests passed')
+    # On a fair map a site stands by the base it was given to (or on ground contested with another), on a free one anywhere.
+    from companion.generation import fair_placement as fp
+    bases = [(1000, 1000), (1700, 1000), (3000, 3000)]
+    spots = lambda sx, sy: [(x, y) for x in range(100, 4000, 100) for y in range(100, 4000, 100)
+                            if 350 <= math.dist((x, y), (sx, sy)) <= 1100]
+
+    def strays(own):
+        n = 0
+        for seed in range(20):
+            got, _ = fp.place_fair(['Inn'] * 3 + ['Outpost'] * 3, bases, spots, lambda *_: None, lambda a, b: 200.0,
+                                   350, seed=seed, fairness=60, apart=900.0, own=own)
+            n += sum(math.dist((x, y), bases[i]) - min(math.dist((x, y), b) for b in bases) > cs.CONTESTED for _, x, y, i in got)
+        return n
+    check('fair sites stand by their own base', strays(cs.CONTESTED) == 0 and strays(False) > 0)
+    print(f'{10 - failed}/10 site count and reach tests passed')
     return 1 if failed else 0
 
 

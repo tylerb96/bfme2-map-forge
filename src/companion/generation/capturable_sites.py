@@ -193,6 +193,11 @@ def _river_bank_candidates(rivers, spacing=80, offset=12):
     return candidates
 
 
+# On a fair map a site given to a base stands nearest that base, or at most this much nearer another's (ground two bases
+# contest). 29% of the sites on such maps stood at another base's door, now and then all six on one side of a 3v3
+# (the 1,000-map run, 2026-12-25).
+CONTESTED = 150.0
+
 OUTPOST_FROM_BASE = (650.0, 500.0, 400.0)     # how far an outpost given to a base stands from every fortress: the first that fits
 
 
@@ -407,7 +412,8 @@ def place_sites_fair_retrying(m, starts, counts, width, height, border, rivers=(
         items, starts, candidates_fn, place_fn, min_separation,
         get_objects=m.objects, set_objects=m.set_objects,
         clear_from_starts=clear_from_starts, seed=seed, fairness=fairness, tolerance=tolerance, attempts=attempts,
-        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups, apart=SAME_KIND_APART)
+        avoid_points=lair_positions, avoid_clearance=LAIR_CLEARANCE, groups=groups, apart=SAME_KIND_APART,
+        own=CONTESTED)
 
 
 fairness_report = fair_placement.fairness_report

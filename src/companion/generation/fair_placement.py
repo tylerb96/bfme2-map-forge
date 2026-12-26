@@ -65,7 +65,8 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
     the official ones none (visual survey, 2026-12-24).
     own: at a fair dial a spot nearer its own base than any other is preferred where there is one - the band round a
     base reaches past its neighbours' ground, and a lair given to one base but standing at another's door is that
-    other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps).
+    other's (combination sweep S5: six lairs at one base, none at the next, on Balanced maps). A number: that much
+    farther from its own base than from the nearest will do too (sites: contested ground between two bases).
     Returns (placed, report); placed: [(kind, x, y, start_index), ...].
     """
     rng = random.Random(seed)
@@ -122,7 +123,7 @@ def place_fair(items, starts, candidates_fn, place_fn, min_separation_fn, clear_
             continue  # no legal site left under the spacing rules - skip rather than violate them (never optional)
         if own and by_kind:
             home = [p for p in candidates
-                    if min(range(len(starts)), key=lambda i: math.dist(p, starts[i])) == target]
+                    if math.dist(p, starts[target]) <= min(math.dist(p, s) for s in starts) + (0 if own is True else own)]
             candidates = home or candidates
         mine = [(px, py) for pk, px, py, si in placed if si == target]
         same = [(px, py) for pk, px, py, _ in placed if pk == kind] if apart else []
