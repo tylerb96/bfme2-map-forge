@@ -6,8 +6,8 @@ by chance, never by rule, and never for anything the player chose.
 Each family of Auto draws (land kind, ...) gets RAW multipliers from the
 surroundings (biomes/geography.at), clipped to [0.05, 10], then softened by
 the dial: m = raw ** (dial / 100). At 100 an island in the deep desert keeps
-~1/20 of its usual odds; at 85 (the default) ~1/13; at 50 ~1/4.5; at 0
-exactly 1 - the map is the one Auto made before the dial existed. The odds
+~1/20 of its usual odds; at 50 (the default) ~1/4.5; at 0 exactly 1. The
+region's own odds come first, by the same dial (region_odds.py). The odds
 composer (odds.py) multiplies these with any other tilt and clips the
 product again, and logs them: the map can say why it leaned.
 

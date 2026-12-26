@@ -47,7 +47,7 @@ import numpy as np
 
 from companion.generation.feature_scale import fbm, m
 
-from companion.generation import odds
+from companion.generation import odds, region_odds
 
 FOLD = .92            # = terrain.FOLD: exact copies from Terrain ~85 up (kept equal; terrain imports this module)
 
@@ -147,9 +147,10 @@ def extras(starts, center, extent, seed, fold, start_angle, fair, start_blend, t
     return out
 
 
-def choose(weights, roughness, option, seed, radial=1.0):
+def choose(weights, roughness, option, seed, radial=1.0, dial=50):
     """The map's landform (FORMS) by chance from the region; `radial` scales the shapes built round the middle
-    (a team pattern other than the arcs: its fight isn't round one middle)."""
+    (a team pattern other than the arcs: its fight isn't round one middle). `dial`: how far the region counts
+    (Geography; region_odds)."""
     if option in FORMS:
         return option
     rng = random.Random(seed + 1500)
@@ -158,6 +159,7 @@ def choose(weights, roughness, option, seed, radial=1.0):
                 terraces=.1 + .9 * rough, plateau=.35 + .6 * rough, highground=.5 + .3 * rough,
                 canyon=.12 + .2 * rough, crater=.15, vales=.4 + .4 * rough, dunes=0.0,
                 drumlins=.3 + .2 * (1 - rough), badlands=.02)
+    anywhere = dict(pool)
     for region, share in weights.items():
         for form, factor in REGION_BIAS.get(region, {}).items():
             if form not in REGION_ADD.get(region, {}):
@@ -167,44 +169,20 @@ def choose(weights, roughness, option, seed, radial=1.0):
         # east) are added by those regions alone, never by chance elsewhere.
         for form, extra in REGION_ADD.get(region, {}).items():
             pool[form] += extra * share
+    pool = region_odds.leaned({k: max(v, .02) for k, v in anywhere.items()}, {k: max(v, .02) for k, v in pool.items()}, dial)
     for form in RADIAL:
         pool[form] *= radial
     forms = list(pool)
-    return odds.draw('landform', forms, [max(pool[f], .01) for f in forms], rng)
+    return odds.draw('landform', forms, [max(pool[f], .002) for f in forms], rng)
 
 
-WATER_BIAS = {
-    'fornost': dict(marsh=3.0, pools=1.5, lake=1.4), 'neutral': dict(marsh=1.3),
-    'rohan': dict(braided=2.5),
-    'shire': dict(pools=2.0, lake=1.3), 'lothlorien': dict(pools=1.8, lake=1.5), 'gondor': dict(braided=1.3, lake=1.2),
-    'rhun': dict(lake=9.0, braided=2.0), 'mirkwood': dict(marsh=2.0, pools=1.5, lake=1.3),
-    'dale': dict(lake=4.0, braided=1.5, pools=1.5), 'isengard': dict(lake=.6),
-    'mordor': dict(marsh=.3), 'harad': dict(marsh=.2),
-}
-
-
-# Auto's overall mix of water characters, calibrated so that over the whole
-# board (random spots, Geography 85) each comes up about as often as the
-# others (owner: "each kind ... a fairly equal chance"; tools: scratchpad
-# calibration, recorded in the commit).
-# (Geography 85: the usual rivers and ponds ~28%, braided, pools, marsh and a
-# great lake ~18% each; before: ~71% / 6-10%.)
-WATER_SCALE = dict(auto=1.0, braided=8.64, pools=6.92, marsh=9.74, lake=5.06)
-
-
-def choose_water(weights, water_frequency, seed):
+def choose_water(weights, seed, dial=50):
     """The map's water character when Water is Auto: the usual rivers and
-    ponds ('auto'), or a braided river, scattered pools or marshland -
-    leaning on the region (the Fornost fens, Rohan's braided rivers)."""
-    rng = random.Random(seed + 1650)
-    wf = float(np.clip(water_frequency, 0, 1))
-    pool = dict(auto=1.6, braided=.35 * wf, pools=.45 * wf, marsh=.35 * wf, lake=.3 * wf + .05)
-    pool = {k: v * WATER_SCALE.get(k, 1.0) for k, v in pool.items()}
-    for region, share in weights.items():
-        for kind, factor in WATER_BIAS.get(region, {}).items():
-            pool[kind] *= 1 + (factor - 1) * share
-    kinds = list(pool)
-    return odds.draw('water_form', kinds, [max(pool[k], .001) for k in kinds], rng)
+    ponds ('auto'), or a braided river, scattered pools, marshland or a great
+    lake, by the region's own odds (region_odds.WATER) as far as the Geography
+    dial brings them in."""
+    pool = region_odds.water(weights, dial)
+    return odds.draw('water_form', list(pool), list(pool.values()), random.Random(seed + 1650))
 
 
 def terrace(u, steps, riser=.28):

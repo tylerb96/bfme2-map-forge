@@ -42,16 +42,13 @@ from companion.generation.feature_scale import fbm, m
 # waves averaged out round the middle and the shore read as one arc (knobs shore-coast-2p, nat-7, 2026-12-16).
 from mapworkshop.mapkit.earth import fbm as broad_fbm
 
-from companion.generation import odds
+from companion.generation import odds, region_odds
 
 KINDS = ('continent', 'island_realm', 'inland_sea', 'islands', 'island_chain', 'coast', 'isthmus', 'bay')
-# Left to the map: every land kind about as likely as the others over the
-# whole board (owner, 2026-11-27: "each kind of region and major feature ...
-# a fairly equal chance"), continent a little ahead - calibrated so that at
-# Geography 85 over random spots: continent ~20%, each other kind ~11.6%,
-# underground (decided first, by mountains) ~10%. The Geography dial then
-# leans them by what is really around the spot. Islands with deep straits
-# only when chosen (the AI can't fight across water).
+# Left to the map at Geography 0: every land kind about as likely as the others.
+# From there the dial brings in the region's own odds (region_odds.LAND), all of
+# them at 50, and what is really around the spot (geo_odds). Islands with deep
+# straits only when chosen (the AI can't fight across water).
 AUTO_WEIGHTS = {'continent': .165, 'coast': .131, 'bay': .137, 'isthmus': .143,
                 'island_realm': .147, 'inland_sea': .130, 'island_chain': .147}
 STRAIT = 420.0                 # the narrowest deep water between two islands
@@ -81,11 +78,12 @@ ONE_V_ONE = {'island_chain': .4, 'inland_sea': .45, 'island_realm': .7}
 CHAIN_FFA = 4
 
 
-def choose(option, seed, water='auto', players=None, teams=None):
+def choose(option, seed, water='auto', players=None, teams=None, regions=None, dial=0):
+    """The land against the sea. `regions`: how much of each region the spot is, `dial` the Geography setting."""
     if option and option != 'auto':
         return option
     rng = random.Random(seed + 6300)
-    weights = dict(AUTO_WEIGHTS)
+    weights = region_odds.land(AUTO_WEIGHTS, regions or {}, dial)
     if players == 2 and water != 'lake':            # (a great lake asked for shapes the map itself)
         weights = {k: w * ONE_V_ONE.get(k, 1.0) for k, w in weights.items()}
     if not any(n > 1 for n in teams or ()) and (players or 0) >= CHAIN_FFA:

@@ -303,7 +303,7 @@ def _fresh_seed(drawn_polygon, options):
         return seed
     for _ in range(12):
         profile = blend.blend(drawn_polygon, seed=seed)
-        form = landforms.choose(profile.weights, profile.height.roughness, 'auto', seed)
+        form = landforms.choose(profile.weights, profile.height.roughness, 'auto', seed, dial=options.geography)
         if form not in _RECENT_FORMS[-2:]:
             break
         seed = random.randrange(2 ** 31)
@@ -485,7 +485,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     count_scale = 1.0
     # The land against the sea (landmass.py): drawn now, as it sets the room
     # the map needs and where the bases stand. Underground there's no sea.
-    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count, teams=teams)
+    land_kind = landmass.choose(options.landmass, seed, options.water, players=player_count, teams=teams,
+                                regions=profile.weights, dial=options.geography)
     if options.map_size == 'auto':
         # Fewer farm sites need less room round each base: a map made for few
         # is a little tighter (cramped maps, islands), one for ten a little roomier.
@@ -720,11 +721,11 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     else:
         # a team pattern other than the arcs (team_layouts) leans away from the shapes built round the middle; below
         # Balanced the arcs a little too (owner 2026-12-10: team maps all "a central feature")
-        form = landforms.choose(profile.weights, region_rough, options.landform, seed,
+        form = landforms.choose(profile.weights, region_rough, options.landform, seed, dial=options.geography,
                                 radial=(.25 if team_layout not in (None, 'facing') else
                                         .7 if team_layout and sym['bases'] < BALANCED else 1.0))
         waterform = options.water if options.water in ('braided', 'pools', 'marsh', 'lake', 'lakes') else (
-            landforms.choose_water(profile.weights, profile.height.water_frequency, seed)
+            landforms.choose_water(profile.weights, seed, options.geography)
             if options.water == 'auto' else 'auto')
         if waterform == 'lake' and land_kind in landmass.GREAT_LAKE_CLASH:
             # A great lake sits in the middle: just where the neck (or the

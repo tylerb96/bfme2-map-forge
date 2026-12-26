@@ -405,20 +405,20 @@ Under the symmetry dials (but not moved by their presets). It says how much **Au
 listens to what really lies around your spot on the map of Middle-earth - the sea, the
 great lakes and rivers, the mountain ranges, the deserts, marshes and forests:
 
-- *100*: the spot decides the odds. A spot on the coast of Belfalas is very likely a coastal
-  map, one by the Sea of Rhûn an inland sea, the Misty Mountains rugged ridges and snow,
-  the Harad sands dunes and clear skies, Mirkwood dense forest.
-- *50* (the default): the spot flavours the map - a coastal spot leans toward coasts, the
-  mountains toward rugged land - but every kind of map turns up anywhere, so a batch from
-  one spot is full of different maps. Turn it up for maps that fit their spot more closely.
-- *0*: the spot doesn't matter - every kind of map is as likely anywhere.
+Each region has odds of its own for the land against the sea, the water and the landform: Rohan is mostly open plains
+with braided rivers and seldom a sea, Gondor coasts and hills, Rhûn its inland sea, Harad dunes and a long coast, Fornost
+marshes and Lake Evendim, the Ettenmoors ridges and vales. A spot between two regions gets a mix of both. The dial sets
+how far those odds count, and how much the exact spot adds to them:
 
-Across the whole map of Middle-earth, Auto gives every kind of land (continent, coast, bay,
-isthmus, island realm, island chain, inland sea) and every water character (rivers and
-ponds, a braided river, scattered pools, marshland, a great lake) a comparable chance -
-the dial only decides *where* each one is likelier. Underground maps lie under the
-mountains (any range, Moria and Erebor most of all), whatever the dial. Anything you pick
-yourself is always used: the dial only leans the choices left to Auto. Under the spot, a
+- *0*: neither the region nor the spot matters - every kind of land is about as likely anywhere.
+- *50* (the default): the region's own odds, leaning toward what lies right beside the spot. About one Rohan map in
+  four has a sea; about two in three of Gondor's do. Every kind still turns up now and then.
+- *100*: whatever sets the region apart comes up most, and the exact spot counts fully - a spot on the coast of Belfalas
+  is very likely a coastal map, one by the Sea of Rhûn an inland sea.
+
+Anything you pick yourself is always made, wherever the spot and whatever the dial: ask for a sea in Rohan and you get
+one. The dial only decides what is left on *Auto*. Underground maps lie under the
+mountains (any range, Moria and Erebor most of all), whatever the dial. Under the spot, a
 line says what is around it ("The sea to the west · the Blue Mountains to the north-east").
 
 ## What shapes every map
