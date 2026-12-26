@@ -26,9 +26,9 @@ will not trade away. This file is the working practice that follows from it. The
    byte-identical (fingerprint them: the same job forged on main and on the branch, `res.map.encode()`
    hashed). For a change to how maps are made, compare a paired sample (`tools/skew.py 40 --take N
    --probe --save ...`) and look at preview sheets.
-3. **Run the suite before committing.**
-   - `local\winvenv\Scripts\python tools\suite.py` (15 tools, about 25 min on 16 cores) for any change to how
-     maps are made, and before every release.
+3. **Run the checks a change touches before committing it, and the suite before a change to map making is merged.**
+   - `local\winvenv\Scripts\python tools\suite.py` (15 tools, about 25 min on 16 cores) before a change to
+     how maps are made is merged, and before every release.
    - `tools\suite.py --quick` (about 10 min: everything but `knobs`, the 280-map settings check) for other
      app changes: the page, the game view, the editor.
    - When a change could reach map making indirectly (the toolkit, shared helpers), add the fingerprint
