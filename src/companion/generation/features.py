@@ -385,11 +385,12 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
             cdf += p
         return n
     scale = 1.25 + .8 * area_factor
-    counts = dict(settlement=roll('settlement', rate['settlement'] * scale * settlements),
-                  camp=roll('camp', rate['camp'] * scale * settlements * .8),
-                  ruin=roll('ruin', rate['ruin'] * scale * ruins),
-                  monument=roll('monument', rate['monument'] * scale * ruins * .8),
-                  battlefield=roll('battlefield', rate['battlefield'] * scale * ruins * .7))
+    some, old = min(1.0, settlements), min(1.0, ruins)
+    counts = dict(settlement=roll('settlement', rate['settlement'] * scale * some),
+                  camp=roll('camp', rate['camp'] * scale * some * .8),
+                  ruin=roll('ruin', rate['ruin'] * scale * old),
+                  monument=roll('monument', rate['monument'] * scale * old * .8),
+                  battlefield=roll('battlefield', rate['battlefield'] * scale * old * .7))
     # Every official map has things to discover: top each group up to a few,
     # drawing extra ones in proportion to what the region favours - the
     # settlements group by the Settlements slider, the ruins group by Ruins.
@@ -401,6 +402,11 @@ def plan_counts(weights, area_factor, settlements=1.0, ruins=1.0, rng=None):
         top = random.Random(f'{seed}:{group}:top')
         while pool and amount > 0 and sum(counts[k] for k in keys) < floor:
             counts[top.choices(pool, weights=[rate[k] for k in pool])[0]] += 1
+        # Past 100% the slider multiplies what 100% gives: 200% is twice as many, 300% three times. (Its dice alone
+        # often gave the same again: 3 of 6 maps no more at 200%.) One draw after another, so more never means fewer.
+        more = random.Random(f'{seed}:{group}:more')
+        for _ in range(int(sum(counts[k] for k in keys) * (amount - 1) + .5) if pool and amount > 1 else 0):
+            counts[more.choices(pool, weights=[rate[k] for k in pool])[0]] += 1
     return counts, shares
 
 
@@ -554,9 +560,13 @@ def _site_search(t, rng, blocked, taken, score_fn, radius, min_start, tries=1500
     hamlets and 5 ruins and placed none - the islands held the bases, the middle was water): nearer the
     bases, then smaller with a little water or rough ground in it (a marsh hamlet, a ruin by a pool).
     The first pass is unchanged, so features that fitted before land where they did."""
-    for k, (rad, start, wet, rough) in enumerate(((radius, min_start, 0.0, .05), (radius, min_start * .78, 0.0, .05),
-                                                  (radius * .75, min_start * .62, .12, .12))):
-        found = _site_search_once(t, rng, blocked, taken, score_fn, rad, start, wet, rough, tries if k == 0 else 900)
+    # (And nearer other places: the room kept round each was the same at every step, so on a map sized to its land
+    # Settlements at 200% and 300% planned more and placed the same - settings check, 2026-12-26.)
+    for k, (rad, start, wet, rough, pad) in enumerate(((radius, min_start, 0.0, .05, 1.0), (radius, min_start * .78, 0.0, .05, 1.0),
+                                                       (radius * .75, min_start * .62, .12, .12, 1.0),
+                                                       (radius * .75, min_start * .62, .12, .12, .62))):
+        near = taken if pad == 1 else [(a, b, d * pad) for a, b, d in taken]
+        found = _site_search_once(t, rng, blocked, near, score_fn, rad, start, wet, rough, tries if k == 0 else 900)
         if found:
             return found
     return None
