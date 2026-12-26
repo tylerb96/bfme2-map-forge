@@ -2936,11 +2936,14 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
     wiggle = gradient_noise(rho, np.full_like(rho, .37), 900.0, seed + 4430)
     wiggle = wiggle + .35 * gradient_noise(rho, np.full_like(rho, 2.71), 260.0, seed + 4431)
     amp = (1.1 * width_ + 150) * rng.uniform(.8, 1.4)
-    # (a channel shared by two neighbours bent only .4 as much, to be the same for both: three rivers like matchsticks on
-    # g1287, 2026-12-26. Mirror is equal play, not identical copies, and `room` keeps every arm off the bases.)
+    # (a channel shared by two neighbours bent only .4 as much, to be the same for both, and
+    # ran nearly straight. Mirror is equal play, not identical copies, and `room` keeps every arm off the bases.)
     curl = 0.0 if rng.random() < .5 or every == 2 else rng.choice((-1, 1)) * rng.uniform(.3, .6)
     swirl = rho * np.tan(curl * (1 - smoothstep(0, pinch * .9, rho)))
-    room = np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50
+    # Always a little room to bend: an arm just fitting between two bases had none along its whole length and ran ruler
+    # straight (g1287's three streams, 2026-12-26). Still 870 or more from a base; building ground ends at about 500.
+    slack = 130.0 if kind == 'stream' else 80.0
+    room = np.maximum(np.sqrt(rho ** 2 + R ** 2 - 2 * rho * R * c_) - clear - 50, slack)
     starts = np.asarray(t.starts, float)
 
     varied = getattr(t, 'varied', False)
@@ -2965,7 +2968,7 @@ def _radial_rivers(t, eco, count, center, seed, rng, braided=False, inner_min=0.
         lines = arms(scale)
         near = min(float(np.min(np.hypot(ln[:, None, 0] - starts[None, :, 0], ln[:, None, 1] - starts[None, :, 1])))
                    for ln in lines)
-        if near >= clear - 40:
+        if near >= clear - 40 - slack:
             break
         scale *= .6
     else:
