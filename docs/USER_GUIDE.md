@@ -130,7 +130,7 @@ made when you forge it.
 ### Your own recipes
 
 Found settings you like? Under the ready-made recipes, type a name in the **Recipe name** box
-(up to 40 characters) and keeps every setting on the tabs - players and teams, the four
+(up to 40 characters) and save it. A recipe keeps every setting on the tabs - players and teams, the four
 symmetry dials and Look, every Land and World choice, forests, settlements, ruins, farm
 sites, lair and site counts, camera height. It does *not* keep the spot or the seed: a
 preset is a recipe, not a place. Saving under a name you already have asks before
@@ -574,7 +574,8 @@ where it pours into a lake or the sea.
 On a mirrored map a river can't simply run edge to edge (it would favour someone), so the
 same channel runs down every gap between the bases - straight through to a pool in the
 middle, from the edge to a spring-fed tarn, out from a central pool as a star, or swirling
-as a pinwheel. A 1v1 gets one river straight across.
+as a pinwheel. Where the gaps are too tight for a river they get streams, or every share a pond of its own; only a
+river you asked for may then cross the map on its own. A 1v1 gets one river straight across.
 
 Ports (ShipWright sites) appear only on lake or sea shores, and at random only on water big enough to sail somewhere.
 

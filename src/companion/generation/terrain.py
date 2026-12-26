@@ -1023,6 +1023,12 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                                   inner_min=inner_min, mid_water=mid_water,
                                   streams=waterform in ('pools', 'marsh', 'lakes'), n=n, start_angle=start_angle,
                                   deep=river_choice == 'rivers')
+            if not done and river_count and n > 2 and river_choice in (None, 'auto'):
+                # No room for a river down every gap: a stream down each, or a pond in every share. One river across the
+                # map ran past some players and not others (7% of Mirror free-for-alls in the stress test, 2026-12-25).
+                done = (_radial_rivers(t, eco, river_count, center, wseed, rng, inner_min=inner_min, mid_water=mid_water,
+                                       streams=True, n=n, start_angle=start_angle)
+                        or _wedge_ponds(t, wseed + 17, rng, center, start_angle, n, small=n > 4))
             if not done and river_count:
                 _rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided')
         else:
