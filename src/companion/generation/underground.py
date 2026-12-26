@@ -2618,6 +2618,11 @@ def decorate(m, t, objectives, seed):
         for p_ in resample([a_, b_], 30.0):
             (rs, cs), d = t.window(*p_, 70)
             blocked[rs, cs] |= d < 70
+    if halls:
+        from companion.generation import hall_dress
+        counts['hall_dress'] = hall_dress.halls(m, t, b, objectives, seed)
+        if t.raw is not None:
+            counts['mine_dress'] = hall_dress.mine(m, t, b, objectives, seed)
     # Arches where tunnels meet halls; torches along tunnels.
     for line in () if halls else t.corridors:            # (masoned halls have theirs on the walls: furnish)
         pts = resample(line, 90.0)

@@ -443,6 +443,7 @@ def furnish(m, t, objectives, seed):
                 put(kit['outer'], p, heads[k], 'DwarfWalls')
             if drop[k]:
                 put(KERB, at(p, 50, heads[k]), heads[k] + math.pi / 2, 'DwarfKerbs')
+    t.masonry['runs'] = runs                                 # (hall_dress sets furniture along them)
     # Banners and torches on the long walls, evenly: every fourth tile along, banner and torch by turns.
     lit = []
     wet = lambda p: t.water is not None and bool(t.water[cell(p)])      # noqa: E731
@@ -455,6 +456,7 @@ def furnish(m, t, objectives, seed):
         elif not wet(p) and all(math.dist(p, q) > 330 for q in lit):
             put(kit['torch'], at(p, -12, h), h, 'Torches')
             lit.append(p)
+    t.masonry['lit'] = lit
     clear = lambda p, r_: all(math.dist(p, (x0, y0)) > r_ + min(r0, 150) for x0, y0, r0 in objectives)   # noqa: E731
     # Shrines: a pair of guardians at the mouth of each, and what the chamber was for.
     statues = _installed(['Statue01', 'Statue02', 'Statue03'])
@@ -518,6 +520,7 @@ def _rugs(m, t, grid):
     from mapworkshop.mapkit.roads import ALPHA_JOIN, ANGLED, END, START
     rng = random.Random(t.masonry['seed'] + 9955)
     made, encoded = 0, []
+    t.inlaid = []            # every line let into the floor (hall_dress lays none across them)
     t.rugs = []              # the carpets as laid [(from, to)]: nothing is strewn on them (underground.decorate)
 
     def floor_at(p):
@@ -532,6 +535,7 @@ def _rugs(m, t, grid):
     def segment(name, p, q, option):
         nonlocal made
         made += 1
+        t.inlaid.append((p, q))
         for point, flag, end in ((p, START, 'start'), (q, END, 'end')):       # (mapkit.roads.add_segment, in one go)
             encoded.append(m.encode_object(dict(
                 template=name, x=point[0], y=point[1], z=0.0, angle=0.0, flags=flag | option,
