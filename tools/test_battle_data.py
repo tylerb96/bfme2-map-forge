@@ -41,7 +41,7 @@ def made_up():
     check('a battle adds up: income, losses, a fallen fortress, a farm on its spot',
           [p['earned'] for p in s['players']] == [3000, 1000] and [p['lost'] for p in s['players']] == [1, 2]
           and [p['fell'] for p in s['players']] == [None, 3.0] and s['farm_use'] == [1, 0] and s['won'], str(s))
-    c = bd.combine([s, s], starts, [1, 1])
+    c = bd.combine([s, s], starts, bd.sides_of(2, [1, 1]))
     check('two battles together: shares of the income, first sites, the busiest ground',
           [p['income'] for p in c['starts']] == [1.5, .5] and [p['first_site'] for p in c['starts']] == [1.5, 1.0]
           and [p['side'] for p in c['starts']] == [1, 2] and c['starts'][1]['fell'] == 2
@@ -54,7 +54,12 @@ def made_up():
     except RuntimeError as error:
         check('a battle that did not start says why', 'no such object' in str(error), str(error))
     check('seats keep the teams, or each their own side',
-          [s['team'] for s in bd.seats(5, 'Men', [2, 3])] == [0, 0, 1, 1, 1] and {s['team'] for s in bd.seats(3, 'Men')} == {-1})
+          [s['team'] for s in bd.seats(bd.sides_of(5, [2, 3]))] == [0, 0, 1, 1, 1] and {s['team'] for s in bd.seats([0, 0, 0])} == {-1})
+    picked = bd.seats([1, 1, 2, 2], ['Dwarves', 'auto', 'random', 'auto'], 'Elves', 'hard', seed=3)
+    check('a picked faction stays, the automatic ones play the battle\'s, a random one is drawn',
+          [picked[i]['faction'] for i in (0, 1, 3)] == ['Dwarves', 'Elves', 'Elves'] and picked[2]['faction'] in bd.FACTIONS
+          and {s['ai'] for s in picked} == {'hard'}, str(picked))
+    check('with nothing picked to watch, the factions take turns', [s['faction'] for s in bd.seats([0] * 3)] == list(bd.FACTIONS[:3]))
 
 
 def real():
@@ -81,7 +86,7 @@ def real():
                      and 'data/ini/weapon.ini' in BigArchive(p).entries), key=lambda p: p.name.lower())
         check('the battle plays by the rules the player\'s own game reads (the first archive by name wins)',
               BigArchive(rules[-1]).read_bytes('data/ini/weapon.ini') == BigArchive(first).read_bytes('data/ini/weapon.ini'), str(first))
-        engine_view.battle_data_start(folder, path, res.starts, None, [f[:2] for f in res.farms], res.extent, 1)
+        engine_view.battle_data_start(folder, path, res.starts, [1, 2], [f[:2] for f in res.farms], res.extent, 1, ['Wild', 'auto'])
         until, steps = time.time() + 240, set()
         while (state := engine_view.battle_data_read(folder, path))['state'] == 'working' and time.time() < until:
             steps.add(state['step'])

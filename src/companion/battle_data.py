@@ -147,10 +147,22 @@ func money(t: float) -> void:
 '''
 
 
-def seats(count, faction, teams=None, level='brutal'):
-    """One computer player per start, all of `faction`; `teams`: the sides' sizes in order of the starts, or None."""
-    side = [k for k, size in enumerate(teams) for _ in range(size)] if teams and sum(teams) == count else [-1] * count
-    return [dict(faction=faction, ai=level, team=side[i]) for i in range(count)]
+def sides_of(count, teams=None):
+    """The side of each start: 0 on its own, else its team from 1. `teams`: the sides' sizes in order of the starts."""
+    return [k + 1 for k, size in enumerate(teams) for _ in range(size)] if teams and sum(teams) == count else [0] * count
+
+
+def seats(sides, picks=None, auto=None, level='brutal', seed=0):
+    """One computer player per start. `sides`: as sides_of; `picks`: a faction for each start, 'random' (drawn from the
+    seed) or 'auto': the faction `auto` for all of those, or without one the factions in turn."""
+    import random
+    rng = random.Random(seed)
+    out = []
+    for i, side in enumerate(sides):
+        pick = picks[i] if picks else 'auto'
+        faction = (rng.choice(FACTIONS) if pick == 'random' else pick if pick != 'auto' else auto or FACTIONS[i % len(FACTIONS)])
+        out.append(dict(faction=faction, ai=level, team=side - 1))
+    return out
 
 
 def read(path):
@@ -226,12 +238,12 @@ def summary(log, starts, farms=()):
                 players=players, sites=list(sites.values()), falls=falls, stuck=stuck, farm_use=use)
 
 
-def combine(battles, starts, teams=None):
+def combine(battles, starts, sides=None):
     """What the battles say of the map: {battles, minutes, starts: [{start, side, income (1.0 the average), lost,
     fell, first_site}], sites: [{kind, x, y, first (minute, the middle battle's), changes (a battle), holders,
     untaken}], hot: [[x, y, share of the busiest]], stuck: [...]}. Shares are averages over the battles."""
     n, many = len(starts), max(1, len(battles))
-    side = [k + 1 for k, size in enumerate(teams) for _ in range(size)] if teams and sum(teams) == n else [0] * n
+    side = list(sides or [0] * n)
     out = []
     for i in range(n):
         rows = [b['players'][i] for b in battles]

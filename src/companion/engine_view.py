@@ -88,8 +88,8 @@ BATTLE_COUNTS = (1, 3, 5)
 _fight = {'gen': 0, 'dir': None, 'thread': None, 'running': [], 'logs': [], 'done': 0, 'total': 0, 'step': '', 'error': ''}
 
 
-def battle_data_start(project_dir, map_path, starts, teams, farms, extent, count=3):
-    """Start `count` battles on the map (stopping any others). True when started."""
+def battle_data_start(project_dir, map_path, starts, sides, farms, extent, count=3, picks=None, level='brutal', cash=1000):
+    """Start `count` battles on the map (stopping any others). `sides`, `picks`: battle_data.seats. True when started."""
     if status()['state'] != 'ready':
         return False
     battle_data_stop()
@@ -97,7 +97,8 @@ def battle_data_start(project_dir, map_path, starts, teams, farms, extent, count
         gen = _fight['gen']
         _fight.update(dir=str(Path(project_dir)), running=[], logs=[], done=0, total=count, step='packing the map', error='')
         _fight['thread'] = threading.Thread(target=_battle_data, name='battle-data', daemon=True, args=(
-            gen, Path(project_dir), Path(map_path), [list(p[:2]) for p in starts], teams, [list(f) for f in farms], list(extent), count))
+            gen, Path(project_dir), Path(map_path), [list(p[:2]) for p in starts], list(sides), [list(f) for f in farms], list(extent), count,
+            list(picks) if picks else None, level, cash))
         _fight['thread'].start()
     return True
 
@@ -174,7 +175,7 @@ def battle_rules():
             archive = BigArchive(path)
             for key in archive.entries:                                       # the first by name wins, as in the game
                 if is_rule(key):
-                    files.setdefault(key, b'\r\n')
+                    files.setdefault(key, b'\n')
                 elif legend(key) and key not in files:
                     files[key] = archive.read_bytes(key)
         rules.parent.mkdir(parents=True, exist_ok=True)
@@ -188,7 +189,7 @@ def battle_rules():
     return [*(p for p in theirs if p.name.lower() not in known), rules]
 
 
-def _battle_data(gen, project_dir, map_path, starts, teams, farms, extent, count):
+def _battle_data(gen, project_dir, map_path, starts, sides, farms, extent, count, picks, level, cash):
     """The battles' thread: the map packed once, the battles fought (as many at once as the processor has room for),
     their logs added up into data.json."""
     import random
@@ -216,7 +217,7 @@ def _battle_data(gen, project_dir, map_path, starts, teams, farms, extent, count
         script = out / 'battle.gd'
         script.write_text(battle_data.SCRIPT, encoding='utf-8')
         first = random.randrange(len(battle_data.FACTIONS))
-        sides = [battle_data.FACTIONS[(first + i) % len(battle_data.FACTIONS)] for i in range(count)]
+        autos = [battle_data.FACTIONS[(first + i) % len(battle_data.FACTIONS)] for i in range(count)]
         waiting, going, logs = list(range(count)), [], []
         room = max(1, min(count, (os.cpu_count() or 4) // 4))
         _fight['step'] = 'the armies are fighting'
@@ -224,8 +225,9 @@ def _battle_data(gen, project_dir, map_path, starts, teams, farms, extent, count
             while waiting and len(going) < room:
                 i = waiting.pop(0)
                 message, log = out / f'battle{i + 1}.json', out / f'battle{i + 1}.jsonl'
+                seed = random.randrange(1, 1 << 30)
                 message.write_text(json.dumps(openbfme.skirmish_message(
-                    map_path.stem, battle_data.seats(len(starts), sides[i], teams), random.randrange(1, 1 << 30))), encoding='utf-8')
+                    map_path.stem, battle_data.seats(sides, picks, autos[i], level, seed), seed, cash)), encoding='utf-8')
                 args = [str(console), '--headless', '--log-file', str(out / f'battle{i + 1}.log'), '--path', str(openbfme.VIEWER),
                         '--script', str(script), '--', f'msg={message.as_posix()}', f'out={log.as_posix()}',
                         f'seconds={60 * battle_data.MINUTES}', f'wall={battle_data.WALL}']
@@ -257,8 +259,8 @@ def _battle_data(gen, project_dir, map_path, starts, teams, farms, extent, count
                 problems.append(str(error))
         if not fought:
             raise RuntimeError(problems[0] if problems else 'no battle was fought')
-        data = battle_data.combine(fought, starts, teams)
-        data.update(factions=sides, mark=mark, extent=extent, failed=len(problems), when=time.time())
+        data = battle_data.combine(fought, starts, sides)
+        data.update(factions=autos, picks=picks or ['auto'] * len(starts), level=level, mark=mark, extent=extent, failed=len(problems), when=time.time())
         for path in packed:
             Path(path).unlink(missing_ok=True)
         tmp = out / 'data.tmp'
@@ -433,25 +435,13 @@ def test_copy(map_path, folder):
     return copy, max(2, len(starts))
 
 
-BATTLE_FACTIONS = ('Men', 'Mordor', 'Elves', 'Isengard', 'Dwarves', 'Wild')
 BATTLE_SPEEDS = (0.5, 1.0, 2.0, 4.0, 10.0, 20.0)     # test_mode.gd SPEEDS
-
-
-def battle_seats(players, ai='brutal', factions='mixed', seed=0, teams=None):
-    """An AI battle's seats: every start a computer player of the level asked, on the map's own sides (`teams`,
-    their sizes) or each on its own; the factions in turn (mixed) or drawn (random, from the seed)."""
-    import random
-    rng = random.Random(seed)
-    n = max(2, min(8, int(players or 2)))
-    side = [k for k, size in enumerate(teams) for _ in range(size)] if teams and sum(teams) == n else [-1] * n
-    return [dict(faction=(rng.choice(BATTLE_FACTIONS) if factions == 'random' else BATTLE_FACTIONS[i % len(BATTLE_FACTIONS)]),
-                 ai=ai, team=side[i]) for i in range(n)]
 
 
 def live_test(map_path, on=True, players=2, battle=None):
     """Test mode under the live picture: the map run as a game (PictureServer.test; the engine starts again with
     the map packed when it changed since the last test, as long as a first start), or ended. `battle`
-    ({ai, speed, cash, factions}): a skirmish started as the game starts one, every fortress a computer player of
+    ({ai, speed, cash, picks, sides}: battle_data.seats): a skirmish started as the game starts one, every fortress a computer player of
     that level, the game at that speed (an AI battle to watch); else a small army at each fortress to order about.
     Returns the seconds the game took to load (on), None (off)."""
     from mapworkshop.native import openbfme
@@ -468,8 +458,10 @@ def live_test(map_path, on=True, players=2, battle=None):
             if battle:
                 import random
                 seed = random.randrange(1, 1 << 30)
-                seats = battle_seats(players, battle.get('ai', 'brutal'), battle.get('factions', 'mixed'), seed, battle.get('teams'))
-                message = openbfme.skirmish_message(Path(map_path).stem, seats, seed, battle.get('cash', 2000))
+                from companion import battle_data
+                seats = battle_data.seats(battle.get('sides') or [0] * max(2, min(8, players)), battle.get('picks'), None,
+                                          battle.get('ai', 'brutal'), seed)
+                message = openbfme.skirmish_message(Path(map_path).stem, seats, seed, battle.get('cash', 1000))
                 seconds = srv.test(Path(map_path), [], size=_live['size'], options={'skirmish': message},
                                    speed=battle.get('speed', 10.0))
                 _live['battle'] = dict(seats=seats, speed=battle.get('speed', 10.0))

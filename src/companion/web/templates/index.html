@@ -836,19 +836,8 @@
                     <details id="view3d-battle" class="live-display hidden">
                       <summary class="ghost small-btn" title="Watch the computer players fight a whole game on this map, up to 20 times as fast">&#9881; AI battle &#9662;</summary>
                       <div class="live-display-menu battle-menu" role="group" aria-label="AI battle">
-                        <label class="live-display-q">AI
-                          <select id="battle-ai"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="brutal" selected>Brutal</option></select>
-                        </label>
-                        <label class="live-display-q">Factions
-                          <select id="battle-factions"><option value="mixed" selected>One of each in turn</option><option value="random">Random</option></select>
-                        </label>
-                        <label class="live-display-q">Starting cash
-                          <select id="battle-cash"><option value="1000">1,000</option><option value="2000" selected>2,000</option><option value="5000">5,000</option><option value="10000">10,000</option></select>
-                        </label>
-                        <label class="live-display-q">Speed
-                          <select id="battle-speed"><option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option><option value="20">20x</option></select>
-                        </label>
-                        <p class="muted small" style="margin:.2rem 0 0;max-width:16rem">Every fortress gets a computer player, each on its own side; they build, gather and fight as in a skirmish.</p>
+                        <p id="battle-plan" class="muted small" style="margin:0 0 .3rem;max-width:16rem"></p>
+                        <button type="button" id="battle-choose" class="ghost small-btn">Choose factions and teams</button>
                         <button type="button" id="battle-start" class="primary small-btn">Start the battle</button>
                       </div>
                     </details>
@@ -1489,7 +1478,7 @@
             <nav class="tabs dossier-tabs" id="dossier-tabs" role="tablist">
               <button type="button" class="dtab active" data-dtab="balance">Tactical Balance</button>
               <button type="button" class="dtab" data-dtab="hotspots">Pathing &amp; Objectives</button>
-              <button type="button" class="dtab" data-dtab="battles" title="Let Brutal computer players fight over this map, and see what they make of it">Battle Data</button>
+              <button type="button" class="dtab" data-dtab="battles" title="Let computer players fight over this map: watch them, or get a report on what they made of it">Battles</button>
               <button type="button" class="dtab" data-dtab="contents">Contents &amp; Budget</button>
               <button type="button" class="dtab" data-dtab="log">Log <span id="warn-badge" class="warn-dot hidden">!</span></button>
             </nav>
@@ -1540,20 +1529,32 @@
                 </div>
               </div>
 
-              <!-- Dossier Tab: Battle Data (battles between computer players, without a picture) -->
+              <!-- Dossier Tab: Battles (between computer players: watched in the 3D view, or fought without a picture for a report) -->
               <div class="dpanel" data-dpanel="battles">
                 <div class="fact-card">
                   <div class="card-subhead">
-                    <span class="label">Battles between Brutal computer players</span>
-                    <span class="bd-controls">
-                      <label class="muted small">Battles
-                        <select id="bd-count"><option value="1">1</option><option value="3" selected>3</option><option value="5">5</option></select>
-                      </label>
-                      <button type="button" id="bd-start" class="primary small-btn">Fight</button>
-                      <button type="button" id="bd-stop" class="ghost small-btn hidden">Stop</button>
-                    </span>
+                    <span class="label">Battle setup</span>
+                    <button type="button" id="bt-reset" class="ghost small-btn" title="Automatic factions, on the teams the map was forged for">Reset</button>
                   </div>
-                  <p class="help" style="margin:0 0 .45rem">Whole games are played on this map in the background, with no picture, much faster than real time. Every side plays the same faction, another in each battle, so what differs is the map. OpenBFME, a rebuild of the game's engine, plays them by your own game's rules (BFME2 1.09 on a patched install): take it as a hint of how the map plays, not as proof.</p>
+                  <p class="help" style="margin:0 0 .45rem">Computer players fight a whole game on this map, by your own game's rules (BFME2 1.09 on a patched install). The engine is OpenBFME, a rebuild of the game's: take a battle as a hint of how the map plays, not as proof.</p>
+                  <div id="bt-seats" class="bt-seats" role="group" aria-label="Factions and teams"></div>
+                  <div class="bt-options">
+                    <label>Computer players <select id="battle-ai"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="brutal" selected>Brutal</option></select></label>
+                    <label>Starting cash <select id="battle-cash"><option value="1000" selected>1,000</option><option value="2000">2,000</option><option value="5000">5,000</option><option value="10000">10,000</option></select></label>
+                  </div>
+                  <div class="bt-go">
+                    <div>
+                      <button type="button" id="bt-watch" class="primary">Watch battle</button>
+                      <label>at <select id="battle-speed" aria-label="Game speed"><option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option><option value="20">20x</option></select></label>
+                      <p class="muted small">One game, live in the 3D view.</p>
+                    </div>
+                    <div>
+                      <button type="button" id="bd-start" class="primary">Get report</button>
+                      <button type="button" id="bd-stop" class="ghost hidden">Stop</button>
+                      <label>from <select id="bd-count" aria-label="Battles to fight"><option value="1">1 battle</option><option value="3" selected>3 battles</option><option value="5">5 battles</option></select></label>
+                      <p class="muted small">Fought in the background, with no picture, much faster than real time.</p>
+                    </div>
+                  </div>
                   <div id="bd-progress" class="bd-progress hidden" role="progressbar" aria-label="Battles fought" aria-valuemin="0" aria-valuemax="100"><b></b><span></span></div>
                   <p id="bd-note" class="muted small" style="margin:0" aria-live="polite"></p>
                 </div>
