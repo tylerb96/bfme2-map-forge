@@ -849,7 +849,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     # Objectives: lairs and capturable sites, on usable ground only --------------------------
     farm_points = [(x, y) for x, y, _ in farms]
 
-    walked = None if below else capturable_sites.walked(t, starts, ships=land_kind in ISLAND_OUTPOST_KINDS)
+    walked = capturable_sites.walked(t, starts, ships=land_kind in ISLAND_OUTPOST_KINDS)
 
     def accept(x, y):
         if not (0 <= x <= t.extent[0] and 0 <= y <= t.extent[1]):

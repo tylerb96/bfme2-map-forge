@@ -41,7 +41,9 @@ SITE_SEPARATION = 300  # flat, generous relative to the largest LINKED flag dist
 # keep them 600+ apart bar a pair or two in ~150 maps; ours had a pair under 600 on 31 of 92 review maps
 # (2026-12-10). Preferred, not required - a crowded map still gets all its sites.
 SAME_KIND_APART = 600.0
-ARMY_WAY = 5           # cells (50 units): the narrowest way a battalion still marches through
+ARMY_WAY = 9           # cells (90 units): the narrowest way a battalion still marches through. (5 before: in the engine's
+                       # own pathfinder a battalion stopped at a neck 75 wide and went through at 100 - 786 marches on
+                       # 52 maps, 2026-12-25)
 LAIR_CLEARANCE = 300  # don't place a friendly site inside a hostile lair's guarded zone
 
 
@@ -84,7 +86,12 @@ def walked(t, starts, ships=False):
     inside[b:walk.shape[0] - b, b:walk.shape[1] - b] = True
     walk &= inside
     half = ARMY_WAY // 2
+    deck = getattr(t, 'deck', None)
+    if deck is not None:                      # crossed on the bridge (underground.seat_bridges), however narrow
+        walk |= deck
     wide = texturing._around(~walk, half) == 0
+    if deck is not None:
+        wide |= walk & (texturing._around(deck, half) > 0)
     seeds = []
     for x, y in starts:                       # (from the open ground nearest each base's middle)
         (rs, cs), d = t.window(x, y, 200)
