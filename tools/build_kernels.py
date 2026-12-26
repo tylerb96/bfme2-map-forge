@@ -24,11 +24,12 @@ def compiler():
 
 
 def main():
+    out = SOURCE.with_suffix('.dll')
+    out.unlink(missing_ok=True)         # never an old one left behind for a build to pack
     cc = compiler()
     if not cc:
         print('No C compiler found: the generator will do this work in NumPy (slower, the same maps).')
         return 1
-    out = SOURCE.with_suffix('.dll')
     subprocess.run([cc, *FLAGS, '-o', str(out), str(SOURCE)], check=True)
     print(f'{out} ({out.stat().st_size:,} bytes)')
     return 0

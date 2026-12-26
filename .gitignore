@@ -7,6 +7,3 @@ dist/
 
 # Local Claude Code settings and agent worktrees
 .claude/
-
-# Built by tools/build_kernels.py
-src/companion/generation/kernels.dll

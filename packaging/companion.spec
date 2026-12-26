@@ -23,6 +23,11 @@ datas = [
     (str(ROOT / 'src' / 'companion' / 'biomes' / 'geography.yaml'), 'companion/biomes'),
     (str(ROOT / 'docs' / 'USER_GUIDE.md'), 'docs'),
 ]
+# The generator's compiled arithmetic (tools/build_kernels.py; build_exe.bat runs it first). Without it the app makes
+# the same maps, slower.
+KERNELS = ROOT / 'src' / 'companion' / 'generation' / 'kernels.dll'
+if KERNELS.is_file():
+    datas.append((str(KERNELS), 'companion/generation'))
 # The toolkit's data, with its Godot viewer project (viewer/godot: the game engine view draws with it); not its
 # tests, nor native/ (the OpenBFME engine's source: the installed app gets the prebuilt engine, see installer.iss).
 datas += collect_data_files('mapworkshop', excludes=['**/tests/**', '**/native/**'])
