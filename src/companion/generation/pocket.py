@@ -134,7 +134,17 @@ def build(z, x, y, sx, sy, starts, teams, center, extent, start_dist, seed, how_
         vary = np.clip(1 + .5 * fbm(x, y, scale=random.Random(seed + 6765).uniform(450, 750), seed=seed + 6766,
                                     octaves=2), .75, 1.4)   # never so thin the ragged edge breaks through
         thick = thick * vary
-    field = thick / 2 - np.abs(edge + thick / 2) + 40 * wob     # a band just outside the pocket's edge
+    # The band along the pocket's edge, and shoulders of rock grown out from its flanks: at one even width it read as a
+    # ribbon ruled across the land (g886, g1996, g2560: 51 of the 1,000-map run's 90 straight rock edges were on uneven
+    # teams, 2026-12-26). Only ever outward, so the wall's core stays whole and no new way in opens; less on the side
+    # of the team's own yards.
+    # (Rough rather than thick: with shoulders of 230 and 150 one map in six grew a size to win its farm ground back.)
+    def shoulder(size, at):
+        n_ = fbm(x, y, scale=520.0, seed=seed + at, octaves=2) + .45 * fbm(x, y, scale=210.0, seed=seed + at + 1, octaves=2)
+        return size * np.clip(.1 + 2.2 * n_, 0, 1.2)
+    outer = shoulder(210.0, 6770)
+    inner = shoulder(110.0, 6775) * smoothstep(900, 1300, own)
+    field = np.minimum(edge + thick + inner, outer - edge) + 40 * wob
     # The passes: on the pocket's edge, in the directions facing the others.
     n = passes_for(odds, how_strong)
     spread = {1: [0.0], 2: [-.62, .62], 3: [-.95, 0.0, .95], 4: [-1.2, -.4, .4, 1.2]}[n]

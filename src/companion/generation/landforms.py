@@ -758,15 +758,19 @@ def massifs(z, x, y, sx, sy, starts, center, extent, start_dist, rough, seed, mi
         length = (.3 + .32 * amount) * R
         width = m(rng.uniform(260, 420)) * (.8 + .4 * amount)
         bend = rng.uniform(-.25, .25)
+        # (its line swings up to about 200 either way: +-60 on a spur of 1,500 was still a ruled bar, 2026-12-26)
+        swing = fbm(nx, ny, scale=1050.0, seed=seed + 5124, octaves=2)
+        girth = fbm(nx, ny, scale=430.0, seed=seed + 5125, octaves=2)
         for g in gaps:
             L_, w_ = length * jit(), width * jit()
             u, v = _local(x, y, center, g + (0 if fair else rng.uniform(-.2, .2)))
             inward = R * 1.05 - u                        # 0 at the rim, growing towards the middle
             t_ = np.clip(inward / max(L_, 1), 0, 1)
-            half = w_ * (1 - .75 * t_ ** 1.5)            # tapering to a point
+            # tapering to a point, with shoulders and necks on the way
+            half = w_ * (1 - .75 * t_ ** 1.5) * np.clip(1 + 1.2 * girth, .55, 1.6)
             # curving a little, all the same way, and wandering on the way
             # (a straight-sided spur reads as drawn; folded noise keeps a fair map fair)
-            off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2)
+            off = bend * inward * t_ + 120 * fbm(nx, ny, scale=650, seed=seed + 5106, octaves=2) + 420 * swing
             spur = np.where((inward > -400) & (inward < L_) & (u > 0), half - np.abs(v - off), -1e9)
             # ...and broken at a shorter scale too: the long wobble alone left straight sides ~700 long (natural.py,
             # measured on its own dice per outline, 2026-12-01)

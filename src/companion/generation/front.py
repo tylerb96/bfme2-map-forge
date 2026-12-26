@@ -194,19 +194,31 @@ def _shape(t, kind, seed, center, gap_mult=1.0):
             _why('gaps too close', len(centres))
             return None               # the land gives no room for that many ways well apart: left as it is
 
-    width_here = half * (1 + .3 * wob)
+    # Its girth swells into shoulders and thins to necks along the way: at one even width the walls read as ribbons
+    # laid across the land (g886, g912, g2560: 1,000-map run, 2026-12-26).
+    girth = fbm(nx, ny, scale=430.0, seed=seed + STREAM + 6, octaves=2)
+    width_here = half * np.clip(1 + .3 * wob + 1.5 * girth, .5, 2.0)
+    # ... and its line swings: up to about 200 either way over a thousand or so. Less where the gaps are, so they stay
+    # where they were put.
+    swing = fbm(nx, ny, scale=1050.0, seed=seed + STREAM + 7, octaves=2)
     if fair:
         # The ridge wanders on a fair map too (without, it ran ruler-straight along the frontier - eye test
         # 2026-12-11): its offset from the frontier is the noise here less the noise at the point's half-turn
         # twin, so the twin's offset is the mirror of this one and both sides see the same wall.
         twin = fbm(2 * cx - t.x, 2 * cy - t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
         here = fbm(t.x, t.y, scale=760.0, seed=seed + STREAM + 4, octaves=3)
+        swing = fbm(t.x, t.y, scale=1050.0, seed=seed + STREAM + 7, octaves=2) - fbm(
+            2 * cx - t.x, 2 * cy - t.y, scale=1050.0, seed=seed + STREAM + 7, octaves=2)
         off = wander * (here - twin)
     else:
         # a long bend as well as the wobble (a ridge of 1,500 with only the 400-600 wobble read as ruled)
         off = wander * (.5 * wob + fbm(nx, ny, scale=900.0, seed=seed + STREAM + 4, octaves=2))
+    calm = np.ones(D.shape)
+    for g in centres:
+        calm = np.minimum(calm, _smooth(gap / 2, gap / 2 + 500, np.hypot(t.x - g[0], t.y - g[1])))
+    off = off + 420 * swing * calm * (.7 if fair else 1.0)
     fine = fbm(nx, ny, scale=150.0, seed=seed + STREAM + 5, octaves=2)
-    dist = np.abs(s - off) + 35 * fine
+    dist = np.abs(s - off) + 60 * fine
     ends = np.ones(D.shape)                      # 1 along the wall, falling to 0 at its ends (tapered, not cut)
     if fracs is not None:
         for g in centres:
