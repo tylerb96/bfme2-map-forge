@@ -193,6 +193,9 @@ def _river_bank_candidates(rivers, spacing=80, offset=12):
     return candidates
 
 
+OUTPOST_FROM_BASE = (650.0, 500.0, 400.0)     # how far an outpost given to a base stands from every fortress: the first that fits
+
+
 def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=(), seed=None):
     """Island maps (owner, 2026-11-28: "It's okay for farm sites on island
     maps to drop low if you add outposts fairly since they generate
@@ -200,7 +203,10 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     so it stays fair - each on ground its own base reaches on foot (its own
     island, not a neighbour's across the strait), clear of the base, its
     farms (via `accept`), lairs and other sites (`avoid`). Placed base by
-    base, so a free (low-fairness) placement can't hand them all to one.
+    base, so a free (low-fairness) placement can't hand them all to one, and
+    clear of every base and nearest its own: they stood at a neighbour's door,
+    106 to 500 from its fortress (five maps of 290, 2026-12-25). Where bases
+    stand close the distance eases (OUTPOST_FROM_BASE), so every base gets its own.
     Returns [(kind, x, y, start_index), ...]."""
     import numpy as np
     from companion.generation.fastflood import flood
@@ -209,14 +215,21 @@ def island_outposts(m, t, starts, extra, width, height, border, accept, avoid=()
     for i, (sx, sy) in enumerate(starts):
         own = flood(land, [t.cell(sx, sy)])
 
-        def mine(x, y, _own=own):
-            r, c_ = t.cell(x, y)
-            return bool(_own[r, c_]) and accept(x, y)
-        here, _ = place_sites_fair_retrying(
-            m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
-            lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 37 * i,
-            fairness=100, accept=mine, clear_from_starts=650.0, local_band=1300)
-        placed += [(kind, x, y, i) for kind, x, y, *_ in here]
+        others = [p for j, p in enumerate(starts) if j != i]
+        for clear, nearest in [(c, True) for c in OUTPOST_FROM_BASE] + [(OUTPOST_FROM_BASE[-1], False)]:
+            def mine(x, y, _own=own, _s=(sx, sy), _others=others, _nearest=nearest, _clear=clear):
+                r, c_ = t.cell(x, y)
+                far = min((math.dist((x, y), p) for p in _others), default=9e9)
+                return (bool(_own[r, c_]) and far >= _clear and accept(x, y)
+                        and (not _nearest or math.dist((x, y), _s) < far))
+            short = extra - sum(1 for *_, j in placed if j == i)
+            if short <= 0:
+                break
+            here, _ = place_sites_fair_retrying(
+                m, [(sx, sy)], {'Outpost': short}, width, height, border, rivers=(),
+                lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 37 * i,
+                fairness=100, accept=mine, clear_from_starts=clear, local_band=1300)
+            placed += [(kind, x, y, i) for kind, x, y, *_ in here]
     return placed
 
 
@@ -235,12 +248,13 @@ def side_outposts(m, t, starts, mine, extra, width, height, border, accept, avoi
 
         def ours(x, y, _own=own, _s=(sx, sy)):
             r, c_ = t.cell(x, y)
-            near_mine = not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes)
+            near_mine = (not foes or math.dist((x, y), _s) < .8 * min(math.dist((x, y), f) for f in foes)) \
+                and min(math.dist((x, y), p) for p in starts) >= OUTPOST_FROM_BASE[0]
             return bool(_own[r, c_]) and accept(x, y) and near_mine
         here, _ = place_sites_fair_retrying(
             m, [(sx, sy)], {'Outpost': extra}, width, height, border, rivers=(),
             lair_positions=list(avoid) + [(x, y) for _, x, y, _ in placed], seed=None if seed is None else seed + 41 * i,
-            fairness=100, accept=ours, clear_from_starts=650.0, local_band=1300)
+            fairness=100, accept=ours, clear_from_starts=OUTPOST_FROM_BASE[0], local_band=1300)
         placed += [(kind, x, y, i) for kind, x, y, *_ in here]
     return placed
 
