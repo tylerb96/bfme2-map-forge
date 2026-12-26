@@ -1631,7 +1631,8 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     from companion.biomes import asset_rules
     objs = m.objects()                    # read once for both (roadmap P1.C2)
     feature_report['thawed'] = asset_rules.thaw(m, t, labels, eco.textures, seed, weather=mood, objs=objs)
-    if feature_report['thawed']:
+    feature_report['frosted'] = asset_rules.frost(t, labels, eco.textures, objs)
+    if feature_report['thawed'] or feature_report['frosted']:
         m.set_objects(objs)
         objs = m.objects()                # as written (a swapped twin's scale as the map stores it)
     # Every rock settled on the final ground (finish.seat_rocks): sunk, turned or moved where an edge would hang.

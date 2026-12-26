@@ -206,6 +206,19 @@ OBELISK = re.compile(r'^Monument0[123]$')
 TOMB_COLUMNS = ['TombColumn01', 'TombColumn02', 'TombColumn03', 'TombColumn04']
 OLD_STATUES = ['Statue01', 'Statue02', 'Statue03']      # where a region has no statue of its own: the old kingdoms'
 
+# Other kinds of village a land's people build: (chance, by the water only, houses). A Gondor village was always the
+# same eight houses, elves' the same five (300 maps measured, 2026-12-25; every one here photographed: a dozen more of
+# the city's houses draw black or magenta).
+CITY_HOUSES = [f'GondorBuildingGeneral{k}' for k in ('01', '07', '09', '11', '13', '16', '18', '19', '20', '23', '24', '28', '38', '47', '48', '71')]
+LAKE_HOUSES = ['LBhouses_01', 'LBhouses_02', 'LBhouses_03', 'LBhouses_04', 'LBhouses_05', 'LBhouses_06', 'LBhouses_09', 'LBhouses_10']
+OTHER_VILLAGES = {
+    'gondor': [(.4, False, CITY_HOUSES)], 'lothlorien': [(.4, False, ['LothlorienHouse2', 'LothlorienHouse3', 'LothlorienHouse4', 'ElvenCivilianFarm03'])],
+    'dale': [(.5, True, LAKE_HOUSES)], 'neutral': [(.15, False, CITY_HOUSES)], 'fornost': [(.2, False, CITY_HOUSES)],
+    'harad': [(.5, True, ['UmbarHouse01', 'UmbarHouse02', 'HaradBuildingFarm', 'Easterling_House_01'])],
+}
+TOWN_SCALE = {name: 1.2 for name in CITY_HOUSES}        # (narrow town houses: beside a cottage's door theirs is a child's)
+STONE_TROLLS = {'fornost': .06, 'ettenmoors': .06, 'neutral': .02}      # three trolls the dawn caught, now and then for a monument
+
 MILLS_MAX = 2          # water mills on one map, each by its hamlet's water
 # Stone town houses and halls are built to a plan, not dropped round a green at odd angles (owner 2026-12-10: "No
 # human would design that for buildings that large to not have some sort of pattern or design"): a hamlet of them is
@@ -292,6 +305,35 @@ def _formal_spots(rng, n, x0, y0):
             a = a0 + k * math.tau / n
             spots.append((x0 + r * math.cos(a), y0 + r * math.sin(a), a + math.pi))
     return spots
+def _terraces(b, rng, houses, x0, y0, stood, may):
+    """Town houses as a town builds them: wall to wall in two rows along a street, a gap here and there. (Set round a
+    green like cottages, each a narrow tower in a field, they looked like chessmen: 2026-12-26.)"""
+    def rows(turn):
+        ca, sa = math.cos(turn), math.sin(turn)
+        names = rng.sample(houses, len(houses))
+        half, wide = rng.uniform(130, 175), rng.uniform(62, 74)
+        for side in (-1, 1):
+            along = -half + rng.uniform(0, 30)
+            while names and along < half - 30:
+                name = names.pop()
+                x_, y_, _x, _y, _ = asset_rules.FOOTPRINT[name]
+                long = (_y - y_) * TOWN_SCALE.get(name, 1.0)
+                if rng.random() < .14:                  # an alley, a yard
+                    along += rng.uniform(25, 45)
+                px, py = along + long / 2, side * (wide + rng.uniform(-3, 3))
+                yield name, x0 + px * ca - py * sa, y0 + px * sa + py * ca, turn - side * math.pi / 2
+                along += long + rng.uniform(1, 5)
+    plans = [list(rows(rng.random() * math.tau)) for _ in range(6)]
+    room = lambda p: sum(b.fits(x, y, 20) and may(x, y) for _, x, y, _ in p)
+    plan = max(plans, key=lambda p: room(p) / max(len(p), 1))
+    if room(plan) < 5:
+        return False
+    for name, x, y, face in plan:
+        if may(x, y) and b.put(name, x, y, 'Hamlet', radius=20, angle=face, scale=TOWN_SCALE.get(name)):
+            stood.append((name, x, y))
+    return True
+
+
 ONE_PER_VILLAGE = re.compile(r'mill|barrack|armyk|tower|watch|temple|church|chapel|keep', re.I)
 
 def _installed_roads(names):
@@ -427,7 +469,7 @@ def _fallen_house(rng, b, x0, y0, walls, axis, room=0.0, layer='RuinRubble', cor
                   layer, radius=14, max_slope=.6, angle=run - (math.pi / 2 if y2 - y_ > x2 - x_ else 0.0))
 
 
-DENS = ('FangornTrollCave',)          # kept in a region's `monument` list, but a beast's, not a statue
+DENS = ('FangornTrollCave', 'WeathertopTrollStatues')      # kept in a region's `monument` list, but a beast's, not a statue
 
 
 def _attend(b, rng, x0, y0, face, beside, reach=88.0, layer='Monument'):
@@ -597,6 +639,10 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         x0, y0 = site
         if near_water[t.cell(x0, y0)] > STILTS_REACH and any(STILTS.match(h) for h in houses):
             houses = _installed(DRY_HOUSES) or houses       # (a stilt village on a dry plain: visual survey 2026-12-24)
+        for chance, wet, others in OTHER_VILLAGES.get(region, ()):
+            if rng.random() < chance and (not wet or near_water[t.cell(x0, y0)] < STILTS_REACH):
+                houses = [h for h in _installed(others) if others is not CITY_HOUSES or h in asset_rules.FOOTPRINT] or houses
+                break
         t.flatten_pad(x0, y0, 280, 450)
         t.regrade()
         b = _Builder(m, t, blocked, rng, seed)
@@ -616,8 +662,10 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         def free(sp):
             return sum(1 for hx, hy, _ in sp if 80 < hx < t.extent[0] - 80 and 80 < hy < t.extent[1] - 80
                        and not blocked[t.cell(hx, hy)] and t.slope[t.cell(hx, hy)] <= .45 and not t.water[t.cell(hx, hy)] and one_place(hx, hy))
+        if set(houses) <= set(CITY_HOUSES) and _terraces(b, rng, houses, x0, y0, stood, one_place):
+            n_houses = 0
         # a few plans tried (each its own layout, turn and size); the one with the most spots free is built
-        planned = max(((_formal_spots if formal else _loose_spots)(rng, n_houses, x0, y0) for _ in range(4)),
+        planned = max(((_formal_spots if formal else _loose_spots)(rng, max(n_houses, 1), x0, y0) for _ in range(4)),
                       key=lambda sp: free(sp) / len(sp))
         if formal and free(planned) < 3:            # no room to build to a plan: as cottages stand, then
             planned = _loose_spots(rng, n_houses, x0, y0)
@@ -640,7 +688,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
             again = pick in built       # the second of a kind stands gable to the street and a little smaller
             x_, y_, _x, _y, _ = asset_rules.FOOTPRINT.get(pick, (-55, -55, 55, 55, 0))
             if b.put(pick, hx, hy, 'Hamlet', radius=max(55, .62 * math.hypot(_x - x_, _y - y_) / 2 + 20),
-                     angle=turn + rng.choice((-1, 1)) * math.pi / 2 if again else turn, scale=rng.uniform(.88, .94) if again else None):
+                     angle=turn + rng.choice((-1, 1)) * math.pi / 2 if again else turn,
+                     scale=TOWN_SCALE.get(pick, 1.0) * rng.uniform(.88, .94) if again else TOWN_SCALE.get(pick)):
                 stood.append((pick, hx, hy))
         if b.count < 2:
             continue
@@ -811,6 +860,8 @@ def build(m, t, eco_shares, counts, blocked, seed, field_mask, worn_spots, objec
         # stood round it. (It was one piece, often a knee-high urn, alone in a field: visual survey, 2026-12-24.)
         urns = [p for p in pieces if SMALL.match(p)]
         middle = _pick(rng, [p for p in pieces if p not in urns] or _installed(OLD_STATUES) or pieces)
+        if rng.random() < STONE_TROLLS.get(region, 0.0) and _installed(['WeathertopTrollStatues']):
+            middle = 'WeathertopTrollStatues'
         size = rng.uniform(1.6, 2.0) if SLIGHT.match(middle) else rng.uniform(1.15, 1.5) if OBELISK.match(middle) else None
         # (its whole setting, no two alike on a map; columns and urns where the land has none or there is no room)
         whole = monuments.plan(t, blocked, rng, x0, y0, region, middle, size, settings) if middle not in DENS and rng.random() < .96 else None

@@ -324,6 +324,30 @@ SNOW_REACH = 120.0      # a snow-capped thing may stand this far from snow groun
 SNOWFALL_REACH = 300.0  # ... further while snow is falling (the 'snow' atmosphere paints no snow on the ground)
 
 
+# The other way: broken stone standing in the snow has it lying on top. The game has a snow-capped twin of every ruin of
+# Osgiliath and of the broken town houses, and none of 300 maps ever showed one (2026-12-25).
+SNOW_CAPS = {twin[0]: snowy for snowy, twin in SNOW_TWINS.items() if len(twin) == 1 and twin[0].startswith(('OsgiliathRu', 'GondorBuildingGenericNew'))}
+
+
+def frost(t, labels, textures, objs):
+    """Give each such piece whose own ground is mostly snow its snow-capped twin. Returns how many were."""
+    import numpy as np
+    from companion.biomes.ecology import _installed
+    snowy = [i for i, n in enumerate(textures) if 'snow' in (n or '').lower()]
+    if not snowy:
+        return 0
+    snow, capped = np.isin(labels, snowy), 0
+    for o in objs:
+        twin = SNOW_CAPS.get(o.get('template'))
+        if twin and _installed([twin]):
+            r, c = t.cell(o['x'], o['y'])
+            under = snow[max(r - 4, 0):r + 5, max(c - 4, 0):c + 5]
+            if under.size and under.mean() > .5:
+                o['template'] = twin
+                capped += 1
+    return capped
+
+
 def thaw(m, t, labels, textures, seed, weather=None, objs=None):
     """Swap every snow-capped object with no snow ground within SNOW_REACH (SNOWFALL_REACH while snow falls) for its
     plain twin (SNOW_TWINS). Returns how many were swapped. Given `objs` (the map's objects, already read), works on

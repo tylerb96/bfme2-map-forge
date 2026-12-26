@@ -126,7 +126,34 @@ SETTINGS = [(stepped_ring, 1.1), (half_circle, 1.0), (walled_court, .8), (old_ki
             (arch_and_way, .9), (four_corners, .6), (fire_shrines, .8)]
 
 
-BARE = ('mordor',)      # lands where nobody raised such things
+BARE = ('mordor',)      # lands where nobody raised such things: the enemy's servants set out their own (DARK)
+
+
+def skull_ring(rng, stone, reach):
+    """Heads on poles all round it, torches between, a way in."""
+    n, r = rng.randint(8, 10), reach + rng.uniform(45, 65)
+    return [((['PolesSkull01', 'PolesSkull02', 'PolesSkull03'] if k % 2 else ['GenericTorch2']), r * math.cos(k * TAU / n), r * math.sin(k * TAU / n),
+             rng.uniform(-.4, .4), 1.25 if k % 2 else 1.0) for k in range(1, n)] + \
+        [(['Skeleton', 'Bones04'], rng.uniform(35, 60) * s, rng.uniform(45, 70) * q, rng.random() * TAU, 1.0) for s, q in ((1, 1), (-1, -1))]
+
+
+def black_crown(rng, stone, reach):
+    """A crown of black stones about it, broken on one side."""
+    n, r = rng.randint(8, 10), reach + rng.uniform(60, 85)
+    return [(['MordorRockClump13', 'MordorRockClump12'], r * math.cos(a), r * math.sin(a), a + rng.uniform(-.4, .4), rng.uniform(.9, 1.4))
+            for a in (k * TAU / n for k in range(1, n))] + [(['GenericTorch2'], r, q * 45, 0, 1.0) for q in (-1, 1)]
+
+
+def gallows_way(rng, stone, reach):
+    """Cages and stakes in two rows up to it, a standard at the end of each."""
+    out = []
+    for k in range(3):
+        for s in (-1, 1):
+            out.append(((['DeathCage', 'DeathCage02'] if (k + (s > 0)) % 2 else ['SpikeTripod']), reach + 20 + 62 * k, s * 62, rng.uniform(-.3, .3), 1.0))
+    return out + [(['MordorBanner'], reach + 200, s * 62, math.pi, 1.0) for s in (-1, 1)] + [(['GenericTorch2'], -30, s * (reach + 25), 0, 1.0) for s in (-1, 1)]
+
+
+DARK = [(skull_ring, 1.0), (black_crown, 1.0), (gallows_way, .9)]
 
 
 def reach_of(piece, scale=None):
@@ -140,8 +167,6 @@ def plan(t, blocked, rng, x, y, region, piece, scale=None, used=(), faces=8):
     faces), or None. Each kind is tried, the likelier first, facing several ways (most sites had water, a wood or a bank
     on one side: set out without looking, half of a ring was left standing)."""
     from companion.biomes.ecology import ECOLOGIES
-    if region in BARE:
-        return None
     eco = ECOLOGIES.get(region)
     wood = [rng.choice(rng.choice(eco.canopy))] if eco is not None and eco.canopy else []
     shut = lambda px, py: (lambda c: blocked[c] or t.water[c] or t.slope[c] > .45)(t.cell(px, py))    # noqa: E731
@@ -188,7 +213,8 @@ def ground(t, rng, x, y):
 
 def setting(rng, region, reach, trees=(), used=()):
     """(its name, its pieces) for a statue in this land; not one of `used` while there are others."""
-    pool = [(f, w) for f, w in SETTINGS if f.__name__ not in used] or SETTINGS
+    kinds = DARK if region in BARE else SETTINGS
+    pool = [(f, w) for f, w in kinds if f.__name__ not in used] or kinds
     f = rng.choices([f for f, _ in pool], weights=[w for _, w in pool])[0]
     stone = STONES[LAND_STONE.get(region) or rng.choice(('south', 'watch', 'elven'))]
     return f.__name__, f(rng, stone, reach, trees) if f is grove else f(rng, stone, reach)

@@ -584,7 +584,10 @@ def place(m, t, weights, objectives, farms, seed, amount=1.0, want='auto', field
             name = rng.choices([n for _, n in pool], weights=[w for w, _ in pool])[0]
             pool = [(w, n) for w, n in pool if n != name]
             words, _, ground, reach, plan = KINDS[name]
-            pieces = [((_installed(p[0] if isinstance(p[0], list) else [p[0]])), *p[1:]) for p in _home_trees(plan(rng), weights)]
+            planned = _home_trees(plan(rng), weights)
+            if name == 'stone_forest' and weights.get('mordor', 0.0) > .4:      # (the pillars are green with moss: in the ash, black stone)
+                planned = [(['MordorRockClump12', 'MordorRockClump13'], *p[1:4], p[4] * 1.7) for p in planned]
+            pieces = [((_installed(p[0] if isinstance(p[0], list) else [p[0]])), *p[1:]) for p in planned]
             if not pieces or not pieces[0][0]:
                 continue                                       # its main piece isn't in this install
             # (and not in one another's laps: two avenues ran into each other, g2712 - each is a place of its own)

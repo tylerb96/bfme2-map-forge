@@ -67,7 +67,7 @@ fortress and the AI's first buildings their room.
 
 Every kind of ground has its own things in it, as on the official and the best community maps: rocks
 gathered at the foot of cliffs and along the banks, ducks and egrets on the shores, deer, elk and wolves in
-the woods, dead trees on the plains (old bones too, in the dark lands), spruces and snowy rocks in the north, rock clumps and
+the woods, dead trees on the plains (old bones too, in the dark lands), smoke on Mordor's heights, spruces and snowy rocks in the north, rock clumps and
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
 snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
 a little smaller along its edge, older woods taller than young ones - not big and small mixed at random - and its kinds grow in patches: a stretch of
@@ -507,7 +507,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   ripples, fish, ducks and egrets on rivers and lakes, waves along the sea, deer and boar in the woods. Bones and
   crows only where something happened - battlefields, lairs, dark lands. Herds mix their animals' looks, and a
   village's houses all differ. Cottages, halls and huts stand loosely round their green; stone town houses and dwarf
-  halls are built to a plan - along a street, round a square they face, or in an even circle. Nothing the game can't
+  halls are built to a plan - along a street, round a square they face, or in an even circle. A land's people don't always build
+  alike: Gondor may have a town of narrow houses wall to wall along a street, Dale a lake town on stilts by its water, the
+  elves houses with walled gardens. Nothing the game can't
   draw is ever placed (no missing-texture pink). Nothing grows or grazes inside a house or a wall: the green, the clutter and the
   beasts keep to the ground round the buildings, and off the paths. A path comes up to a village, a camp or a ruin
   and stops at its edge rather than running through its houses and tents. It goes round a cliff, not up it, and
@@ -534,8 +536,9 @@ Beyond the landform, each map draws several things of its own by chance, so no t
   farmyard or in two clusters; tents in a horseshoe, in two rows, round three sides of a yard, in one line, each few
   men at their own fire, or in the lee of their wagons.
 - **Ruins, monuments and old battlefields** say what they were. A ruin may be a street of broken houses, a city gate, a
-  temple, an arcade, a bell tower's court, a shrine a tree has grown out of, a walled garden, an old watch or a black
-  keep, in the stone of its land; in dwarf country a fallen hall, a pillared road, a guard chamber or a ring of pillars. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
+  temple, an arcade, a bell tower's court, a shrine a tree has grown out of, a walled garden, a mossy cloister, the winding stair
+  of a tower that is gone, a sacked town, a burnt farmstead, an old watch or a black keep, in the stone of its land, with snow
+  on it where it stands in snow; in dwarf country a fallen hall, a pillared road, a guard chamber or a ring of pillars. A statue may stand in a ring of low steps, before a half circle of wall, in a walled
   court, among the old kings, over the stones of those who fell with it, in a planted grove or at the end of a way
   through an arch, often on a low rise. A battle leaves a broken line of stakes, wagons drawn up in a ring, wrecked
   engines, a train caught on the road, a last stand, rows of graves under swords and headstones, a burnt camp, a barred

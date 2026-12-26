@@ -92,6 +92,57 @@ def fallen_hall(rng):
             (['OsgiliathRuin02'], 120, -s * 60, 0, 1.2)] + _strewn(rng, _CITY, 7, 60, 190)
 
 
+# --- Ithilien's mossy arches, and what war left of homes ----------------------------------------------------------------
+_IARCH = ['GondorBuildingIthilien05', 'GondorBuildingIthilien06']
+_ICOLUMN = ['GondorBuildingIthilien08', 'GondorBuildingIthilien09', 'GondorBuildingIthilien10', 'GondorBuildingIthilien11', 'GondorBuildingIthilien12']
+_IWALL = ['GondorBuildingIthilien13', 'GondorBuildingIthilien14', 'GondorBuildingIthilien16']
+_IBITS = ['GondorBuildingIthilien48', 'GondorBuildingIthilien46', 'GondorBuildingIthilien07', 'OsgiliathRubble01']
+
+
+def cloister(rng):
+    """A walk of mossy arches round a green court, a column or a gap where some came down."""
+    side, out = rng.uniform(105, 125), [(['GondorBuildingIthilien29', 'GondorBuildingIthilien04'], -125, 0, _along(math.pi / 2), 1.3)]
+    for q in range(4):
+        a = q * math.pi / 2
+        for k in (-1, 0, 1):
+            if q == 2 and k == 0:
+                continue                                    # (the gate stands there)
+            x, y = side * math.cos(a) - k * 78 * math.sin(a), side * math.sin(a) + k * 78 * math.cos(a)
+            roll = rng.random()
+            if roll < .62:
+                out.append((_IARCH, x, y, _along(a + math.pi / 2), 1.15))
+            elif roll < .85:
+                out.append((_ICOLUMN, x, y, a, 1.15))
+    middle = ['OsgiliathStatue01', 'OsgiliathStatue04', 'GondorBuildingIthilien07', 'HarlindonRuin13']
+    return out + [(middle, 0, 0, 0, 1.1)] + _strewn(rng, _IBITS, 3, 35, 85)
+
+
+def stair_tower(rng):
+    """The winding stair of a tower that is gone, a corner of its walls and a flight of steps to nowhere."""
+    s = rng.choice((-1, 1))
+    return [(['OsgiliathStairs01'], 0, 0, rng.random() * math.tau, 1.5), (_IWALL, -75, s * 20, _along(math.pi / 2), 1.3),
+            (_IWALL, -25, s * 85, _along(0), 1.3), (['GondorBuildingIthilien30', 'GondorBuildingIthilien16'], -75, s * 85, 0, 1.2),
+            (['OsgiliathStairs03'], 95, -s * 70, s * math.pi / 2, 1.2)] + _strewn(rng, _IBITS + _CITY, 6, 60, 170)
+
+
+def sacked_town(rng):
+    """Whole houses broken open about a square, and the carts of those who fled."""
+    names = _others(rng, [f'GondorBuildingGenericNew0{k}Rubble' for k in range(1, 9)], rng.randint(4, 5))
+    out, start = [], rng.uniform(-.2, .2)
+    for k, name in enumerate(names):
+        a = start + k * math.tau / len(names)
+        out.append((name, 150 * math.cos(a), 150 * math.sin(a), a + math.pi + rng.uniform(-.12, .12), 1.0))
+    return out + _strewn(rng, ['CartWreck', 'BrokenFurniture', 'BrokenDoor', 'CartPiece'], 5, 15, 85) + _strewn(rng, ['OsgiliathRubble02', 'OsgiliathRubble04'], 3, 60, 100)
+
+
+def burnt_steading(rng):
+    """The black frames of a farmstead that was fired, its fence and its gear about it."""
+    s, frames = rng.choice((-1, 1)), _others(rng, ['LBhouses_11', 'LBhouses_12', 'LBhouses_13', 'LBhouses_14'], 3)
+    out = [(frames[0], -60, 0, rng.uniform(-.2, .2), 1.0), (frames[1], 65, s * 105, math.pi / 2 + rng.uniform(-.2, .2), 1.0),
+           (frames[2], 70, -s * 100, rng.uniform(-.3, .3), 1.0)]
+    return out + _strewn(rng, ['CartWreck', 'BrokenFurniture', 'BrokenDoor', 'CartPiece', 'Beams'], 6, 50, 170)
+
+
 # --- the grey havens' and Arnor's elven stone (Harlindon) --------------------------------------------------------------
 _EWALL = ['HarlindonRuin09', 'HarlindonRuin10', 'HarlindonRuin11', 'HarlindonRuin12']
 
@@ -264,6 +315,8 @@ _SOUTH = [(street, 1.0), (gate, .8), (temple, .9), (arcade, 1.0), (fallen_hall, 
 _ELVEN = [(bell_court, 1.0), (tree_shrine, 1.0), (broken_turret, 1.0), (terrace, .7), (garden, .9)]
 _WATCH = [(old_watch, 1.0), (ring_of_kings, .7)]
 _BLACK = [(dark_keep, 1.0), (dark_wall, 1.0)]
+_ITHILIEN = [(cloister, 1.0), (stair_tower, .8)]
+_WAR = [(sacked_town, .8), (burnt_steading, .8)]
 
 
 def _part(designs, k):
@@ -271,13 +324,15 @@ def _part(designs, k):
 
 
 STYLES = {
-    'gondor': _SOUTH + _WATCH, 'rohan': _part(_SOUTH, .6) + _WATCH, 'dale': _part(_SOUTH, .8) + _part(_WATCH, .5) + _part(_DWARF, .3),
-    'neutral': _part(_SOUTH, .4) + _part(_ELVEN, .5) + _WATCH, 'harad': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)],
+    'gondor': _SOUTH + _WATCH + _ITHILIEN + [(sacked_town, .8)], 'rohan': _part(_SOUTH, .6) + _WATCH + _part(_ITHILIEN, .4) + [(burnt_steading, .9)],
+    'dale': _part(_SOUTH, .8) + _part(_WATCH, .5) + _part(_DWARF, .3) + [(burnt_steading, .9)],
+    'neutral': _part(_SOUTH, .4) + _part(_ELVEN, .5) + _WATCH + _part(_ITHILIEN, .6) + _part(_WAR, .7), 'harad': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)],
     'rhun': [(temple, 1.0), (arcade, 1.0), (fallen_hall, .8)], 'isengard': [(gate, .8), (arcade, 1.0), (fallen_hall, .8), (old_watch, .8)],
-    'fornost': _part(_ELVEN, .7) + _WATCH, 'shire': [(broken_turret, .8), (garden, 1.0), (old_watch, .8)],
+    'fornost': _part(_ELVEN, .7) + _WATCH + _part(_WAR, .9) + [(stair_tower, .5)], 'shire': [(broken_turret, .8), (garden, 1.0), (old_watch, .8)],
     'lothlorien': _ELVEN, 'rivendell': _ELVEN, 'mirkwood': [(tree_shrine, 1.2), (broken_turret, 1.0), (bell_court, .7), (garden, .8)],
     'fangorn': [(tree_shrine, 1.4), (broken_turret, .8), (garden, .6)], 'mordor': _BLACK,
-    'moria': _DWARF, 'erebor': _DWARF, 'ettenmoors': _WATCH + _part([(broken_turret, 1.0), (bell_court, .8)], .6),
+    'moria': _DWARF + _part(_SOUTH, .2) + [(sacked_town, .4)], 'erebor': _DWARF,
+    'ettenmoors': _WATCH + _part([(broken_turret, 1.0), (bell_court, .8)], .6) + _part(_SOUTH, .25) + [(sacked_town, .7)],
 }
 SHARE = .85             # of the ruins in a land with designs of its own (the strewn ones were the poor ones: a stub and some
                         # rubble on 3 of 8 sheets in a row, visual survey 2026-12-25)
