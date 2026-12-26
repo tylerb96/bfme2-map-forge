@@ -71,7 +71,9 @@ the woods, dead trees on the plains (old bones too, in the dark lands), spruces 
 molten rock in Mordor. Anything with snow on it (a snow-capped spruce, rock, ruin or lair) stands on or beside
 snow; where the ground has none it is the same thing without the snow. A wood's trees are about one size -
 a little smaller along its edge, older woods taller than young ones - not big and small mixed at random - and its kinds grow in patches: a stretch of
-edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. A cliff
+edge is lighter pioneer trees, the next the wood's own, rather than every kind mixed tree by tree. Each map draws its own
+few kinds of wood, shrubs and rocks from its region's: one map of Gondor grows dark oaks, the next cypress or southern
+broadleaves. A cliff
 face is several of the region's rock and cliff textures in patches, matched in colour, not one strip repeated
 round every face - and now and then a seam of another colour runs through a map's cliffs, like a vein of ore. Grass and shrubs stop at the
 shallows (reeds and marsh plants stand in them). A long ruin or a slab of rubble on uneven ground is sunk until

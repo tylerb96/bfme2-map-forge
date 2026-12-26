@@ -20,7 +20,7 @@ import numpy as np
 
 from mapworkshop.mapkit import blank
 
-from companion.biomes import blend, ecology, schematic
+from companion.biomes import blend, ecology, pools, schematic
 from companion.generation import (fair_placement, landmass, pocket, ambience, atmosphere, landforms, capturable_sites, underground, economy, features, lairs, minimap as minimap_module, naming, odds, flow, geo_odds,
                                   preview as preview_module, symmetry, terrain, texturing, vegetation)
 
@@ -468,7 +468,7 @@ def _attempt(drawn_polygon, player_count, teams, width, height, lair_requests, s
     profile = blend.blend(drawn_polygon, seed=seed)
     # The Geography dial: Auto's draws lean on the land around the spot (no dice drawn here).
     odds.add_provider('geography', geo_odds.provider(profile.origin, options.geography))
-    eco = ecology.resolve(profile.weights)
+    eco = pools.vary(ecology.resolve(profile.weights), profile.weights, seed)      # (this map's own woods, plants and rocks)
     # The landform is chosen from the region's own ruggedness, so setting
     # Relief changes how rough the ground is, not which shape the map takes.
     region_rough = profile.height.roughness
