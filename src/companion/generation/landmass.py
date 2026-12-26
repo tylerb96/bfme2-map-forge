@@ -852,7 +852,7 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
         cell = float(x[0, 1] - x[0, 0]) or 10.0
         out = distance_to(~water) * cell
         ex, ey = float(x.max()), float(y.max())
-        isles = np.zeros(x.shape, bool)
+        isles, crest = np.zeros(x.shape, bool), np.zeros(x.shape)
         made, want = 0, rng.choice((1, 2, 2, 3))
         rows, cols = np.nonzero(out > 260)
         h0 = sides[0][0]
@@ -868,12 +868,26 @@ def _coast(rng, x, y, nx, ny, rho, ang, R, start_dist, coast, starts, center, te
             if all(320 < px < ex - 320 and 320 < py < ey - 320 for px, py in pts) and \
                     all(out[rc] > size + 180 for rc in cells):
                 bend = 1 + .35 * fbm(nx, ny, scale=90, seed=seed + 6318 + made, octaves=2)
-                for px, py in pts:
-                    isles |= np.hypot(x - px, y - py) < size * bend
+                # (drawn out along a ridge and craggy: a round one rose from the sea a turned cone, g2549, 2026-12-26;
+                # own dice, so the coast's other draws stay as they were)
+                sr = random.Random(seed + 6330 + made)
+                drawn, lean, cut = sr.uniform(1.25, 1.9), sr.uniform(0, math.pi), sr.uniform(.2, .45)
+                turn = sr.uniform(0, math.tau)
+                for (px, py), (h, _, _) in zip(pts, sides):
+                    a = h + lean
+                    u = ((x - px) * math.cos(a) + (y - py) * math.sin(a)) / drawn ** .5
+                    v = (-(x - px) * math.sin(a) + (y - py) * math.cos(a)) * drawn ** .5
+                    way = np.arctan2(v, u)
+                    crag = 1 - cut * np.exp(-(np.angle(np.exp(1j * (way - turn))) / .45) ** 2) + .1 * np.sin(3 * way + turn)
+                    d = np.hypot(u, v) / (size * bend * crag)
+                    isles |= d < 1
+                    # its top stands to one side, a lower shoulder on the other
+                    peak = np.clip(1 - np.hypot(u / size - .3 * math.cos(turn + 2), v / size - .3 * math.sin(turn + 2)) / .8, 0, 1)
+                    crest = np.where(d < 1, np.maximum(crest, .3 + peak * (1 + .5 * bend)), crest)
                 made += 1
         if made:
             water &= ~isles
-            info['_skerries'] = isles
+            info['_skerries'], info['_crest'] = isles, crest
             info['skerries'] = made * len(sides)
     return water
 
@@ -975,7 +989,8 @@ def carve(z, water, bars, L, cell=10.0, info=None):
     isles = info.get('_skerries')
     if isles is not None and isles.any():
         # Skerries are sea stacks: steep rock, no room to build on.
-        z = np.where(isles, L + 14 + 50 * np.clip(distance_to(~isles) * cell / 90, 0, 1), z)
+        inland = np.clip(distance_to(~isles) * cell / 45, 0, 1)
+        z = np.where(isles, L + 10 + 52 * inland * info['_crest'], z)
     if bars.any():
         # Wadeable (the game blocks water over 5-6 deep), its crest rising here and there into sandbank islets, and
         # its sides shelving into the deep rather than a sheer step from wading depth to the sea floor.

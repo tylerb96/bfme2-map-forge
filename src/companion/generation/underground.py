@@ -2584,7 +2584,9 @@ def decorate(m, t, objectives, seed):
     # Each fall hangs on the wall face and ends FALL_INTO_DARK down, where the wall has turned black - the bottom
     # is never seen (owner 2026-12-07: "black like it descends forever"). (Eye review 2026-12-07: falls set upright in
     # the chasm's middle stood out of it like posts.)
-    if t.abyss.any() and delving in ('dwarf', 'goblin') and _installed(['Lavafall01']):
+    # (Not in the built halls: from under a finished parapet one hung in the pit as a stray yellow ribbon, its foot cut
+    # off against the black - g1040, 2026-12-26.)
+    if t.abyss.any() and delving in ('dwarf', 'goblin') and not getattr(t, 'masonry', None) and _installed(['Lavafall01']):
         from mapworkshop.mapkit.blank import add_object
         drop = FALL_INTO_DARK
         foot_z = FLOOR - drop
