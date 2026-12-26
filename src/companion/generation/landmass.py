@@ -465,6 +465,17 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         from companion.generation.fastflood import flood
         water = _no_scraps(~flood(~water, [(int(py // cell), int(px // cell)) for px, py in starts]), x)
         land = ~water
+    hearts = _hearts(groups, center, (x[0, 0], y[0, 0], x[0, -1], y[-1, 0]), gap, fair, seed) \
+        if kind == 'island_chain' and second_bars and len(groups) >= 3 else []
+    if hearts:
+        heart_land = np.zeros(x.shape, bool)
+        for k_, heart in enumerate(hearts):
+            shape = _heart_land(x, y, nx, ny, heart, center, len(groups), fair, seed + (0 if fair else 37 * k_))
+            heart_land |= shape & (start_dist > 650.0 + gap)
+        land &= distance_to(heart_land) * cell > gap        # a strait round it: the islands' inner shores give way
+        water = ~(land | heart_land) & ~keep
+        land = ~water
+        info['hearts'] = [(round(h['x']), round(h['y']), round(h['r']), h['kind']) for h in hearts]
     islets = _islets(x, y, wx, wy, land, groups, center, R, fair, gap, seed)
     if islets:
         for ix, iy, ir, _ in islets:
@@ -505,7 +516,23 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
             off = np.hypot(across, beyond)
             bars |= off + wind * np.sin(tt * math.pi) < width / 2 * swell + fray     # the whole line; only water on it is raised
         info['bars'] = len(pairs)
-        if second_bars:
+        for heart in hearts:
+            # Every island by a heart has its own bar to it: the way across the map, and a second way to a neighbour.
+            for a in heart['groups']:
+                p = min(groups[a], key=lambda s_: math.dist(s_, (heart['x'], heart['y'])))
+                bow = fair_bow if fair else brng.uniform(-.14, .14)
+                bars |= _bar_band(x, y, p, (heart['x'], heart['y']), bow, width / 2, (swell, fray))
+                info['bars'] += 1
+        for i_, h in enumerate(hearts):
+            if h['kind'] in ('stones', 'lagoon'):            # shoals between the stones; a lagoon armies can wade
+                bars |= np.hypot(x - h['x'], y - h['y']) < h['r'] * .8 + fray
+            for h2 in hearts[:i_]:                           # hearts side by side: a bar between, so the way goes on
+                if math.dist((h['x'], h['y']), (h2['x'], h2['y'])) - h['r'] - h2['r'] < HEARTS_APART \
+                        and len(set(h['groups']) & set(h2['groups'])) >= 2:
+                    bars |= _bar_band(x, y, (h['x'], h['y']), (h2['x'], h2['y']), brng.uniform(-.14, .14), width / 2,
+                                      (swell, fray))
+                    info['bars'] += 1
+        if second_bars and not hearts:
             more = _second_bars(x, y, land, owned, groups, pairs, bars, center, fair, width, seed, (swell, fray))
             bars |= more
             info['bars'] += int(more.any())
@@ -513,6 +540,108 @@ def sea(kind, x, y, sx, sy, starts, center, extent, seed, fair, teams, farm_min,
         if spits:
             info['spits'] = spits
     return water, bars, info
+
+
+HEART_LEAST = 260.0      # a heart's smallest radius: room for a site and a fight round it
+HEART_MOST = 1050.0
+HEART_DOOR = 1150.0      # a bar to a heart keeps this far from every other island's bases
+HEARTS_APART = 1700.0    # two hearts with this much sea between, or less, are joined (_spits reach out along a long bar)
+HEART_KINDS = (('isle', .4, 0.0), ('lagoon', .3, 520.0), ('stones', .3, 430.0))     # (kind, chance, least radius)
+
+
+def _hearts(groups, center, box, gap, fair, seed):
+    """No one's islands, where three or more players' islands meet (owner 2026-12-26: "focus on the island chain
+    issue"). The sandbars ran only from each island to the next round the map, round an empty sea: nobody could reach
+    a player across it but through a neighbour's base (88 of 98 failures of flowmeasure.across in the stress test),
+    and every chain was the same wheel. A heart has a bar to each island round it: a way across, and ground to fight for.
+    The places are the corners of the bases' Voronoi cells - the points as far as can be from three bases: the middle
+    of a ring, the crossings of a grid, the gaps round a dice's middle base. Returns [dict(x, y, r, kind, groups)]."""
+    rng = random.Random(seed + 6400)
+    bases = [(p, k) for k, g in enumerate(groups) for p in g]
+    x0, y0, x1, y1 = box
+    found = []
+    for i in range(len(bases)):
+        for j in range(i + 1, len(bases)):
+            for k in range(j + 1, len(bases)):
+                (ax, ay), (bx, by), (cx, cy) = bases[i][0], bases[j][0], bases[k][0]
+                d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+                if abs(d) < 1e-6 or len({bases[i][1], bases[j][1], bases[k][1]}) < 3:
+                    continue
+                a2, b2, c2 = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
+                px = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d
+                py = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d
+                far = math.dist((px, py), (ax, ay))
+                if min(math.dist((px, py), p) for p, _ in bases) < far - 1:
+                    continue
+                if min(px - x0, py - y0, x1 - px, y1 - py) > 900:
+                    found.append((far, px, py))
+    if fair:                                    # the shares are turned copies: one heart, in the very middle
+        found = [(min(math.dist(center, p) for p, _ in bases), *center)]
+    out = []
+    for far, px, py in sorted(found, reverse=True):
+        most = min(far - 650.0 - gap - 40, HEART_MOST)
+        if most < HEART_LEAST or any(math.dist((px, py), (h['x'], h['y'])) < h['r'] + most * .6 + gap for h in out):
+            continue
+        kinds = [(k, w) for k, w, least in HEART_KINDS if most * .8 >= least and not (fair and k == 'lagoon' and len(groups) > 4)]
+        kind = rng.choices([k for k, _ in kinds], weights=[w for _, w in kinds])[0]
+        r = max(HEART_LEAST, most * rng.uniform(.62, .9) if kind == 'isle' else most * rng.uniform(.8, 1.0))
+        near = sorted({k for p, k in bases if math.dist(p, (px, py)) < far * 1.3})
+        out.append(dict(x=px, y=py, r=r, kind=kind, groups=near, at=bases[0][0]))
+    # An island in a corner may have no heart of its own (its place was taken by a bigger one nearby): a bar to the
+    # nearest it can reach without passing another's door.
+    for k, g in enumerate(groups):
+        if out and not any(k in h['groups'] for h in out):
+            ways = [(math.dist(p, (h['x'], h['y'])) - h['r'], n) for n, h in enumerate(out) for p in g
+                    if all(_off_line(q, p, (h['x'], h['y'])) > HEART_DOOR for q, k2 in bases if k2 != k)]
+            if ways:
+                out[min(ways)[1]]['groups'].append(k)
+    return out
+
+
+def _off_line(q, a, b):
+    """How far q lies from the line a-b."""
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    s = min(1.0, max(0.0, ((q[0] - a[0]) * vx + (q[1] - a[1]) * vy) / (vx * vx + vy * vy or 1.0)))
+    return math.dist(q, (a[0] + s * vx, a[1] + s * vy))
+
+
+def _heart_land(x, y, nx, ny, heart, center, shares, fair, seed):
+    """A heart's ground: an 'isle' of lobes and coves; a 'lagoon', a broken ring of land round shallow water; or
+    'stones', a loose cluster of small isles on one shoal. On a fair map its shores come from the folded noise."""
+    rng = random.Random(seed + 6410)
+    hx, hy, r = heart['x'], heart['y'], heart['r']
+    # (A fair map's folded noise repeats round the middle: broad and soft there, or the isle is a paper snowflake.)
+    wob = fbm(nx, ny, scale=max(260.0, r * 1.2) if fair else max(150.0, r * .7), seed=seed + 6411, octaves=2 if fair else 3)
+    fine = fbm(nx + 1900, ny - 800, scale=max(90.0, r * .3), seed=seed + 6412, octaves=2) * (.4 if fair else 1)
+    dx, dy = x - hx, y - hy
+    if not fair:                                # an oval, turned any way
+        turn, squeeze = rng.uniform(0, math.pi), rng.uniform(1.0, 1.45)
+        u, v = dx * math.cos(turn) + dy * math.sin(turn), -dx * math.sin(turn) + dy * math.cos(turn)
+        rho = np.hypot(u / math.sqrt(squeeze), v * math.sqrt(squeeze))
+    else:
+        rho = np.hypot(dx, dy)
+    shore = r * (1 + .9 * wob + .35 * fine)
+    if heart['kind'] == 'isle':
+        return rho < shore
+    ang = np.arctan2(dy, dx)
+    if heart['kind'] == 'lagoon':
+        n = shares if fair else rng.randint(2, 3)
+        first = rng.uniform(-math.pi, math.pi)
+        if fair:                                # the breaks between the bars' landfalls, the same for every share
+            first = math.atan2(*reversed([c - o for c, o in zip(heart['at'], (hx, hy))])) + math.pi / n
+        gate = np.min([np.abs(_wrap(ang - first - 2 * math.pi * k / n)) for k in range(n)], axis=0) * rho
+        inner = r * (.42 + .5 * wob)
+        return (rho < shore) & (rho > inner) & (gate > rng.uniform(90, 130) * (1 + 1.5 * fine))
+    n = shares if fair else rng.randint(3, 5)
+    first = math.atan2(heart['at'][1] - hy, heart['at'][0] - hx) if fair else rng.uniform(-math.pi, math.pi)
+    land = np.zeros(x.shape, bool)
+    for k in range(n):
+        a = first + 2 * math.pi * k / n + (0 if fair else rng.uniform(-.3, .3))
+        out_, size = (.68, .32) if fair else (rng.uniform(.5, .8), rng.uniform(.24, .42))
+        size = min(size, .62 * out_ * math.sin(math.pi / n) + .06) if fair else size
+        land |= np.hypot(x - hx - out_ * r * math.cos(a), y - hy - out_ * r * math.sin(a)) \
+            < max(170.0, size * r) * (1 + 1.1 * wob + .5 * fine)
+    return land
 
 
 BAR_LONG = 900.0     # a sandbar wades at most this far: a longer strait gets spits of land out from both shores

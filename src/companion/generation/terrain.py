@@ -1003,6 +1003,8 @@ def build(profile, eco, starts, width, height, border, seed, symmetry=1, start_a
                 # the streams end in the sea, short of its island: run to the very middle they cut the island into
                 # wedges along the share lines (verification set 2026-12-11, chetwood_ffa6: six spokes)
                 inner_min = max(inner_min, isle_r * 2.0)
+            for _, _, heart_r, _ in (form.get('landmass') or {}).get('hearts') or ():
+                inner_min = max(inner_min, heart_r * 1.5)       # nor an island chain's heart (landmass._hearts)
             # Where pools, marsh or lakes are the point, any river is a stream
             # feeding them, so it doesn't steal the show.
             done = _radial_rivers(t, eco, river_count, center, wseed, rng, braided=waterform == 'braided',
