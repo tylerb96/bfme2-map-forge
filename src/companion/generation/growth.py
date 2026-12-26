@@ -449,6 +449,20 @@ def _walkable(z, limit):
 YARD_EASE = 150.0        # the land's shapes come back past a base's yard over this much more
 
 
+def _shores(z, out, sx, sy, level, seed):
+    """A shore for the water in a rift or hollow. Its wall went straight down to the bed, 50 deep one step from dry land, so
+    the water's edge was the wall's own clean arc with no shallows (g520, visual survey 2026-12-26). The bed now shelves
+    up to the land, steeper here and gentler there, and the edge wanders in and out of the old one. Only ever raises."""
+    under = out < level
+    new = under & (z >= level)
+    if not new.any():
+        return out
+    off = distance_to(~under) * CELL
+    reach = 85 * np.clip(.42 + 1.3 * fbm(sx, sy, scale=250, seed=seed + 7795, octaves=3), 0, 1)
+    fall = np.clip(.3 + .5 * fbm(sx, sy, scale=330, seed=seed + 7796, octaves=2), .13, .6)
+    return np.where(new, np.maximum(out, np.minimum(level + 1.5 - (off - reach) * fall, level + 2.0)), out)
+
+
 def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weights=None, force=None, avoid=None,
          road=None, water_level=None, no_cliffs=False, yard=None):
     """Grow the map's features over `z` (see the module docstring). Returns (z, info)."""
@@ -511,10 +525,12 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             dry = water_level + 4.0
             hold = ~wet | (base_dist < 1700)
             over = z + dz - dry
+            # (Ground lower than the dry height but above the water stays as it is: it was left out, and a trench across it
+            # was dug 57 below the water with a sheer edge - g520, 2026-12-26.)
             # It comes down to the dry height softly, and its floor rolls (held dead level, it was a sunk stage: 2026-12-24).
             floor = 8 * np.logaddexp(0, np.clip(over / 8, -60, 60)) \
                 + 12 * np.clip(-over / 20, 0, 1) * np.clip(.4 + fbm(sx, sy, scale=260, seed=seed + 7791, octaves=3), 0, 1)
-            dz = np.where(hold & (z >= dry) & (dz < 0) & (over < 24), np.minimum(dry + floor - z, 0), dz)
+            dz = np.where(hold & (z >= water_level) & (dz < 0) & (over < 24), np.minimum(dry + floor - z, 0), dz)
         # The levelled ground's edge wanders outward (a plain distance cut every feature off in a circle round each
         # base - crowded maps read as fields of rings: local/scratch/crowd2.png); the yard itself stays level.
         # Folded noise: a fair map's shares keep the same outline.
@@ -558,6 +574,8 @@ def grow(z, x, y, sx, sy, starts, center, extent, seed, fair, start_flat, weight
             after = flood(w, cells_[:1])
             lost = int((before & w & ~after & play & (np.abs(dz) < 4)).sum())
             if all(after[c] for c in cells_) and lost < lost_ok:
+                if water_level is not None and wet:
+                    out = _shores(z, out, sx, sy, water_level, seed)
                 return out, dict(features=[i for _, i in grown], softened=soften, lost=lost, wet=wet)
         grown = grown[:-1]                                  # drop the last feature and try again
     return z, dict(features=[], why='every feature would cut ground off')

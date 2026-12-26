@@ -246,9 +246,12 @@ def _looks(a):
 BACKLESS = {'EreborWall01', 'BlueMtnWall01', 'BlueMtnWallDamage'}       # carved in front, open behind: one alone is a slab floating in the air
 
 
-def _wall(names, x, y, a, half=74.0):
-    """A length of dwarf wall carved on both sides, as one that stands free must be: two of them back to back."""
-    return [(names, x + half * math.cos(a) * s, y + half * math.sin(a) * s, _looks(a if s > 0 else a + math.pi), 1.0) for s in (1, -1)]
+def _wall(names, x, y, a, half=49.0):
+    """A length of dwarf wall carved on both sides, as one that stands free must be: two of them back to back,
+    set into each other (backs only touching, 120 thick, they were not walls but crates: g3036, g3090, 2026-12-26), one a
+    hair lower so their tops don't flicker."""
+    return [(names, x + half * math.cos(a) * s, y + half * math.sin(a) * s, _looks(a if s > 0 else a + math.pi), 1.0 if s > 0 else .985)
+            for s in (1, -1)]
 
 
 def _dwarf(rng, erebor=.35):

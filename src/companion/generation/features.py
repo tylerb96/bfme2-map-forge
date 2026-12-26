@@ -1597,6 +1597,29 @@ def _no_loose_ends(t, lines, walk):
     return [[tuple(q) for q in p] for p in pts if len(p) > 12]
 
 
+def _touch(lines, others, walk, t):
+    """`lines`, each end that stops just short of a road of `others` (or of another of `lines`, when that is `others`)
+    carried on to its middle: a path came to a crossing and broke off a few steps before it (g713, 2026-12-26)."""
+    out = []
+    for i, line in enumerate(lines):
+        line = [tuple(p) for p in line]
+        for end in (0, -1):
+            p, best = line[end], None
+            for j, other in enumerate(others):
+                if others is lines and j == i or len(other) < 2:
+                    continue
+                q = min(resample(list(other), 8.0), key=lambda q: math.dist(p, q))
+                if best is None or math.dist(p, q) < math.dist(p, best):
+                    best = tuple(q)
+            if best is None or not 4 < math.dist(p, best) < ROAD_TOUCH:
+                continue
+            if not all(walk[t.cell(*q)] for q in resample([p, best], 8.0)):
+                continue
+            line = line + [best] if end == -1 else [best] + line
+        out.append(line)
+    return out
+
+
 def distance_to_blocked(walk):
     """Cells to the nearest ground no army can walk."""
     from mapworkshop.mapkit.relief import distance_to
@@ -1607,6 +1630,7 @@ MARSH_WIDE, MARSH_SHARE = 300.0, .22     # marsh ground is a marsh where this sh
 MARSH_ROAD_GAP = 250.0  # paved roads stop this far short of marsh ground (a marsh island is all marsh)
 
 
+ROAD_TOUCH = 70.0       # a road or path ending this near another runs on into it
 SPUR_CLEAR = 400.0      # a spur trail starts outside the pieces of its place within this of the place's centre
 
 
@@ -1638,6 +1662,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
     lines = _eased(lines, lambda q: bool(open_[t.cell(*q)]))
     lines = _over_bridges(t, lines, walk)
     lines = _no_loose_ends(t, _met_ends(lines), walk & ~_standing(m, t, half + 8))
+    lines = _touch(lines, lines, walk, t)
     t.paint_track = None
     t.road_lines = lines             # what is drawn: the preview and the lobby minimap show these
     if lines or mode == 'auto':
@@ -1713,6 +1738,7 @@ def roads_and_trails(m, t, eco_shares, anchors, mode, seed):
                 line = line[inside[-1] + 1:]
             if len(line) < 3 or not all(walk[t.cell(*q)] for q in line):
                 continue                      # no trail to a place across deep water or a cliff
+            line = _touch([line], lines + spurs, walk, t)[0]
             spurs.append(line)
             # the next place's path may join this one: three hamlets' paths ran side by side to one road, weaving
             # over each other four times (g3318, 2026-12-25)
